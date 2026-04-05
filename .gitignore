@@ -1,94 +1,37 @@
-# deps
-# Node.js dependencies
-node_modules
-.pnpm-store
-.pnpm-debug.log
-
-# Keep pnpm-lock.yaml
-!pnpm-lock.yaml
-
-# build
+# Rust build outputs
+target/
 dist/
-bazel-*
-user.bazelrc
 build/
 out/
-storybook-static/
 
-# ignore README for publishing
-codex-cli/README.md
+# Workspace scratch files
+apply_patch/
+personal/
+*.log
+*.tgz
 
-# ignore Nix derivation results
-result
+# Environment files
+.env*
+!.env.example
 
-# editor
-.vscode/
+# Editor settings
 .idea/
 .history/
 .zed/
 *.swp
 *~
 
-# cli tools
+# Local agent overrides
 CLAUDE.md
 .claude/
 AGENTS.override.md
 
-# caches
-.cache/
-.turbo/
-.parcel-cache/
-.eslintcache
-.nyc_output/
-.jest/
-*.tsbuildinfo
+# Python bytecode
+__pycache__/
+*.pyc
 
-# logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# env
-.env*
-!.env.example
-
-# package
-*.tgz
-
-# ci
-.vercel/
-.netlify/
-
-# patches
-apply_patch/
-
-# coverage
-coverage/
-
-# personal files
-personal/
-
-# os
+# OS files
 .DS_Store
 Thumbs.db
 Icon?
 .Spotlight-V100/
-
-# Unwanted package managers
-.yarn/
-yarn.lock
-
-# release
-package.json-e
-session.ts-e
-CHANGELOG.ignore.md
-
-# nix related
-.direnv
-.envrc
-
-# Python bytecode files
-__pycache__/
-*.pyc
-
