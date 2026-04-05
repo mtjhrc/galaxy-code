@@ -29,6 +29,7 @@ use codex_exec_server::EnvironmentManager;
 use codex_feedback::CodexFeedback;
 use codex_protocol::protocol::SessionSource;
 use codex_protocol::protocol::W3cTraceContext;
+use core_test_support::skip_if_no_network;
 use opentelemetry::global;
 use opentelemetry::trace::SpanId;
 use opentelemetry::trace::SpanKind;
@@ -501,6 +502,7 @@ where
 
 #[tokio::test(flavor = "current_thread")]
 async fn thread_start_jsonrpc_span_exports_server_span_and_parents_children() -> Result<()> {
+    skip_if_no_network!(Ok(()));
     let _guard = tracing_test_guard().lock().await;
     let mut harness = TracingHarness::new().await?;
 
@@ -580,6 +582,7 @@ async fn thread_start_jsonrpc_span_exports_server_span_and_parents_children() ->
 
 #[tokio::test(flavor = "current_thread")]
 async fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
+    skip_if_no_network!(Ok(()));
     let _guard = tracing_test_guard().lock().await;
     let mut harness = TracingHarness::new().await?;
     let thread_start_response = harness.start_thread(/*request_id*/ 2, /*trace*/ None).await;
