@@ -108,8 +108,6 @@ use crate::cli::Command as ExecCommand;
 use crate::event_processor::CodexStatus;
 use crate::event_processor::EventProcessor;
 
-const DEFAULT_ANALYTICS_ENABLED: bool = true;
-
 enum InitialOperation {
     UserTurn {
         items: Vec<UserInput>,
@@ -390,7 +388,6 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
             &config,
             env!("CARGO_PKG_VERSION"),
             /*service_name_override*/ None,
-            DEFAULT_ANALYTICS_ENABLED,
         )
     })) {
         Ok(Ok(otel)) => otel,

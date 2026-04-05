@@ -4920,7 +4920,6 @@
         "type": "string"
       },
       "AnalyticsConfig": {
-        "additionalProperties": true,
         "properties": {
           "enabled": {
             "type": [
@@ -6240,7 +6239,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Deprecated compatibility field. Analytics configuration is ignored."
           },
           "approval_policy": {
             "anyOf": [

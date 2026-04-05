@@ -113,7 +113,6 @@ trust_level = "trusted"
         "-C".to_string(),
         repo_root.display().to_string(),
         "-c".to_string(),
-        "analytics.enabled=false".to_string(),
     ];
 
     let spawned = codex_utils_pty::spawn_pty_process(

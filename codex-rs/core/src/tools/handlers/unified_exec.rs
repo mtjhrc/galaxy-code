@@ -185,13 +185,8 @@ impl ToolHandler for UnifiedExecHandler {
                 let args: ExecCommandArgs =
                     parse_arguments_with_base_path(&arguments, cwd.as_path())?;
                 let workdir = context.turn.resolve_path(args.workdir.clone());
-                maybe_emit_implicit_skill_invocation(
-                    session.as_ref(),
-                    context.turn.as_ref(),
-                    &args.cmd,
-                    &workdir,
-                )
-                .await;
+                maybe_emit_implicit_skill_invocation(context.turn.as_ref(), &args.cmd, &workdir)
+                    .await;
                 let process_id = manager.allocate_process_id().await;
                 let command = get_command(
                     &args,

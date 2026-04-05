@@ -897,7 +897,6 @@ pub async fn run_main(
             &config,
             env!("CARGO_PKG_VERSION"),
             /*service_name_override*/ None,
-            /*default_analytics_enabled*/ true,
         )
     })) {
         Ok(Ok(otel)) => otel,
