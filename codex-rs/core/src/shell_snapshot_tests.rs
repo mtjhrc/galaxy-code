@@ -298,7 +298,6 @@ async fn snapshot_shell_does_not_inherit_stdin() -> Result<()> {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn timed_out_snapshot_shell_is_terminated() -> Result<()> {
-    use std::process::Stdio;
     use tokio::time::Duration as TokioDuration;
     use tokio::time::Instant;
     use tokio::time::sleep;
@@ -335,13 +334,7 @@ async fn timed_out_snapshot_shell_is_terminated() -> Result<()> {
 
     let deadline = Instant::now() + TokioDuration::from_secs(1);
     loop {
-        let kill_status = StdCommand::new("kill")
-            .arg("-0")
-            .arg(pid.to_string())
-            .stderr(Stdio::null())
-            .stdout(Stdio::null())
-            .status()?;
-        if !kill_status.success() {
+        if !linux_process_is_alive(pid)? {
             break;
         }
         if Instant::now() >= deadline {
@@ -351,6 +344,32 @@ async fn timed_out_snapshot_shell_is_terminated() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_process_is_alive(pid: i32) -> Result<bool> {
+    let kill_status = StdCommand::new("kill")
+        .arg("-0")
+        .arg(pid.to_string())
+        .stderr(Stdio::null())
+        .stdout(Stdio::null())
+        .status()?;
+    if !kill_status.success() {
+        return Ok(false);
+    }
+
+    let stat_path = format!("/proc/{pid}/stat");
+    let Ok(stat) = std::fs::read_to_string(stat_path) else {
+        return Ok(true);
+    };
+    let Some((_, rest)) = stat.rsplit_once(") ") else {
+        return Ok(true);
+    };
+    let Some(state) = rest.chars().next() else {
+        return Ok(true);
+    };
+
+    Ok(state != 'Z')
 }
 
 #[cfg(target_os = "macos")]
