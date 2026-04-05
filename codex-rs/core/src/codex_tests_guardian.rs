@@ -33,6 +33,7 @@ use core_test_support::responses::ev_response_created;
 use core_test_support::responses::mount_sse_once;
 use core_test_support::responses::sse;
 use core_test_support::responses::start_mock_server;
+use core_test_support::skip_if_no_network;
 use pretty_assertions::assert_eq;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -46,6 +47,7 @@ fn expect_text_output(output: &FunctionToolOutput) -> String {
 
 #[tokio::test]
 async fn guardian_allows_shell_additional_permissions_requests_past_policy_validation() {
+    skip_if_no_network!();
     let server = start_mock_server().await;
     let _request_log = mount_sse_once(
         &server,

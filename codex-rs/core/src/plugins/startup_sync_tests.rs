@@ -5,6 +5,7 @@ use crate::plugins::test_support::write_curated_plugin_sha;
 use crate::plugins::test_support::write_file;
 use crate::plugins::test_support::write_openai_curated_marketplace;
 use codex_login::CodexAuth;
+use core_test_support::skip_if_no_network;
 use pretty_assertions::assert_eq;
 use std::io::Write;
 use std::path::Path;
@@ -162,6 +163,7 @@ exit 1
 
 #[tokio::test]
 async fn sync_openai_plugins_repo_falls_back_to_http_when_git_is_unavailable() {
+    skip_if_no_network!();
     let tmp = tempdir().expect("tempdir");
     let server = MockServer::start().await;
     let sha = "0123456789abcdef0123456789abcdef01234567";
@@ -216,6 +218,7 @@ async fn sync_openai_plugins_repo_falls_back_to_http_when_git_is_unavailable() {
 #[cfg(unix)]
 #[tokio::test]
 async fn sync_openai_plugins_repo_falls_back_to_http_when_git_sync_fails() {
+    skip_if_no_network!();
     use std::os::unix::fs::PermissionsExt;
 
     let tmp = tempdir().expect("tempdir");
@@ -336,6 +339,7 @@ exit 1
 
 #[tokio::test]
 async fn sync_openai_plugins_repo_via_http_cleans_up_staged_dir_on_extract_failure() {
+    skip_if_no_network!();
     let tmp = tempdir().expect("tempdir");
     let server = MockServer::start().await;
     let sha = "0123456789abcdef0123456789abcdef01234567";
@@ -378,6 +382,7 @@ async fn sync_openai_plugins_repo_via_http_cleans_up_staged_dir_on_extract_failu
 
 #[tokio::test]
 async fn sync_openai_plugins_repo_skips_archive_download_when_sha_matches() {
+    skip_if_no_network!();
     let tmp = tempdir().expect("tempdir");
     let repo_path = curated_plugins_repo_path(tmp.path());
     std::fs::create_dir_all(repo_path.join(".agents/plugins")).expect("create repo");
@@ -424,6 +429,7 @@ async fn sync_openai_plugins_repo_skips_archive_download_when_sha_matches() {
 
 #[tokio::test]
 async fn startup_remote_plugin_sync_writes_marker_and_reconciles_state() {
+    skip_if_no_network!();
     let tmp = tempdir().expect("tempdir");
     let curated_root = curated_plugins_repo_path(tmp.path());
     write_openai_curated_marketplace(&curated_root, &["linear"]);

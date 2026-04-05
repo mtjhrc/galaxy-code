@@ -14,6 +14,7 @@ use codex_protocol::protocol::TurnStartedEvent;
 use codex_protocol::protocol::UserMessageEvent;
 use core_test_support::PathExt;
 use core_test_support::responses::mount_models_once;
+use core_test_support::skip_if_no_network;
 use pretty_assertions::assert_eq;
 use std::time::Duration;
 use tempfile::tempdir;
@@ -273,6 +274,7 @@ async fn shutdown_all_threads_bounded_submits_shutdown_to_every_thread() {
 
 #[tokio::test]
 async fn new_uses_configured_openai_provider_for_model_refresh() {
+    skip_if_no_network!();
     let server = MockServer::start().await;
     let models_mock = mount_models_once(&server, ModelsResponse { models: vec![] }).await;
 

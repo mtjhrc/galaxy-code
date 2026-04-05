@@ -812,6 +812,7 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
 
 #[tokio::test(flavor = "current_thread")]
 async fn guardian_parallel_reviews_fork_from_last_committed_trunk_history() -> anyhow::Result<()> {
+    skip_if_no_network!(Ok(()));
     let first_assessment = serde_json::json!({
         "risk_level": "low",
         "risk_score": 4,

@@ -2,6 +2,7 @@ use std::env;
 use std::ffi::OsStr;
 use std::sync::Arc;
 
+use core_test_support::skip_if_no_network;
 use pretty_assertions::assert_eq;
 use serial_test::serial;
 use wiremock::Mock;
@@ -250,6 +251,7 @@ async fn build_arc_monitor_request_includes_relevant_history_and_null_policies()
 #[tokio::test]
 #[serial(arc_monitor_env)]
 async fn monitor_action_posts_expected_arc_request() {
+    skip_if_no_network!();
     let server = MockServer::start().await;
     let (session, mut turn_context) = make_session_and_context().await;
     turn_context.auth_manager = Some(crate::test_support::auth_manager_from_auth(
@@ -335,6 +337,7 @@ async fn monitor_action_posts_expected_arc_request() {
 #[tokio::test]
 #[serial(arc_monitor_env)]
 async fn monitor_action_uses_env_url_and_token_overrides() {
+    skip_if_no_network!();
     let server = MockServer::start().await;
     let _url_guard = EnvVarGuard::set(
         CODEX_ARC_MONITOR_ENDPOINT_OVERRIDE,
@@ -393,6 +396,7 @@ async fn monitor_action_uses_env_url_and_token_overrides() {
 #[tokio::test]
 #[serial(arc_monitor_env)]
 async fn monitor_action_rejects_legacy_response_fields() {
+    skip_if_no_network!();
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/codex/safety/arc"))

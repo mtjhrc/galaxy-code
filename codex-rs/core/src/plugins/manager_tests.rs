@@ -16,6 +16,7 @@ use codex_app_server_protocol::ConfigLayerSource;
 use codex_config::types::McpServerTransportConfig;
 use codex_login::CodexAuth;
 use codex_protocol::protocol::Product;
+use core_test_support::skip_if_no_network;
 use pretty_assertions::assert_eq;
 use std::fs;
 use tempfile::TempDir;
@@ -1651,6 +1652,7 @@ enabled = true
 
 #[tokio::test]
 async fn sync_plugins_from_remote_reconciles_cache_and_config() {
+    skip_if_no_network!();
     let tmp = tempfile::tempdir().unwrap();
     let curated_root = curated_plugins_repo_path(tmp.path());
     write_openai_curated_marketplace(&curated_root, &["linear", "gmail", "calendar"]);
@@ -1771,6 +1773,7 @@ enabled = true
 
 #[tokio::test]
 async fn sync_plugins_from_remote_additive_only_keeps_existing_plugins() {
+    skip_if_no_network!();
     let tmp = tempfile::tempdir().unwrap();
     let curated_root = curated_plugins_repo_path(tmp.path());
     write_openai_curated_marketplace(&curated_root, &["linear", "gmail", "calendar"]);
@@ -1867,6 +1870,7 @@ enabled = true
 
 #[tokio::test]
 async fn sync_plugins_from_remote_ignores_unknown_remote_plugins() {
+    skip_if_no_network!();
     let tmp = tempfile::tempdir().unwrap();
     let curated_root = curated_plugins_repo_path(tmp.path());
     write_openai_curated_marketplace(&curated_root, &["linear"]);
@@ -1924,6 +1928,7 @@ enabled = false
 
 #[tokio::test]
 async fn sync_plugins_from_remote_keeps_existing_plugins_when_install_fails() {
+    skip_if_no_network!();
     let tmp = tempfile::tempdir().unwrap();
     let curated_root = curated_plugins_repo_path(tmp.path());
     write_openai_curated_marketplace(&curated_root, &["linear", "gmail"]);
@@ -1991,6 +1996,7 @@ enabled = false
 
 #[tokio::test]
 async fn sync_plugins_from_remote_uses_first_duplicate_local_plugin_entry() {
+    skip_if_no_network!();
     let tmp = tempfile::tempdir().unwrap();
     let curated_root = curated_plugins_repo_path(tmp.path());
     write_curated_plugin_sha(tmp.path(), TEST_CURATED_PLUGIN_SHA);
@@ -2076,6 +2082,7 @@ plugins = true
 
 #[tokio::test]
 async fn featured_plugin_ids_for_config_uses_restriction_product_query_param() {
+    skip_if_no_network!();
     let tmp = tempfile::tempdir().unwrap();
     write_file(
         &tmp.path().join(CONFIG_TOML_FILE),
@@ -2114,6 +2121,7 @@ plugins = true
 
 #[tokio::test]
 async fn featured_plugin_ids_for_config_defaults_query_param_to_codex() {
+    skip_if_no_network!();
     let tmp = tempfile::tempdir().unwrap();
     write_file(
         &tmp.path().join(CONFIG_TOML_FILE),

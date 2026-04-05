@@ -5,6 +5,7 @@ use anyhow::ensure;
 use codex_arg0::Arg0PathEntryGuard;
 use codex_utils_cargo_bin::CargoBinError;
 use ctor::ctor;
+use std::net::TcpListener;
 use std::sync::OnceLock;
 use tempfile::TempDir;
 
@@ -28,6 +29,7 @@ pub mod tracing;
 pub mod zsh_fork;
 
 static TEST_ARG0_PATH_ENTRY: OnceLock<Option<Arg0PathEntryGuard>> = OnceLock::new();
+static LOCALHOST_NETWORKING_AVAILABLE: OnceLock<bool> = OnceLock::new();
 
 #[ctor]
 fn enable_deterministic_unified_exec_process_ids_for_tests() {
@@ -141,6 +143,10 @@ pub fn test_tmp_path() -> AbsolutePathBuf {
 
 pub fn test_tmp_path_buf() -> PathBuf {
     test_tmp_path().into_path_buf()
+}
+
+pub fn localhost_networking_available() -> bool {
+    *LOCALHOST_NETWORKING_AVAILABLE.get_or_init(|| TcpListener::bind("127.0.0.1:0").is_ok())
 }
 
 /// Fetch a DotSlash resource and return the resolved executable/file path.
@@ -545,12 +551,20 @@ macro_rules! skip_if_no_network {
             );
             return;
         }
+        if !$crate::localhost_networking_available() {
+            println!("Skipping test because localhost TCP listeners are unavailable.");
+            return;
+        }
     }};
     ($return_value:expr $(,)?) => {{
         if ::std::env::var($crate::sandbox_network_env_var()).is_ok() {
             println!(
                 "Skipping test because it cannot execute when network is disabled in a Codex sandbox."
             );
+            return $return_value;
+        }
+        if !$crate::localhost_networking_available() {
+            println!("Skipping test because localhost TCP listeners are unavailable.");
             return $return_value;
         }
     }};
