@@ -23,8 +23,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tracing::instrument;
 
-pub use crate::tools::context::ToolCallSource;
-
 #[derive(Clone, Debug)]
 pub struct ToolCall {
     pub tool_name: String,
@@ -74,22 +72,8 @@ impl ToolRouter {
         }
     }
 
-    pub fn specs(&self) -> Vec<ToolSpec> {
-        self.specs
-            .iter()
-            .map(|config| config.spec.clone())
-            .collect()
-    }
-
     pub fn model_visible_specs(&self) -> Vec<ToolSpec> {
         self.model_visible_specs.clone()
-    }
-
-    pub fn find_spec(&self, tool_name: &str) -> Option<ToolSpec> {
-        self.specs
-            .iter()
-            .find(|config| config.name() == tool_name)
-            .map(|config| config.spec.clone())
     }
 
     pub fn tool_supports_parallel(&self, tool_name: &str) -> bool {
@@ -198,13 +182,12 @@ impl ToolRouter {
     }
 
     #[instrument(level = "trace", skip_all, err)]
-    pub async fn dispatch_tool_call_with_code_mode_result(
+    pub async fn dispatch_tool_call(
         &self,
         session: Arc<Session>,
         turn: Arc<TurnContext>,
         tracker: SharedTurnDiffTracker,
         call: ToolCall,
-        _source: ToolCallSource,
     ) -> Result<AnyToolResult, FunctionCallError> {
         let ToolCall {
             tool_name,

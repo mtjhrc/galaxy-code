@@ -11,8 +11,6 @@ use codex_protocol::models::FunctionCallOutputPayload;
 use codex_protocol::models::ResponseInputItem;
 use codex_protocol::plan_tool::UpdatePlanArgs;
 use codex_protocol::protocol::EventMsg;
-use serde_json::Value as JsonValue;
-
 pub struct PlanHandler;
 
 pub struct PlanToolOutput;
@@ -36,10 +34,6 @@ impl ToolOutput for PlanToolOutput {
             call_id: call_id.to_string(),
             output,
         }
-    }
-
-    fn code_mode_result(&self, _payload: &ToolPayload) -> JsonValue {
-        JsonValue::Object(serde_json::Map::new())
     }
 }
 

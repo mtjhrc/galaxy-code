@@ -62,15 +62,6 @@ where
         .to_response_item(call_id, payload)
 }
 
-pub(crate) fn tool_output_code_mode_result<T>(value: &T, tool_name: &str) -> JsonValue
-where
-    T: Serialize,
-{
-    serde_json::to_value(value).unwrap_or_else(|err| {
-        JsonValue::String(format!("failed to serialize {tool_name} result: {err}"))
-    })
-}
-
 pub(crate) fn build_wait_agent_statuses(
     statuses: &HashMap<ThreadId, AgentStatus>,
     receiver_agents: &[CollabAgentRef],

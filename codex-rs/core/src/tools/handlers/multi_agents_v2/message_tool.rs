@@ -64,10 +64,6 @@ impl ToolOutput for MessageToolResult {
     fn to_response_item(&self, call_id: &str, payload: &ToolPayload) -> ResponseInputItem {
         tool_output_response_item(call_id, payload, self, Some(true), "multi_agent_message")
     }
-
-    fn code_mode_result(&self, _payload: &ToolPayload) -> JsonValue {
-        tool_output_code_mode_result(self, "multi_agent_message")
-    }
 }
 
 fn message_content(message: String) -> Result<String, FunctionCallError> {
