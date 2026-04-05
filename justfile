@@ -14,6 +14,12 @@ codex *args:
 exec *args:
     cargo run --bin codex -- exec "$@"
 
+# Build codex and run a live OpenAI-backed smoke test.
+smoke-openai prompt='Reply with exactly: API smoke test OK':
+    cargo build -p codex-cli
+    ./target/debug/codex exec --color never --output-last-message /tmp/codex-smoke-last.txt "{{prompt}}"
+    cat /tmp/codex-smoke-last.txt
+
 # Start codex-exec-server and run codex-tui.
 [no-cd]
 tui-with-exec-server *args:
