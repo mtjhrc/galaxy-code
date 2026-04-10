@@ -14,10 +14,10 @@ use cwd_prompt::CwdPromptOutcome;
 use cwd_prompt::CwdSelection;
 use galaxy_code_app_server_client::AppServerClient;
 use galaxy_code_app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
+use galaxy_code_app_server_client::GooseAppServerClient;
+use galaxy_code_app_server_client::GooseAppServerConnectArgs;
 use galaxy_code_app_server_client::InProcessAppServerClient;
 use galaxy_code_app_server_client::InProcessClientStartArgs;
-use galaxy_code_app_server_client::RemoteAppServerClient;
-use galaxy_code_app_server_client::RemoteAppServerConnectArgs;
 use galaxy_code_app_server_protocol::AuthMode as AppServerAuthMode;
 use galaxy_code_app_server_protocol::ConfigWarningNotification;
 use galaxy_code_app_server_protocol::Thread as AppServerThread;
@@ -249,10 +249,7 @@ async fn start_embedded_app_server(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum AppServerTarget {
     Embedded,
-    Remote {
-        websocket_url: String,
-        auth_token: Option<String>,
-    },
+    Remote { socket_path: PathBuf },
 }
 
 fn remote_addr_has_explicit_port(addr: &str, parsed: &Url) -> bool {
@@ -284,6 +281,8 @@ fn remote_addr_has_explicit_port(addr: &str, parsed: &Url) -> bool {
     host_and_port == format!("{expected_host}:{explicit_default_port}")
 }
 
+// Used by unit tests; retained for potential future websocket remote app-server support.
+#[allow(dead_code)]
 fn websocket_url_supports_auth_token(parsed: &Url) -> bool {
     match (parsed.scheme(), parsed.host()) {
         ("wss", Some(_)) => true,
@@ -318,6 +317,7 @@ pub fn normalize_remote_addr(addr: &str) -> color_eyre::Result<String> {
     );
 }
 
+#[allow(dead_code)]
 fn validate_remote_auth_token_transport(websocket_url: &str) -> color_eyre::Result<()> {
     let parsed = Url::parse(websocket_url).map_err(color_eyre::Report::new)?;
     if websocket_url_supports_auth_token(&parsed) {
@@ -329,22 +329,16 @@ fn validate_remote_auth_token_transport(websocket_url: &str) -> color_eyre::Resu
     )
 }
 
-async fn connect_remote_app_server(
-    websocket_url: String,
-    auth_token: Option<String>,
-) -> color_eyre::Result<AppServerClient> {
-    let app_server = RemoteAppServerClient::connect(RemoteAppServerConnectArgs {
-        websocket_url,
-        auth_token,
+async fn connect_remote_app_server(socket_path: PathBuf) -> color_eyre::Result<AppServerClient> {
+    let app_server = GooseAppServerClient::connect(GooseAppServerConnectArgs {
+        socket_path,
         client_name: "galaxy-code-tui".to_string(),
         client_version: env!("CARGO_PKG_VERSION").to_string(),
-        experimental_api: true,
-        opt_out_notification_methods: Vec::new(),
         channel_capacity: DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
     })
     .await
-    .wrap_err("failed to connect to remote app server")?;
-    Ok(AppServerClient::Remote(app_server))
+    .wrap_err("failed to connect to goose backend")?;
+    Ok(AppServerClient::Goose(app_server))
 }
 
 async fn start_app_server(
@@ -367,10 +361,9 @@ async fn start_app_server(
         )
         .await
         .map(AppServerClient::InProcess),
-        AppServerTarget::Remote {
-            websocket_url,
-            auth_token,
-        } => connect_remote_app_server(websocket_url.clone(), auth_token.clone()).await,
+        AppServerTarget::Remote { socket_path } => {
+            connect_remote_app_server(socket_path.clone()).await
+        }
     }
 }
 
@@ -617,19 +610,12 @@ pub async fn run_main(
     mut cli: Cli,
     arg0_paths: Arg0DispatchPaths,
     loader_overrides: LoaderOverrides,
-    remote: Option<String>,
-    remote_auth_token: Option<String>,
+    goose_socket: Option<String>,
 ) -> std::io::Result<AppExitInfo> {
-    let remote_url = remote;
-    if let (Some(websocket_url), Some(_)) = (remote_url.as_deref(), remote_auth_token.as_ref()) {
-        validate_remote_auth_token_transport(websocket_url).map_err(std::io::Error::other)?;
-    }
-    let app_server_target = remote_url
+    let goose_socket_path = goose_socket.as_ref().map(PathBuf::from);
+    let app_server_target = goose_socket_path
         .clone()
-        .map(|websocket_url| AppServerTarget::Remote {
-            websocket_url,
-            auth_token: remote_auth_token.clone(),
-        })
+        .map(|socket_path| AppServerTarget::Remote { socket_path })
         .unwrap_or(AppServerTarget::Embedded);
     let remote_cwd_override = cli
         .cwd
@@ -948,8 +934,7 @@ pub async fn run_main(
         cli_kv_overrides,
         cloud_requirements,
         feedback,
-        remote_url,
-        remote_auth_token,
+        goose_socket_path,
     )
     .await
     .map_err(|err| std::io::Error::other(err.to_string()))
@@ -967,8 +952,7 @@ async fn run_ratatui_app(
     cli_kv_overrides: Vec<(String, toml::Value)>,
     mut cloud_requirements: CloudRequirementsLoader,
     feedback: galaxy_code_feedback::GalaxyCodeFeedback,
-    remote_url: Option<String>,
-    remote_auth_token: Option<String>,
+    goose_socket: Option<PathBuf>,
 ) -> color_eyre::Result<AppExitInfo> {
     let remote_mode = matches!(&app_server_target, AppServerTarget::Remote { .. });
     color_eyre::install()?;
@@ -1398,8 +1382,7 @@ async fn run_ratatui_app(
         feedback,
         should_show_trust_screen, // Proxy to: is it a first run in this directory?
         should_prompt_windows_sandbox_nux_at_startup,
-        remote_url,
-        remote_auth_token,
+        goose_socket,
     )
     .await;
 
@@ -1887,8 +1870,7 @@ mod tests {
             Path::new("/definitely/not/local/to/this/test")
         };
         let target = AppServerTarget::Remote {
-            websocket_url: "ws://127.0.0.1:1234/".to_string(),
-            auth_token: None,
+            socket_path: PathBuf::from("/tmp/galaxy-code-goose-test.sock"),
         };
 
         let config_cwd = config_cwd_for_app_server_target(Some(remote_only_cwd), &target)?;

@@ -980,8 +980,8 @@ pub(crate) struct App {
     pub(crate) backtrack_render_pending: bool,
     pub(crate) feedback: galaxy_code_feedback::GalaxyCodeFeedback,
     feedback_audience: FeedbackAudience,
-    remote_app_server_url: Option<String>,
-    remote_app_server_auth_token: Option<String>,
+    /// When set, the TUI uses a Goose ACP backend on this Unix domain socket path.
+    goose_socket: Option<PathBuf>,
     /// Set when the user confirms an update; propagated on exit.
     pub(crate) pending_update_action: Option<UpdateAction>,
 
@@ -3564,8 +3564,7 @@ impl App {
         feedback: galaxy_code_feedback::GalaxyCodeFeedback,
         is_first_run: bool,
         should_prompt_windows_sandbox_nux_at_startup: bool,
-        remote_app_server_url: Option<String>,
-        remote_app_server_auth_token: Option<String>,
+        goose_socket: Option<PathBuf>,
     ) -> Result<AppExitInfo> {
         use tokio_stream::StreamExt;
         let (app_event_tx, mut app_event_rx) = unbounded_channel();
@@ -3781,8 +3780,7 @@ impl App {
             backtrack_render_pending: false,
             feedback: feedback.clone(),
             feedback_audience,
-            remote_app_server_url,
-            remote_app_server_auth_token,
+            goose_socket,
             pending_update_action: None,
             pending_shutdown_exit_thread_id: None,
             windows_sandbox: WindowsSandboxState::default(),
@@ -4030,11 +4028,8 @@ impl App {
             AppEvent::OpenResumePicker => {
                 let picker_app_server = match crate::start_app_server_for_picker(
                     &self.config,
-                    &match self.remote_app_server_url.clone() {
-                        Some(websocket_url) => crate::AppServerTarget::Remote {
-                            websocket_url,
-                            auth_token: self.remote_app_server_auth_token.clone(),
-                        },
+                    &match self.goose_socket.clone() {
+                        Some(socket_path) => crate::AppServerTarget::Remote { socket_path },
                         None => crate::AppServerTarget::Embedded,
                     },
                 )
@@ -4059,7 +4054,7 @@ impl App {
                 {
                     SessionSelection::Resume(target_session) => {
                         let current_cwd = self.config.cwd.to_path_buf();
-                        let resume_cwd = if self.remote_app_server_url.is_some() {
+                        let resume_cwd = if self.goose_socket.is_some() {
                             current_cwd.clone()
                         } else {
                             match crate::resolve_cwd_for_resume_or_fork(
@@ -9102,8 +9097,7 @@ guardian_approval = true
             backtrack_render_pending: false,
             feedback: galaxy_code_feedback::GalaxyCodeFeedback::new(),
             feedback_audience: FeedbackAudience::External,
-            remote_app_server_url: None,
-            remote_app_server_auth_token: None,
+            goose_socket: None,
             pending_update_action: None,
             pending_shutdown_exit_thread_id: None,
             windows_sandbox: WindowsSandboxState::default(),
@@ -9156,8 +9150,7 @@ guardian_approval = true
                 backtrack_render_pending: false,
                 feedback: galaxy_code_feedback::GalaxyCodeFeedback::new(),
                 feedback_audience: FeedbackAudience::External,
-                remote_app_server_url: None,
-                remote_app_server_auth_token: None,
+                goose_socket: None,
                 pending_update_action: None,
                 pending_shutdown_exit_thread_id: None,
                 windows_sandbox: WindowsSandboxState::default(),

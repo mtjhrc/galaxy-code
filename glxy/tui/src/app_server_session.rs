@@ -165,10 +165,28 @@ impl AppServerSession {
     }
 
     pub(crate) fn is_remote(&self) -> bool {
-        matches!(self.client, AppServerClient::Remote(_))
+        matches!(
+            self.client,
+            AppServerClient::Remote(_) | AppServerClient::Goose(_)
+        )
     }
 
     pub(crate) async fn bootstrap(&mut self, config: &Config) -> Result<AppServerBootstrap> {
+        if matches!(self.client, AppServerClient::Goose(_)) {
+            return Ok(AppServerBootstrap {
+                account_auth_mode: None,
+                account_email: None,
+                auth_mode: None,
+                status_account_display: None,
+                plan_type: None,
+                default_model: config.model.clone().unwrap_or_else(|| "goose".to_string()),
+                feedback_audience: FeedbackAudience::External,
+                has_chatgpt_account: false,
+                available_models: Vec::new(),
+                rate_limit_snapshots: Vec::new(),
+            });
+        }
+
         let account_request_id = self.next_request_id();
         let account: GetAccountResponse = self
             .client
@@ -359,7 +377,7 @@ impl AppServerSession {
     fn thread_params_mode(&self) -> ThreadParamsMode {
         match &self.client {
             AppServerClient::InProcess(_) => ThreadParamsMode::Embedded,
-            AppServerClient::Remote(_) => ThreadParamsMode::Remote,
+            AppServerClient::Remote(_) | AppServerClient::Goose(_) => ThreadParamsMode::Remote,
         }
     }
 

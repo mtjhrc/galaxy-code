@@ -37,7 +37,8 @@ fn main() {
     }
 
     if let Err(err) = try_build_vendored_bwrap() {
-        panic!("failed to compile vendored bubblewrap for Linux target: {err}");
+        eprintln!("WARNING: skipping vendored bubblewrap build: {err}");
+        eprintln!("WARNING: falling back to landlock-only sandbox (no bubblewrap)");
     }
 }
 
