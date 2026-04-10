@@ -1,0 +1,27 @@
+[package]
+edition.workspace = true
+license.workspace = true
+name = "galaxy-code-tools"
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+galaxy-code-app-server-protocol = { workspace = true }
+galaxy-code-features = { workspace = true }
+galaxy-code-protocol = { workspace = true }
+galaxy-code-utils-absolute-path = { workspace = true }
+galaxy-code-utils-pty = { workspace = true }
+rmcp = { workspace = true, default-features = false, features = [
+    "base64",
+    "macros",
+    "schemars",
+    "server",
+] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }

@@ -1,0 +1,9 @@
+---
+source: tui/src/chatwidget/tests.rs
+expression: terminal.backend()
+---
+"                                                                                "
+"                                                                                "
+"› Ask Galaxy Code to do anything                                                      "
+"                                                                                "
+"  gpt-5.3-codex medium                          Plan mode (shift+tab to cycle)  "

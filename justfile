@@ -1,38 +1,38 @@
-set working-directory := "codex-rs"
+set working-directory := "glxy"
 set positional-arguments
 
 # Display help
 help:
     just -l
 
-# `codex`
-alias c := codex
-codex *args:
-    cargo run --bin codex -- "$@"
+# `glxy`
+alias c := glxy
+glxy *args:
+    cargo run --bin glxy -- "$@"
 
-# `codex exec`
+# `glxy exec`
 exec *args:
-    cargo run --bin codex -- exec "$@"
+    cargo run --bin glxy -- exec "$@"
 
-# Build codex and run a live OpenAI-backed smoke test.
+# Build glxy and run a live OpenAI-backed smoke test.
 smoke-openai prompt='Reply with exactly: API smoke test OK':
-    cargo build -p codex-cli
-    ./target/debug/codex exec --color never --output-last-message /tmp/codex-smoke-last.txt "{{prompt}}"
-    cat /tmp/codex-smoke-last.txt
+    cargo build -p galaxy-code-cli
+    ./target/debug/glxy exec --color never --output-last-message /tmp/galaxy-code-smoke-last.txt "{{prompt}}"
+    cat /tmp/galaxy-code-smoke-last.txt
 
-# Start codex-exec-server and run codex-tui.
+# Start galaxy-code-exec-server and run galaxy-code-tui.
 [no-cd]
 tui-with-exec-server *args:
     ./scripts/run_tui_with_exec_server.sh "$@"
 
 # Run the CLI version of the file-search crate.
 file-search *args:
-    cargo run --bin codex-file-search -- "$@"
+    cargo run --bin galaxy-code-file-search -- "$@"
 
 # Build the CLI and run the app-server test client
 app-server-test-client *args:
-    cargo build -p codex-cli
-    cargo run -p codex-app-server-test-client -- --codex-bin ./target/debug/codex "$@"
+    cargo build -p galaxy-code-cli
+    cargo run -p galaxy-code-app-server-test-client -- --glxy-bin ./target/debug/glxy "$@"
 
 # format code
 fmt:
@@ -59,20 +59,20 @@ test:
 
 # Run the MCP server
 mcp-server-run *args:
-    cargo run -p codex-mcp-server -- "$@"
+    cargo run -p galaxy-code-mcp-server -- "$@"
 
 # Regenerate the json schema for config.toml from the current config types.
 write-config-schema:
-    cargo run -p codex-core --bin codex-write-config-schema
+    cargo run -p galaxy-code-core --bin galaxy-code-write-config-schema
 
 # Regenerate vendored app-server protocol schema artifacts.
 write-app-server-schema *args:
-    cargo run -p codex-app-server-protocol --bin write_schema_fixtures -- "$@"
+    cargo run -p galaxy-code-app-server-protocol --bin write_schema_fixtures -- "$@"
 
 [no-cd]
 write-hooks-schema:
-    cargo run --manifest-path ./codex-rs/Cargo.toml -p codex-hooks --bin write_hooks_schema_fixtures
+    cargo run --manifest-path ./glxy/Cargo.toml -p galaxy-code-hooks --bin write_hooks_schema_fixtures
 
 # Tail logs from the state SQLite database
 log *args:
-    if [ "${1:-}" = "--" ]; then shift; fi; cargo run -p codex-state --bin logs_client -- "$@"
+    if [ "${1:-}" = "--" ]; then shift; fi; cargo run -p galaxy-code-state --bin logs_client -- "$@"

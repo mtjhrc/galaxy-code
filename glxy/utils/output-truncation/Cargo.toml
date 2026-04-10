@@ -1,0 +1,15 @@
+[package]
+edition.workspace = true
+license.workspace = true
+name = "galaxy-code-utils-output-truncation"
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+galaxy-code-protocol = { workspace = true }
+galaxy-code-utils-string = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }

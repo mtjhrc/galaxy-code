@@ -1,0 +1,19 @@
+[package]
+edition.workspace = true
+license.workspace = true
+name = "galaxy-code-skills"
+version.workspace = true
+build = "build.rs"
+
+[lib]
+doctest = false
+name = "galaxy_code_skills"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+galaxy-code-utils-absolute-path = { workspace = true }
+include_dir = { workspace = true }
+thiserror = { workspace = true }

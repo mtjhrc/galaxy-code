@@ -1,0 +1,18 @@
+[package]
+edition.workspace = true
+license.workspace = true
+name = "galaxy-code-plugin"
+version.workspace = true
+
+[lib]
+doctest = false
+name = "galaxy_code_plugin"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+galaxy-code-utils-absolute-path = { workspace = true }
+galaxy-code-utils-plugins = { workspace = true }
+thiserror = { workspace = true }

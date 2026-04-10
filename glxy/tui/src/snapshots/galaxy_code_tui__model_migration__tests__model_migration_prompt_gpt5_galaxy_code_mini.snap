@@ -1,0 +1,15 @@
+---
+source: tui/src/model_migration.rs
+expression: terminal.backend()
+---
+
+> Galaxy Code just got an upgrade. Introducing gpt-5.1-galax
+
+  We recommend switching from gpt-5-galaxy-code-mini to
+  gpt-5.1-galaxy-code-mini.
+
+  Optimized for codex. Cheaper, faster, but less capable.
+  Learn more about gpt-5.1-galaxy-code-mini at
+  https://www.codex.com/models/gpt-5.1-galaxy-code-mini
+
+  Press enter to continue

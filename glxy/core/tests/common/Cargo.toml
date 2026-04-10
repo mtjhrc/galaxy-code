@@ -1,0 +1,47 @@
+[package]
+name = "core_test_support"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+assert_cmd = { workspace = true }
+base64 = { workspace = true }
+galaxy-code-arg0 = { workspace = true }
+galaxy-code-core = { workspace = true }
+galaxy-code-exec-server = { workspace = true }
+galaxy-code-features = { workspace = true }
+galaxy-code-login = { workspace = true }
+galaxy-code-model-provider-info = { workspace = true }
+galaxy-code-models-manager = { workspace = true }
+galaxy-code-protocol = { workspace = true }
+galaxy-code-utils-absolute-path = { workspace = true }
+galaxy-code-utils-cargo-bin = { workspace = true }
+ctor = { workspace = true }
+futures = { workspace = true }
+notify = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+regex-lite = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["net", "time"] }
+tokio-tungstenite = { workspace = true }
+tracing = { workspace = true }
+tracing-opentelemetry = { workspace = true }
+tracing-subscriber = { workspace = true }
+walkdir = { workspace = true }
+wiremock = { workspace = true }
+shlex = { workspace = true }
+zstd = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+reqwest = { workspace = true }

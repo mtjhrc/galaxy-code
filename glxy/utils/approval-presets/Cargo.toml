@@ -1,0 +1,11 @@
+[package]
+name = "galaxy-code-utils-approval-presets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+galaxy-code-protocol = { workspace = true }

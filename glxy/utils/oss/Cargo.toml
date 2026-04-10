@@ -1,0 +1,14 @@
+[package]
+name = "galaxy-code-utils-oss"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+galaxy-code-core = { workspace = true }
+galaxy-code-lmstudio = { workspace = true }
+galaxy-code-model-provider-info = { workspace = true }
+galaxy-code-ollama = { workspace = true }

@@ -1,10 +1,10 @@
-# Codex CLI
+# Galaxy Code CLI
 
-This repository currently contains the Rust implementation of Codex CLI.
+This repository currently contains the Rust implementation of Galaxy Code CLI.
 
 ## Workspace
 
-- [`codex-rs/`](./codex-rs) is the main Cargo workspace and contains the TUI, CLI, app server, and supporting crates.
+- [`glxy/`](./glxy) is the main Cargo workspace and contains the TUI, CLI, app server, and supporting crates.
 - [`docs/`](./docs) contains the product and implementation docs we are keeping around while the fork evolves.
 
 ## Quickstart
@@ -12,15 +12,15 @@ This repository currently contains the Rust implementation of Codex CLI.
 Build the CLI from source:
 
 ```shell
-cd codex-rs
-RUSTUP_TOOLCHAIN=stable cargo build -p codex-cli
+cd glxy
+RUSTUP_TOOLCHAIN=stable cargo build -p galaxy-code-cli
 ```
 
 Run the built CLI:
 
 ```shell
-cd codex-rs
-./target/debug/codex --help
+cd glxy
+./target/debug/glxy --help
 ```
 
 ## Docs
