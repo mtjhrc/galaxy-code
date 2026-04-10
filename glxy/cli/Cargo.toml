@@ -19,9 +19,9 @@ workspace = true
 anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 clap_complete = { workspace = true }
-galaxy-code-app-server = { workspace = true }
-galaxy-code-app-server-protocol = { workspace = true }
-galaxy-code-app-server-test-client = { workspace = true }
+# galaxy-code-app-server = { workspace = true }  # old codex
+# galaxy-code-app-server-protocol = { workspace = true }  # old codex
+# galaxy-code-app-server-test-client = { workspace = true }  # old codex
 galaxy-code-arg0 = { workspace = true }
 galaxy-code-chatgpt = { workspace = true }
 galaxy-code-cloud-tasks = { path = "../cloud-tasks" }
