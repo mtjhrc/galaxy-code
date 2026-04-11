@@ -75,10 +75,12 @@ use galaxy_code_app_server_protocol::ThreadStatus;
 use galaxy_code_app_server_protocol::ThreadUnsubscribeParams;
 use galaxy_code_app_server_protocol::ThreadUnsubscribeResponse;
 use galaxy_code_app_server_protocol::Turn;
+use galaxy_code_app_server_protocol::TurnCompletedNotification;
 use galaxy_code_app_server_protocol::TurnInterruptParams;
 use galaxy_code_app_server_protocol::TurnInterruptResponse;
 use galaxy_code_app_server_protocol::TurnStartParams;
 use galaxy_code_app_server_protocol::TurnStartResponse;
+use galaxy_code_app_server_protocol::TurnStartedNotification;
 use galaxy_code_app_server_protocol::TurnSteerParams;
 use galaxy_code_app_server_protocol::TurnSteerResponse;
 use galaxy_code_protocol::protocol::SessionSource;
@@ -86,6 +88,7 @@ use galaxy_code_app_server_protocol::UserInput as AppServerUserInput;
 use sacp::schema::ContentBlock;
 use sacp::schema::InitializeRequest;
 use sacp::schema::InitializeResponse;
+use sacp::schema::NewSessionRequest;
 use sacp::schema::PermissionOptionKind;
 use sacp::schema::ProtocolVersion;
 use sacp::schema::PromptResponse;
@@ -517,6 +520,7 @@ async fn reject_pending_permission(
 async fn handle_goose_request(
     cx: &ConnectionTo<sacp::Agent>,
     state: &Arc<tokio::sync::Mutex<GooseSessionState>>,
+    event_tx: &mpsc::Sender<AppServerEvent>,
     request_id: RequestId,
     method: String,
     request: ClientRequest,
@@ -531,8 +535,13 @@ async fn handle_goose_request(
                 .clone()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
+            let new_session: sacp::schema::NewSessionResponse = cx
+                .send_request(NewSessionRequest::new(cwd.as_path()).mcp_servers(Vec::new()))
+                .block_task()
+                .await
+                .map_err(|err| request_error(format!("goose new session request failed: {err}")))?;
             let thread = thread_from_session(
-                Uuid::new_v4().to_string(),
+                new_session.session_id.0.to_string(),
                 cwd.clone(),
                 None,
                 "goose",
@@ -570,8 +579,13 @@ async fn handle_goose_request(
                 .clone()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
+            let new_session: sacp::schema::NewSessionResponse = cx
+                .send_request(NewSessionRequest::new(cwd.as_path()).mcp_servers(Vec::new()))
+                .block_task()
+                .await
+                .map_err(|err| request_error(format!("goose new session request failed: {err}")))?;
             let thread = thread_from_session(
-                params.thread_id.clone(),
+                new_session.session_id.0.to_string(),
                 cwd.clone(),
                 None,
                 params
@@ -614,8 +628,13 @@ async fn handle_goose_request(
                 .clone()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
+            let new_session: sacp::schema::NewSessionResponse = cx
+                .send_request(NewSessionRequest::new(cwd.as_path()).mcp_servers(Vec::new()))
+                .block_task()
+                .await
+                .map_err(|err| request_error(format!("goose new session request failed: {err}")))?;
             let thread = thread_from_session(
-                Uuid::new_v4().to_string(),
+                new_session.session_id.0.to_string(),
                 cwd.clone(),
                 None,
                 params
@@ -685,16 +704,47 @@ async fn handle_goose_request(
                 return Err(request_error("turn/start request shape mismatch"));
             };
             let turn = turn_from_prompt(&params.input);
+            let session_id = {
+                let mut guard = state.lock().await;
+                if let Some(session_id) = guard.current_session_id.clone() {
+                    session_id
+                } else {
+                    let cwd = params
+                        .cwd
+                        .clone()
+                        .unwrap_or_else(|| PathBuf::from("."));
+                    let new_session: sacp::schema::NewSessionResponse = cx
+                        .send_request(NewSessionRequest::new(cwd.as_path()).mcp_servers(Vec::new()))
+                        .block_task()
+                        .await
+                        .map_err(|err| {
+                            request_error(format!("goose new session request failed: {err}"))
+                        })?;
+                    let session_id = new_session.session_id.0.to_string();
+                    guard.current_session_id = Some(session_id.clone());
+                    guard.current_cwd = Some(cwd);
+                    session_id
+                }
+            };
+            if let Err(err) = event_tx
+                .send(AppServerEvent::ServerNotification(
+                    ServerNotification::TurnStarted(TurnStartedNotification {
+                        thread_id: session_id.clone(),
+                        turn: turn.clone(),
+                    }),
+                ))
+                .await
+            {
+                warn!("failed to forward goose turn start notification: {err}");
+            }
             {
                 let mut guard = state.lock().await;
-                guard.current_session_id = Some(params.thread_id.clone());
                 guard.current_turn_id = Some(turn.id.clone());
                 if let Some(cwd) = params.cwd.clone() {
                     guard.current_cwd = Some(cwd);
                 }
             }
 
-            let session_id = params.thread_id.clone();
             let prompt_request = sacp::schema::PromptRequest::new(
                 session_id.clone(),
                 params
@@ -719,16 +769,83 @@ async fn handle_goose_request(
                     })
                     .collect(),
             );
-            let _: PromptResponse = cx
-                .send_request(prompt_request)
-                .block_task()
-                .await
-                .map_err(|err| request_error(format!("goose prompt request failed: {err}")))?;
-            let completed_turn = Turn {
-                status: galaxy_code_app_server_protocol::TurnStatus::Completed,
-                ..turn.clone()
-            };
-            Ok(Ok(serde_json::to_value(TurnStartResponse { turn: completed_turn })
+            let event_tx_for_task = event_tx.clone();
+            let state_for_task = state.clone();
+            let session_id_for_task = session_id.clone();
+            let turn_for_task = turn.clone();
+            let cx_for_task = cx.clone();
+            cx.spawn(async move {
+                let completion_result: IoResult<Turn> = async {
+                    let prompt_response: PromptResponse = cx_for_task
+                        .send_request(prompt_request)
+                        .block_task()
+                        .await
+                        .map_err(|err| {
+                            request_error(format!("goose prompt request failed: {err}"))
+                        })?;
+                    let status = match prompt_response.stop_reason {
+                        StopReason::Cancelled => {
+                            galaxy_code_app_server_protocol::TurnStatus::Interrupted
+                        }
+                        StopReason::EndTurn => galaxy_code_app_server_protocol::TurnStatus::Completed,
+                        _ => galaxy_code_app_server_protocol::TurnStatus::Completed,
+                    };
+                    Ok(Turn {
+                        status,
+                        ..turn_for_task.clone()
+                    })
+                }
+                .await;
+
+                match completion_result {
+                    Ok(completed_turn) => {
+                        if let Err(err) = event_tx_for_task
+                            .send(AppServerEvent::ServerNotification(
+                                ServerNotification::TurnCompleted(TurnCompletedNotification {
+                                    thread_id: session_id_for_task.clone(),
+                                    turn: completed_turn,
+                                }),
+                            ))
+                            .await
+                        {
+                            warn!("failed to forward goose turn completion notification: {err}");
+                        }
+                    }
+                    Err(err) => {
+                        {
+                            let mut guard = state_for_task.lock().await;
+                            guard.current_turn_id = None;
+                        }
+                        let failed_turn = Turn {
+                            status: galaxy_code_app_server_protocol::TurnStatus::Failed,
+                            error: Some(galaxy_code_app_server_protocol::TurnError {
+                                message: err.to_string(),
+                                galaxy_code_error_info: None,
+                                additional_details: None,
+                            }),
+                            ..turn_for_task.clone()
+                        };
+                        if let Err(send_err) = event_tx_for_task
+                            .send(AppServerEvent::ServerNotification(
+                                ServerNotification::TurnCompleted(TurnCompletedNotification {
+                                    thread_id: session_id_for_task,
+                                    turn: failed_turn,
+                                }),
+                            ))
+                            .await
+                        {
+                            warn!(
+                                "failed to forward goose turn failure notification: {send_err}"
+                            );
+                        }
+                    }
+                }
+
+                Ok::<(), sacp::Error>(())
+            })
+            .map_err(|err| request_error(format!("failed to spawn goose prompt task: {err}")))?;
+
+            Ok(Ok(serde_json::to_value(TurnStartResponse { turn })
                 .map_err(|err| request_error(err.to_string()))?))
         }
         "turn/interrupt" => Ok(Ok(serde_json::to_value(TurnInterruptResponse {})
@@ -814,6 +931,7 @@ impl GooseAppServerClient {
         let client_version = args.client_version.clone();
 
         let worker_handle = tokio::spawn(async move {
+            let event_tx_for_turns = event_tx.clone();
             let result = Client
                 .builder()
                 .name(client_name)
@@ -926,6 +1044,7 @@ impl GooseAppServerClient {
                                 let result = handle_goose_request(
                                     &cx,
                                     &state,
+                                    &event_tx_for_turns,
                                     request_id,
                                     method,
                                     *request,
