@@ -3,10 +3,8 @@ members = [
     "backend-client",
     "ansi-escape",
     "async-utils",
-    "app-server",
     "app-server-client",
     "app-server-protocol",
-    "app-server-test-client",
     "debug-client",
     "apply-patch",
     "arg0",
@@ -98,13 +96,10 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 # Internal
-app_test_support = { path = "app-server/tests/common" }
 galaxy-code-ansi-escape = { path = "ansi-escape" }
 galaxy-code-api = { path = "galaxy-code-api" }
-galaxy-code-app-server = { path = "app-server" }
 galaxy-code-app-server-client = { path = "app-server-client" }
 galaxy-code-app-server-protocol = { path = "app-server-protocol" }
-galaxy-code-app-server-test-client = { path = "app-server-test-client" }
 galaxy-code-apply-patch = { path = "apply-patch" }
 galaxy-code-arg0 = { path = "arg0" }
 galaxy-code-async-utils = { path = "async-utils" }

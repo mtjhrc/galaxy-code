@@ -62,7 +62,6 @@ use tracing::warn;
 use tracing_appender::non_blocking;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
-use url::Url;
 use uuid::Uuid;
 
 mod additional_dirs;
@@ -220,89 +219,7 @@ pub use public_widgets::composer_input::ComposerAction;
 pub use public_widgets::composer_input::ComposerInput;
 // (tests access modules directly within the crate)
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum AppServerTarget {
-    Remote { socket_path: PathBuf },
-}
-
-fn remote_addr_has_explicit_port(addr: &str, parsed: &Url) -> bool {
-    let Some(host) = parsed.host_str() else {
-        return false;
-    };
-    if parsed.port().is_some() {
-        return true;
-    }
-
-    let Some((_, rest)) = addr.split_once("://") else {
-        return false;
-    };
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..authority_end];
-    let host_and_port = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host_and_port)| host_and_port);
-    let explicit_default_port = match parsed.scheme() {
-        "ws" => 80,
-        "wss" => 443,
-        _ => return false,
-    };
-    let expected_host = if host.contains(':') {
-        format!("[{host}]")
-    } else {
-        host.to_string()
-    };
-    host_and_port == format!("{expected_host}:{explicit_default_port}")
-}
-
-// Used by unit tests; retained for potential future websocket remote app-server support.
-#[allow(dead_code)]
-fn websocket_url_supports_auth_token(parsed: &Url) -> bool {
-    match (parsed.scheme(), parsed.host()) {
-        ("wss", Some(_)) => true,
-        ("ws", Some(url::Host::Domain(domain))) => domain.eq_ignore_ascii_case("localhost"),
-        ("ws", Some(url::Host::Ipv4(addr))) => addr.is_loopback(),
-        ("ws", Some(url::Host::Ipv6(addr))) => addr.is_loopback(),
-        _ => false,
-    }
-}
-
-pub fn normalize_remote_addr(addr: &str) -> color_eyre::Result<String> {
-    let parsed = match Url::parse(addr) {
-        Ok(parsed) => parsed,
-        Err(_) => {
-            color_eyre::eyre::bail!(
-                "invalid remote address `{addr}`; expected `ws://host:port` or `wss://host:port`"
-            );
-        }
-    };
-    if matches!(parsed.scheme(), "ws" | "wss")
-        && parsed.host_str().is_some()
-        && remote_addr_has_explicit_port(addr, &parsed)
-        && parsed.path() == "/"
-        && parsed.query().is_none()
-        && parsed.fragment().is_none()
-    {
-        return Ok(parsed.to_string());
-    }
-
-    color_eyre::eyre::bail!(
-        "invalid remote address `{addr}`; expected `ws://host:port` or `wss://host:port`"
-    );
-}
-
-#[allow(dead_code)]
-fn validate_remote_auth_token_transport(websocket_url: &str) -> color_eyre::Result<()> {
-    let parsed = Url::parse(websocket_url).map_err(color_eyre::Report::new)?;
-    if websocket_url_supports_auth_token(&parsed) {
-        return Ok(());
-    }
-
-    color_eyre::eyre::bail!(
-        "remote auth tokens require `wss://` or loopback `ws://` URLs; got `{websocket_url}`"
-    )
-}
-
-async fn connect_remote_app_server(socket_path: PathBuf) -> color_eyre::Result<AppServerClient> {
+async fn connect_goose_backend(socket_path: PathBuf) -> color_eyre::Result<AppServerClient> {
     let app_server = GooseAppServerClient::connect(GooseAppServerConnectArgs {
         socket_path,
         client_name: "galaxy-code-tui".to_string(),
@@ -314,22 +231,12 @@ async fn connect_remote_app_server(socket_path: PathBuf) -> color_eyre::Result<A
     Ok(AppServerClient::Goose(app_server))
 }
 
-async fn start_app_server(
-    target: &AppServerTarget,
-) -> color_eyre::Result<AppServerClient> {
-    match target {
-        AppServerTarget::Remote { socket_path } => {
-            connect_remote_app_server(socket_path.clone()).await
-        }
-    }
-}
-
 pub(crate) async fn start_app_server_for_picker(
     config: &Config,
-    target: &AppServerTarget,
+    socket_path: PathBuf,
 ) -> color_eyre::Result<AppServerSession> {
     let _ = config;
-    let app_server = start_app_server(target).await?;
+    let app_server = connect_goose_backend(socket_path).await?;
     Ok(AppServerSession::new(app_server))
 }
 
@@ -337,13 +244,7 @@ pub(crate) async fn start_app_server_for_picker(
 pub(crate) async fn start_embedded_app_server_for_picker(
     config: &Config,
 ) -> color_eyre::Result<AppServerSession> {
-    start_app_server_for_picker(
-        config,
-        &AppServerTarget::Remote {
-            socket_path: PathBuf::from("/tmp/goose.sock"),
-        },
-    )
-    .await
+    start_app_server_for_picker(config, PathBuf::from("/tmp/goose.sock")).await
 }
 
 async fn shutdown_app_server_if_present(app_server: Option<AppServerSession>) {
@@ -486,18 +387,8 @@ fn latest_session_lookup_params(
     }
 }
 
-fn config_cwd_for_app_server_target(
-    cwd: Option<&Path>,
-    app_server_target: &AppServerTarget,
-) -> std::io::Result<AbsolutePathBuf> {
-    if matches!(app_server_target, AppServerTarget::Remote { .. }) {
-        return AbsolutePathBuf::current_dir();
-    }
-
-    match cwd {
-        Some(path) => AbsolutePathBuf::from_absolute_path(path.canonicalize()?),
-        None => AbsolutePathBuf::current_dir(),
-    }
+fn config_cwd_for_goose_backend(_cwd: Option<&Path>) -> std::io::Result<AbsolutePathBuf> {
+    AbsolutePathBuf::current_dir()
 }
 
 fn latest_session_cwd_filter<'a>(
@@ -529,9 +420,6 @@ pub async fn run_main(
             "glxy requires --goose-socket to connect to the Goose backend",
         )
     })?;
-    let app_server_target = AppServerTarget::Remote {
-        socket_path: goose_socket_path.clone(),
-    };
     let remote_cwd_override = cli.cwd.clone();
     let (sandbox_mode, approval_policy) = if cli.full_auto {
         (
@@ -583,7 +471,7 @@ pub async fn run_main(
     };
 
     let cwd = cli.cwd.clone();
-    let config_cwd = config_cwd_for_app_server_target(cwd.as_deref(), &app_server_target)?;
+    let config_cwd = config_cwd_for_goose_backend(cwd.as_deref())?;
 
     #[allow(clippy::print_stderr)]
     let config_toml = match load_config_as_toml_with_cli_overrides(
@@ -822,7 +710,6 @@ pub async fn run_main(
         cli,
         arg0_paths,
         loader_overrides,
-        app_server_target,
         remote_cwd_override,
         config,
         overrides,
@@ -840,7 +727,6 @@ async fn run_ratatui_app(
     cli: Cli,
     arg0_paths: Arg0DispatchPaths,
     loader_overrides: LoaderOverrides,
-    app_server_target: AppServerTarget,
     remote_cwd_override: Option<PathBuf>,
     initial_config: Config,
     overrides: ConfigOverrides,
@@ -851,7 +737,7 @@ async fn run_ratatui_app(
 ) -> color_eyre::Result<AppExitInfo> {
     let _ = arg0_paths;
     let _ = loader_overrides;
-    let remote_mode = matches!(&app_server_target, AppServerTarget::Remote { .. });
+    let remote_mode = true;
     color_eyre::install()?;
 
     tooltips::announcement::prewarm();
@@ -920,15 +806,16 @@ async fn run_ratatui_app(
         || cli.fork_session_id.is_some()
         || cli.resume_picker
         || cli.fork_picker;
+    let goose_socket_path = goose_socket.clone().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "glxy requires --goose-socket to connect to the Goose backend",
+        )
+    })?;
     let mut session_lookup_app_server = if needs_app_server_session_lookup {
         Some(
-            AppServerSession::new(
-                start_app_server(
-                    &app_server_target,
-                )
-                .await?,
-            )
-            .with_remote_cwd_override(remote_cwd_override.clone()),
+            AppServerSession::new(connect_goose_backend(goose_socket_path.clone()).await?)
+                .with_remote_cwd_override(remote_cwd_override.clone()),
         )
     } else {
         None
@@ -1142,7 +1029,7 @@ async fn run_ratatui_app(
 
     let use_alt_screen = determine_alt_screen_mode(no_alt_screen, config.tui_alternate_screen);
     tui.set_alt_screen_enabled(use_alt_screen);
-    let app_server = match start_app_server(&app_server_target).await {
+    let app_server = match connect_goose_backend(goose_socket_path).await {
         Ok(app_server) => app_server,
         Err(err) => {
             terminal_restore_guard.restore_silently();
@@ -1511,84 +1398,6 @@ mod tests {
         assert_eq!(target.display_label(), format!("thread {thread_id}"));
     }
 
-    #[test]
-    fn normalize_remote_addr_accepts_websocket_url() {
-        assert_eq!(
-            normalize_remote_addr("ws://127.0.0.1:4500").expect("ws URL should normalize"),
-            "ws://127.0.0.1:4500/"
-        );
-    }
-
-    #[test]
-    fn normalize_remote_addr_accepts_secure_websocket_url() {
-        assert_eq!(
-            normalize_remote_addr("wss://example.com:443").expect("wss URL should normalize"),
-            "wss://example.com/"
-        );
-    }
-
-    #[test]
-    fn normalize_remote_addr_rejects_websocket_url_without_explicit_port() {
-        for addr in [
-            "ws://127.0.0.1",
-            "wss://example.com",
-            "ws://user:pass@127.0.0.1",
-        ] {
-            let err = normalize_remote_addr(addr)
-                .expect_err("websocket URLs without an explicit port should be rejected");
-            assert!(
-                err.to_string()
-                    .contains("expected `ws://host:port` or `wss://host:port`")
-            );
-        }
-    }
-
-    #[test]
-    fn normalize_remote_addr_rejects_invalid_input() {
-        let err = normalize_remote_addr("https://127.0.0.1:4500")
-            .expect_err("https URLs should be rejected");
-        assert!(
-            err.to_string()
-                .contains("expected `ws://host:port` or `wss://host:port`")
-        );
-    }
-
-    #[test]
-    fn normalize_remote_addr_rejects_host_port_shortcut() {
-        let err =
-            normalize_remote_addr("127.0.0.1:4500").expect_err("host:port should be rejected");
-        assert!(
-            err.to_string()
-                .contains("expected `ws://host:port` or `wss://host:port`")
-        );
-    }
-
-    #[test]
-    fn remote_auth_token_transport_accepts_loopback_ws() {
-        validate_remote_auth_token_transport("ws://127.0.0.1:4500/")
-            .expect("loopback ws should be allowed for auth tokens");
-        validate_remote_auth_token_transport("ws://localhost:4500/")
-            .expect("localhost ws should be allowed for auth tokens");
-        validate_remote_auth_token_transport("ws://[::1]:4500/")
-            .expect("ipv6 loopback ws should be allowed for auth tokens");
-    }
-
-    #[test]
-    fn remote_auth_token_transport_accepts_secure_wss() {
-        validate_remote_auth_token_transport("wss://example.com:443/")
-            .expect("wss should be allowed for auth tokens");
-    }
-
-    #[test]
-    fn remote_auth_token_transport_rejects_non_loopback_ws() {
-        let err = validate_remote_auth_token_transport("ws://example.com:4500/")
-            .expect_err("non-loopback ws should be rejected for auth tokens");
-        assert!(
-            err.to_string()
-                .contains("remote auth tokens require `wss://` or loopback `ws://` URLs")
-        );
-    }
-
     #[tokio::test]
     async fn latest_session_lookup_params_keep_local_filters_for_embedded_sessions()
     -> std::io::Result<()> {
@@ -1640,38 +1449,6 @@ mod tests {
 
         assert_eq!(params.model_providers, None);
         assert_eq!(params.cwd.as_deref(), Some("repo/on/server"));
-        Ok(())
-    }
-
-    #[test]
-    fn config_cwd_for_app_server_target_uses_current_dir_for_remote_sessions() -> std::io::Result<()>
-    {
-        let remote_only_cwd = if cfg!(windows) {
-            Path::new(r"C:\definitely\not\local\to\this\test")
-        } else {
-            Path::new("/definitely/not/local/to/this/test")
-        };
-        let target = AppServerTarget::Remote {
-            socket_path: PathBuf::from("/tmp/galaxy-code-goose-test.sock"),
-        };
-
-        let config_cwd = config_cwd_for_app_server_target(Some(remote_only_cwd), &target)?;
-
-        assert_eq!(config_cwd, AbsolutePathBuf::current_dir()?);
-        Ok(())
-    }
-
-    #[test]
-    fn config_cwd_for_app_server_target_canonicalizes_embedded_cli_cwd() -> std::io::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let target = AppServerTarget::Embedded;
-
-        let config_cwd = config_cwd_for_app_server_target(Some(temp_dir.path()), &target)?;
-
-        assert_eq!(
-            config_cwd,
-            AbsolutePathBuf::from_absolute_path(temp_dir.path().canonicalize()?)?
-        );
         Ok(())
     }
 

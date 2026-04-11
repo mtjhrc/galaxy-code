@@ -4028,12 +4028,9 @@ impl App {
             AppEvent::OpenResumePicker => {
                 let picker_app_server = match crate::start_app_server_for_picker(
                     &self.config,
-                    &crate::AppServerTarget::Remote {
-                        socket_path: self
-                            .goose_socket
-                            .clone()
-                            .unwrap_or_else(|| std::path::PathBuf::from("/tmp/goose.sock")),
-                    },
+                    self.goose_socket
+                        .clone()
+                        .expect("goose socket must be configured for the session picker"),
                 )
                 .await
                 {

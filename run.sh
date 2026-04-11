@@ -3,11 +3,16 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 glxy_root="$repo_root/glxy"
-socket_path="${GLXY_SOCKET_PATH:-${GOOSE_SOCKET:-/tmp/goose.sock}}"
+socket_path="${GLXY_SOCKET_PATH:-${GOOSE_SOCKET:-}}"
 log_dir="${GLXY_LOG_DIR:-${GOOSE_LOG_DIR:-$glxy_root/.logs}}"
 backend_log="$log_dir/backend.log"
 
 mkdir -p "$log_dir"
+
+if [ -z "$socket_path" ]; then
+    echo "Set GLXY_SOCKET_PATH or GOOSE_SOCKET to the Goose socket path." >&2
+    exit 1
+fi
 
 cd "$glxy_root"
 export GOOSE_PATH_ROOT="$glxy_root/vendor/backend"
