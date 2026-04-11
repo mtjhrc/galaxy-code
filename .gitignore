@@ -13,6 +13,11 @@ personal/
 *.log
 *.tgz
 
+# Vendored Goose runtime state
+glxy/vendor/backend/data/sessions/sessions.db
+glxy/vendor/backend/data/sessions/sessions.db-shm
+glxy/vendor/backend/data/sessions/sessions.db-wal
+
 # Environment files
 .env*
 !.env.example
