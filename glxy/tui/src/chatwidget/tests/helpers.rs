@@ -110,22 +110,6 @@ pub(super) fn snapshot(percent: f64) -> RateLimitSnapshot {
     }
 }
 
-pub(super) fn test_session_telemetry(config: &Config, model: &str) -> SessionTelemetry {
-    let model_info = galaxy_code_core::test_support::construct_model_info_offline(model, config);
-    SessionTelemetry::new(
-        ThreadId::new(),
-        model,
-        model_info.slug.as_str(),
-        /*account_id*/ None,
-        /*account_email*/ None,
-        /*auth_mode*/ None,
-        "test_originator".to_string(),
-        /*log_user_prompts*/ false,
-        "test".to_string(),
-        SessionSource::Cli,
-    )
-}
-
 pub(super) fn test_model_catalog(config: &Config) -> Arc<ModelCatalog> {
     let collaboration_modes_config = CollaborationModesConfig {
         default_mode_request_user_input: config
@@ -157,7 +141,6 @@ pub(super) async fn make_chatwidget_manual(
         cfg.model = Some(model.to_string());
     }
     let prevent_idle_sleep = cfg.features.enabled(Feature::PreventIdleSleep);
-    let session_telemetry = test_session_telemetry(&cfg, resolved_model.as_str());
     let mut bottom = BottomPane::new(BottomPaneParams {
         app_event_tx: app_event_tx.clone(),
         frame_requester: FrameRequester::test_dummy(),
@@ -192,7 +175,6 @@ pub(super) async fn make_chatwidget_manual(
         active_collaboration_mask,
         has_chatgpt_account: false,
         model_catalog,
-        session_telemetry,
         session_header: SessionHeader::new(resolved_model.clone()),
         initial_user_message: None,
         status_account_display: None,

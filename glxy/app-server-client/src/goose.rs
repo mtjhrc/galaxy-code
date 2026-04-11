@@ -64,10 +64,10 @@ use sacp::schema::RequestPermissionOutcome;
 use sacp::schema::RequestPermissionRequest;
 use sacp::schema::RequestPermissionResponse;
 use sacp::schema::SelectedPermissionOutcome;
-use sacp::schema::SetSessionModeRequest;
-use sacp::schema::SetSessionModeResponse;
 use sacp::schema::SessionNotification;
 use sacp::schema::SessionUpdate;
+use sacp::schema::SetSessionModeRequest;
+use sacp::schema::SetSessionModeResponse;
 use sacp::schema::StopReason;
 use sacp::schema::TextContent;
 use serde::de::DeserializeOwned;
@@ -296,17 +296,13 @@ async fn create_session(
     Ok(session)
 }
 
-fn sandbox_policy_from_mode(
-    mode: Option<galaxy_code_acp_protocol::SandboxMode>,
-) -> SandboxPolicy {
+fn sandbox_policy_from_mode(mode: Option<galaxy_code_acp_protocol::SandboxMode>) -> SandboxPolicy {
     match mode {
         Some(galaxy_code_acp_protocol::SandboxMode::ReadOnly) => SandboxPolicy::ReadOnly {
             access: ReadOnlyAccess::FullAccess,
             network_access: false,
         },
-        Some(galaxy_code_acp_protocol::SandboxMode::WorkspaceWrite) => {
-            default_sandbox_policy()
-        }
+        Some(galaxy_code_acp_protocol::SandboxMode::WorkspaceWrite) => default_sandbox_policy(),
         Some(galaxy_code_acp_protocol::SandboxMode::DangerFullAccess) => {
             SandboxPolicy::DangerFullAccess
         }
@@ -329,7 +325,9 @@ fn permission_decision_from_command_decision(
     }
 }
 
-fn permission_decision_from_acp_decision(decision: GooseAcpPermissionDecision) -> PermissionDecision {
+fn permission_decision_from_acp_decision(
+    decision: GooseAcpPermissionDecision,
+) -> PermissionDecision {
     match decision {
         GooseAcpPermissionDecision::AllowOnce => PermissionDecision::AllowOnce,
         GooseAcpPermissionDecision::AllowAlways => PermissionDecision::AllowAlways,
@@ -494,7 +492,6 @@ fn acp_event_for_session_update(
         SessionUpdate::ConfigOptionUpdate(_) => None,
         SessionUpdate::AvailableCommandsUpdate(_) => None,
         SessionUpdate::SessionInfoUpdate(_) => None,
-        SessionUpdate::UsageUpdate(_) => None,
         SessionUpdate::UserMessageChunk(_) => None,
         _ => None,
     }?;
@@ -539,8 +536,10 @@ async fn resolve_pending_permission_with_decision(
             "unknown goose permission request `{request_id}`"
         )));
     };
-    let response =
-        acp_permission_response(&pending.request, permission_decision_from_acp_decision(decision));
+    let response = acp_permission_response(
+        &pending.request,
+        permission_decision_from_acp_decision(decision),
+    );
     pending
         .response_tx
         .send(response)
@@ -833,12 +832,8 @@ async fn handle_goose_request(
                             request_error(format!("goose prompt request failed: {err}"))
                         })?;
                     let status = match prompt_response.stop_reason {
-                        StopReason::Cancelled => {
-                            galaxy_code_acp_protocol::TurnStatus::Interrupted
-                        }
-                        StopReason::EndTurn => {
-                            galaxy_code_acp_protocol::TurnStatus::Completed
-                        }
+                        StopReason::Cancelled => galaxy_code_acp_protocol::TurnStatus::Interrupted,
+                        StopReason::EndTurn => galaxy_code_acp_protocol::TurnStatus::Completed,
                         _ => galaxy_code_acp_protocol::TurnStatus::Completed,
                     };
                     Ok(Turn {
@@ -1026,16 +1021,15 @@ impl GooseAcpClient {
                                     .current_turn_id
                                     .clone()
                                     .unwrap_or_else(|| thread_id.clone());
-                                let event = AcpEvent::PermissionRequest(
-                                    GooseAcpPermissionRequest {
+                                let event =
+                                    AcpEvent::PermissionRequest(GooseAcpPermissionRequest {
                                         request_id: request_id.clone(),
                                         thread_id,
                                         turn_id,
                                         item_id: request.tool_call.tool_call_id.0.to_string(),
                                         title: request.tool_call.fields.title.clone(),
                                         raw_input: request.tool_call.fields.raw_input.clone(),
-                                    },
-                                );
+                                    });
                                 if let Err(err) = event_tx.send(event).await {
                                     warn!("failed to forward goose permission request: {err}");
                                 }
@@ -1099,9 +1093,7 @@ impl GooseAcpClient {
                                 response_tx,
                             } => {
                                 let result = resolve_pending_permission_with_decision(
-                                    &state,
-                                    request_id,
-                                    decision,
+                                    &state, request_id, decision,
                                 )
                                 .await;
                                 let _ = response_tx.send(result);

@@ -116,8 +116,6 @@ async fn helpers_are_available_and_do_not_panic() {
     let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
     let tx = AppEventSender::new(tx_raw);
     let cfg = test_config().await;
-    let resolved_model = galaxy_code_core::test_support::get_model_offline(cfg.model.as_deref());
-    let session_telemetry = test_session_telemetry(&cfg, resolved_model.as_str());
     let init = ChatWidgetInit {
         config: cfg.clone(),
         frame_requester: FrameRequester::test_dummy(),
@@ -130,14 +128,12 @@ async fn helpers_are_available_and_do_not_panic() {
         is_first_run: true,
         status_account_display: None,
         initial_plan_type: None,
-        model: Some(resolved_model),
+        model: None,
         startup_tooltip_override: None,
         status_line_invalid_items_warned: Arc::new(AtomicBool::new(false)),
         terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
-        session_telemetry,
     };
     let mut w = ChatWidget::new_with_app_event(init);
-    // Basic construction sanity.
     let _ = &mut w;
 }
 

@@ -103,7 +103,6 @@ use galaxy_code_features::Feature;
 use galaxy_code_models_manager::collaboration_mode_presets::CollaborationModesConfig;
 use galaxy_code_models_manager::model_presets::HIDE_GPT_5_1_CODEX_MAX_MIGRATION_PROMPT_CONFIG;
 use galaxy_code_models_manager::model_presets::HIDE_GPT5_1_MIGRATION_PROMPT_CONFIG;
-use galaxy_code_otel::SessionTelemetry;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::approvals::ExecApprovalRequestEvent;
 use galaxy_code_protocol::config_types::Personality;
@@ -122,10 +121,8 @@ use galaxy_code_protocol::protocol::McpAuthStatus;
 use galaxy_code_protocol::protocol::Op;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
 use galaxy_code_protocol::protocol::SandboxPolicy;
-use galaxy_code_protocol::protocol::SessionSource;
 use galaxy_code_protocol::protocol::SkillErrorInfo;
 use galaxy_code_protocol::protocol::TokenUsage;
-use galaxy_code_terminal_detection::user_agent;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
@@ -966,7 +963,6 @@ async fn handle_model_migration_prompt_if_needed(
 
 pub(crate) struct App {
     model_catalog: Arc<ModelCatalog>,
-    pub(crate) session_telemetry: SessionTelemetry,
     pub(crate) app_event_tx: AppEventSender,
     pub(crate) chat_widget: ChatWidget,
     /// Config is stored here so we can recreate ChatWidgets as needed.
@@ -1119,11 +1115,10 @@ impl App {
             is_first_run: false,
             status_account_display: self.chat_widget.status_account_display().cloned(),
             initial_plan_type: self.chat_widget.current_plan_type(),
-            model: Some(self.chat_widget.current_model().to_string()),
+            model: None,
             startup_tooltip_override: None,
             status_line_invalid_items_warned: self.status_line_invalid_items_warned.clone(),
             terminal_title_invalid_items_warned: self.terminal_title_invalid_items_warned.clone(),
-            session_telemetry: self.session_telemetry.clone(),
         }
     }
 
@@ -3621,12 +3616,11 @@ impl App {
         let harness_overrides =
             normalize_harness_overrides_for_cwd(harness_overrides, &config.cwd)?;
         let bootstrap = app_server.bootstrap(&config).await?;
-        let mut model = bootstrap.default_model;
         let available_models = bootstrap.available_models;
         let exit_info = handle_model_migration_prompt_if_needed(
             tui,
             &mut config,
-            model.as_str(),
+            "",
             &app_event_tx,
             &available_models,
         )
@@ -3640,9 +3634,6 @@ impl App {
                 })
                 .ok();
             return Ok(exit_info);
-        }
-        if let Some(updated_model) = config.model.clone() {
-            model = updated_model;
         }
         let model_catalog = Arc::new(ModelCatalog::new(
             available_models.clone(),
@@ -3658,25 +3649,6 @@ impl App {
         let status_account_display = bootstrap.status_account_display.clone();
         let initial_plan_type = bootstrap.plan_type;
         let startup_rate_limit_snapshots = bootstrap.rate_limit_snapshots;
-        let session_telemetry = SessionTelemetry::new(
-            ThreadId::new(),
-            model.as_str(),
-            model.as_str(),
-            /*account_id*/ None,
-            bootstrap.account_email.clone(),
-            auth_mode,
-            galaxy_code_login::default_client::originator().value,
-            config.otel.log_user_prompt,
-            user_agent(),
-            SessionSource::Cli,
-        );
-        if config
-            .tui_status_line
-            .as_ref()
-            .is_some_and(|cmd| !cmd.is_empty())
-        {
-            session_telemetry.counter("codex.status_line", /*inc*/ 1, &[]);
-        }
 
         let status_line_invalid_items_warned = Arc::new(AtomicBool::new(false));
         let terminal_title_invalid_items_warned = Arc::new(AtomicBool::new(false));
@@ -3707,12 +3679,11 @@ impl App {
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
-                    model: Some(model.clone()),
+                    model: None,
                     startup_tooltip_override,
                     status_line_invalid_items_warned: status_line_invalid_items_warned.clone(),
                     terminal_title_invalid_items_warned: terminal_title_invalid_items_warned
                         .clone(),
-                    session_telemetry: session_telemetry.clone(),
                 };
                 (ChatWidget::new_with_app_event(init), Some(started))
             }
@@ -3731,7 +3702,6 @@ impl App {
                     initial_user_message: crate::chatwidget::create_initial_user_message(
                         initial_prompt.clone(),
                         initial_images.clone(),
-                        // CLI prompt args are plain strings, so they don't provide element ranges.
                         Vec::new(),
                     ),
                     enhanced_keys_supported,
@@ -3741,21 +3711,15 @@ impl App {
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
-                    model: config.model.clone(),
+                    model: None,
                     startup_tooltip_override: None,
                     status_line_invalid_items_warned: status_line_invalid_items_warned.clone(),
                     terminal_title_invalid_items_warned: terminal_title_invalid_items_warned
                         .clone(),
-                    session_telemetry: session_telemetry.clone(),
                 };
                 (ChatWidget::new_with_app_event(init), Some(resumed))
             }
             SessionSelection::Fork(target_session) => {
-                session_telemetry.counter(
-                    "codex.thread.fork",
-                    /*inc*/ 1,
-                    &[("source", "cli_subcommand")],
-                );
                 let forked = app_server
                     .fork_thread(config.clone(), target_session.thread_id)
                     .await
@@ -3780,12 +3744,11 @@ impl App {
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
-                    model: config.model.clone(),
+                    model: None,
                     startup_tooltip_override: None,
                     status_line_invalid_items_warned: status_line_invalid_items_warned.clone(),
                     terminal_title_invalid_items_warned: terminal_title_invalid_items_warned
                         .clone(),
-                    session_telemetry: session_telemetry.clone(),
                 };
                 (ChatWidget::new_with_app_event(init), Some(forked))
             }
@@ -3803,7 +3766,6 @@ impl App {
 
         let mut app = Self {
             model_catalog,
-            session_telemetry: session_telemetry.clone(),
             app_event_tx,
             chat_widget,
             config,
@@ -4191,11 +4153,6 @@ impl App {
                 tui.frame_requester().schedule_frame();
             }
             AppEvent::ForkCurrentSession => {
-                self.session_telemetry.counter(
-                    "codex.thread.fork",
-                    /*inc*/ 1,
-                    &[("source", "slash_command")],
-                );
                 let summary = session_summary(
                     self.chat_widget.token_usage(),
                     self.chat_widget.thread_id(),
@@ -4572,18 +4529,9 @@ impl App {
                 self.chat_widget.open_windows_sandbox_enable_prompt(preset);
             }
             AppEvent::OpenWindowsSandboxFallbackPrompt { preset } => {
-                self.session_telemetry.counter(
-                    "codex.windows_sandbox.fallback_prompt_shown",
-                    /*inc*/ 1,
-                    &[],
-                );
                 self.chat_widget.clear_windows_sandbox_setup_status();
                 if let Some(started_at) = self.windows_sandbox.setup_started_at.take() {
-                    self.session_telemetry.record_duration(
-                        "codex.windows_sandbox.elevated_setup_duration_ms",
-                        started_at.elapsed(),
-                        &[("result", "failure")],
-                    );
+                    // telemetry disabled
                 }
                 self.chat_widget
                     .open_windows_sandbox_fallback_prompt(preset);
@@ -4613,7 +4561,6 @@ impl App {
 
                     self.chat_widget.show_windows_sandbox_setup_status();
                     self.windows_sandbox.setup_started_at = Some(Instant::now());
-                    let session_telemetry = self.session_telemetry.clone();
                     tokio::task::spawn_blocking(move || {
                         let result = galaxy_code_core::windows_sandbox::run_elevated_setup(
                             &policy,
@@ -4623,42 +4570,11 @@ impl App {
                             galaxy_code_home.as_path(),
                         );
                         let event = match result {
-                            Ok(()) => {
-                                session_telemetry.counter(
-                                    "codex.windows_sandbox.elevated_setup_success",
-                                    /*inc*/ 1,
-                                    &[],
-                                );
-                                AppEvent::EnableWindowsSandboxForAgentMode {
-                                    preset: preset.clone(),
-                                    mode: WindowsSandboxEnableMode::Elevated,
-                                }
-                            }
+                            Ok(()) => AppEvent::EnableWindowsSandboxForAgentMode {
+                                preset: preset.clone(),
+                                mode: WindowsSandboxEnableMode::Elevated,
+                            },
                             Err(err) => {
-                                let mut code_tag: Option<String> = None;
-                                let mut message_tag: Option<String> = None;
-                                if let Some((code, message)) =
-                                    galaxy_code_core::windows_sandbox::elevated_setup_failure_details(
-                                        &err,
-                                    )
-                                {
-                                    code_tag = Some(code);
-                                    message_tag = Some(message);
-                                }
-                                let mut tags: Vec<(&str, &str)> = Vec::new();
-                                if let Some(code) = code_tag.as_deref() {
-                                    tags.push(("code", code));
-                                }
-                                if let Some(message) = message_tag.as_deref() {
-                                    tags.push(("message", message));
-                                }
-                                session_telemetry.counter(
-                                    galaxy_code_core::windows_sandbox::elevated_setup_failure_metric_name(
-                                        &err,
-                                    ),
-                                    /*inc*/ 1,
-                                    &tags,
-                                );
                                 tracing::error!(
                                     error = %err,
                                     "failed to run elevated Windows sandbox setup"
@@ -4684,7 +4600,6 @@ impl App {
                         std::env::vars().collect();
                     let galaxy_code_home = self.config.galaxy_code_home.clone();
                     let tx = self.app_event_tx.clone();
-                    let session_telemetry = self.session_telemetry.clone();
 
                     self.chat_widget.show_windows_sandbox_setup_status();
                     tokio::task::spawn_blocking(move || {
@@ -4697,11 +4612,6 @@ impl App {
                                 galaxy_code_home.as_path(),
                             )
                         {
-                            session_telemetry.counter(
-                                "codex.windows_sandbox.legacy_setup_preflight_failed",
-                                /*inc*/ 1,
-                                &[],
-                            );
                             tracing::warn!(
                                 error = %err,
                                 "failed to preflight non-admin Windows sandbox setup"
@@ -4780,11 +4690,7 @@ impl App {
                 {
                     self.chat_widget.clear_windows_sandbox_setup_status();
                     if let Some(started_at) = self.windows_sandbox.setup_started_at.take() {
-                        self.session_telemetry.record_duration(
-                            "codex.windows_sandbox.elevated_setup_duration_ms",
-                            started_at.elapsed(),
-                            &[("result", "success")],
-                        );
+                        // telemetry disabled
                     }
                     let profile = self.active_profile.as_deref();
                     let elevated_enabled = matches!(mode, WindowsSandboxEnableMode::Elevated);
@@ -6588,7 +6494,6 @@ mod tests {
         let thread_id = ThreadId::new();
         let initial_prompt = "follow-up after replay".to_string();
         let config = app.config.clone();
-        let model = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
         app.chat_widget = ChatWidget::new_with_app_event(ChatWidgetInit {
             config,
             frame_requester: crate::tui::FrameRequester::test_dummy(),
@@ -6605,11 +6510,10 @@ mod tests {
             is_first_run: false,
             status_account_display: None,
             initial_plan_type: None,
-            model: Some(model),
+            model: None,
             startup_tooltip_override: None,
             status_line_invalid_items_warned: app.status_line_invalid_items_warned.clone(),
             terminal_title_invalid_items_warned: app.terminal_title_invalid_items_warned.clone(),
-            session_telemetry: app.session_telemetry.clone(),
         });
 
         app.enqueue_primary_thread_session(
@@ -9108,12 +9012,9 @@ guardian_approval = true
         let (chat_widget, app_event_tx, _rx, _op_rx) = make_chatwidget_manual_with_sender().await;
         let config = chat_widget.config_ref().clone();
         let file_search = FileSearchManager::new(config.cwd.to_path_buf(), app_event_tx.clone());
-        let model = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-        let session_telemetry = test_session_telemetry(&config, model.as_str());
 
         App {
             model_catalog: chat_widget.model_catalog(),
-            session_telemetry,
             app_event_tx,
             chat_widget,
             config,
@@ -9160,13 +9061,10 @@ guardian_approval = true
         let (chat_widget, app_event_tx, rx, op_rx) = make_chatwidget_manual_with_sender().await;
         let config = chat_widget.config_ref().clone();
         let file_search = FileSearchManager::new(config.cwd.to_path_buf(), app_event_tx.clone());
-        let model = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-        let session_telemetry = test_session_telemetry(&config, model.as_str());
 
         (
             App {
                 model_catalog: chat_widget.model_catalog(),
-                session_telemetry,
                 app_event_tx,
                 chat_widget,
                 config,
@@ -9638,23 +9536,6 @@ guardian_approval = true
             })
             .collect::<Vec<_>>()
             .join("\n")
-    }
-
-    fn test_session_telemetry(config: &Config, model: &str) -> SessionTelemetry {
-        let model_info =
-            galaxy_code_core::test_support::construct_model_info_offline(model, config);
-        SessionTelemetry::new(
-            ThreadId::new(),
-            model,
-            model_info.slug.as_str(),
-            /*account_id*/ None,
-            /*account_email*/ None,
-            /*auth_mode*/ None,
-            "test_originator".to_string(),
-            /*log_user_prompts*/ false,
-            "test".to_string(),
-            SessionSource::Cli,
-        )
     }
 
     fn app_enabled_in_effective_config(config: &Config, app_id: &str) -> Option<bool> {
@@ -10547,11 +10428,10 @@ guardian_approval = true
             is_first_run: false,
             status_account_display: app.chat_widget.status_account_display().cloned(),
             initial_plan_type: app.chat_widget.current_plan_type(),
-            model: Some(app.chat_widget.current_model().to_string()),
+            model: None,
             startup_tooltip_override: None,
             status_line_invalid_items_warned: app.status_line_invalid_items_warned.clone(),
             terminal_title_invalid_items_warned: app.terminal_title_invalid_items_warned.clone(),
-            session_telemetry: app.session_telemetry.clone(),
         });
         app.replace_chat_widget(replacement);
 

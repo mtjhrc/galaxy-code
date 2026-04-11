@@ -177,7 +177,7 @@ impl AcpSession {
                 auth_mode: None,
                 status_account_display: None,
                 plan_type: None,
-                default_model: config.model.clone().unwrap_or_else(|| "goose".to_string()),
+                default_model: String::new(),
                 feedback_audience: FeedbackAudience::External,
                 has_chatgpt_account: false,
                 available_models: Vec::new(),
