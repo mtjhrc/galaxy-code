@@ -20,13 +20,13 @@ use crate::protocol::TerminateParams;
 use crate::protocol::WriteParams;
 use crate::rpc::RpcRouter;
 use crate::server::ExecServerHandler;
-use galaxy_code_app_server_protocol::FsCopyParams;
-use galaxy_code_app_server_protocol::FsCreateDirectoryParams;
-use galaxy_code_app_server_protocol::FsGetMetadataParams;
-use galaxy_code_app_server_protocol::FsReadDirectoryParams;
-use galaxy_code_app_server_protocol::FsReadFileParams;
-use galaxy_code_app_server_protocol::FsRemoveParams;
-use galaxy_code_app_server_protocol::FsWriteFileParams;
+use galaxy_code_acp_protocol::FsCopyParams;
+use galaxy_code_acp_protocol::FsCreateDirectoryParams;
+use galaxy_code_acp_protocol::FsGetMetadataParams;
+use galaxy_code_acp_protocol::FsReadDirectoryParams;
+use galaxy_code_acp_protocol::FsReadFileParams;
+use galaxy_code_acp_protocol::FsRemoveParams;
+use galaxy_code_acp_protocol::FsWriteFileParams;
 
 pub(crate) fn build_router() -> RpcRouter<ExecServerHandler> {
     let mut router = RpcRouter::new();

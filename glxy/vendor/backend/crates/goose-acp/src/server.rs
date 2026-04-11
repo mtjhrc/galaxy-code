@@ -51,11 +51,9 @@ use std::collections::HashMap;
 #[cfg(unix)]
 use std::sync::Arc;
 use strum::{EnumMessage, VariantNames};
-use tokio::sync::{Mutex, OnceCell};
 #[cfg(unix)]
 use tokio::net::UnixListener as TokioUnixListener;
-#[cfg(unix)]
-use tokio::net::UnixStream as TokioUnixStream;
+use tokio::sync::{Mutex, OnceCell};
 use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};

@@ -7,16 +7,18 @@ use std::fmt;
 use std::io::Error as IoError;
 use std::io::Result as IoResult;
 
-pub use crate::goose::GooseAppServerClient;
-pub use crate::goose::GooseAppServerConnectArgs;
-pub use crate::goose::GooseAppServerRequestHandle;
-use galaxy_code_app_server_protocol::ClientNotification;
-use galaxy_code_app_server_protocol::ClientRequest;
-use galaxy_code_app_server_protocol::JSONRPCErrorError;
-use galaxy_code_app_server_protocol::RequestId;
-use galaxy_code_app_server_protocol::Result as JsonRpcResult;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ServerRequest;
+pub use crate::goose::GooseAcpClient;
+pub use crate::goose::GooseAcpConnectArgs;
+pub use crate::goose::GooseAcpPermissionDecision;
+pub use crate::goose::GooseAcpPermissionRequest;
+pub use crate::goose::GooseAcpRequestHandle;
+use galaxy_code_acp_protocol::ClientNotification;
+use galaxy_code_acp_protocol::ClientRequest;
+use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::RequestId;
+use galaxy_code_acp_protocol::Result as JsonRpcResult;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ServerRequest;
 use serde::de::DeserializeOwned;
 
 pub const DEFAULT_IN_PROCESS_CHANNEL_CAPACITY: usize = 64;
@@ -24,16 +26,20 @@ pub const DEFAULT_IN_PROCESS_CHANNEL_CAPACITY: usize = 64;
 pub type RequestResult = std::result::Result<JsonRpcResult, JSONRPCErrorError>;
 
 #[derive(Debug, Clone)]
-pub enum AppServerEvent {
+pub enum AcpEvent {
     Lagged { skipped: usize },
     ServerNotification(ServerNotification),
+    PermissionRequest(GooseAcpPermissionRequest),
     ServerRequest(ServerRequest),
     Disconnected { message: String },
 }
 
 #[derive(Debug)]
 pub enum TypedRequestError {
-    Transport { method: String, source: IoError },
+    Transport {
+        method: String,
+        source: IoError,
+    },
     Server {
         method: String,
         source: JSONRPCErrorError,
@@ -67,27 +73,27 @@ impl Error for TypedRequestError {
 }
 
 #[derive(Clone)]
-pub enum AppServerRequestHandle {
-    Goose(GooseAppServerRequestHandle),
+pub enum AcpRequestHandle {
+    Goose(GooseAcpRequestHandle),
 }
 
-pub enum AppServerClient {
-    Goose(GooseAppServerClient),
+pub enum AcpClient {
+    Goose(GooseAcpClient),
 }
 
-impl From<GooseAppServerClient> for AppServerClient {
-    fn from(value: GooseAppServerClient) -> Self {
+impl From<GooseAcpClient> for AcpClient {
+    fn from(value: GooseAcpClient) -> Self {
         Self::Goose(value)
     }
 }
 
-impl From<GooseAppServerRequestHandle> for AppServerRequestHandle {
-    fn from(value: GooseAppServerRequestHandle) -> Self {
+impl From<GooseAcpRequestHandle> for AcpRequestHandle {
+    fn from(value: GooseAcpRequestHandle) -> Self {
         Self::Goose(value)
     }
 }
 
-impl AppServerRequestHandle {
+impl AcpRequestHandle {
     pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
         match self {
             Self::Goose(handle) => handle.request(request).await,
@@ -104,7 +110,7 @@ impl AppServerRequestHandle {
     }
 }
 
-impl AppServerClient {
+impl AcpClient {
     pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
         match self {
             Self::Goose(client) => client.request(request).await,
@@ -146,9 +152,19 @@ impl AppServerClient {
         }
     }
 
-    pub async fn next_event(&mut self) -> Option<AppServerEvent> {
+    pub async fn next_event(&mut self) -> Option<AcpEvent> {
         match self {
             Self::Goose(client) => client.next_event().await,
+        }
+    }
+
+    pub async fn resolve_permission_request(
+        &self,
+        request_id: RequestId,
+        decision: GooseAcpPermissionDecision,
+    ) -> IoResult<()> {
+        match self {
+            Self::Goose(client) => client.resolve_permission_request(request_id, decision).await,
         }
     }
 
@@ -158,9 +174,9 @@ impl AppServerClient {
         }
     }
 
-    pub fn request_handle(&self) -> AppServerRequestHandle {
+    pub fn request_handle(&self) -> AcpRequestHandle {
         match self {
-            Self::Goose(client) => AppServerRequestHandle::Goose(client.request_handle()),
+            Self::Goose(client) => AcpRequestHandle::Goose(client.request_handle()),
         }
     }
 }
@@ -176,16 +192,4 @@ pub(crate) fn request_method_name(request: &ClientRequest) -> String {
                 .map(ToOwned::to_owned)
         })
         .unwrap_or_else(|| "<unknown>".to_string())
-}
-
-pub(crate) fn server_notification_requires_delivery(notification: &ServerNotification) -> bool {
-    matches!(
-        notification,
-        ServerNotification::TurnCompleted(_)
-            | ServerNotification::ItemCompleted(_)
-            | ServerNotification::AgentMessageDelta(_)
-            | ServerNotification::PlanDelta(_)
-            | ServerNotification::ReasoningSummaryTextDelta(_)
-            | ServerNotification::ReasoningTextDelta(_)
-    )
 }

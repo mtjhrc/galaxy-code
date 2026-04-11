@@ -4,7 +4,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::app_server_session::AppServerSession;
+use crate::acp_session::AcpSession;
 use crate::diff_render::display_path_for;
 use crate::key_hint;
 use crate::text_formatting::truncate_text;
@@ -17,10 +17,10 @@ use color_eyre::eyre::Result;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
-use galaxy_code_app_server_protocol::Thread;
-use galaxy_code_app_server_protocol::ThreadListParams;
-use galaxy_code_app_server_protocol::ThreadSortKey as AppServerThreadSortKey;
-use galaxy_code_app_server_protocol::ThreadSourceKind;
+use galaxy_code_acp_protocol::Thread;
+use galaxy_code_acp_protocol::ThreadListParams;
+use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
+use galaxy_code_acp_protocol::ThreadSourceKind;
 use galaxy_code_core::Cursor;
 use galaxy_code_core::INTERACTIVE_SESSION_SOURCES;
 use galaxy_code_core::RolloutRecorder;
@@ -128,7 +128,7 @@ enum BackgroundEvent {
 enum PageCursor {
     #[allow(dead_code)]
     Rollout(Cursor),
-    AppServer(String),
+    Acp(String),
 }
 
 struct PickerPage {
@@ -163,19 +163,19 @@ pub async fn run_resume_picker(
     run_session_picker(tui, config, show_all, SessionPickerAction::Resume).await
 }
 
-pub async fn run_resume_picker_with_app_server(
+pub async fn run_resume_picker_with_acp(
     tui: &mut Tui,
     config: &Config,
     show_all: bool,
     include_non_interactive: bool,
-    app_server: AppServerSession,
+    acp_session: AcpSession,
 ) -> Result<SessionSelection> {
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
-    let is_remote = app_server.is_remote();
+    let is_remote = acp_session.is_remote();
     let cwd_filter = if show_all {
         None
     } else {
-        app_server.remote_cwd_override().map(Path::to_path_buf)
+        acp_session.remote_cwd_override().map(Path::to_path_buf)
     };
     run_session_picker_with_loader(
         tui,
@@ -183,24 +183,24 @@ pub async fn run_resume_picker_with_app_server(
         show_all,
         SessionPickerAction::Resume,
         is_remote,
-        spawn_app_server_page_loader(app_server, cwd_filter, include_non_interactive, bg_tx),
+        spawn_acp_page_loader(acp_session, cwd_filter, include_non_interactive, bg_tx),
         bg_rx,
     )
     .await
 }
 
-pub async fn run_fork_picker_with_app_server(
+pub async fn run_fork_picker_with_acp(
     tui: &mut Tui,
     config: &Config,
     show_all: bool,
-    app_server: AppServerSession,
+    acp_session: AcpSession,
 ) -> Result<SessionSelection> {
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
-    let is_remote = app_server.is_remote();
+    let is_remote = acp_session.is_remote();
     let cwd_filter = if show_all {
         None
     } else {
-        app_server.remote_cwd_override().map(Path::to_path_buf)
+        acp_session.remote_cwd_override().map(Path::to_path_buf)
     };
     run_session_picker_with_loader(
         tui,
@@ -208,8 +208,11 @@ pub async fn run_fork_picker_with_app_server(
         show_all,
         SessionPickerAction::Fork,
         is_remote,
-        spawn_app_server_page_loader(
-            app_server, cwd_filter, /*include_non_interactive*/ false, bg_tx,
+        spawn_acp_page_loader(
+            acp_session,
+            cwd_filter,
+            /*include_non_interactive*/ false,
+            bg_tx,
         ),
         bg_rx,
     )
@@ -327,7 +330,7 @@ fn spawn_rollout_page_loader(
             };
             let cursor = match request.cursor.as_ref() {
                 Some(PageCursor::Rollout(cursor)) => Some(cursor),
-                Some(PageCursor::AppServer(_)) => None,
+                Some(PageCursor::Acp(_)) => None,
                 None => None,
             };
             let page = RolloutRecorder::list_threads(
@@ -351,8 +354,8 @@ fn spawn_rollout_page_loader(
     })
 }
 
-fn spawn_app_server_page_loader(
-    app_server: AppServerSession,
+fn spawn_acp_page_loader(
+    acp_session: AcpSession,
     cwd_filter: Option<PathBuf>,
     include_non_interactive: bool,
     bg_tx: mpsc::UnboundedSender<BackgroundEvent>,
@@ -360,15 +363,15 @@ fn spawn_app_server_page_loader(
     let (request_tx, mut request_rx) = mpsc::unbounded_channel::<PageLoadRequest>();
 
     tokio::spawn(async move {
-        let mut app_server = app_server;
+        let mut acp_session = acp_session;
         while let Some(request) = request_rx.recv().await {
             let cursor = match request.cursor {
-                Some(PageCursor::AppServer(cursor)) => Some(cursor),
+                Some(PageCursor::Acp(cursor)) => Some(cursor),
                 Some(PageCursor::Rollout(_)) => None,
                 None => None,
             };
-            let page = load_app_server_page(
-                &mut app_server,
+            let page = load_acp_page(
+                &mut acp_session,
                 cursor,
                 cwd_filter.as_deref(),
                 request.provider_filter,
@@ -382,8 +385,8 @@ fn spawn_app_server_page_loader(
                 page,
             });
         }
-        if let Err(err) = app_server.shutdown().await {
-            warn!(%err, "Failed to shut down app-server picker session");
+        if let Err(err) = acp_session.shutdown().await {
+            warn!(%err, "Failed to shut down ACP picker session");
         }
     });
 
@@ -478,15 +481,15 @@ impl LoadingState {
     }
 }
 
-async fn load_app_server_page(
-    app_server: &mut AppServerSession,
+async fn load_acp_page(
+    acp_session: &mut AcpSession,
     cursor: Option<String>,
     cwd_filter: Option<&Path>,
     provider_filter: ProviderFilter,
     sort_key: ThreadSortKey,
     include_non_interactive: bool,
 ) -> std::io::Result<PickerPage> {
-    let response = app_server
+    let response = acp_session
         .thread_list(thread_list_params(
             cursor,
             cwd_filter,
@@ -502,9 +505,9 @@ async fn load_app_server_page(
         rows: response
             .data
             .into_iter()
-            .filter_map(row_from_app_server_thread)
+            .filter_map(row_from_acp_thread)
             .collect(),
-        next_cursor: response.next_cursor.map(PageCursor::AppServer),
+        next_cursor: response.next_cursor.map(PageCursor::Acp),
         num_scanned_files,
         reached_scan_cap: false,
     })
@@ -1088,11 +1091,11 @@ fn head_to_row(item: &ThreadItem) -> Row {
     }
 }
 
-fn row_from_app_server_thread(thread: Thread) -> Option<Row> {
+fn row_from_acp_thread(thread: Thread) -> Option<Row> {
     let thread_id = match ThreadId::from_string(&thread.id) {
         Ok(thread_id) => thread_id,
         Err(err) => {
-            warn!(thread_id = thread.id, %err, "Skipping app-server picker row with invalid id");
+            warn!(thread_id = thread.id, %err, "Skipping ACP picker row with invalid id");
             return None;
         }
     };
@@ -1126,8 +1129,8 @@ fn thread_list_params(
         cursor,
         limit: Some(PAGE_SIZE as u32),
         sort_key: Some(match sort_key {
-            ThreadSortKey::CreatedAt => AppServerThreadSortKey::CreatedAt,
-            ThreadSortKey::UpdatedAt => AppServerThreadSortKey::UpdatedAt,
+            ThreadSortKey::CreatedAt => AcpThreadSortKey::CreatedAt,
+            ThreadSortKey::UpdatedAt => AcpThreadSortKey::UpdatedAt,
         }),
         model_providers: match provider_filter {
             ProviderFilter::Any => None,
@@ -2665,11 +2668,11 @@ mod tests {
             model_provider: String::from("openai"),
             created_at: 1,
             updated_at: 2,
-            status: galaxy_code_app_server_protocol::ThreadStatus::Idle,
+            status: galaxy_code_acp_protocol::ThreadStatus::Idle,
             path: None,
             cwd: PathBuf::from("/tmp"),
             cli_version: String::from("0.0.0"),
-            source: galaxy_code_app_server_protocol::SessionSource::Cli,
+            source: galaxy_code_acp_protocol::SessionSource::Cli,
             agent_nickname: None,
             agent_role: None,
             git_info: None,
@@ -2677,7 +2680,7 @@ mod tests {
             turns: Vec::new(),
         };
 
-        let row = row_from_app_server_thread(thread).expect("row should be preserved");
+        let row = row_from_acp_thread(thread).expect("row should be preserved");
 
         assert_eq!(row.path, None);
         assert_eq!(row.thread_id, Some(thread_id));

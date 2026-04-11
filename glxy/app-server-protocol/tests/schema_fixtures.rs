@@ -1,8 +1,8 @@
 use anyhow::Context;
 use anyhow::Result;
-use galaxy_code_app_server_protocol::generate_json_with_experimental;
-use galaxy_code_app_server_protocol::generate_typescript_schema_fixture_subtree_for_tests;
-use galaxy_code_app_server_protocol::read_schema_fixture_subtree;
+use galaxy_code_acp_protocol::generate_json_with_experimental;
+use galaxy_code_acp_protocol::generate_typescript_schema_fixture_subtree_for_tests;
+use galaxy_code_acp_protocol::read_schema_fixture_subtree;
 use similar::TextDiff;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -118,11 +118,11 @@ fn schema_root() -> Result<PathBuf> {
 
     // Sanity check that the JSON fixtures resolve to the same schema root.
     let json_bundle = galaxy_code_utils_cargo_bin::find_resource!(
-        "schema/json/galaxy_code_app_server_protocol.schemas.json"
+        "schema/json/galaxy_code_acp_protocol.schemas.json"
     )
     .context("resolve JSON schema bundle")?;
     let json_root = json_bundle.parent().and_then(|p| p.parent()).context(
-        "derive schema root from schema/json/galaxy_code_app_server_protocol.schemas.json",
+        "derive schema root from schema/json/galaxy_code_acp_protocol.schemas.json",
     )?;
     anyhow::ensure!(
         schema_root == json_root,

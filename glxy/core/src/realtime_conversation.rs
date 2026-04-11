@@ -17,7 +17,7 @@ use galaxy_code_api::RealtimeWebsocketClient;
 use galaxy_code_api::api_bridge::map_api_error;
 use galaxy_code_api::endpoint::realtime_websocket::RealtimeWebsocketEvents;
 use galaxy_code_api::endpoint::realtime_websocket::RealtimeWebsocketWriter;
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_login::CodexAuth;
 use galaxy_code_login::default_client::default_headers;
 use galaxy_code_login::read_openai_api_key_from_env;

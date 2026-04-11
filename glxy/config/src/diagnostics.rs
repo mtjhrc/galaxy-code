@@ -4,7 +4,7 @@
 use crate::ConfigLayerEntry;
 use crate::ConfigLayerStack;
 use crate::ConfigLayerStackOrdering;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_utils_absolute_path::AbsolutePathBufGuard;
 use serde::de::DeserializeOwned;
 use serde_path_to_error::Path as SerdePath;

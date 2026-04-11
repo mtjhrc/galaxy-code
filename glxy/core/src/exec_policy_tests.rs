@@ -9,7 +9,7 @@ use crate::config_loader::ConfigRequirementsToml;
 use crate::config_loader::LoaderOverrides;
 use crate::config_loader::RequirementSource;
 use crate::config_loader::Sourced;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_config::RequirementsExecPolicy;
 use galaxy_code_protocol::permissions::FileSystemAccessMode;
 use galaxy_code_protocol::permissions::FileSystemPath;

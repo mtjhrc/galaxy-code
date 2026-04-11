@@ -1,13 +1,13 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
-use galaxy_code_app_server_protocol::CommandExecutionStatus;
-use galaxy_code_app_server_protocol::McpToolCallStatus;
-use galaxy_code_app_server_protocol::PatchApplyStatus;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ThreadItem;
-use galaxy_code_app_server_protocol::ThreadTokenUsage;
-use galaxy_code_app_server_protocol::TurnStatus;
+use galaxy_code_acp_protocol::CommandExecutionStatus;
+use galaxy_code_acp_protocol::McpToolCallStatus;
+use galaxy_code_acp_protocol::PatchApplyStatus;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ThreadItem;
+use galaxy_code_acp_protocol::ThreadTokenUsage;
+use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_core::config::Config;
 use galaxy_code_model_provider_info::WireApi;
 use galaxy_code_protocol::num_format::format_with_separators;
@@ -345,13 +345,13 @@ impl EventProcessor for EventProcessorWithHumanOutput {
                 }
                 for step in notification.plan {
                     match step.status {
-                        galaxy_code_app_server_protocol::TurnPlanStepStatus::Completed => {
+                        galaxy_code_acp_protocol::TurnPlanStepStatus::Completed => {
                             eprintln!("  {} {}", "✓".style(self.green), step.step);
                         }
-                        galaxy_code_app_server_protocol::TurnPlanStepStatus::InProgress => {
+                        galaxy_code_acp_protocol::TurnPlanStepStatus::InProgress => {
                             eprintln!("  {} {}", "→".style(self.cyan), step.step);
                         }
-                        galaxy_code_app_server_protocol::TurnPlanStepStatus::Pending => {
+                        galaxy_code_acp_protocol::TurnPlanStepStatus::Pending => {
                             eprintln!(
                                 "  {} {}",
                                 "•".style(self.dimmed),

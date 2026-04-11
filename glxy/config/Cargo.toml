@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-galaxy-code-app-server-protocol = { workspace = true }
+galaxy-code-acp-protocol = { workspace = true }
 galaxy-code-execpolicy = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-utils-absolute-path = { workspace = true }

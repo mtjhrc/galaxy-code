@@ -13,14 +13,14 @@ use crate::render::renderable::ColumnRenderable;
 use crate::render::renderable::Renderable;
 use crate::shimmer::shimmer_spans;
 use crate::tui::FrameRequester;
-use galaxy_code_app_server_protocol::PluginDetail;
-use galaxy_code_app_server_protocol::PluginInstallPolicy;
-use galaxy_code_app_server_protocol::PluginInstallResponse;
-use galaxy_code_app_server_protocol::PluginListResponse;
-use galaxy_code_app_server_protocol::PluginMarketplaceEntry;
-use galaxy_code_app_server_protocol::PluginReadResponse;
-use galaxy_code_app_server_protocol::PluginSummary;
-use galaxy_code_app_server_protocol::PluginUninstallResponse;
+use galaxy_code_acp_protocol::PluginDetail;
+use galaxy_code_acp_protocol::PluginInstallPolicy;
+use galaxy_code_acp_protocol::PluginInstallResponse;
+use galaxy_code_acp_protocol::PluginListResponse;
+use galaxy_code_acp_protocol::PluginMarketplaceEntry;
+use galaxy_code_acp_protocol::PluginReadResponse;
+use galaxy_code_acp_protocol::PluginSummary;
+use galaxy_code_acp_protocol::PluginUninstallResponse;
 use galaxy_code_features::Feature;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use ratatui::buffer::Buffer;
@@ -786,7 +786,7 @@ impl ChatWidget {
                     });
                     tx.send(AppEvent::FetchPluginDetail {
                         cwd: cwd.clone(),
-                        params: galaxy_code_app_server_protocol::PluginReadParams {
+                        params: galaxy_code_acp_protocol::PluginReadParams {
                             marketplace_path: marketplace_path.clone(),
                             plugin_name: plugin_name.clone(),
                         },

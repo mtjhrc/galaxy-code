@@ -7,7 +7,7 @@
 
 use galaxy_code_api::Provider as ApiProvider;
 use galaxy_code_api::provider::RetryConfig as ApiRetryConfig;
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_protocol::config_types::ModelProviderAuthInfo;
 use galaxy_code_protocol::error::CodexErr;
 use galaxy_code_protocol::error::EnvVarError;

@@ -1,5 +1,5 @@
 use crate::history_cell::PlainHistoryCell;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_core::config::Config;
 use galaxy_code_core::config_loader::ConfigLayerEntry;
 use galaxy_code_core::config_loader::ConfigLayerStack;
@@ -423,7 +423,7 @@ fn format_network_unix_socket_permission(
 mod tests {
     use super::render_debug_config_lines;
     use super::session_all_proxy_url;
-    use galaxy_code_app_server_protocol::ConfigLayerSource;
+    use galaxy_code_acp_protocol::ConfigLayerSource;
     use galaxy_code_core::config::Constrained;
     use galaxy_code_core::config_loader::ConfigLayerEntry;
     use galaxy_code_core::config_loader::ConfigLayerStack;

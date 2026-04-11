@@ -21,7 +21,7 @@ use crate::config_loader::default_project_root_markers;
 use crate::config_loader::merge_toml_values;
 use crate::config_loader::project_root_markers_from_config;
 use dunce::canonicalize as normalize_path;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_features::Feature;
 use std::path::PathBuf;
 use tokio::io::AsyncReadExt;

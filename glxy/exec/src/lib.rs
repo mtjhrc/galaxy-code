@@ -15,40 +15,40 @@ pub use cli::Command;
 pub use cli::ReviewArgs;
 use event_processor_with_human_output::EventProcessorWithHumanOutput;
 use event_processor_with_jsonl_output::EventProcessorWithJsonOutput;
-use galaxy_code_app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
-use galaxy_code_app_server_client::InProcessAppServerClient;
-use galaxy_code_app_server_client::InProcessClientStartArgs;
-use galaxy_code_app_server_client::InProcessServerEvent;
-use galaxy_code_app_server_protocol::ClientRequest;
-use galaxy_code_app_server_protocol::ConfigWarningNotification;
-use galaxy_code_app_server_protocol::JSONRPCErrorError;
-use galaxy_code_app_server_protocol::McpServerElicitationAction;
-use galaxy_code_app_server_protocol::McpServerElicitationRequestResponse;
-use galaxy_code_app_server_protocol::RequestId;
-use galaxy_code_app_server_protocol::ReviewStartParams;
-use galaxy_code_app_server_protocol::ReviewStartResponse;
-use galaxy_code_app_server_protocol::ReviewTarget as ApiReviewTarget;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ServerRequest;
-use galaxy_code_app_server_protocol::Thread as AppServerThread;
-use galaxy_code_app_server_protocol::ThreadItem as AppServerThreadItem;
-use galaxy_code_app_server_protocol::ThreadListParams;
-use galaxy_code_app_server_protocol::ThreadListResponse;
-use galaxy_code_app_server_protocol::ThreadReadParams;
-use galaxy_code_app_server_protocol::ThreadReadResponse;
-use galaxy_code_app_server_protocol::ThreadResumeParams;
-use galaxy_code_app_server_protocol::ThreadResumeResponse;
-use galaxy_code_app_server_protocol::ThreadSortKey;
-use galaxy_code_app_server_protocol::ThreadSourceKind;
-use galaxy_code_app_server_protocol::ThreadStartParams;
-use galaxy_code_app_server_protocol::ThreadStartResponse;
-use galaxy_code_app_server_protocol::ThreadUnsubscribeParams;
-use galaxy_code_app_server_protocol::ThreadUnsubscribeResponse;
-use galaxy_code_app_server_protocol::TurnInterruptParams;
-use galaxy_code_app_server_protocol::TurnInterruptResponse;
-use galaxy_code_app_server_protocol::TurnStartParams;
-use galaxy_code_app_server_protocol::TurnStartResponse;
-use galaxy_code_app_server_protocol::TurnStartedNotification;
+use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
+use galaxy_code_acp_client::InProcessAppServerClient;
+use galaxy_code_acp_client::InProcessClientStartArgs;
+use galaxy_code_acp_client::InProcessServerEvent;
+use galaxy_code_acp_protocol::ClientRequest;
+use galaxy_code_acp_protocol::ConfigWarningNotification;
+use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::McpServerElicitationAction;
+use galaxy_code_acp_protocol::McpServerElicitationRequestResponse;
+use galaxy_code_acp_protocol::RequestId;
+use galaxy_code_acp_protocol::ReviewStartParams;
+use galaxy_code_acp_protocol::ReviewStartResponse;
+use galaxy_code_acp_protocol::ReviewTarget as ApiReviewTarget;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ServerRequest;
+use galaxy_code_acp_protocol::Thread as AppServerThread;
+use galaxy_code_acp_protocol::ThreadItem as AppServerThreadItem;
+use galaxy_code_acp_protocol::ThreadListParams;
+use galaxy_code_acp_protocol::ThreadListResponse;
+use galaxy_code_acp_protocol::ThreadReadParams;
+use galaxy_code_acp_protocol::ThreadReadResponse;
+use galaxy_code_acp_protocol::ThreadResumeParams;
+use galaxy_code_acp_protocol::ThreadResumeResponse;
+use galaxy_code_acp_protocol::ThreadSortKey;
+use galaxy_code_acp_protocol::ThreadSourceKind;
+use galaxy_code_acp_protocol::ThreadStartParams;
+use galaxy_code_acp_protocol::ThreadStartResponse;
+use galaxy_code_acp_protocol::ThreadUnsubscribeParams;
+use galaxy_code_acp_protocol::ThreadUnsubscribeResponse;
+use galaxy_code_acp_protocol::TurnInterruptParams;
+use galaxy_code_acp_protocol::TurnInterruptResponse;
+use galaxy_code_acp_protocol::TurnStartParams;
+use galaxy_code_acp_protocol::TurnStartResponse;
+use galaxy_code_acp_protocol::TurnStartedNotification;
 use galaxy_code_arg0::Arg0DispatchPaths;
 use galaxy_code_cloud_requirements::cloud_requirements_loader_for_storage;
 use galaxy_code_core::check_execpolicy_for_warnings;
@@ -779,8 +779,8 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
                     && payload.turn.id == task_id
                     && matches!(
                         payload.turn.status,
-                        galaxy_code_app_server_protocol::TurnStatus::Failed
-                            | galaxy_code_app_server_protocol::TurnStatus::Interrupted
+                        galaxy_code_acp_protocol::TurnStatus::Failed
+                            | galaxy_code_acp_protocol::TurnStatus::Interrupted
                     )
                 {
                     error_seen = true;
@@ -832,16 +832,16 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
 
 fn sandbox_mode_from_policy(
     sandbox_policy: &galaxy_code_protocol::protocol::SandboxPolicy,
-) -> Option<galaxy_code_app_server_protocol::SandboxMode> {
+) -> Option<galaxy_code_acp_protocol::SandboxMode> {
     match sandbox_policy {
         galaxy_code_protocol::protocol::SandboxPolicy::DangerFullAccess => {
-            Some(galaxy_code_app_server_protocol::SandboxMode::DangerFullAccess)
+            Some(galaxy_code_acp_protocol::SandboxMode::DangerFullAccess)
         }
         galaxy_code_protocol::protocol::SandboxPolicy::ReadOnly { .. } => {
-            Some(galaxy_code_app_server_protocol::SandboxMode::ReadOnly)
+            Some(galaxy_code_acp_protocol::SandboxMode::ReadOnly)
         }
         galaxy_code_protocol::protocol::SandboxPolicy::WorkspaceWrite { .. } => {
-            Some(galaxy_code_app_server_protocol::SandboxMode::WorkspaceWrite)
+            Some(galaxy_code_acp_protocol::SandboxMode::WorkspaceWrite)
         }
         galaxy_code_protocol::protocol::SandboxPolicy::ExternalSandbox { .. } => None,
     }
@@ -884,7 +884,7 @@ fn config_request_overrides_from_config(config: &Config) -> Option<HashMap<Strin
 
 fn approvals_reviewer_override_from_config(
     config: &Config,
-) -> Option<galaxy_code_app_server_protocol::ApprovalsReviewer> {
+) -> Option<galaxy_code_acp_protocol::ApprovalsReviewer> {
     Some(config.approvals_reviewer.into())
 }
 

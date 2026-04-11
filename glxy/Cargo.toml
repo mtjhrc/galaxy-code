@@ -98,8 +98,8 @@ license = "Apache-2.0"
 # Internal
 galaxy-code-ansi-escape = { path = "ansi-escape" }
 galaxy-code-api = { path = "galaxy-code-api" }
-galaxy-code-app-server-client = { path = "app-server-client" }
-galaxy-code-app-server-protocol = { path = "app-server-protocol" }
+galaxy-code-acp-client = { path = "app-server-client" }
+galaxy-code-acp-protocol = { path = "app-server-protocol" }
 galaxy-code-apply-patch = { path = "apply-patch" }
 galaxy-code-arg0 = { path = "arg0" }
 galaxy-code-async-utils = { path = "async-utils" }

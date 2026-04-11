@@ -55,7 +55,7 @@ use galaxy_code_api::create_text_param_for_request;
 use galaxy_code_api::error::ApiError;
 use galaxy_code_api::requests::responses::Compression;
 use galaxy_code_api::response_create_client_metadata;
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_login::AuthManager;
 use galaxy_code_login::CodexAuth;
 use galaxy_code_login::RefreshTokenError;

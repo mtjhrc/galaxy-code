@@ -19,7 +19,7 @@ arc-swap = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
-galaxy-code-app-server-protocol = { workspace = true }
+galaxy-code-acp-protocol = { workspace = true }
 galaxy-code-utils-absolute-path = { workspace = true }
 galaxy-code-utils-pty = { workspace = true }
 futures = { workspace = true }

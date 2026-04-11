@@ -18,7 +18,7 @@ unified-exec in this PR; it is only the standalone transport layer.
 
 ## Transport
 
-The server speaks the shared `galaxy-code-app-server-protocol` message envelope on
+The server speaks the shared `galaxy-code-acp-protocol` message envelope on
 the wire.
 
 The standalone binary supports:

@@ -1,18 +1,18 @@
 [package]
-name = "galaxy-code-app-server-client"
+name = "galaxy-code-acp-client"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "galaxy_code_app_server_client"
+name = "galaxy_code_acp_client"
 path = "src/lib.rs"
 
 [lints]
 workspace = true
 
 [dependencies]
-galaxy-code-app-server-protocol = { workspace = true }
+galaxy-code-acp-protocol = { workspace = true }
 galaxy-code-arg0 = { workspace = true }
 galaxy-code-core = { workspace = true }
 galaxy-code-feedback = { workspace = true }

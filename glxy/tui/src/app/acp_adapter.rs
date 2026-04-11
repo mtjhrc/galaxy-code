@@ -1,36 +1,33 @@
 /*
-This module holds the temporary adapter layer between the TUI and the app
-server during the hybrid migration period.
+This module wires ACP events and requests into the TUI runtime.
 
-For now, the TUI still owns its existing direct-core behavior, but startup
-allocates a local in-process app server and drains its event stream. Keeping
-the app-server-specific wiring here keeps that transitional logic out of the
-main `app.rs` orchestration path.
-
-As more TUI flows move onto the app-server surface directly, this adapter
-should shrink and eventually disappear.
+The frontend still maps backend protocol events onto existing UI state, but it
+does that explicitly through ACP instead of hiding the transport behind older
+app-server naming.
 */
 
 use super::App;
+use super::default_exec_approval_decisions;
+use crate::acp_session::AcpSession;
+use crate::acp_session::acp_rate_limit_snapshot_to_core;
+use crate::acp_session::status_account_display_from_auth_mode;
 use crate::app_event::AppEvent;
-use crate::app_server_session::AppServerSession;
-use crate::app_server_session::app_server_rate_limit_snapshot_to_core;
-use crate::app_server_session::status_account_display_from_auth_mode;
-#[cfg(test)]
+use crate::bottom_pane::ApprovalRequest;
 use crate::exec_command::split_command_string;
-use galaxy_code_app_server_client::AppServerEvent;
-use galaxy_code_app_server_protocol::AuthMode;
-use galaxy_code_app_server_protocol::JSONRPCErrorError;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ServerRequest;
+use galaxy_code_acp_client::AcpEvent;
+use galaxy_code_acp_client::GooseAcpPermissionRequest;
+use galaxy_code_acp_protocol::AuthMode;
+use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ServerRequest;
 #[cfg(test)]
-use galaxy_code_app_server_protocol::Thread;
+use galaxy_code_acp_protocol::Thread;
 #[cfg(test)]
-use galaxy_code_app_server_protocol::ThreadItem;
+use galaxy_code_acp_protocol::ThreadItem;
 #[cfg(test)]
-use galaxy_code_app_server_protocol::Turn;
+use galaxy_code_acp_protocol::Turn;
 #[cfg(test)]
-use galaxy_code_app_server_protocol::TurnStatus;
+use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_protocol::ThreadId;
 #[cfg(test)]
 use galaxy_code_protocol::config_types::ModeKind;
@@ -121,53 +118,52 @@ impl App {
             .set_mcp_startup_expected_servers(enabled_config_mcp_servers);
     }
 
-    pub(super) async fn handle_app_server_event(
-        &mut self,
-        app_server_client: &AppServerSession,
-        event: AppServerEvent,
-    ) {
+    pub(super) async fn handle_acp_event(&mut self, acp_session: &AcpSession, event: AcpEvent) {
         match event {
-            AppServerEvent::Lagged { skipped } => {
+            AcpEvent::Lagged { skipped } => {
                 tracing::warn!(
                     skipped,
-                    "app-server event consumer lagged; dropping ignored events"
+                    "ACP event consumer lagged; dropping ignored events"
                 );
                 self.refresh_mcp_startup_expected_servers_from_config();
                 self.chat_widget.finish_mcp_startup_after_lag();
             }
-            AppServerEvent::ServerNotification(notification) => {
-                self.handle_server_notification_event(app_server_client, notification)
+            AcpEvent::ServerNotification(notification) => {
+                self.handle_acp_notification(acp_session, notification)
                     .await;
             }
-            AppServerEvent::ServerRequest(request) => {
-                self.handle_server_request_event(app_server_client, request)
-                    .await;
+            AcpEvent::ServerRequest(request) => {
+                self.handle_acp_request(acp_session, request).await;
             }
-            AppServerEvent::Disconnected { message } => {
-                tracing::warn!("app-server event stream disconnected: {message}");
+            AcpEvent::PermissionRequest(request) => {
+                self.handle_acp_permission_request(request);
+            }
+            AcpEvent::Disconnected { message } => {
+                tracing::warn!("ACP event stream disconnected: {message}");
                 self.chat_widget.add_error_message(message.clone());
                 self.app_event_tx.send(AppEvent::FatalExitRequest(message));
             }
         }
     }
 
-    async fn handle_server_notification_event(
+    async fn handle_acp_notification(
         &mut self,
-        _app_server_client: &AppServerSession,
+        _acp_session: &AcpSession,
         notification: ServerNotification,
     ) {
         match &notification {
             ServerNotification::ServerRequestResolved(notification) => {
-                self.pending_app_server_requests
+                self.pending_acp_requests
                     .resolve_notification(&notification.request_id);
             }
             ServerNotification::McpServerStatusUpdated(_) => {
                 self.refresh_mcp_startup_expected_servers_from_config();
             }
             ServerNotification::AccountRateLimitsUpdated(notification) => {
-                self.chat_widget.on_rate_limit_snapshot(Some(
-                    app_server_rate_limit_snapshot_to_core(notification.rate_limits.clone()),
-                ));
+                self.chat_widget
+                    .on_rate_limit_snapshot(Some(acp_rate_limit_snapshot_to_core(
+                        notification.rate_limits.clone(),
+                    )));
                 return;
             }
             ServerNotification::AccountUpdated(notification) => {
@@ -199,14 +195,14 @@ impl App {
                 };
 
                 if let Err(err) = result {
-                    tracing::warn!("failed to enqueue app-server notification: {err}");
+                    tracing::warn!("failed to enqueue ACP notification: {err}");
                 }
                 return;
             }
             ServerNotificationThreadTarget::InvalidThreadId(thread_id) => {
                 tracing::warn!(
                     thread_id,
-                    "ignoring app-server notification with invalid thread_id"
+                    "ignoring ACP notification with invalid thread_id"
                 );
                 return;
             }
@@ -217,28 +213,17 @@ impl App {
             .handle_server_notification(notification, /*replay_kind*/ None);
     }
 
-    async fn handle_server_request_event(
-        &mut self,
-        app_server_client: &AppServerSession,
-        request: ServerRequest,
-    ) {
-        if let Some(unsupported) = self
-            .pending_app_server_requests
-            .note_server_request(&request)
-        {
+    async fn handle_acp_request(&mut self, acp_session: &AcpSession, request: ServerRequest) {
+        if let Some(unsupported) = self.pending_acp_requests.note_server_request(&request) {
             tracing::warn!(
                 request_id = ?unsupported.request_id,
                 message = unsupported.message,
-                "rejecting unsupported app-server request"
+                "rejecting unsupported ACP request"
             );
             self.chat_widget
                 .add_error_message(unsupported.message.clone());
             if let Err(err) = self
-                .reject_app_server_request(
-                    app_server_client,
-                    unsupported.request_id,
-                    unsupported.message,
-                )
+                .reject_acp_request(acp_session, unsupported.request_id, unsupported.message)
                 .await
             {
                 tracing::warn!("{err}");
@@ -247,7 +232,7 @@ impl App {
         }
 
         let Some(thread_id) = server_request_thread_id(&request) else {
-            tracing::warn!("ignoring threadless app-server request");
+            tracing::warn!("ignoring threadless ACP request");
             return;
         };
 
@@ -258,16 +243,44 @@ impl App {
                 self.enqueue_thread_request(thread_id, request).await
             };
         if let Err(err) = result {
-            tracing::warn!("failed to enqueue app-server request: {err}");
+            tracing::warn!("failed to enqueue ACP request: {err}");
         }
     }
-    async fn reject_app_server_request(
+
+    fn handle_acp_permission_request(&mut self, request: GooseAcpPermissionRequest) {
+        let thread_id = match ThreadId::from_string(&request.thread_id) {
+            Ok(thread_id) => thread_id,
+            Err(err) => {
+                tracing::warn!(
+                    thread_id = request.thread_id,
+                    "ignoring ACP permission request with invalid thread id: {err}"
+                );
+                return;
+            }
+        };
+
+        let thread_label = (self.current_displayed_thread_id() != Some(thread_id))
+            .then(|| self.thread_label(thread_id));
+        let approval_request = ApprovalRequest::Exec {
+            thread_id,
+            thread_label,
+            id: request.request_id.to_string(),
+            command: command_from_permission_request(&request),
+            reason: request.title,
+            available_decisions: default_exec_approval_decisions(None, None, None, None),
+            network_approval_context: None,
+            additional_permissions: None,
+        };
+        self.chat_widget.push_approval_request(approval_request);
+    }
+
+    async fn reject_acp_request(
         &self,
-        app_server_client: &AppServerSession,
-        request_id: galaxy_code_app_server_protocol::RequestId,
+        acp_session: &AcpSession,
+        request_id: galaxy_code_acp_protocol::RequestId,
         reason: String,
     ) -> std::result::Result<(), String> {
-        app_server_client
+        acp_session
             .reject_server_request(
                 request_id,
                 JSONRPCErrorError {
@@ -277,7 +290,56 @@ impl App {
                 },
             )
             .await
-            .map_err(|err| format!("failed to reject app-server request: {err}"))
+            .map_err(|err| format!("failed to reject ACP request: {err}"))
+    }
+}
+
+fn command_from_permission_request(request: &GooseAcpPermissionRequest) -> Vec<String> {
+    command_from_raw_input(request.raw_input.as_ref()).unwrap_or_else(|| {
+        request
+            .title
+            .clone()
+            .map(|title| vec![title])
+            .unwrap_or_else(|| vec!["tool call".to_string()])
+    })
+}
+
+fn command_from_raw_input(raw_input: Option<&serde_json::Value>) -> Option<Vec<String>> {
+    let raw_input = raw_input?.as_object()?;
+
+    for key in ["command", "cmd"] {
+        if let Some(command) = raw_input.get(key).and_then(command_tokens_from_value) {
+            return Some(command);
+        }
+    }
+
+    for key in ["args", "arguments"] {
+        if let Some(command) = raw_input.get(key).and_then(command_tokens_from_value) {
+            return Some(command);
+        }
+    }
+
+    None
+}
+
+fn command_tokens_from_value(value: &serde_json::Value) -> Option<Vec<String>> {
+    match value {
+        serde_json::Value::String(command) => {
+            let tokens = split_command_string(command);
+            Some(if tokens.is_empty() {
+                vec![command.clone()]
+            } else {
+                tokens
+            })
+        }
+        serde_json::Value::Array(values) => {
+            let tokens = values
+                .iter()
+                .filter_map(|value| value.as_str().map(ToOwned::to_owned))
+                .collect::<Vec<_>>();
+            (!tokens.is_empty()).then_some(tokens)
+        }
+        _ => None,
     }
 }
 
@@ -437,7 +499,7 @@ pub(super) fn thread_snapshot_events(
     let Ok(thread_id) = ThreadId::from_string(&thread.id) else {
         tracing::warn!(
             thread_id = %thread.id,
-            "ignoring app-server thread snapshot with invalid thread id"
+            "ignoring ACP thread snapshot with invalid thread id"
         );
         return Vec::new();
     };
@@ -460,12 +522,8 @@ fn server_notification_thread_events(
                 id: String::new(),
                 msg: EventMsg::TokenCount(TokenCountEvent {
                     info: Some(TokenUsageInfo {
-                        total_token_usage: token_usage_from_app_server(
-                            notification.token_usage.total,
-                        ),
-                        last_token_usage: token_usage_from_app_server(
-                            notification.token_usage.last,
-                        ),
+                        total_token_usage: token_usage_from_acp(notification.token_usage.total),
+                        last_token_usage: token_usage_from_acp(notification.token_usage.last),
                         model_context_window: notification.token_usage.model_context_window,
                     }),
                     rate_limits: None,
@@ -481,7 +539,7 @@ fn server_notification_thread_events(
                     galaxy_code_error_info: notification
                         .error
                         .galaxy_code_error_info
-                        .and_then(app_server_galaxy_code_error_info_to_core),
+                        .and_then(acp_error_info_to_core),
                 }),
             }],
         )),
@@ -647,9 +705,7 @@ fn server_notification_thread_events(
 }
 
 #[cfg(test)]
-fn token_usage_from_app_server(
-    value: galaxy_code_app_server_protocol::TokenUsageBreakdown,
-) -> TokenUsage {
+fn token_usage_from_acp(value: galaxy_code_acp_protocol::TokenUsageBreakdown) -> TokenUsage {
     TokenUsage {
         input_tokens: value.input_tokens,
         cached_input_tokens: value.cached_input_tokens,
@@ -759,7 +815,7 @@ fn append_terminal_turn_events(events: &mut Vec<Event>, turn: &Turn, include_fai
                         galaxy_code_error_info: error
                             .galaxy_code_error_info
                             .clone()
-                            .and_then(app_server_galaxy_code_error_info_to_core),
+                            .and_then(acp_error_info_to_core),
                     }),
                 });
             }
@@ -785,7 +841,7 @@ fn thread_item_to_core(item: &ThreadItem) -> Option<TurnItem> {
             content: content
                 .iter()
                 .cloned()
-                .map(galaxy_code_app_server_protocol::UserInput::into_core)
+                .map(galaxy_code_acp_protocol::UserInput::into_core)
                 .collect(),
         })),
         ThreadItem::AgentMessage {
@@ -831,7 +887,7 @@ fn thread_item_to_core(item: &ThreadItem) -> Option<TurnItem> {
         ThreadItem::WebSearch { id, query, action } => Some(TurnItem::WebSearch(WebSearchItem {
             id: id.clone(),
             query: query.clone(),
-            action: app_server_web_search_action_to_core(action.clone()?)?,
+            action: acp_web_search_action_to_core(action.clone()?)?,
         })),
         ThreadItem::ImageGeneration {
             id,
@@ -860,7 +916,7 @@ fn thread_item_to_core(item: &ThreadItem) -> Option<TurnItem> {
         | ThreadItem::ImageView { .. }
         | ThreadItem::EnteredReviewMode { .. }
         | ThreadItem::ExitedReviewMode { .. } => {
-            tracing::debug!("ignoring unsupported app-server thread item in TUI adapter");
+            tracing::debug!("ignoring unsupported ACP thread item in TUI adapter");
             None
         }
     }
@@ -892,7 +948,7 @@ fn command_execution_started_event(turn_id: &str, item: &ThreadItem) -> Option<V
             parsed_cmd: command_actions
                 .iter()
                 .cloned()
-                .map(galaxy_code_app_server_protocol::CommandAction::into_core)
+                .map(galaxy_code_acp_protocol::CommandAction::into_core)
                 .collect(),
             source: source.to_core(),
             interaction_input: None,
@@ -920,22 +976,22 @@ fn command_execution_completed_event(turn_id: &str, item: &ThreadItem) -> Option
 
     if matches!(
         status,
-        galaxy_code_app_server_protocol::CommandExecutionStatus::InProgress
+        galaxy_code_acp_protocol::CommandExecutionStatus::InProgress
     ) {
         return Some(Vec::new());
     }
 
     let status = match status {
-        galaxy_code_app_server_protocol::CommandExecutionStatus::InProgress => {
+        galaxy_code_acp_protocol::CommandExecutionStatus::InProgress => {
             return Some(Vec::new());
         }
-        galaxy_code_app_server_protocol::CommandExecutionStatus::Completed => {
+        galaxy_code_acp_protocol::CommandExecutionStatus::Completed => {
             ExecCommandStatus::Completed
         }
-        galaxy_code_app_server_protocol::CommandExecutionStatus::Failed => {
+        galaxy_code_acp_protocol::CommandExecutionStatus::Failed => {
             ExecCommandStatus::Failed
         }
-        galaxy_code_app_server_protocol::CommandExecutionStatus::Declined => {
+        galaxy_code_acp_protocol::CommandExecutionStatus::Declined => {
             ExecCommandStatus::Declined
         }
     };
@@ -958,7 +1014,7 @@ fn command_execution_completed_event(turn_id: &str, item: &ThreadItem) -> Option
             parsed_cmd: command_actions
                 .iter()
                 .cloned()
-                .map(galaxy_code_app_server_protocol::CommandAction::into_core)
+                .map(galaxy_code_acp_protocol::CommandAction::into_core)
                 .collect(),
             source: source.to_core(),
             interaction_input: None,
@@ -983,28 +1039,28 @@ fn command_execution_snapshot_events(turn_id: &str, item: &ThreadItem) -> Option
 }
 
 #[cfg(test)]
-fn app_server_web_search_action_to_core(
-    action: galaxy_code_app_server_protocol::WebSearchAction,
+fn acp_web_search_action_to_core(
+    action: galaxy_code_acp_protocol::WebSearchAction,
 ) -> Option<galaxy_code_protocol::models::WebSearchAction> {
     match action {
-        galaxy_code_app_server_protocol::WebSearchAction::Search { query, queries } => {
+        galaxy_code_acp_protocol::WebSearchAction::Search { query, queries } => {
             Some(galaxy_code_protocol::models::WebSearchAction::Search { query, queries })
         }
-        galaxy_code_app_server_protocol::WebSearchAction::OpenPage { url } => {
+        galaxy_code_acp_protocol::WebSearchAction::OpenPage { url } => {
             Some(galaxy_code_protocol::models::WebSearchAction::OpenPage { url })
         }
-        galaxy_code_app_server_protocol::WebSearchAction::FindInPage { url, pattern } => {
+        galaxy_code_acp_protocol::WebSearchAction::FindInPage { url, pattern } => {
             Some(galaxy_code_protocol::models::WebSearchAction::FindInPage { url, pattern })
         }
-        galaxy_code_app_server_protocol::WebSearchAction::Other => {
+        galaxy_code_acp_protocol::WebSearchAction::Other => {
             Some(galaxy_code_protocol::models::WebSearchAction::Other)
         }
     }
 }
 
 #[cfg(test)]
-fn app_server_galaxy_code_error_info_to_core(
-    value: galaxy_code_app_server_protocol::CodexErrorInfo,
+fn acp_error_info_to_core(
+    value: galaxy_code_acp_protocol::CodexErrorInfo,
 ) -> Option<galaxy_code_protocol::protocol::CodexErrorInfo> {
     serde_json::from_value(serde_json::to_value(value).ok()?).ok()
 }
@@ -1015,23 +1071,23 @@ mod tests {
     use super::server_notification_thread_events;
     use super::thread_snapshot_events;
     use super::turn_snapshot_events;
-    use galaxy_code_app_server_protocol::AgentMessageDeltaNotification;
-    use galaxy_code_app_server_protocol::CodexErrorInfo;
-    use galaxy_code_app_server_protocol::CommandAction;
-    use galaxy_code_app_server_protocol::CommandExecutionOutputDeltaNotification;
-    use galaxy_code_app_server_protocol::CommandExecutionSource;
-    use galaxy_code_app_server_protocol::CommandExecutionStatus;
-    use galaxy_code_app_server_protocol::ItemCompletedNotification;
-    use galaxy_code_app_server_protocol::ItemStartedNotification;
-    use galaxy_code_app_server_protocol::ReasoningSummaryTextDeltaNotification;
-    use galaxy_code_app_server_protocol::ServerNotification;
-    use galaxy_code_app_server_protocol::Thread;
-    use galaxy_code_app_server_protocol::ThreadItem;
-    use galaxy_code_app_server_protocol::ThreadStatus;
-    use galaxy_code_app_server_protocol::Turn;
-    use galaxy_code_app_server_protocol::TurnCompletedNotification;
-    use galaxy_code_app_server_protocol::TurnError;
-    use galaxy_code_app_server_protocol::TurnStatus;
+    use galaxy_code_acp_protocol::AgentMessageDeltaNotification;
+    use galaxy_code_acp_protocol::CodexErrorInfo;
+    use galaxy_code_acp_protocol::CommandAction;
+    use galaxy_code_acp_protocol::CommandExecutionOutputDeltaNotification;
+    use galaxy_code_acp_protocol::CommandExecutionSource;
+    use galaxy_code_acp_protocol::CommandExecutionStatus;
+    use galaxy_code_acp_protocol::ItemCompletedNotification;
+    use galaxy_code_acp_protocol::ItemStartedNotification;
+    use galaxy_code_acp_protocol::ReasoningSummaryTextDeltaNotification;
+    use galaxy_code_acp_protocol::ServerNotification;
+    use galaxy_code_acp_protocol::Thread;
+    use galaxy_code_acp_protocol::ThreadItem;
+    use galaxy_code_acp_protocol::ThreadStatus;
+    use galaxy_code_acp_protocol::Turn;
+    use galaxy_code_acp_protocol::TurnCompletedNotification;
+    use galaxy_code_acp_protocol::TurnError;
+    use galaxy_code_acp_protocol::TurnStatus;
     use galaxy_code_protocol::ThreadId;
     use galaxy_code_protocol::items::AgentMessageContent;
     use galaxy_code_protocol::items::AgentMessageItem;
@@ -1445,7 +1501,7 @@ mod tests {
                         items: vec![
                             ThreadItem::UserMessage {
                                 id: "user-1".to_string(),
-                                content: vec![galaxy_code_app_server_protocol::UserInput::Text {
+                                content: vec![galaxy_code_acp_protocol::UserInput::Text {
                                     text: "hello".to_string(),
                                     text_elements: Vec::new(),
                                 }],
@@ -1519,7 +1575,7 @@ mod tests {
                     ThreadItem::WebSearch {
                         id: "search-1".to_string(),
                         query: "ratatui stylize".to_string(),
-                        action: Some(galaxy_code_app_server_protocol::WebSearchAction::Other),
+                        action: Some(galaxy_code_acp_protocol::WebSearchAction::Other),
                     },
                     ThreadItem::ImageGeneration {
                         id: "image-1".to_string(),

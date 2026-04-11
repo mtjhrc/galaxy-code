@@ -1,4 +1,4 @@
-# galaxy-code-app-server-client
+# galaxy-code-acp-client
 
 Shared in-process app-server client used by conversational CLI surfaces:
 

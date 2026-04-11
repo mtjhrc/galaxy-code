@@ -7,7 +7,7 @@
 //! into a one-shot CLI command while still producing a durable `galaxy-code-login.log` artifact that
 //! support can request from users.
 
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_core::config::Config;
 use galaxy_code_login::AuthCredentialsStoreMode;
 use galaxy_code_login::CLIENT_ID;

@@ -7,7 +7,7 @@ use super::X_CODEX_TURN_METADATA_HEADER;
 use super::X_CODEX_WINDOW_ID_HEADER;
 use super::X_OPENAI_SUBAGENT_HEADER;
 use galaxy_code_api::api_bridge::CoreAuthProvider;
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_model_provider_info::WireApi;
 use galaxy_code_model_provider_info::create_oss_provider_with_base_url;
 use galaxy_code_otel::SessionTelemetry;

@@ -3,21 +3,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arc_swap::ArcSwap;
-use galaxy_code_app_server_protocol::FsCopyParams;
-use galaxy_code_app_server_protocol::FsCopyResponse;
-use galaxy_code_app_server_protocol::FsCreateDirectoryParams;
-use galaxy_code_app_server_protocol::FsCreateDirectoryResponse;
-use galaxy_code_app_server_protocol::FsGetMetadataParams;
-use galaxy_code_app_server_protocol::FsGetMetadataResponse;
-use galaxy_code_app_server_protocol::FsReadDirectoryParams;
-use galaxy_code_app_server_protocol::FsReadDirectoryResponse;
-use galaxy_code_app_server_protocol::FsReadFileParams;
-use galaxy_code_app_server_protocol::FsReadFileResponse;
-use galaxy_code_app_server_protocol::FsRemoveParams;
-use galaxy_code_app_server_protocol::FsRemoveResponse;
-use galaxy_code_app_server_protocol::FsWriteFileParams;
-use galaxy_code_app_server_protocol::FsWriteFileResponse;
-use galaxy_code_app_server_protocol::JSONRPCNotification;
+use galaxy_code_acp_protocol::FsCopyParams;
+use galaxy_code_acp_protocol::FsCopyResponse;
+use galaxy_code_acp_protocol::FsCreateDirectoryParams;
+use galaxy_code_acp_protocol::FsCreateDirectoryResponse;
+use galaxy_code_acp_protocol::FsGetMetadataParams;
+use galaxy_code_acp_protocol::FsGetMetadataResponse;
+use galaxy_code_acp_protocol::FsReadDirectoryParams;
+use galaxy_code_acp_protocol::FsReadDirectoryResponse;
+use galaxy_code_acp_protocol::FsReadFileParams;
+use galaxy_code_acp_protocol::FsReadFileResponse;
+use galaxy_code_acp_protocol::FsRemoveParams;
+use galaxy_code_acp_protocol::FsRemoveResponse;
+use galaxy_code_acp_protocol::FsWriteFileParams;
+use galaxy_code_acp_protocol::FsWriteFileResponse;
+use galaxy_code_acp_protocol::JSONRPCNotification;
 use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio::sync::watch;
@@ -628,9 +628,9 @@ async fn handle_server_notification(
 
 #[cfg(test)]
 mod tests {
-    use galaxy_code_app_server_protocol::JSONRPCMessage;
-    use galaxy_code_app_server_protocol::JSONRPCNotification;
-    use galaxy_code_app_server_protocol::JSONRPCResponse;
+    use galaxy_code_acp_protocol::JSONRPCMessage;
+    use galaxy_code_acp_protocol::JSONRPCNotification;
+    use galaxy_code_acp_protocol::JSONRPCResponse;
     use pretty_assertions::assert_eq;
     use tokio::io::AsyncBufReadExt;
     use tokio::io::AsyncWrite;

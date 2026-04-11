@@ -243,17 +243,17 @@ fn turn_items_for_thread_returns_matching_turn_items() {
         model_provider: "openai".to_string(),
         created_at: 0,
         updated_at: 0,
-        status: galaxy_code_app_server_protocol::ThreadStatus::Idle,
+        status: galaxy_code_acp_protocol::ThreadStatus::Idle,
         path: None,
         cwd: PathBuf::from("/tmp/project"),
         cli_version: "0.0.0-test".to_string(),
-        source: galaxy_code_app_server_protocol::SessionSource::Exec,
+        source: galaxy_code_acp_protocol::SessionSource::Exec,
         agent_nickname: None,
         agent_role: None,
         git_info: None,
         name: None,
         turns: vec![
-            galaxy_code_app_server_protocol::Turn {
+            galaxy_code_acp_protocol::Turn {
                 id: "turn-1".to_string(),
                 items: vec![AppServerThreadItem::AgentMessage {
                     id: "msg-1".to_string(),
@@ -261,16 +261,16 @@ fn turn_items_for_thread_returns_matching_turn_items() {
                     phase: None,
                     memory_citation: None,
                 }],
-                status: galaxy_code_app_server_protocol::TurnStatus::Completed,
+                status: galaxy_code_acp_protocol::TurnStatus::Completed,
                 error: None,
             },
-            galaxy_code_app_server_protocol::Turn {
+            galaxy_code_acp_protocol::Turn {
                 id: "turn-2".to_string(),
                 items: vec![AppServerThreadItem::Plan {
                     id: "plan-1".to_string(),
                     text: "ship it".to_string(),
                 }],
-                status: galaxy_code_app_server_protocol::TurnStatus::Completed,
+                status: galaxy_code_acp_protocol::TurnStatus::Completed,
                 error: None,
             },
         ],
@@ -324,7 +324,7 @@ async fn thread_start_params_include_review_policy_when_review_policy_is_manual_
 
     assert_eq!(
         params.approvals_reviewer,
-        Some(galaxy_code_app_server_protocol::ApprovalsReviewer::User)
+        Some(galaxy_code_acp_protocol::ApprovalsReviewer::User)
     );
 }
 
@@ -347,14 +347,14 @@ async fn thread_start_params_include_review_policy_when_auto_review_is_enabled()
 
     assert_eq!(
         params.approvals_reviewer,
-        Some(galaxy_code_app_server_protocol::ApprovalsReviewer::GuardianSubagent)
+        Some(galaxy_code_acp_protocol::ApprovalsReviewer::GuardianSubagent)
     );
 }
 
 #[test]
 fn session_configured_from_thread_response_uses_review_policy_from_response() {
     let response = ThreadStartResponse {
-        thread: galaxy_code_app_server_protocol::Thread {
+        thread: galaxy_code_acp_protocol::Thread {
             id: "67e55044-10b1-426f-9247-bb680e5fe0c8".to_string(),
             forked_from_id: None,
             preview: String::new(),
@@ -362,11 +362,11 @@ fn session_configured_from_thread_response_uses_review_policy_from_response() {
             model_provider: "openai".to_string(),
             created_at: 0,
             updated_at: 0,
-            status: galaxy_code_app_server_protocol::ThreadStatus::Idle,
+            status: galaxy_code_acp_protocol::ThreadStatus::Idle,
             path: Some(PathBuf::from("/tmp/rollout.jsonl")),
             cwd: PathBuf::from("/tmp"),
             cli_version: "0.0.0".to_string(),
-            source: galaxy_code_app_server_protocol::SessionSource::Cli,
+            source: galaxy_code_acp_protocol::SessionSource::Cli,
             agent_nickname: None,
             agent_role: None,
             git_info: None,
@@ -377,11 +377,11 @@ fn session_configured_from_thread_response_uses_review_policy_from_response() {
         model_provider: "openai".to_string(),
         service_tier: None,
         cwd: PathBuf::from("/tmp"),
-        approval_policy: galaxy_code_app_server_protocol::AskForApproval::OnRequest,
-        approvals_reviewer: galaxy_code_app_server_protocol::ApprovalsReviewer::GuardianSubagent,
-        sandbox: galaxy_code_app_server_protocol::SandboxPolicy::WorkspaceWrite {
+        approval_policy: galaxy_code_acp_protocol::AskForApproval::OnRequest,
+        approvals_reviewer: galaxy_code_acp_protocol::ApprovalsReviewer::GuardianSubagent,
+        sandbox: galaxy_code_acp_protocol::SandboxPolicy::WorkspaceWrite {
             writable_roots: vec![],
-            read_only_access: galaxy_code_app_server_protocol::ReadOnlyAccess::FullAccess,
+            read_only_access: galaxy_code_acp_protocol::ReadOnlyAccess::FullAccess,
             network_access: false,
             exclude_tmpdir_env_var: false,
             exclude_slash_tmp: false,

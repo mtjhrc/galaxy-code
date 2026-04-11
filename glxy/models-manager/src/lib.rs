@@ -6,7 +6,7 @@ pub mod model_info;
 pub mod model_presets;
 
 pub use config::ModelsManagerConfig;
-pub use galaxy_code_app_server_protocol::AuthMode;
+pub use galaxy_code_acp_protocol::AuthMode;
 pub use galaxy_code_login::AuthCredentialsStoreMode;
 pub use galaxy_code_login::AuthManager;
 pub use galaxy_code_login::CodexAuth;

@@ -5,7 +5,7 @@ use crate::test_support::construct_model_info_offline;
 use crate::tools::ToolRouter;
 use crate::tools::registry::tool_handler_key;
 use crate::tools::router::ToolRouterParams;
-use galaxy_code_app_server_protocol::AppInfo;
+use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_features::Feature;
 use galaxy_code_features::Features;
 use galaxy_code_mcp::mcp::CODEX_APPS_MCP_SERVER_NAME;

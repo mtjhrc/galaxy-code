@@ -26,10 +26,10 @@ fn main() -> Result<()> {
         .schema_root
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema"));
 
-    galaxy_code_app_server_protocol::write_schema_fixtures_with_options(
+    galaxy_code_acp_protocol::write_schema_fixtures_with_options(
         &schema_root,
         args.prettier.as_deref(),
-        galaxy_code_app_server_protocol::SchemaFixtureOptions {
+        galaxy_code_acp_protocol::SchemaFixtureOptions {
             experimental_api: args.experimental,
         },
     )

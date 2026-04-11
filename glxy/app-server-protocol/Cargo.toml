@@ -1,11 +1,11 @@
 [package]
-name = "galaxy-code-app-server-protocol"
+name = "galaxy-code-acp-protocol"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "galaxy_code_app_server_protocol"
+name = "galaxy_code_acp_protocol"
 path = "src/lib.rs"
 
 [lints]

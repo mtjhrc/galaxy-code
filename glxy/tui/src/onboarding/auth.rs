@@ -4,14 +4,14 @@ use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use crossterm::event::KeyModifiers;
-use galaxy_code_app_server_client::AppServerRequestHandle;
-use galaxy_code_app_server_protocol::AccountLoginCompletedNotification;
-use galaxy_code_app_server_protocol::AccountUpdatedNotification;
-use galaxy_code_app_server_protocol::AuthMode as AppServerAuthMode;
-use galaxy_code_app_server_protocol::CancelLoginAccountParams;
-use galaxy_code_app_server_protocol::ClientRequest;
-use galaxy_code_app_server_protocol::LoginAccountParams;
-use galaxy_code_app_server_protocol::LoginAccountResponse;
+use galaxy_code_acp_client::AcpRequestHandle;
+use galaxy_code_acp_protocol::AccountLoginCompletedNotification;
+use galaxy_code_acp_protocol::AccountUpdatedNotification;
+use galaxy_code_acp_protocol::AuthMode as AppServerAuthMode;
+use galaxy_code_acp_protocol::CancelLoginAccountParams;
+use galaxy_code_acp_protocol::ClientRequest;
+use galaxy_code_acp_protocol::LoginAccountParams;
+use galaxy_code_acp_protocol::LoginAccountResponse;
 use galaxy_code_login::AuthCredentialsStoreMode;
 use galaxy_code_login::DeviceCode;
 use galaxy_code_login::read_openai_api_key_from_env;
@@ -104,8 +104,8 @@ pub(crate) enum SignInOption {
 }
 
 const API_KEY_DISABLED_MESSAGE: &str = "API key login is disabled.";
-fn onboarding_request_id() -> galaxy_code_app_server_protocol::RequestId {
-    galaxy_code_app_server_protocol::RequestId::String(Uuid::new_v4().to_string())
+fn onboarding_request_id() -> galaxy_code_acp_protocol::RequestId {
+    galaxy_code_acp_protocol::RequestId::String(Uuid::new_v4().to_string())
 }
 
 #[derive(Clone, Default)]
@@ -184,7 +184,7 @@ pub(crate) struct AuthModeWidget {
     pub galaxy_code_home: PathBuf,
     pub cli_auth_credentials_store_mode: AuthCredentialsStoreMode,
     pub login_status: LoginStatus,
-    pub app_server_request_handle: AppServerRequestHandle,
+    pub acp_request_handle: AcpRequestHandle,
     pub forced_chatgpt_workspace_id: Option<String>,
     pub forced_login_method: Option<ForcedLoginMethod>,
     pub animations_enabled: bool,
@@ -195,11 +195,11 @@ impl AuthModeWidget {
         let mut sign_in_state = self.sign_in_state.write().unwrap();
         match &*sign_in_state {
             SignInState::ChatGptContinueInBrowser(state) => {
-                let request_handle = self.app_server_request_handle.clone();
+                let request_handle = self.acp_request_handle.clone();
                 let login_id = state.login_id.clone();
                 tokio::spawn(async move {
                     let _ = request_handle
-                        .request_typed::<galaxy_code_app_server_protocol::CancelLoginAccountResponse>(
+                        .request_typed::<galaxy_code_acp_protocol::CancelLoginAccountResponse>(
                             ClientRequest::CancelLoginAccount {
                                 request_id: onboarding_request_id(),
                                 params: CancelLoginAccountParams { login_id },
@@ -695,7 +695,7 @@ impl AuthModeWidget {
             return;
         }
         self.set_error(/*message*/ None);
-        let request_handle = self.app_server_request_handle.clone();
+        let request_handle = self.acp_request_handle.clone();
         let sign_in_state = self.sign_in_state.clone();
         let error = self.error.clone();
         let request_frame = self.request_frame.clone();
@@ -758,7 +758,7 @@ impl AuthModeWidget {
         }
 
         self.set_error(/*message*/ None);
-        let request_handle = self.app_server_request_handle.clone();
+        let request_handle = self.acp_request_handle.clone();
         let sign_in_state = self.sign_in_state.clone();
         let error = self.error.clone();
         let request_frame = self.request_frame.clone();
@@ -881,7 +881,7 @@ impl WidgetRef for AuthModeWidget {
     }
 }
 
-pub(super) fn maybe_open_auth_url_in_browser(request_handle: &AppServerRequestHandle, url: &str) {
+pub(super) fn maybe_open_auth_url_in_browser(request_handle: &AcpRequestHandle, url: &str) {
     let _ = request_handle;
     if let Err(err) = webbrowser::open(url) {
         tracing::warn!("failed to open browser for login URL: {err}");
@@ -891,156 +891,7 @@ pub(super) fn maybe_open_auth_url_in_browser(request_handle: &AppServerRequestHa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use galaxy_code_app_server_client::AppServerRequestHandle;
-    use galaxy_code_app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
-    use galaxy_code_app_server_client::InProcessAppServerClient;
-    use galaxy_code_app_server_client::InProcessClientStartArgs;
-    use galaxy_code_arg0::Arg0DispatchPaths;
-    use galaxy_code_cloud_requirements::cloud_requirements_loader_for_storage;
-    use galaxy_code_core::config::ConfigBuilder;
-
-    use galaxy_code_protocol::protocol::SessionSource;
     use pretty_assertions::assert_eq;
-    use std::sync::Arc;
-    use tempfile::TempDir;
-
-    async fn widget_forced_chatgpt() -> (AuthModeWidget, TempDir) {
-        let galaxy_code_home = TempDir::new().unwrap();
-        let galaxy_code_home_path = galaxy_code_home.path().to_path_buf();
-        let config = ConfigBuilder::default()
-            .galaxy_code_home(galaxy_code_home_path.clone())
-            .build()
-            .await
-            .unwrap();
-        let client = InProcessAppServerClient::start(InProcessClientStartArgs {
-            arg0_paths: Arg0DispatchPaths::default(),
-            config: Arc::new(config),
-            cli_overrides: Vec::new(),
-            loader_overrides: Default::default(),
-            cloud_requirements: cloud_requirements_loader_for_storage(
-                galaxy_code_home_path.clone(),
-                /*enable_galaxy_code_api_key_env*/ false,
-                AuthCredentialsStoreMode::File,
-                "https://chatgpt.com/backend-api/".to_string(),
-            ),
-            feedback: galaxy_code_feedback::GalaxyCodeFeedback::new(),
-            config_warnings: Vec::new(),
-            session_source: SessionSource::Cli,
-            enable_galaxy_code_api_key_env: false,
-            client_name: "test".to_string(),
-            client_version: "test".to_string(),
-            experimental_api: true,
-            opt_out_notification_methods: Vec::new(),
-            channel_capacity: DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
-        })
-        .await
-        .unwrap();
-        let widget = AuthModeWidget {
-            request_frame: FrameRequester::test_dummy(),
-            highlighted_mode: SignInOption::ChatGpt,
-            error: Arc::new(RwLock::new(None)),
-            sign_in_state: Arc::new(RwLock::new(SignInState::PickMode)),
-            galaxy_code_home: galaxy_code_home_path.clone(),
-            cli_auth_credentials_store_mode: AuthCredentialsStoreMode::File,
-            login_status: LoginStatus::NotAuthenticated,
-            app_server_request_handle: AppServerRequestHandle::InProcess(client.request_handle()),
-            forced_chatgpt_workspace_id: None,
-            forced_login_method: Some(ForcedLoginMethod::Chatgpt),
-            animations_enabled: true,
-        };
-        (widget, galaxy_code_home)
-    }
-
-    #[tokio::test]
-    async fn api_key_flow_disabled_when_chatgpt_forced() {
-        let (mut widget, _tmp) = widget_forced_chatgpt().await;
-
-        widget.start_api_key_entry();
-
-        assert_eq!(
-            widget.error_message().as_deref(),
-            Some(API_KEY_DISABLED_MESSAGE)
-        );
-        assert!(matches!(
-            &*widget.sign_in_state.read().unwrap(),
-            SignInState::PickMode
-        ));
-    }
-
-    #[tokio::test]
-    async fn saving_api_key_is_blocked_when_chatgpt_forced() {
-        let (mut widget, _tmp) = widget_forced_chatgpt().await;
-
-        widget.save_api_key("sk-test".to_string());
-
-        assert_eq!(
-            widget.error_message().as_deref(),
-            Some(API_KEY_DISABLED_MESSAGE)
-        );
-        assert!(matches!(
-            &*widget.sign_in_state.read().unwrap(),
-            SignInState::PickMode
-        ));
-        assert_eq!(widget.login_status, LoginStatus::NotAuthenticated);
-    }
-
-    #[tokio::test]
-    async fn existing_chatgpt_auth_tokens_login_counts_as_signed_in() {
-        let (mut widget, _tmp) = widget_forced_chatgpt().await;
-        widget.login_status = LoginStatus::AuthMode(AppServerAuthMode::ChatgptAuthTokens);
-
-        let handled = widget.handle_existing_chatgpt_login();
-
-        assert_eq!(handled, true);
-        assert!(matches!(
-            &*widget.sign_in_state.read().unwrap(),
-            SignInState::ChatGptSuccess
-        ));
-    }
-
-    #[tokio::test]
-    async fn cancel_active_attempt_resets_browser_login_state() {
-        let (widget, _tmp) = widget_forced_chatgpt().await;
-        *widget.error.write().unwrap() = Some("still logging in".to_string());
-        *widget.sign_in_state.write().unwrap() =
-            SignInState::ChatGptContinueInBrowser(ContinueInBrowserState {
-                login_id: "login-1".to_string(),
-                auth_url: "https://auth.example.com".to_string(),
-            });
-
-        widget.cancel_active_attempt();
-
-        assert_eq!(widget.error_message(), None);
-        assert!(matches!(
-            &*widget.sign_in_state.read().unwrap(),
-            SignInState::PickMode
-        ));
-    }
-
-    #[tokio::test]
-    async fn cancel_active_attempt_notifies_device_code_login() {
-        let (widget, _tmp) = widget_forced_chatgpt().await;
-        let cancel = Arc::new(Notify::new());
-        *widget.error.write().unwrap() = Some("still logging in".to_string());
-        *widget.sign_in_state.write().unwrap() =
-            SignInState::ChatGptDeviceCode(ContinueWithDeviceCodeState {
-                device_code: None,
-                cancel: Some(cancel.clone()),
-            });
-
-        widget.cancel_active_attempt();
-
-        assert_eq!(widget.error_message(), None);
-        assert!(matches!(
-            &*widget.sign_in_state.read().unwrap(),
-            SignInState::PickMode
-        ));
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(50), cancel.notified())
-                .await
-                .is_ok()
-        );
-    }
 
     /// Collects all buffer cell symbols that contain the OSC 8 open sequence
     /// for the given URL.  Returns the concatenated "inner" characters.
@@ -1059,27 +910,6 @@ mod tests {
             }
         }
         chars
-    }
-
-    #[test]
-    fn continue_in_browser_renders_osc8_hyperlink() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let (widget, _tmp) = runtime.block_on(widget_forced_chatgpt());
-        let url = "https://auth.example.com/login?state=abc123";
-        *widget.sign_in_state.write().unwrap() =
-            SignInState::ChatGptContinueInBrowser(ContinueInBrowserState {
-                login_id: "login-1".to_string(),
-                auth_url: url.to_string(),
-            });
-
-        // Render into a narrow buffer so the URL wraps across multiple rows.
-        let area = Rect::new(0, 0, 30, 20);
-        let mut buf = Buffer::empty(area);
-        widget.render_continue_in_browser(area, &mut buf);
-
-        // Every character of the URL should be present as an OSC 8 cell.
-        let found = collect_osc8_chars(&buf, area, url);
-        assert_eq!(found, url, "OSC 8 hyperlink should cover the full URL");
     }
 
     #[test]

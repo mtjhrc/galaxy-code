@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use galaxy_code_app_server_protocol::RequestId;
+use galaxy_code_acp_protocol::RequestId;
 
 #[derive(Debug, Default)]
 pub struct State {

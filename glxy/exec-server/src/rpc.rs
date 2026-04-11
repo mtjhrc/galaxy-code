@@ -5,13 +5,13 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicI64;
 use std::sync::atomic::Ordering;
 
-use galaxy_code_app_server_protocol::JSONRPCError;
-use galaxy_code_app_server_protocol::JSONRPCErrorError;
-use galaxy_code_app_server_protocol::JSONRPCMessage;
-use galaxy_code_app_server_protocol::JSONRPCNotification;
-use galaxy_code_app_server_protocol::JSONRPCRequest;
-use galaxy_code_app_server_protocol::JSONRPCResponse;
-use galaxy_code_app_server_protocol::RequestId;
+use galaxy_code_acp_protocol::JSONRPCError;
+use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::JSONRPCMessage;
+use galaxy_code_acp_protocol::JSONRPCNotification;
+use galaxy_code_acp_protocol::JSONRPCRequest;
+use galaxy_code_acp_protocol::JSONRPCResponse;
+use galaxy_code_acp_protocol::RequestId;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -448,8 +448,8 @@ async fn drain_pending(pending: &Mutex<HashMap<RequestId, PendingRequest>>) {
 mod tests {
     use std::time::Duration;
 
-    use galaxy_code_app_server_protocol::JSONRPCMessage;
-    use galaxy_code_app_server_protocol::JSONRPCResponse;
+    use galaxy_code_acp_protocol::JSONRPCMessage;
+    use galaxy_code_acp_protocol::JSONRPCResponse;
     use pretty_assertions::assert_eq;
     use tokio::io::AsyncBufReadExt;
     use tokio::io::AsyncWriteExt;

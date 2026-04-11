@@ -1,34 +1,34 @@
 use std::collections::HashMap;
 
+use crate::acp_approval_conversions::granted_permission_profile_from_request;
 use crate::app_command::AppCommand;
 use crate::app_command::AppCommandView;
-use crate::app_server_approval_conversions::granted_permission_profile_from_request;
-use galaxy_code_app_server_protocol::CommandExecutionRequestApprovalResponse;
-use galaxy_code_app_server_protocol::FileChangeApprovalDecision;
-use galaxy_code_app_server_protocol::FileChangeRequestApprovalResponse;
-use galaxy_code_app_server_protocol::McpServerElicitationAction;
-use galaxy_code_app_server_protocol::McpServerElicitationRequestResponse;
-use galaxy_code_app_server_protocol::PermissionsRequestApprovalResponse;
-use galaxy_code_app_server_protocol::RequestId as AppServerRequestId;
-use galaxy_code_app_server_protocol::ServerRequest;
-use galaxy_code_app_server_protocol::ToolRequestUserInputResponse;
+use galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse;
+use galaxy_code_acp_protocol::FileChangeApprovalDecision;
+use galaxy_code_acp_protocol::FileChangeRequestApprovalResponse;
+use galaxy_code_acp_protocol::McpServerElicitationAction;
+use galaxy_code_acp_protocol::McpServerElicitationRequestResponse;
+use galaxy_code_acp_protocol::PermissionsRequestApprovalResponse;
+use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
+use galaxy_code_acp_protocol::ServerRequest;
+use galaxy_code_acp_protocol::ToolRequestUserInputResponse;
 use galaxy_code_protocol::mcp::RequestId as McpRequestId;
 use galaxy_code_protocol::protocol::ReviewDecision;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct AppServerRequestResolution {
+pub(super) struct AcpRequestResolution {
     pub(super) request_id: AppServerRequestId,
     pub(super) result: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct UnsupportedAppServerRequest {
+pub(super) struct UnsupportedAcpRequest {
     pub(super) request_id: AppServerRequestId,
     pub(super) message: String,
 }
 
 #[derive(Debug, Default)]
-pub(super) struct PendingAppServerRequests {
+pub(super) struct PendingAcpRequests {
     exec_approvals: HashMap<String, AppServerRequestId>,
     file_change_approvals: HashMap<String, AppServerRequestId>,
     permissions_approvals: HashMap<String, AppServerRequestId>,
@@ -36,7 +36,7 @@ pub(super) struct PendingAppServerRequests {
     mcp_requests: HashMap<McpLegacyRequestKey, AppServerRequestId>,
 }
 
-impl PendingAppServerRequests {
+impl PendingAcpRequests {
     pub(super) fn clear(&mut self) {
         self.exec_approvals.clear();
         self.file_change_approvals.clear();
@@ -48,7 +48,7 @@ impl PendingAppServerRequests {
     pub(super) fn note_server_request(
         &mut self,
         request: &ServerRequest,
-    ) -> Option<UnsupportedAppServerRequest> {
+    ) -> Option<UnsupportedAcpRequest> {
         match request {
             ServerRequest::CommandExecutionRequestApproval { request_id, params } => {
                 let approval_id = params
@@ -77,40 +77,33 @@ impl PendingAppServerRequests {
                 self.mcp_requests.insert(
                     McpLegacyRequestKey {
                         server_name: params.server_name.clone(),
-                        request_id: app_server_request_id_to_mcp_request_id(request_id),
+                        request_id: acp_request_id_to_mcp_request_id(request_id),
                     },
                     request_id.clone(),
                 );
                 None
             }
-            ServerRequest::DynamicToolCall { request_id, .. } => {
-                Some(UnsupportedAppServerRequest {
-                    request_id: request_id.clone(),
-                    message: "Dynamic tool calls are not available in TUI yet.".to_string(),
-                })
-            }
+            ServerRequest::DynamicToolCall { request_id, .. } => Some(UnsupportedAcpRequest {
+                request_id: request_id.clone(),
+                message: "Dynamic tool calls are not available in TUI yet.".to_string(),
+            }),
             ServerRequest::ChatgptAuthTokensRefresh { .. } => None,
-            ServerRequest::ApplyPatchApproval { request_id, .. } => {
-                Some(UnsupportedAppServerRequest {
-                    request_id: request_id.clone(),
-                    message: "Legacy patch approval requests are not available in TUI yet."
-                        .to_string(),
-                })
-            }
-            ServerRequest::ExecCommandApproval { request_id, .. } => {
-                Some(UnsupportedAppServerRequest {
-                    request_id: request_id.clone(),
-                    message: "Legacy command approval requests are not available in TUI yet."
-                        .to_string(),
-                })
-            }
+            ServerRequest::ApplyPatchApproval { request_id, .. } => Some(UnsupportedAcpRequest {
+                request_id: request_id.clone(),
+                message: "Legacy patch approval requests are not available in TUI yet.".to_string(),
+            }),
+            ServerRequest::ExecCommandApproval { request_id, .. } => Some(UnsupportedAcpRequest {
+                request_id: request_id.clone(),
+                message: "Legacy command approval requests are not available in TUI yet."
+                    .to_string(),
+            }),
         }
     }
 
     pub(super) fn take_resolution<T>(
         &mut self,
         op: T,
-    ) -> Result<Option<AppServerRequestResolution>, String>
+    ) -> Result<Option<AcpRequestResolution>, String>
     where
         T: Into<AppCommand>,
     {
@@ -120,7 +113,7 @@ impl PendingAppServerRequests {
                 .exec_approvals
                 .remove(id)
                 .map(|request_id| {
-                    Ok::<AppServerRequestResolution, String>(AppServerRequestResolution {
+                    Ok::<AcpRequestResolution, String>(AcpRequestResolution {
                         request_id,
                         result: serde_json::to_value(CommandExecutionRequestApprovalResponse {
                             decision: decision.clone().into(),
@@ -135,7 +128,7 @@ impl PendingAppServerRequests {
                 .file_change_approvals
                 .remove(id)
                 .map(|request_id| {
-                    Ok::<AppServerRequestResolution, String>(AppServerRequestResolution {
+                    Ok::<AcpRequestResolution, String>(AcpRequestResolution {
                         request_id,
                         result: serde_json::to_value(FileChangeRequestApprovalResponse {
                             decision: file_change_decision(decision)?,
@@ -150,7 +143,7 @@ impl PendingAppServerRequests {
                 .permissions_approvals
                 .remove(id)
                 .map(|request_id| {
-                    Ok::<AppServerRequestResolution, String>(AppServerRequestResolution {
+                    Ok::<AcpRequestResolution, String>(AcpRequestResolution {
                         request_id,
                         result: serde_json::to_value(PermissionsRequestApprovalResponse {
                             permissions: granted_permission_profile_from_request(
@@ -168,7 +161,7 @@ impl PendingAppServerRequests {
                 .user_inputs
                 .remove(id)
                 .map(|request_id| {
-                    Ok::<AppServerRequestResolution, String>(AppServerRequestResolution {
+                    Ok::<AcpRequestResolution, String>(AcpRequestResolution {
                         request_id,
                         result: serde_json::to_value(
                             serde_json::from_value::<ToolRequestUserInputResponse>(
@@ -201,7 +194,7 @@ impl PendingAppServerRequests {
                     request_id: request_id.clone(),
                 })
                 .map(|request_id| {
-                    Ok::<AppServerRequestResolution, String>(AppServerRequestResolution {
+                    Ok::<AcpRequestResolution, String>(AcpRequestResolution {
                         request_id,
                         result: serde_json::to_value(McpServerElicitationRequestResponse {
                             action: match decision {
@@ -246,7 +239,7 @@ struct McpLegacyRequestKey {
     request_id: McpRequestId,
 }
 
-fn app_server_request_id_to_mcp_request_id(request_id: &AppServerRequestId) -> McpRequestId {
+fn acp_request_id_to_mcp_request_id(request_id: &AppServerRequestId) -> McpRequestId {
     match request_id {
         AppServerRequestId::String(value) => McpRequestId::String(value.clone()),
         AppServerRequestId::Integer(value) => McpRequestId::Integer(*value),
@@ -270,23 +263,23 @@ fn file_change_decision(decision: &ReviewDecision) -> Result<FileChangeApprovalD
 
 #[cfg(test)]
 mod tests {
-    use super::PendingAppServerRequests;
-    use galaxy_code_app_server_protocol::AdditionalFileSystemPermissions;
-    use galaxy_code_app_server_protocol::AdditionalNetworkPermissions;
-    use galaxy_code_app_server_protocol::CommandExecutionRequestApprovalParams;
-    use galaxy_code_app_server_protocol::FileChangeRequestApprovalParams;
-    use galaxy_code_app_server_protocol::McpElicitationObjectType;
-    use galaxy_code_app_server_protocol::McpElicitationSchema;
-    use galaxy_code_app_server_protocol::McpServerElicitationRequest;
-    use galaxy_code_app_server_protocol::McpServerElicitationRequestParams;
-    use galaxy_code_app_server_protocol::PermissionGrantScope;
-    use galaxy_code_app_server_protocol::PermissionsRequestApprovalParams;
-    use galaxy_code_app_server_protocol::PermissionsRequestApprovalResponse;
-    use galaxy_code_app_server_protocol::RequestId as AppServerRequestId;
-    use galaxy_code_app_server_protocol::ServerRequest;
-    use galaxy_code_app_server_protocol::ToolRequestUserInputAnswer;
-    use galaxy_code_app_server_protocol::ToolRequestUserInputParams;
-    use galaxy_code_app_server_protocol::ToolRequestUserInputResponse;
+    use super::PendingAcpRequests;
+    use galaxy_code_acp_protocol::AdditionalFileSystemPermissions;
+    use galaxy_code_acp_protocol::AdditionalNetworkPermissions;
+    use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
+    use galaxy_code_acp_protocol::FileChangeRequestApprovalParams;
+    use galaxy_code_acp_protocol::McpElicitationObjectType;
+    use galaxy_code_acp_protocol::McpElicitationSchema;
+    use galaxy_code_acp_protocol::McpServerElicitationRequest;
+    use galaxy_code_acp_protocol::McpServerElicitationRequestParams;
+    use galaxy_code_acp_protocol::PermissionGrantScope;
+    use galaxy_code_acp_protocol::PermissionsRequestApprovalParams;
+    use galaxy_code_acp_protocol::PermissionsRequestApprovalResponse;
+    use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
+    use galaxy_code_acp_protocol::ServerRequest;
+    use galaxy_code_acp_protocol::ToolRequestUserInputAnswer;
+    use galaxy_code_acp_protocol::ToolRequestUserInputParams;
+    use galaxy_code_acp_protocol::ToolRequestUserInputResponse;
     use galaxy_code_protocol::approvals::ElicitationAction;
     use galaxy_code_protocol::approvals::ExecPolicyAmendment;
     use galaxy_code_protocol::mcp::RequestId as McpRequestId;
@@ -303,7 +296,7 @@ mod tests {
 
     #[test]
     fn resolves_exec_approval_through_app_server_request_id() {
-        let mut pending = PendingAppServerRequests::default();
+        let mut pending = PendingAcpRequests::default();
         let request = ServerRequest::CommandExecutionRequestApproval {
             request_id: AppServerRequestId::Integer(41),
             params: CommandExecutionRequestApprovalParams {
@@ -340,7 +333,7 @@ mod tests {
 
     #[test]
     fn resolves_permissions_and_user_input_through_app_server_request_id() {
-        let mut pending = PendingAppServerRequests::default();
+        let mut pending = PendingAcpRequests::default();
         let read_path = if cfg!(windows) {
             r"C:\tmp\read-only"
         } else {
@@ -407,7 +400,7 @@ mod tests {
             serde_json::from_value::<PermissionsRequestApprovalResponse>(permissions.result)
                 .expect("permissions response should decode"),
             PermissionsRequestApprovalResponse {
-                permissions: galaxy_code_app_server_protocol::GrantedPermissionProfile {
+                permissions: galaxy_code_acp_protocol::GrantedPermissionProfile {
                     network: Some(AdditionalNetworkPermissions {
                         enabled: Some(true),
                     }),
@@ -453,7 +446,7 @@ mod tests {
 
     #[test]
     fn correlates_mcp_elicitation_server_request_with_resolution() {
-        let mut pending = PendingAppServerRequests::default();
+        let mut pending = PendingAcpRequests::default();
 
         assert_eq!(
             pending.note_server_request(&ServerRequest::McpServerElicitationRequest {
@@ -501,11 +494,11 @@ mod tests {
 
     #[test]
     fn rejects_dynamic_tool_calls_as_unsupported() {
-        let mut pending = PendingAppServerRequests::default();
+        let mut pending = PendingAcpRequests::default();
         let unsupported = pending
             .note_server_request(&ServerRequest::DynamicToolCall {
                 request_id: AppServerRequestId::Integer(99),
-                params: galaxy_code_app_server_protocol::DynamicToolCallParams {
+                params: galaxy_code_acp_protocol::DynamicToolCallParams {
                     thread_id: "thread-1".to_string(),
                     turn_id: "turn-1".to_string(),
                     call_id: "tool-1".to_string(),
@@ -524,13 +517,13 @@ mod tests {
 
     #[test]
     fn does_not_mark_chatgpt_auth_refresh_as_unsupported() {
-        let mut pending = PendingAppServerRequests::default();
+        let mut pending = PendingAcpRequests::default();
 
         assert_eq!(
             pending.note_server_request(&ServerRequest::ChatgptAuthTokensRefresh {
                 request_id: AppServerRequestId::Integer(100),
-                params: galaxy_code_app_server_protocol::ChatgptAuthTokensRefreshParams {
-                    reason: galaxy_code_app_server_protocol::ChatgptAuthTokensRefreshReason::Unauthorized,
+                params: galaxy_code_acp_protocol::ChatgptAuthTokensRefreshParams {
+                    reason: galaxy_code_acp_protocol::ChatgptAuthTokensRefreshReason::Unauthorized,
                     previous_account_id: Some("workspace-1".to_string()),
                 },
             }),
@@ -540,7 +533,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_patch_decisions_for_file_change_requests() {
-        let mut pending = PendingAppServerRequests::default();
+        let mut pending = PendingAcpRequests::default();
         assert_eq!(
             pending.note_server_request(&ServerRequest::FileChangeRequestApproval {
                 request_id: AppServerRequestId::Integer(13),

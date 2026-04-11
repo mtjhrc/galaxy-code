@@ -8,7 +8,7 @@ use galaxy_code_api::RequestTelemetry;
 use galaxy_code_api::ReqwestTransport;
 use galaxy_code_api::TransportError;
 use galaxy_code_api::api_bridge::map_api_error;
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_feedback::FeedbackRequestTags;
 use galaxy_code_feedback::emit_feedback_request_tags_with_auth_env;
 use galaxy_code_login::AuthEnvTelemetry;

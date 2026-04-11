@@ -34,7 +34,7 @@ use crate::token_data::TokenData;
 use crate::token_data::parse_chatgpt_jwt_claims;
 use base64::Engine;
 use chrono::Utc;
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_client::build_reqwest_client_with_custom_ca;
 use galaxy_code_utils_template::Template;
 use rand::RngCore;

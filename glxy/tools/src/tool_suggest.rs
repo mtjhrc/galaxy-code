@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use galaxy_code_app_server_protocol::AppInfo;
-use galaxy_code_app_server_protocol::McpElicitationObjectType;
-use galaxy_code_app_server_protocol::McpElicitationSchema;
-use galaxy_code_app_server_protocol::McpServerElicitationRequest;
-use galaxy_code_app_server_protocol::McpServerElicitationRequestParams;
+use galaxy_code_acp_protocol::AppInfo;
+use galaxy_code_acp_protocol::McpElicitationObjectType;
+use galaxy_code_acp_protocol::McpElicitationSchema;
+use galaxy_code_acp_protocol::McpServerElicitationRequest;
+use galaxy_code_acp_protocol::McpServerElicitationRequestParams;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;

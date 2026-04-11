@@ -1,7 +1,7 @@
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ThreadItem;
-use galaxy_code_app_server_protocol::Turn;
-use galaxy_code_app_server_protocol::TurnStatus;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ThreadItem;
+use galaxy_code_acp_protocol::Turn;
+use galaxy_code_acp_protocol::TurnStatus;
 use owo_colors::Style;
 use pretty_assertions::assert_eq;
 
@@ -155,7 +155,7 @@ fn turn_completed_recovers_final_message_from_turn_items() {
     };
 
     let status = processor.process_server_notification(ServerNotification::TurnCompleted(
-        galaxy_code_app_server_protocol::TurnCompletedNotification {
+        galaxy_code_acp_protocol::TurnCompletedNotification {
             thread_id: "thread-1".to_string(),
             turn: Turn {
                 id: "turn-1".to_string(),
@@ -199,7 +199,7 @@ fn turn_completed_overwrites_stale_final_message_from_turn_items() {
     };
 
     let status = processor.process_server_notification(ServerNotification::TurnCompleted(
-        galaxy_code_app_server_protocol::TurnCompletedNotification {
+        galaxy_code_acp_protocol::TurnCompletedNotification {
             thread_id: "thread-1".to_string(),
             turn: Turn {
                 id: "turn-1".to_string(),
@@ -244,7 +244,7 @@ fn turn_completed_preserves_streamed_final_message_when_turn_items_are_empty() {
     };
 
     let status = processor.process_server_notification(ServerNotification::TurnCompleted(
-        galaxy_code_app_server_protocol::TurnCompletedNotification {
+        galaxy_code_acp_protocol::TurnCompletedNotification {
             thread_id: "thread-1".to_string(),
             turn: Turn {
                 id: "turn-1".to_string(),
@@ -284,7 +284,7 @@ fn turn_failed_clears_stale_final_message() {
     };
 
     let status = processor.process_server_notification(ServerNotification::TurnCompleted(
-        galaxy_code_app_server_protocol::TurnCompletedNotification {
+        galaxy_code_acp_protocol::TurnCompletedNotification {
             thread_id: "thread-1".to_string(),
             turn: Turn {
                 id: "turn-1".to_string(),
@@ -325,7 +325,7 @@ fn turn_interrupted_clears_stale_final_message() {
     };
 
     let status = processor.process_server_notification(ServerNotification::TurnCompleted(
-        galaxy_code_app_server_protocol::TurnCompletedNotification {
+        galaxy_code_acp_protocol::TurnCompletedNotification {
             thread_id: "thread-1".to_string(),
             turn: Turn {
                 id: "turn-1".to_string(),

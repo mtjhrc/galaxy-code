@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
 
-use galaxy_code_app_server_protocol::ConfigLayerSource;
-use galaxy_code_app_server_protocol::McpElicitationObjectType;
-use galaxy_code_app_server_protocol::McpElicitationSchema;
-use galaxy_code_app_server_protocol::McpServerElicitationRequest;
-use galaxy_code_app_server_protocol::McpServerElicitationRequestParams;
+use galaxy_code_acp_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::McpElicitationObjectType;
+use galaxy_code_acp_protocol::McpElicitationSchema;
+use galaxy_code_acp_protocol::McpServerElicitationRequest;
+use galaxy_code_acp_protocol::McpServerElicitationRequestParams;
 use tracing::error;
 
 use crate::arc_monitor::ArcMonitorOutcome;

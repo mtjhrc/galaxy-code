@@ -21,7 +21,7 @@ clap = { workspace = true, features = ["derive"] }
 clap_complete = { workspace = true }
 goose-acp = { path = "../vendor/backend/crates/goose-acp", default-features = false, features = ["rustls-tls"] }
 # galaxy-code-app-server = { workspace = true }  # old codex
-# galaxy-code-app-server-protocol = { workspace = true }  # old codex
+# galaxy-code-acp-protocol = { workspace = true }  # old codex
 # galaxy-code-app-server-test-client = { workspace = true }  # old codex
 galaxy-code-arg0 = { workspace = true }
 galaxy-code-chatgpt = { workspace = true }

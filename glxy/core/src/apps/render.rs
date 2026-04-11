@@ -1,4 +1,4 @@
-use galaxy_code_app_server_protocol::AppInfo;
+use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_mcp::mcp::CODEX_APPS_MCP_SERVER_NAME;
 use galaxy_code_protocol::protocol::APPS_INSTRUCTIONS_CLOSE_TAG;
 use galaxy_code_protocol::protocol::APPS_INSTRUCTIONS_OPEN_TAG;

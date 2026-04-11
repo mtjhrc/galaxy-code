@@ -1,8 +1,8 @@
-use galaxy_code_app_server_protocol::JSONRPCError;
-use galaxy_code_app_server_protocol::JSONRPCErrorError;
-use galaxy_code_app_server_protocol::JSONRPCMessage;
-use galaxy_code_app_server_protocol::JSONRPCResponse;
-use galaxy_code_app_server_protocol::RequestId;
+use galaxy_code_acp_protocol::JSONRPCError;
+use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::JSONRPCMessage;
+use galaxy_code_acp_protocol::JSONRPCResponse;
+use galaxy_code_acp_protocol::RequestId;
 use serde_json::Value;
 
 pub(crate) fn invalid_request(message: String) -> JSONRPCErrorError {

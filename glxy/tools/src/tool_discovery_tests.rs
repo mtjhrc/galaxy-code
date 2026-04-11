@@ -1,5 +1,5 @@
 use super::*;
-use galaxy_code_app_server_protocol::AppInfo;
+use galaxy_code_acp_protocol::AppInfo;
 use pretty_assertions::assert_eq;
 use rmcp::model::JsonObject;
 use rmcp::model::Tool;

@@ -1,7 +1,7 @@
-use galaxy_code_app_server_protocol::AdditionalFileSystemPermissions;
-use galaxy_code_app_server_protocol::AdditionalNetworkPermissions;
-use galaxy_code_app_server_protocol::GrantedPermissionProfile;
-use galaxy_code_app_server_protocol::NetworkApprovalContext as AppServerNetworkApprovalContext;
+use galaxy_code_acp_protocol::AdditionalFileSystemPermissions;
+use galaxy_code_acp_protocol::AdditionalNetworkPermissions;
+use galaxy_code_acp_protocol::GrantedPermissionProfile;
+use galaxy_code_acp_protocol::NetworkApprovalContext as AppServerNetworkApprovalContext;
 use galaxy_code_protocol::protocol::NetworkApprovalContext;
 use galaxy_code_protocol::protocol::NetworkApprovalProtocol;
 use galaxy_code_protocol::request_permissions::RequestPermissionProfile as CoreRequestPermissionProfile;
@@ -12,16 +12,16 @@ pub(crate) fn network_approval_context_to_core(
     NetworkApprovalContext {
         host: value.host,
         protocol: match value.protocol {
-            galaxy_code_app_server_protocol::NetworkApprovalProtocol::Http => {
+            galaxy_code_acp_protocol::NetworkApprovalProtocol::Http => {
                 NetworkApprovalProtocol::Http
             }
-            galaxy_code_app_server_protocol::NetworkApprovalProtocol::Https => {
+            galaxy_code_acp_protocol::NetworkApprovalProtocol::Https => {
                 NetworkApprovalProtocol::Https
             }
-            galaxy_code_app_server_protocol::NetworkApprovalProtocol::Socks5Tcp => {
+            galaxy_code_acp_protocol::NetworkApprovalProtocol::Socks5Tcp => {
                 NetworkApprovalProtocol::Socks5Tcp
             }
-            galaxy_code_app_server_protocol::NetworkApprovalProtocol::Socks5Udp => {
+            galaxy_code_acp_protocol::NetworkApprovalProtocol::Socks5Udp => {
                 NetworkApprovalProtocol::Socks5Udp
             }
         },
@@ -65,9 +65,9 @@ mod tests {
     fn converts_app_server_network_approval_context_to_core() {
         assert_eq!(
             network_approval_context_to_core(
-                galaxy_code_app_server_protocol::NetworkApprovalContext {
+                galaxy_code_acp_protocol::NetworkApprovalContext {
                     host: "example.com".to_string(),
-                    protocol: galaxy_code_app_server_protocol::NetworkApprovalProtocol::Socks5Tcp,
+                    protocol: galaxy_code_acp_protocol::NetworkApprovalProtocol::Socks5Tcp,
                 }
             ),
             NetworkApprovalContext {
@@ -89,14 +89,14 @@ mod tests {
                     write: Some(vec![absolute_path("/tmp/write")]),
                 }),
             }),
-            galaxy_code_app_server_protocol::GrantedPermissionProfile {
+            galaxy_code_acp_protocol::GrantedPermissionProfile {
                 network: Some(
-                    galaxy_code_app_server_protocol::AdditionalNetworkPermissions {
+                    galaxy_code_acp_protocol::AdditionalNetworkPermissions {
                         enabled: Some(true),
                     }
                 ),
                 file_system: Some(
-                    galaxy_code_app_server_protocol::AdditionalFileSystemPermissions {
+                    galaxy_code_acp_protocol::AdditionalFileSystemPermissions {
                         read: Some(vec![absolute_path("/tmp/read-only")]),
                         write: Some(vec![absolute_path("/tmp/write")]),
                     }

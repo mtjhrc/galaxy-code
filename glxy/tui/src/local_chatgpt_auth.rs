@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_login::AuthCredentialsStoreMode;
 use galaxy_code_login::load_auth_dot_json;
 
@@ -57,7 +57,7 @@ mod tests {
 
     use base64::Engine;
     use chrono::Utc;
-    use galaxy_code_app_server_protocol::AuthMode;
+    use galaxy_code_acp_protocol::AuthMode;
     use galaxy_code_login::AuthDotJson;
     use galaxy_code_login::auth::login_with_chatgpt_auth_tokens;
     use galaxy_code_login::save_auth;

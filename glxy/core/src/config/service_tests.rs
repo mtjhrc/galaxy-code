@@ -1,9 +1,9 @@
 use super::*;
 use anyhow::Result;
-use galaxy_code_app_server_protocol::AppConfig;
-use galaxy_code_app_server_protocol::AppToolApproval;
-use galaxy_code_app_server_protocol::AppsConfig;
-use galaxy_code_app_server_protocol::AskForApproval;
+use galaxy_code_acp_protocol::AppConfig;
+use galaxy_code_acp_protocol::AppToolApproval;
+use galaxy_code_acp_protocol::AppsConfig;
+use galaxy_code_acp_protocol::AskForApproval;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;

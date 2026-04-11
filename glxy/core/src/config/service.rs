@@ -16,18 +16,18 @@ use crate::path_utils;
 use crate::path_utils::SymlinkWritePaths;
 use crate::path_utils::resolve_symlink_write_paths;
 use crate::path_utils::write_atomically;
-use galaxy_code_app_server_protocol::Config as ApiConfig;
-use galaxy_code_app_server_protocol::ConfigBatchWriteParams;
-use galaxy_code_app_server_protocol::ConfigLayerMetadata;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
-use galaxy_code_app_server_protocol::ConfigReadParams;
-use galaxy_code_app_server_protocol::ConfigReadResponse;
-use galaxy_code_app_server_protocol::ConfigValueWriteParams;
-use galaxy_code_app_server_protocol::ConfigWriteErrorCode;
-use galaxy_code_app_server_protocol::ConfigWriteResponse;
-use galaxy_code_app_server_protocol::MergeStrategy;
-use galaxy_code_app_server_protocol::OverriddenMetadata;
-use galaxy_code_app_server_protocol::WriteStatus;
+use galaxy_code_acp_protocol::Config as ApiConfig;
+use galaxy_code_acp_protocol::ConfigBatchWriteParams;
+use galaxy_code_acp_protocol::ConfigLayerMetadata;
+use galaxy_code_acp_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigReadParams;
+use galaxy_code_acp_protocol::ConfigReadResponse;
+use galaxy_code_acp_protocol::ConfigValueWriteParams;
+use galaxy_code_acp_protocol::ConfigWriteErrorCode;
+use galaxy_code_acp_protocol::ConfigWriteResponse;
+use galaxy_code_acp_protocol::MergeStrategy;
+use galaxy_code_acp_protocol::OverriddenMetadata;
+use galaxy_code_acp_protocol::WriteStatus;
 use galaxy_code_config::CONFIG_TOML_FILE;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use serde_json::Value as JsonValue;
@@ -235,7 +235,7 @@ impl ConfigService {
 
     pub async fn load_user_saved_config(
         &self,
-    ) -> Result<galaxy_code_app_server_protocol::UserSavedConfig, ConfigServiceError> {
+    ) -> Result<galaxy_code_acp_protocol::UserSavedConfig, ConfigServiceError> {
         let layers = self
             .load_thread_agnostic_config()
             .await

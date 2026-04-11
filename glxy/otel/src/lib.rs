@@ -43,12 +43,12 @@ pub enum TelemetryAuthMode {
     Chatgpt,
 }
 
-impl From<galaxy_code_app_server_protocol::AuthMode> for TelemetryAuthMode {
-    fn from(mode: galaxy_code_app_server_protocol::AuthMode) -> Self {
+impl From<galaxy_code_acp_protocol::AuthMode> for TelemetryAuthMode {
+    fn from(mode: galaxy_code_acp_protocol::AuthMode) -> Self {
         match mode {
-            galaxy_code_app_server_protocol::AuthMode::ApiKey => Self::ApiKey,
-            galaxy_code_app_server_protocol::AuthMode::Chatgpt
-            | galaxy_code_app_server_protocol::AuthMode::ChatgptAuthTokens => Self::Chatgpt,
+            galaxy_code_acp_protocol::AuthMode::ApiKey => Self::ApiKey,
+            galaxy_code_acp_protocol::AuthMode::Chatgpt
+            | galaxy_code_acp_protocol::AuthMode::ChatgptAuthTokens => Self::Chatgpt,
         }
     }
 }

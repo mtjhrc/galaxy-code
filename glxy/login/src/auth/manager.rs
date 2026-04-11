@@ -14,8 +14,8 @@ use std::sync::Mutex;
 use std::sync::RwLock;
 use tokio::sync::Mutex as AsyncMutex;
 
-use galaxy_code_app_server_protocol::AuthMode;
-use galaxy_code_app_server_protocol::AuthMode as ApiAuthMode;
+use galaxy_code_acp_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode as ApiAuthMode;
 use galaxy_code_protocol::config_types::ForcedLoginMethod;
 use galaxy_code_protocol::config_types::ModelProviderAuthInfo;
 

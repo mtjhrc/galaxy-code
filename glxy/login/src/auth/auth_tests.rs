@@ -2,7 +2,7 @@ use super::*;
 use crate::auth::storage::FileAuthStorage;
 use crate::auth::storage::get_auth_file;
 use crate::token_data::IdTokenInfo;
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_protocol::account::PlanType as AccountPlanType;
 use galaxy_code_protocol::auth::KnownPlan as InternalKnownPlan;
 use galaxy_code_protocol::auth::PlanType as InternalPlanType;

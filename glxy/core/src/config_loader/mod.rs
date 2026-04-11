@@ -8,7 +8,7 @@ mod tests;
 use crate::config::ConfigToml;
 use crate::config_loader::layer_io::LoadedConfigLayers;
 use dunce::canonicalize as normalize_path;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_config::CONFIG_TOML_FILE;
 use galaxy_code_config::ConfigRequirementsWithSources;
 use galaxy_code_git_utils::resolve_root_git_project_for_trust;

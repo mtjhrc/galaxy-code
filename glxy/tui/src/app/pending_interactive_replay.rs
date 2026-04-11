@@ -1,9 +1,9 @@
 use crate::app_command::AppCommand;
 use crate::app_command::AppCommandView;
-use galaxy_code_app_server_protocol::RequestId as AppServerRequestId;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ServerRequest;
-use galaxy_code_app_server_protocol::ThreadItem;
+use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ServerRequest;
+use galaxy_code_acp_protocol::ThreadItem;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -210,7 +210,7 @@ impl PendingInteractiveReplayState {
             ServerRequest::McpServerElicitationRequest { request_id, params } => {
                 let key = ElicitationRequestKey::new(
                     params.server_name.clone(),
-                    app_server_request_id_to_mcp_request_id(request_id),
+                    acp_request_id_to_mcp_request_id(request_id),
                 );
                 self.elicitation_requests.insert(key.clone());
                 self.pending_requests_by_request_id.insert(
@@ -311,7 +311,7 @@ impl PendingInteractiveReplayState {
                 self.elicitation_requests
                     .remove(&ElicitationRequestKey::new(
                         params.server_name.clone(),
-                        app_server_request_id_to_mcp_request_id(request_id),
+                        acp_request_id_to_mcp_request_id(request_id),
                     ));
             }
             ServerRequest::ToolRequestUserInput { params, .. } => {
@@ -366,7 +366,7 @@ impl PendingInteractiveReplayState {
                 .elicitation_requests
                 .contains(&ElicitationRequestKey::new(
                     params.server_name.clone(),
-                    app_server_request_id_to_mcp_request_id(request_id),
+                    acp_request_id_to_mcp_request_id(request_id),
                 )),
             ServerRequest::ToolRequestUserInput { params, .. } => {
                 self.request_user_input_call_ids.contains(&params.item_id)
@@ -547,7 +547,7 @@ impl PendingInteractiveReplayState {
                 ServerRequest::McpServerElicitationRequest { request_id, params },
             ) => {
                 key.server_name == params.server_name
-                    && key.request_id == app_server_request_id_to_mcp_request_id(request_id)
+                    && key.request_id == acp_request_id_to_mcp_request_id(request_id)
             }
             (
                 PendingInteractiveRequest::RequestPermissions { turn_id, item_id },
@@ -562,7 +562,7 @@ impl PendingInteractiveReplayState {
     }
 }
 
-fn app_server_request_id_to_mcp_request_id(
+fn acp_request_id_to_mcp_request_id(
     request_id: &AppServerRequestId,
 ) -> galaxy_code_protocol::mcp::RequestId {
     match request_id {
@@ -577,21 +577,21 @@ fn app_server_request_id_to_mcp_request_id(
 mod tests {
     use super::super::ThreadBufferedEvent;
     use super::super::ThreadEventStore;
-    use galaxy_code_app_server_protocol::CommandExecutionRequestApprovalParams;
-    use galaxy_code_app_server_protocol::FileChangeRequestApprovalParams;
-    use galaxy_code_app_server_protocol::McpElicitationObjectType;
-    use galaxy_code_app_server_protocol::McpElicitationSchema;
-    use galaxy_code_app_server_protocol::McpServerElicitationRequest;
-    use galaxy_code_app_server_protocol::McpServerElicitationRequestParams;
-    use galaxy_code_app_server_protocol::RequestId as AppServerRequestId;
-    use galaxy_code_app_server_protocol::ServerNotification;
-    use galaxy_code_app_server_protocol::ServerRequest;
-    use galaxy_code_app_server_protocol::ServerRequestResolvedNotification;
-    use galaxy_code_app_server_protocol::ThreadClosedNotification;
-    use galaxy_code_app_server_protocol::ToolRequestUserInputParams;
-    use galaxy_code_app_server_protocol::Turn;
-    use galaxy_code_app_server_protocol::TurnCompletedNotification;
-    use galaxy_code_app_server_protocol::TurnStatus;
+    use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
+    use galaxy_code_acp_protocol::FileChangeRequestApprovalParams;
+    use galaxy_code_acp_protocol::McpElicitationObjectType;
+    use galaxy_code_acp_protocol::McpElicitationSchema;
+    use galaxy_code_acp_protocol::McpServerElicitationRequest;
+    use galaxy_code_acp_protocol::McpServerElicitationRequestParams;
+    use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
+    use galaxy_code_acp_protocol::ServerNotification;
+    use galaxy_code_acp_protocol::ServerRequest;
+    use galaxy_code_acp_protocol::ServerRequestResolvedNotification;
+    use galaxy_code_acp_protocol::ThreadClosedNotification;
+    use galaxy_code_acp_protocol::ToolRequestUserInputParams;
+    use galaxy_code_acp_protocol::Turn;
+    use galaxy_code_acp_protocol::TurnCompletedNotification;
+    use galaxy_code_acp_protocol::TurnStatus;
     use galaxy_code_protocol::protocol::Op;
     use galaxy_code_protocol::protocol::ReviewDecision;
     use pretty_assertions::assert_eq;

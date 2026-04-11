@@ -1,34 +1,34 @@
 use std::path::PathBuf;
 
-use galaxy_code_app_server_protocol::CollabAgentState as ApiCollabAgentState;
-use galaxy_code_app_server_protocol::CollabAgentStatus as ApiCollabAgentStatus;
-use galaxy_code_app_server_protocol::CollabAgentTool;
-use galaxy_code_app_server_protocol::CollabAgentToolCallStatus as ApiCollabAgentToolCallStatus;
-use galaxy_code_app_server_protocol::CommandAction;
-use galaxy_code_app_server_protocol::CommandExecutionSource;
-use galaxy_code_app_server_protocol::CommandExecutionStatus as ApiCommandExecutionStatus;
-use galaxy_code_app_server_protocol::ErrorNotification;
-use galaxy_code_app_server_protocol::FileUpdateChange as ApiFileUpdateChange;
-use galaxy_code_app_server_protocol::ItemCompletedNotification;
-use galaxy_code_app_server_protocol::ItemStartedNotification;
-use galaxy_code_app_server_protocol::McpToolCallError;
-use galaxy_code_app_server_protocol::McpToolCallResult;
-use galaxy_code_app_server_protocol::McpToolCallStatus as ApiMcpToolCallStatus;
-use galaxy_code_app_server_protocol::PatchApplyStatus as ApiPatchApplyStatus;
-use galaxy_code_app_server_protocol::PatchChangeKind as ApiPatchChangeKind;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ThreadItem;
-use galaxy_code_app_server_protocol::ThreadTokenUsage;
-use galaxy_code_app_server_protocol::TokenUsageBreakdown;
-use galaxy_code_app_server_protocol::Turn;
-use galaxy_code_app_server_protocol::TurnCompletedNotification;
-use galaxy_code_app_server_protocol::TurnError;
-use galaxy_code_app_server_protocol::TurnPlanStep;
-use galaxy_code_app_server_protocol::TurnPlanStepStatus;
-use galaxy_code_app_server_protocol::TurnPlanUpdatedNotification;
-use galaxy_code_app_server_protocol::TurnStartedNotification;
-use galaxy_code_app_server_protocol::TurnStatus;
-use galaxy_code_app_server_protocol::WebSearchAction as ApiWebSearchAction;
+use galaxy_code_acp_protocol::CollabAgentState as ApiCollabAgentState;
+use galaxy_code_acp_protocol::CollabAgentStatus as ApiCollabAgentStatus;
+use galaxy_code_acp_protocol::CollabAgentTool;
+use galaxy_code_acp_protocol::CollabAgentToolCallStatus as ApiCollabAgentToolCallStatus;
+use galaxy_code_acp_protocol::CommandAction;
+use galaxy_code_acp_protocol::CommandExecutionSource;
+use galaxy_code_acp_protocol::CommandExecutionStatus as ApiCommandExecutionStatus;
+use galaxy_code_acp_protocol::ErrorNotification;
+use galaxy_code_acp_protocol::FileUpdateChange as ApiFileUpdateChange;
+use galaxy_code_acp_protocol::ItemCompletedNotification;
+use galaxy_code_acp_protocol::ItemStartedNotification;
+use galaxy_code_acp_protocol::McpToolCallError;
+use galaxy_code_acp_protocol::McpToolCallResult;
+use galaxy_code_acp_protocol::McpToolCallStatus as ApiMcpToolCallStatus;
+use galaxy_code_acp_protocol::PatchApplyStatus as ApiPatchApplyStatus;
+use galaxy_code_acp_protocol::PatchChangeKind as ApiPatchChangeKind;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ThreadItem;
+use galaxy_code_acp_protocol::ThreadTokenUsage;
+use galaxy_code_acp_protocol::TokenUsageBreakdown;
+use galaxy_code_acp_protocol::Turn;
+use galaxy_code_acp_protocol::TurnCompletedNotification;
+use galaxy_code_acp_protocol::TurnError;
+use galaxy_code_acp_protocol::TurnPlanStep;
+use galaxy_code_acp_protocol::TurnPlanStepStatus;
+use galaxy_code_acp_protocol::TurnPlanUpdatedNotification;
+use galaxy_code_acp_protocol::TurnStartedNotification;
+use galaxy_code_acp_protocol::TurnStatus;
+use galaxy_code_acp_protocol::WebSearchAction as ApiWebSearchAction;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::models::WebSearchAction;
 use galaxy_code_protocol::protocol::AskForApproval;
@@ -1163,7 +1163,7 @@ fn token_usage_update_is_emitted_on_turn_completion() {
 
     let usage_update =
         processor.collect_thread_events(ServerNotification::ThreadTokenUsageUpdated(
-            galaxy_code_app_server_protocol::ThreadTokenUsageUpdatedNotification {
+            galaxy_code_acp_protocol::ThreadTokenUsageUpdatedNotification {
                 thread_id: "thread-1".to_string(),
                 turn_id: "turn-1".to_string(),
                 token_usage: ThreadTokenUsage {
@@ -1547,12 +1547,12 @@ fn model_reroute_surfaces_as_error_item() {
     let mut processor = EventProcessorWithJsonOutput::new(/*last_message_path*/ None);
 
     let collected = processor.collect_thread_events(ServerNotification::ModelRerouted(
-        galaxy_code_app_server_protocol::ModelReroutedNotification {
+        galaxy_code_acp_protocol::ModelReroutedNotification {
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
             from_model: "gpt-5".to_string(),
             to_model: "gpt-5-mini".to_string(),
-            reason: galaxy_code_app_server_protocol::ModelRerouteReason::HighRiskCyberActivity,
+            reason: galaxy_code_acp_protocol::ModelRerouteReason::HighRiskCyberActivity,
         },
     ));
 

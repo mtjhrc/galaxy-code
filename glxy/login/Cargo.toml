@@ -11,7 +11,7 @@ workspace = true
 async-trait = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-galaxy-code-app-server-protocol = { workspace = true }
+galaxy-code-acp-protocol = { workspace = true }
 galaxy-code-api = { workspace = true }
 galaxy-code-client = { workspace = true }
 galaxy-code-config = { workspace = true }

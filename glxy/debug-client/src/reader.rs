@@ -9,20 +9,20 @@ use std::thread;
 use std::thread::JoinHandle;
 
 use anyhow::Context;
-use galaxy_code_app_server_protocol::CommandExecutionApprovalDecision;
-use galaxy_code_app_server_protocol::CommandExecutionRequestApprovalResponse;
-use galaxy_code_app_server_protocol::FileChangeApprovalDecision;
-use galaxy_code_app_server_protocol::FileChangeRequestApprovalResponse;
-use galaxy_code_app_server_protocol::JSONRPCMessage;
-use galaxy_code_app_server_protocol::JSONRPCNotification;
-use galaxy_code_app_server_protocol::JSONRPCRequest;
-use galaxy_code_app_server_protocol::JSONRPCResponse;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ServerRequest;
-use galaxy_code_app_server_protocol::ThreadItem;
-use galaxy_code_app_server_protocol::ThreadListResponse;
-use galaxy_code_app_server_protocol::ThreadResumeResponse;
-use galaxy_code_app_server_protocol::ThreadStartResponse;
+use galaxy_code_acp_protocol::CommandExecutionApprovalDecision;
+use galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse;
+use galaxy_code_acp_protocol::FileChangeApprovalDecision;
+use galaxy_code_acp_protocol::FileChangeRequestApprovalResponse;
+use galaxy_code_acp_protocol::JSONRPCMessage;
+use galaxy_code_acp_protocol::JSONRPCNotification;
+use galaxy_code_acp_protocol::JSONRPCRequest;
+use galaxy_code_acp_protocol::JSONRPCResponse;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ServerRequest;
+use galaxy_code_acp_protocol::ThreadItem;
+use galaxy_code_acp_protocol::ThreadListResponse;
+use galaxy_code_acp_protocol::ThreadResumeResponse;
+use galaxy_code_acp_protocol::ThreadStartResponse;
 use serde::Serialize;
 use std::io::Write;
 
@@ -316,7 +316,7 @@ fn write_multiline(
 
 fn send_response<T: Serialize>(
     stdin: &Arc<Mutex<Option<std::process::ChildStdin>>>,
-    request_id: galaxy_code_app_server_protocol::RequestId,
+    request_id: galaxy_code_acp_protocol::RequestId,
     response: T,
 ) -> anyhow::Result<()> {
     let result = serde_json::to_value(response).context("serialize response")?;

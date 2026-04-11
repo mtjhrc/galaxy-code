@@ -64,7 +64,7 @@ pub struct ConfigProfile {
     pub oss_provider: Option<String>,
 }
 
-impl From<ConfigProfile> for galaxy_code_app_server_protocol::Profile {
+impl From<ConfigProfile> for galaxy_code_acp_protocol::Profile {
     fn from(config_profile: ConfigProfile) -> Self {
         Self {
             model: config_profile.model,

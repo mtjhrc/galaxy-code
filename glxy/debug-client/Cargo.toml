@@ -10,7 +10,7 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 clap = { workspace = true, features = ["derive"] }
-galaxy-code-app-server-protocol.workspace = true
+galaxy-code-acp-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

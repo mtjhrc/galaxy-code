@@ -1,8 +1,8 @@
 #![allow(dead_code)]
 
-use galaxy_code_app_server_protocol::ClientRequest;
-use galaxy_code_app_server_protocol::LoginAccountParams;
-use galaxy_code_app_server_protocol::LoginAccountResponse;
+use galaxy_code_acp_protocol::ClientRequest;
+use galaxy_code_acp_protocol::LoginAccountParams;
+use galaxy_code_acp_protocol::LoginAccountResponse;
 use galaxy_code_login::CLIENT_ID;
 use galaxy_code_login::ServerOptions;
 use galaxy_code_login::complete_device_code_login;
@@ -44,7 +44,7 @@ pub(super) fn start_headless_chatgpt_login(widget: &mut AuthModeWidget) {
     let sign_in_state = widget.sign_in_state.clone();
     let request_frame = widget.request_frame.clone();
     let error = widget.error.clone();
-    let request_handle = widget.app_server_request_handle.clone();
+    let request_handle = widget.acp_request_handle.clone();
     let galaxy_code_home = widget.galaxy_code_home.clone();
     let cli_auth_credentials_store_mode = widget.cli_auth_credentials_store_mode;
     let forced_chatgpt_workspace_id = widget.forced_chatgpt_workspace_id.clone();
@@ -268,7 +268,7 @@ fn set_device_code_error_for_active_attempt(
 }
 
 async fn fallback_to_browser_login(
-    request_handle: galaxy_code_app_server_client::AppServerRequestHandle,
+    request_handle: galaxy_code_acp_client::AcpRequestHandle,
     sign_in_state: Arc<RwLock<SignInState>>,
     request_frame: FrameRequester,
     error: Arc<RwLock<Option<String>>>,
@@ -324,7 +324,7 @@ async fn fallback_to_browser_login(
 }
 
 async fn handle_chatgpt_auth_tokens_login_result_for_active_attempt(
-    request_handle: galaxy_code_app_server_client::AppServerRequestHandle,
+    request_handle: galaxy_code_acp_client::AcpRequestHandle,
     sign_in_state: Arc<RwLock<SignInState>>,
     request_frame: FrameRequester,
     error: Arc<RwLock<Option<String>>>,

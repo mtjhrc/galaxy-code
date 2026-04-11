@@ -14,7 +14,7 @@ use crate::exec_policy::load_exec_policy;
 use anyhow::Context;
 use anyhow::Result;
 use async_trait::async_trait;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_config::CONFIG_TOML_FILE;
 use galaxy_code_network_proxy::ConfigReloader;
 use galaxy_code_network_proxy::ConfigState;

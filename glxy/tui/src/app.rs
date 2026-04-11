@@ -1,3 +1,8 @@
+use crate::acp_approval_conversions::network_approval_context_to_core;
+use crate::acp_session::AcpSession;
+use crate::acp_session::AcpStartedThread;
+use crate::acp_session::ThreadSessionState;
+use crate::acp_session::acp_rate_limit_snapshots_to_core;
 use crate::app_backtrack::BacktrackState;
 use crate::app_command::AppCommand;
 use crate::app_command::AppCommandView;
@@ -8,11 +13,6 @@ use crate::app_event::RealtimeAudioDeviceKind;
 #[cfg(target_os = "windows")]
 use crate::app_event::WindowsSandboxEnableMode;
 use crate::app_event_sender::AppEventSender;
-use crate::app_server_approval_conversions::network_approval_context_to_core;
-use crate::app_server_session::AppServerSession;
-use crate::app_server_session::AppServerStartedThread;
-use crate::app_server_session::ThreadSessionState;
-use crate::app_server_session::app_server_rate_limit_snapshots_to_core;
 use crate::bottom_pane::ApprovalRequest;
 use crate::bottom_pane::FeedbackAudience;
 use crate::bottom_pane::McpServerElicitationFormRequest;
@@ -58,35 +58,36 @@ use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use galaxy_code_ansi_escape::ansi_escape_line;
-use galaxy_code_app_server_client::AppServerRequestHandle;
-use galaxy_code_app_server_client::TypedRequestError;
-use galaxy_code_app_server_protocol::ClientRequest;
-use galaxy_code_app_server_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
-use galaxy_code_app_server_protocol::FeedbackUploadParams;
-use galaxy_code_app_server_protocol::FeedbackUploadResponse;
-use galaxy_code_app_server_protocol::GetAccountRateLimitsResponse;
-use galaxy_code_app_server_protocol::ListMcpServerStatusParams;
-use galaxy_code_app_server_protocol::ListMcpServerStatusResponse;
-use galaxy_code_app_server_protocol::McpServerStatus;
-use galaxy_code_app_server_protocol::PluginInstallParams;
-use galaxy_code_app_server_protocol::PluginInstallResponse;
-use galaxy_code_app_server_protocol::PluginListParams;
-use galaxy_code_app_server_protocol::PluginListResponse;
-use galaxy_code_app_server_protocol::PluginReadParams;
-use galaxy_code_app_server_protocol::PluginReadResponse;
-use galaxy_code_app_server_protocol::PluginUninstallParams;
-use galaxy_code_app_server_protocol::PluginUninstallResponse;
-use galaxy_code_app_server_protocol::RequestId;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ServerRequest;
-use galaxy_code_app_server_protocol::SkillsListResponse;
-use galaxy_code_app_server_protocol::ThreadItem;
-use galaxy_code_app_server_protocol::ThreadLoadedListParams;
-use galaxy_code_app_server_protocol::ThreadRollbackResponse;
-use galaxy_code_app_server_protocol::Turn;
-use galaxy_code_app_server_protocol::TurnError as AppServerTurnError;
-use galaxy_code_app_server_protocol::TurnStatus;
+use galaxy_code_acp_client::AcpRequestHandle;
+use galaxy_code_acp_client::GooseAcpPermissionDecision;
+use galaxy_code_acp_client::TypedRequestError;
+use galaxy_code_acp_protocol::ClientRequest;
+use galaxy_code_acp_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
+use galaxy_code_acp_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::FeedbackUploadParams;
+use galaxy_code_acp_protocol::FeedbackUploadResponse;
+use galaxy_code_acp_protocol::GetAccountRateLimitsResponse;
+use galaxy_code_acp_protocol::ListMcpServerStatusParams;
+use galaxy_code_acp_protocol::ListMcpServerStatusResponse;
+use galaxy_code_acp_protocol::McpServerStatus;
+use galaxy_code_acp_protocol::PluginInstallParams;
+use galaxy_code_acp_protocol::PluginInstallResponse;
+use galaxy_code_acp_protocol::PluginListParams;
+use galaxy_code_acp_protocol::PluginListResponse;
+use galaxy_code_acp_protocol::PluginReadParams;
+use galaxy_code_acp_protocol::PluginReadResponse;
+use galaxy_code_acp_protocol::PluginUninstallParams;
+use galaxy_code_acp_protocol::PluginUninstallResponse;
+use galaxy_code_acp_protocol::RequestId;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ServerRequest;
+use galaxy_code_acp_protocol::SkillsListResponse;
+use galaxy_code_acp_protocol::ThreadItem;
+use galaxy_code_acp_protocol::ThreadLoadedListParams;
+use galaxy_code_acp_protocol::ThreadRollbackResponse;
+use galaxy_code_acp_protocol::Turn;
+use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
+use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_config::types::ApprovalsReviewer;
 use galaxy_code_config::types::ModelAvailabilityNuxConfig;
 use galaxy_code_core::config::Config;
@@ -150,15 +151,17 @@ use tokio::sync::mpsc::unbounded_channel;
 use tokio::task::JoinHandle;
 use toml::Value as TomlValue;
 use uuid::Uuid;
+#[path = "app/acp_adapter.rs"]
+pub(crate) mod acp_adapter;
+#[path = "app/acp_requests.rs"]
+pub(crate) mod acp_requests;
 mod agent_navigation;
-mod app_server_adapter;
-mod app_server_requests;
 mod loaded_threads;
 mod pending_interactive_replay;
 
+use self::acp_requests::PendingAcpRequests;
 use self::agent_navigation::AgentNavigationDirection;
 use self::agent_navigation::AgentNavigationState;
-use self::app_server_requests::PendingAppServerRequests;
 use self::loaded_threads::find_loaded_subagent_threads_for_primary;
 use self::pending_interactive_replay::PendingInteractiveReplayState;
 
@@ -170,44 +173,65 @@ enum ThreadInteractiveRequest {
     McpServerElicitation(McpServerElicitationFormRequest),
 }
 
-fn app_server_request_id_to_mcp_request_id(
-    request_id: &galaxy_code_app_server_protocol::RequestId,
+fn acp_request_id_to_mcp_request_id(
+    request_id: &galaxy_code_acp_protocol::RequestId,
 ) -> galaxy_code_protocol::mcp::RequestId {
     match request_id {
-        galaxy_code_app_server_protocol::RequestId::String(value) => {
+        galaxy_code_acp_protocol::RequestId::String(value) => {
             galaxy_code_protocol::mcp::RequestId::String(value.clone())
         }
-        galaxy_code_app_server_protocol::RequestId::Integer(value) => {
+        galaxy_code_acp_protocol::RequestId::Integer(value) => {
             galaxy_code_protocol::mcp::RequestId::Integer(*value)
         }
     }
 }
 
 fn command_execution_decision_to_review_decision(
-    decision: galaxy_code_app_server_protocol::CommandExecutionApprovalDecision,
+    decision: galaxy_code_acp_protocol::CommandExecutionApprovalDecision,
 ) -> galaxy_code_protocol::protocol::ReviewDecision {
     match decision {
-        galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::Accept => {
+        galaxy_code_acp_protocol::CommandExecutionApprovalDecision::Accept => {
             galaxy_code_protocol::protocol::ReviewDecision::Approved
         }
-        galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::AcceptForSession => {
+        galaxy_code_acp_protocol::CommandExecutionApprovalDecision::AcceptForSession => {
             galaxy_code_protocol::protocol::ReviewDecision::ApprovedForSession
         }
-        galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::AcceptWithExecpolicyAmendment {
+        galaxy_code_acp_protocol::CommandExecutionApprovalDecision::AcceptWithExecpolicyAmendment {
             execpolicy_amendment,
         } => galaxy_code_protocol::protocol::ReviewDecision::ApprovedExecpolicyAmendment {
             proposed_execpolicy_amendment: execpolicy_amendment.into_core(),
         },
-        galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::ApplyNetworkPolicyAmendment {
+        galaxy_code_acp_protocol::CommandExecutionApprovalDecision::ApplyNetworkPolicyAmendment {
             network_policy_amendment,
         } => galaxy_code_protocol::protocol::ReviewDecision::NetworkPolicyAmendment {
             network_policy_amendment: network_policy_amendment.into_core(),
         },
-        galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::Decline => {
+        galaxy_code_acp_protocol::CommandExecutionApprovalDecision::Decline => {
             galaxy_code_protocol::protocol::ReviewDecision::Denied
         }
-        galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::Cancel => {
+        galaxy_code_acp_protocol::CommandExecutionApprovalDecision::Cancel => {
             galaxy_code_protocol::protocol::ReviewDecision::Abort
+        }
+    }
+}
+
+fn review_decision_to_acp_permission_decision(
+    decision: &galaxy_code_protocol::protocol::ReviewDecision,
+) -> GooseAcpPermissionDecision {
+    match decision {
+        galaxy_code_protocol::protocol::ReviewDecision::Approved => {
+            GooseAcpPermissionDecision::AllowOnce
+        }
+        galaxy_code_protocol::protocol::ReviewDecision::ApprovedForSession => {
+            GooseAcpPermissionDecision::AllowAlways
+        }
+        galaxy_code_protocol::protocol::ReviewDecision::Denied => {
+            GooseAcpPermissionDecision::RejectOnce
+        }
+        galaxy_code_protocol::protocol::ReviewDecision::Abort
+        | galaxy_code_protocol::protocol::ReviewDecision::ApprovedExecpolicyAmendment { .. }
+        | galaxy_code_protocol::protocol::ReviewDecision::NetworkPolicyAmendment { .. } => {
+            GooseAcpPermissionDecision::Cancel
         }
     }
 }
@@ -379,16 +403,16 @@ fn list_skills_response_to_core(response: SkillsListResponse) -> ListSkillsRespo
                         }),
                         path: skill.path,
                         scope: match skill.scope {
-                            galaxy_code_app_server_protocol::SkillScope::User => {
+                            galaxy_code_acp_protocol::SkillScope::User => {
                                 galaxy_code_protocol::protocol::SkillScope::User
                             }
-                            galaxy_code_app_server_protocol::SkillScope::Repo => {
+                            galaxy_code_acp_protocol::SkillScope::Repo => {
                                 galaxy_code_protocol::protocol::SkillScope::Repo
                             }
-                            galaxy_code_app_server_protocol::SkillScope::System => {
+                            galaxy_code_acp_protocol::SkillScope::System => {
                                 galaxy_code_protocol::protocol::SkillScope::System
                             }
-                            galaxy_code_app_server_protocol::SkillScope::Admin => {
+                            galaxy_code_acp_protocol::SkillScope::Admin => {
                                 galaxy_code_protocol::protocol::SkillScope::Admin
                             }
                         },
@@ -1006,7 +1030,7 @@ pub(crate) struct App {
     last_subagent_backfill_attempt: Option<ThreadId>,
     primary_session_configured: Option<ThreadSessionState>,
     pending_primary_events: VecDeque<ThreadBufferedEvent>,
-    pending_app_server_requests: PendingAppServerRequests,
+    pending_acp_requests: PendingAcpRequests,
 }
 
 #[derive(Default)]
@@ -1542,7 +1566,7 @@ impl App {
         self.backtrack_render_pending = false;
     }
 
-    async fn shutdown_current_thread(&mut self, app_server: &mut AppServerSession) {
+    async fn shutdown_current_thread(&mut self, app_server: &mut AcpSession) {
         if let Some(thread_id) = self.chat_widget.thread_id() {
             // Clear any in-flight rollback guard when switching threads.
             self.backtrack.pending_rollback = None;
@@ -1729,14 +1753,14 @@ impl App {
                 let proposed_execpolicy_amendment = params
                     .proposed_execpolicy_amendment
                     .clone()
-                    .map(galaxy_code_app_server_protocol::ExecPolicyAmendment::into_core);
+                    .map(galaxy_code_acp_protocol::ExecPolicyAmendment::into_core);
                 let proposed_network_policy_amendments = params
                     .proposed_network_policy_amendments
                     .clone()
                     .map(|amendments| {
                         amendments
                             .into_iter()
-                            .map(galaxy_code_app_server_protocol::NetworkPolicyAmendment::into_core)
+                            .map(galaxy_code_acp_protocol::NetworkPolicyAmendment::into_core)
                             .collect::<Vec<_>>()
                     });
                 Some(ThreadInteractiveRequest::Approval(ApprovalRequest::Exec {
@@ -1789,7 +1813,7 @@ impl App {
             ServerRequest::McpServerElicitationRequest { request_id, params } => {
                 if let Some(request) = McpServerElicitationFormRequest::from_app_server_request(
                     thread_id,
-                    app_server_request_id_to_mcp_request_id(request_id),
+                    acp_request_id_to_mcp_request_id(request_id),
                     params.clone(),
                 ) {
                     Some(ThreadInteractiveRequest::McpServerElicitation(request))
@@ -1799,13 +1823,13 @@ impl App {
                             thread_id,
                             thread_label,
                             server_name: params.server_name.clone(),
-                            request_id: app_server_request_id_to_mcp_request_id(request_id),
+                            request_id: acp_request_id_to_mcp_request_id(request_id),
                             message: match &params.request {
-                                galaxy_code_app_server_protocol::McpServerElicitationRequest::Form {
+                                galaxy_code_acp_protocol::McpServerElicitationRequest::Form {
                                     message,
                                     ..
                                 }
-                                | galaxy_code_app_server_protocol::McpServerElicitationRequest::Url {
+                                | galaxy_code_acp_protocol::McpServerElicitationRequest::Url {
                                     message,
                                     ..
                                 } => message.clone(),
@@ -1829,7 +1853,7 @@ impl App {
 
     async fn submit_active_thread_op(
         &mut self,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         op: AppCommand,
     ) -> Result<()> {
         let Some(thread_id) = self.active_thread_id else {
@@ -1843,7 +1867,7 @@ impl App {
 
     async fn submit_thread_op(
         &mut self,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         thread_id: ThreadId,
         op: AppCommand,
     ) -> Result<()> {
@@ -1885,7 +1909,7 @@ impl App {
     /// tradeoff because the effect is limited to stale inventory output in history,
     /// while request-token invalidation would add cross-cutting async state for a
     /// low-severity path.
-    fn fetch_mcp_inventory(&mut self, app_server: &AppServerSession) {
+    fn fetch_mcp_inventory(&mut self, app_server: &AcpSession) {
         let request_handle = app_server.request_handle();
         let app_event_tx = self.app_event_tx.clone();
         tokio::spawn(async move {
@@ -1896,7 +1920,7 @@ impl App {
         });
     }
 
-    fn refresh_rate_limits(&mut self, app_server: &AppServerSession, request_id: u64) {
+    fn refresh_rate_limits(&mut self, app_server: &AcpSession, request_id: u64) {
         let request_handle = app_server.request_handle();
         let app_event_tx = self.app_event_tx.clone();
         tokio::spawn(async move {
@@ -1907,7 +1931,7 @@ impl App {
         });
     }
 
-    fn fetch_plugins_list(&mut self, app_server: &AppServerSession, cwd: PathBuf) {
+    fn fetch_plugins_list(&mut self, app_server: &AcpSession, cwd: PathBuf) {
         let request_handle = app_server.request_handle();
         let app_event_tx = self.app_event_tx.clone();
         tokio::spawn(async move {
@@ -1920,7 +1944,7 @@ impl App {
 
     fn fetch_plugin_detail(
         &mut self,
-        app_server: &AppServerSession,
+        app_server: &AcpSession,
         cwd: PathBuf,
         params: PluginReadParams,
     ) {
@@ -1936,7 +1960,7 @@ impl App {
 
     fn fetch_plugin_install(
         &mut self,
-        app_server: &AppServerSession,
+        app_server: &AcpSession,
         cwd: PathBuf,
         marketplace_path: AbsolutePathBuf,
         plugin_name: String,
@@ -1963,7 +1987,7 @@ impl App {
 
     fn fetch_plugin_uninstall(
         &mut self,
-        app_server: &AppServerSession,
+        app_server: &AcpSession,
         cwd: PathBuf,
         plugin_id: String,
         plugin_display_name: String,
@@ -1987,7 +2011,7 @@ impl App {
 
     fn submit_feedback(
         &mut self,
-        app_server: &AppServerSession,
+        app_server: &AcpSession,
         category: FeedbackCategory,
         reason: Option<String>,
         include_logs: bool,
@@ -2211,7 +2235,7 @@ impl App {
 
     async fn try_submit_active_thread_op_via_app_server(
         &mut self,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         thread_id: ThreadId,
         op: &AppCommand,
     ) -> Result<bool> {
@@ -2326,7 +2350,7 @@ impl App {
             }
             AppCommandView::ListSkills { cwds, force_reload } => {
                 let response = app_server
-                    .skills_list(galaxy_code_app_server_protocol::SkillsListParams {
+                    .skills_list(galaxy_code_acp_protocol::SkillsListParams {
                         cwds: cwds.to_vec(),
                         force_reload,
                         per_cwd_extra_user_roots: None,
@@ -2408,12 +2432,36 @@ impl App {
 
     async fn try_resolve_app_server_request(
         &mut self,
-        app_server: &AppServerSession,
+        app_server: &AcpSession,
         thread_id: ThreadId,
         op: &AppCommand,
     ) -> Result<bool> {
+        if let AppCommandView::ExecApproval { id, decision, .. } = op.view() {
+            return match app_server
+                .resolve_permission_request(
+                    RequestId::String(id.to_string()),
+                    review_decision_to_acp_permission_decision(decision),
+                )
+                .await
+            {
+                Ok(()) => {
+                    if ThreadEventStore::op_can_change_pending_replay_state(op) {
+                        self.note_thread_outbound_op(thread_id, op).await;
+                        self.refresh_pending_thread_approvals().await;
+                    }
+                    Ok(true)
+                }
+                Err(err) => {
+                    self.chat_widget.add_error_message(format!(
+                        "Failed to resolve ACP permission request for thread {thread_id}: {err}"
+                    ));
+                    Ok(false)
+                }
+            };
+        }
+
         let Some(resolution) = self
-            .pending_app_server_requests
+            .pending_acp_requests
             .take_resolution(op)
             .map_err(|err| color_eyre::eyre::eyre!(err))?
         else {
@@ -2525,7 +2573,7 @@ impl App {
     /// this change.
     async fn hydrate_collab_agent_metadata_for_notification(
         &mut self,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         notification: &ServerNotification,
     ) {
         let Some(receiver_thread_ids) = collab_receiver_thread_ids(notification) else {
@@ -2773,7 +2821,7 @@ impl App {
 
     async fn refresh_snapshot_session_if_needed(
         &mut self,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         thread_id: ThreadId,
         is_replay_only: bool,
         snapshot: &mut ThreadEventSnapshot,
@@ -2807,10 +2855,10 @@ impl App {
     async fn apply_refreshed_snapshot_thread(
         &mut self,
         thread_id: ThreadId,
-        started: AppServerStartedThread,
+        started: AcpStartedThread,
         snapshot: &mut ThreadEventSnapshot,
     ) {
-        let AppServerStartedThread { session, turns } = started;
+        let AcpStartedThread { session, turns } = started;
         if let Some(channel) = self.thread_event_channels.get(&thread_id) {
             let mut store = channel.store.lock().await;
             store.set_session(session.clone(), turns.clone());
@@ -2829,7 +2877,7 @@ impl App {
     /// refreshes from the backend. Refresh failures are treated as "thread is only inspectable by
     /// historical id now" and converted into closed picker entries instead of deleting them, so
     /// the stable traversal order remains intact for review and keyboard navigation.
-    async fn open_agent_picker(&mut self, app_server: &mut AppServerSession) {
+    async fn open_agent_picker(&mut self, app_server: &mut AcpSession) {
         let mut thread_ids = self.agent_navigation.tracked_thread_ids();
         for thread_id in self.thread_event_channels.keys().copied() {
             if !thread_ids.contains(&thread_id) {
@@ -2954,7 +3002,7 @@ impl App {
 
     async fn refresh_agent_picker_thread_liveness(
         &mut self,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         thread_id: ThreadId,
     ) -> bool {
         let existing_entry = self.agent_navigation.get(&thread_id).cloned();
@@ -2978,7 +3026,7 @@ impl App {
                     }),
                     matches!(
                         thread.status,
-                        galaxy_code_app_server_protocol::ThreadStatus::NotLoaded
+                        galaxy_code_acp_protocol::ThreadStatus::NotLoaded
                     ),
                 );
                 true
@@ -3013,7 +3061,7 @@ impl App {
     async fn session_state_for_thread_read(
         &self,
         thread_id: ThreadId,
-        thread: &galaxy_code_app_server_protocol::Thread,
+        thread: &galaxy_code_acp_protocol::Thread,
     ) -> ThreadSessionState {
         let mut session = self
             .primary_session_configured
@@ -3060,7 +3108,7 @@ impl App {
     /// still-live discovered thread, attach it on demand with a real resumed snapshot.
     async fn attach_live_thread_for_selection(
         &mut self,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         thread_id: ThreadId,
     ) -> Result<bool> {
         if self.thread_event_channels.contains_key(&thread_id) {
@@ -3143,7 +3191,7 @@ impl App {
     async fn select_agent_thread(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         thread_id: ThreadId,
     ) -> Result<()> {
         if self.active_thread_id == Some(thread_id) {
@@ -3263,7 +3311,7 @@ impl App {
         self.last_subagent_backfill_attempt = None;
         self.primary_session_configured = None;
         self.pending_primary_events.clear();
-        self.pending_app_server_requests.clear();
+        self.pending_acp_requests.clear();
         self.chat_widget.set_pending_thread_approvals(Vec::new());
         self.sync_active_agent_label();
     }
@@ -3271,7 +3319,7 @@ impl App {
     async fn start_fresh_session_with_summary_hint(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
     ) {
         // Start a fresh in-memory session while preserving resumability via persisted rollout
         // history.
@@ -3324,8 +3372,8 @@ impl App {
     async fn replace_chat_widget_with_app_server_thread(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AppServerSession,
-        started: AppServerStartedThread,
+        app_server: &mut AcpSession,
+        started: AcpStartedThread,
     ) -> Result<()> {
         self.reset_thread_event_state();
         let init = self.chatwidget_init_for_forked_or_resumed_thread(tui, self.config.clone());
@@ -3347,10 +3395,7 @@ impl App {
     /// by `find_loaded_subagent_threads_for_primary`. Each discovered subagent is registered via
     /// `upsert_agent_picker_thread`, which writes to both `AgentNavigationState` and the
     /// `ChatWidget` metadata map.
-    async fn backfill_loaded_subagent_threads(
-        &mut self,
-        app_server: &mut AppServerSession,
-    ) -> bool {
+    async fn backfill_loaded_subagent_threads(&mut self, app_server: &mut AcpSession) -> bool {
         let Some(primary_thread_id) = self.primary_thread_id else {
             return false;
         };
@@ -3415,7 +3460,7 @@ impl App {
     /// without requiring the user to wait for a proactive fetch.
     async fn adjacent_thread_id_with_backfill(
         &mut self,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         direction: AgentNavigationDirection,
     ) -> Option<ThreadId> {
         let current_thread = self.current_displayed_thread_id();
@@ -3553,7 +3598,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     pub async fn run(
         tui: &mut tui::Tui,
-        mut app_server: AppServerSession,
+        mut app_server: AcpSession,
         mut config: Config,
         cli_kv_overrides: Vec<(String, TomlValue)>,
         harness_overrides: ConfigOverrides,
@@ -3793,7 +3838,7 @@ impl App {
             last_subagent_backfill_attempt: None,
             primary_session_configured: None,
             pending_primary_events: VecDeque::new(),
-            pending_app_server_requests: PendingAppServerRequests::default(),
+            pending_acp_requests: PendingAcpRequests::default(),
         };
         if let Some(started) = initial_started_thread {
             app.enqueue_primary_thread_session(started.session, started.turns)
@@ -3899,7 +3944,7 @@ impl App {
                     }
                     app_server_event = app_server.next_event(), if listen_for_app_server_events => {
                         match app_server_event {
-                            Some(event) => app.handle_app_server_event(&app_server, event).await,
+                            Some(event) => app.handle_acp_event(&app_server, event).await,
                             None => {
                                 listen_for_app_server_events = false;
                                 tracing::warn!("app-server event stream closed");
@@ -3948,7 +3993,7 @@ impl App {
     pub(crate) async fn handle_tui_event(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         event: TuiEvent,
     ) -> Result<AppRunControl> {
         if matches!(event, TuiEvent::Draw) {
@@ -4010,7 +4055,7 @@ impl App {
     async fn handle_event(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         event: AppEvent,
     ) -> Result<AppRunControl> {
         match event {
@@ -4026,7 +4071,7 @@ impl App {
                     .await;
             }
             AppEvent::OpenResumePicker => {
-                let picker_app_server = match crate::start_app_server_for_picker(
+                let picker_acp_session = match crate::start_acp_backend_for_picker(
                     &self.config,
                     self.goose_socket
                         .clone()
@@ -4042,12 +4087,12 @@ impl App {
                         return Ok(AppRunControl::Continue);
                     }
                 };
-                match crate::resume_picker::run_resume_picker_with_app_server(
+                match crate::resume_picker::run_resume_picker_with_acp(
                     tui,
                     &self.config,
                     /*show_all*/ false,
                     /*include_non_interactive*/ false,
-                    picker_app_server,
+                    picker_acp_session,
                 )
                 .await?
                 {
@@ -5529,7 +5574,7 @@ impl App {
 
     async fn handle_exit_mode(
         &mut self,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         mode: ExitMode,
     ) -> AppRunControl {
         match mode {
@@ -5646,7 +5691,7 @@ impl App {
     async fn handle_active_thread_event(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         event: ThreadBufferedEvent,
     ) -> Result<()> {
         // Capture this before any potential thread switch: we only want to clear
@@ -5838,7 +5883,7 @@ impl App {
     async fn handle_key_event(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AppServerSession,
+        app_server: &mut AcpSession,
         key_event: KeyEvent,
     ) {
         // Some terminals, especially on macOS, encode Option+Left/Right as Option+b/f unless
@@ -6012,7 +6057,7 @@ impl App {
 /// All pages are eagerly gathered into a single `Vec` so the caller can render
 /// the inventory atomically. Each page requests up to 100 entries.
 async fn fetch_all_mcp_server_statuses(
-    request_handle: AppServerRequestHandle,
+    request_handle: AcpRequestHandle,
 ) -> Result<Vec<McpServerStatus>> {
     let mut cursor = None;
     let mut statuses = Vec::new();
@@ -6041,7 +6086,7 @@ async fn fetch_all_mcp_server_statuses(
 }
 
 async fn fetch_account_rate_limits(
-    request_handle: AppServerRequestHandle,
+    request_handle: AcpRequestHandle,
 ) -> Result<Vec<RateLimitSnapshot>> {
     let request_id = RequestId::String(format!("account-rate-limits-{}", Uuid::new_v4()));
     let response: GetAccountRateLimitsResponse = request_handle
@@ -6052,11 +6097,11 @@ async fn fetch_account_rate_limits(
         .await
         .wrap_err("account/rateLimits/read failed in TUI")?;
 
-    Ok(app_server_rate_limit_snapshots_to_core(response))
+    Ok(acp_rate_limit_snapshots_to_core(response))
 }
 
 async fn fetch_plugins_list(
-    request_handle: AppServerRequestHandle,
+    request_handle: AcpRequestHandle,
     cwd: PathBuf,
 ) -> Result<PluginListResponse> {
     let cwd = AbsolutePathBuf::try_from(cwd).wrap_err("plugin list cwd must be absolute")?;
@@ -6074,7 +6119,7 @@ async fn fetch_plugins_list(
 }
 
 async fn fetch_plugin_detail(
-    request_handle: AppServerRequestHandle,
+    request_handle: AcpRequestHandle,
     params: PluginReadParams,
 ) -> Result<PluginReadResponse> {
     let request_id = RequestId::String(format!("plugin-read-{}", Uuid::new_v4()));
@@ -6085,7 +6130,7 @@ async fn fetch_plugin_detail(
 }
 
 async fn fetch_plugin_install(
-    request_handle: AppServerRequestHandle,
+    request_handle: AcpRequestHandle,
     marketplace_path: AbsolutePathBuf,
     plugin_name: String,
 ) -> Result<PluginInstallResponse> {
@@ -6104,7 +6149,7 @@ async fn fetch_plugin_install(
 }
 
 async fn fetch_plugin_uninstall(
-    request_handle: AppServerRequestHandle,
+    request_handle: AcpRequestHandle,
     plugin_id: String,
 ) -> Result<PluginUninstallResponse> {
     let request_id = RequestId::String(format!("plugin-uninstall-{}", Uuid::new_v4()));
@@ -6142,7 +6187,7 @@ fn build_feedback_upload_params(
 }
 
 async fn fetch_feedback_upload(
-    request_handle: AppServerRequestHandle,
+    request_handle: AcpRequestHandle,
     params: FeedbackUploadParams,
 ) -> Result<FeedbackUploadResponse> {
     let request_id = RequestId::String(format!("feedback-upload-{}", Uuid::new_v4()));
@@ -6176,16 +6221,16 @@ fn mcp_inventory_maps_from_statuses(statuses: Vec<McpServerStatus>) -> McpInvent
         auth_statuses.insert(
             server_name.clone(),
             match status.auth_status {
-                galaxy_code_app_server_protocol::McpAuthStatus::Unsupported => {
+                galaxy_code_acp_protocol::McpAuthStatus::Unsupported => {
                     McpAuthStatus::Unsupported
                 }
-                galaxy_code_app_server_protocol::McpAuthStatus::NotLoggedIn => {
+                galaxy_code_acp_protocol::McpAuthStatus::NotLoggedIn => {
                     McpAuthStatus::NotLoggedIn
                 }
-                galaxy_code_app_server_protocol::McpAuthStatus::BearerToken => {
+                galaxy_code_acp_protocol::McpAuthStatus::BearerToken => {
                     McpAuthStatus::BearerToken
                 }
-                galaxy_code_app_server_protocol::McpAuthStatus::OAuth => McpAuthStatus::OAuth,
+                galaxy_code_acp_protocol::McpAuthStatus::OAuth => McpAuthStatus::OAuth,
             },
         );
         resources.insert(server_name.clone(), status.resources);
@@ -6226,45 +6271,45 @@ mod tests {
     use assert_matches::assert_matches;
 
     use crossterm::event::KeyModifiers;
-    use galaxy_code_app_server_protocol::AdditionalFileSystemPermissions;
-    use galaxy_code_app_server_protocol::AdditionalNetworkPermissions;
-    use galaxy_code_app_server_protocol::AdditionalPermissionProfile;
-    use galaxy_code_app_server_protocol::AgentMessageDeltaNotification;
-    use galaxy_code_app_server_protocol::CommandExecutionRequestApprovalParams;
-    use galaxy_code_app_server_protocol::ConfigWarningNotification;
-    use galaxy_code_app_server_protocol::HookCompletedNotification;
-    use galaxy_code_app_server_protocol::HookEventName as AppServerHookEventName;
-    use galaxy_code_app_server_protocol::HookExecutionMode as AppServerHookExecutionMode;
-    use galaxy_code_app_server_protocol::HookHandlerType as AppServerHookHandlerType;
-    use galaxy_code_app_server_protocol::HookOutputEntry as AppServerHookOutputEntry;
-    use galaxy_code_app_server_protocol::HookOutputEntryKind as AppServerHookOutputEntryKind;
-    use galaxy_code_app_server_protocol::HookRunStatus as AppServerHookRunStatus;
-    use galaxy_code_app_server_protocol::HookRunSummary as AppServerHookRunSummary;
-    use galaxy_code_app_server_protocol::HookScope as AppServerHookScope;
-    use galaxy_code_app_server_protocol::HookStartedNotification;
-    use galaxy_code_app_server_protocol::JSONRPCErrorError;
-    use galaxy_code_app_server_protocol::NetworkApprovalContext as AppServerNetworkApprovalContext;
-    use galaxy_code_app_server_protocol::NetworkApprovalProtocol as AppServerNetworkApprovalProtocol;
-    use galaxy_code_app_server_protocol::NetworkPolicyAmendment as AppServerNetworkPolicyAmendment;
-    use galaxy_code_app_server_protocol::NetworkPolicyRuleAction as AppServerNetworkPolicyRuleAction;
-    use galaxy_code_app_server_protocol::NonSteerableTurnKind as AppServerNonSteerableTurnKind;
-    use galaxy_code_app_server_protocol::PermissionsRequestApprovalParams;
-    use galaxy_code_app_server_protocol::RequestId as AppServerRequestId;
-    use galaxy_code_app_server_protocol::ServerNotification;
-    use galaxy_code_app_server_protocol::ServerRequest;
-    use galaxy_code_app_server_protocol::Thread;
-    use galaxy_code_app_server_protocol::ThreadClosedNotification;
-    use galaxy_code_app_server_protocol::ThreadItem;
-    use galaxy_code_app_server_protocol::ThreadStartedNotification;
-    use galaxy_code_app_server_protocol::ThreadTokenUsage;
-    use galaxy_code_app_server_protocol::ThreadTokenUsageUpdatedNotification;
-    use galaxy_code_app_server_protocol::TokenUsageBreakdown;
-    use galaxy_code_app_server_protocol::Turn;
-    use galaxy_code_app_server_protocol::TurnCompletedNotification;
-    use galaxy_code_app_server_protocol::TurnError as AppServerTurnError;
-    use galaxy_code_app_server_protocol::TurnStartedNotification;
-    use galaxy_code_app_server_protocol::TurnStatus;
-    use galaxy_code_app_server_protocol::UserInput as AppServerUserInput;
+    use galaxy_code_acp_protocol::AdditionalFileSystemPermissions;
+    use galaxy_code_acp_protocol::AdditionalNetworkPermissions;
+    use galaxy_code_acp_protocol::AdditionalPermissionProfile;
+    use galaxy_code_acp_protocol::AgentMessageDeltaNotification;
+    use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
+    use galaxy_code_acp_protocol::ConfigWarningNotification;
+    use galaxy_code_acp_protocol::HookCompletedNotification;
+    use galaxy_code_acp_protocol::HookEventName as AppServerHookEventName;
+    use galaxy_code_acp_protocol::HookExecutionMode as AppServerHookExecutionMode;
+    use galaxy_code_acp_protocol::HookHandlerType as AppServerHookHandlerType;
+    use galaxy_code_acp_protocol::HookOutputEntry as AppServerHookOutputEntry;
+    use galaxy_code_acp_protocol::HookOutputEntryKind as AppServerHookOutputEntryKind;
+    use galaxy_code_acp_protocol::HookRunStatus as AppServerHookRunStatus;
+    use galaxy_code_acp_protocol::HookRunSummary as AppServerHookRunSummary;
+    use galaxy_code_acp_protocol::HookScope as AppServerHookScope;
+    use galaxy_code_acp_protocol::HookStartedNotification;
+    use galaxy_code_acp_protocol::JSONRPCErrorError;
+    use galaxy_code_acp_protocol::NetworkApprovalContext as AppServerNetworkApprovalContext;
+    use galaxy_code_acp_protocol::NetworkApprovalProtocol as AppServerNetworkApprovalProtocol;
+    use galaxy_code_acp_protocol::NetworkPolicyAmendment as AppServerNetworkPolicyAmendment;
+    use galaxy_code_acp_protocol::NetworkPolicyRuleAction as AppServerNetworkPolicyRuleAction;
+    use galaxy_code_acp_protocol::NonSteerableTurnKind as AppServerNonSteerableTurnKind;
+    use galaxy_code_acp_protocol::PermissionsRequestApprovalParams;
+    use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
+    use galaxy_code_acp_protocol::ServerNotification;
+    use galaxy_code_acp_protocol::ServerRequest;
+    use galaxy_code_acp_protocol::Thread;
+    use galaxy_code_acp_protocol::ThreadClosedNotification;
+    use galaxy_code_acp_protocol::ThreadItem;
+    use galaxy_code_acp_protocol::ThreadStartedNotification;
+    use galaxy_code_acp_protocol::ThreadTokenUsage;
+    use galaxy_code_acp_protocol::ThreadTokenUsageUpdatedNotification;
+    use galaxy_code_acp_protocol::TokenUsageBreakdown;
+    use galaxy_code_acp_protocol::Turn;
+    use galaxy_code_acp_protocol::TurnCompletedNotification;
+    use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
+    use galaxy_code_acp_protocol::TurnStartedNotification;
+    use galaxy_code_acp_protocol::TurnStatus;
+    use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
     use galaxy_code_config::types::ModelAvailabilityNuxConfig;
     use galaxy_code_core::config::ConfigBuilder;
     use galaxy_code_core::config::ConfigOverrides;
@@ -6347,14 +6392,14 @@ mod tests {
                 )]),
                 resources: Vec::new(),
                 resource_templates: Vec::new(),
-                auth_status: galaxy_code_app_server_protocol::McpAuthStatus::Unsupported,
+                auth_status: galaxy_code_acp_protocol::McpAuthStatus::Unsupported,
             },
             McpServerStatus {
                 name: "disabled".to_string(),
                 tools: HashMap::new(),
                 resources: Vec::new(),
                 resource_templates: Vec::new(),
-                auth_status: galaxy_code_app_server_protocol::McpAuthStatus::Unsupported,
+                auth_status: galaxy_code_acp_protocol::McpAuthStatus::Unsupported,
             },
         ];
 
@@ -6390,7 +6435,7 @@ mod tests {
             tools: HashMap::new(),
             resources: Vec::new(),
             resource_templates: Vec::new(),
-            auth_status: galaxy_code_app_server_protocol::McpAuthStatus::Unsupported,
+            auth_status: galaxy_code_acp_protocol::McpAuthStatus::Unsupported,
         }]));
 
         assert_eq!(app.transcript_cells.len(), 0);
@@ -7390,7 +7435,7 @@ mod tests {
     async fn open_agent_picker_keeps_missing_threads_for_replay() -> Result<()> {
         let mut app = make_test_app().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let thread_id = ThreadId::new();
@@ -7416,7 +7461,7 @@ mod tests {
     async fn open_agent_picker_preserves_cached_metadata_for_replay_threads() -> Result<()> {
         let mut app = make_test_app().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let thread_id = ThreadId::new();
@@ -7447,7 +7492,7 @@ mod tests {
     async fn open_agent_picker_prunes_terminal_metadata_only_threads() -> Result<()> {
         let mut app = make_test_app().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let thread_id = ThreadId::new();
@@ -7469,7 +7514,7 @@ mod tests {
     async fn open_agent_picker_marks_terminal_read_errors_closed() -> Result<()> {
         let mut app = make_test_app().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let thread_id = ThreadId::new();
@@ -7552,7 +7597,7 @@ mod tests {
     async fn open_agent_picker_marks_loaded_threads_open() -> Result<()> {
         let mut app = make_test_app().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let started = app_server
@@ -7580,7 +7625,7 @@ mod tests {
     -> Result<()> {
         let mut app = make_test_app().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let started = app_server
@@ -7612,7 +7657,7 @@ mod tests {
     {
         let mut app = make_test_app().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let mut ephemeral_config = app.chat_widget.config_ref().clone();
@@ -7670,7 +7715,7 @@ mod tests {
     {
         let mut app = make_test_app().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let thread_id = ThreadId::new();
@@ -7695,7 +7740,7 @@ mod tests {
     async fn open_agent_picker_prompts_to_enable_multi_agent_when_disabled() -> Result<()> {
         let (mut app, mut app_event_rx, _op_rx) = make_test_app_with_channels().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let _ = app.config.features.disable(Feature::Collab);
@@ -8256,7 +8301,7 @@ guardian_approval = true
     {
         let (mut app, mut app_event_rx, _op_rx) = make_test_app_with_channels().await;
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let thread_id = ThreadId::new();
@@ -8494,7 +8539,7 @@ guardian_approval = true
                 turn_id: "turn-approval".to_string(),
                 item_id: "call-approval".to_string(),
                 reason: Some("Need access to .git".to_string()),
-                permissions: galaxy_code_app_server_protocol::RequestPermissionProfile {
+                permissions: galaxy_code_acp_protocol::RequestPermissionProfile {
                     network: Some(AdditionalNetworkPermissions {
                         enabled: Some(true),
                     }),
@@ -8658,11 +8703,11 @@ guardian_approval = true
                     model_provider: "agent-provider".to_string(),
                     created_at: 1,
                     updated_at: 2,
-                    status: galaxy_code_app_server_protocol::ThreadStatus::Idle,
+                    status: galaxy_code_acp_protocol::ThreadStatus::Idle,
                     path: Some(rollout_path.clone()),
                     cwd: PathBuf::from("/tmp/agent"),
                     cli_version: "0.0.0".to_string(),
-                    source: galaxy_code_app_server_protocol::SessionSource::Unknown,
+                    source: galaxy_code_acp_protocol::SessionSource::Unknown,
                     agent_nickname: Some("Robie".to_string()),
                     agent_role: Some("explorer".to_string()),
                     git_info: None,
@@ -8739,11 +8784,11 @@ guardian_approval = true
                     model_provider: "agent-provider".to_string(),
                     created_at: 1,
                     updated_at: 2,
-                    status: galaxy_code_app_server_protocol::ThreadStatus::Idle,
+                    status: galaxy_code_acp_protocol::ThreadStatus::Idle,
                     path: None,
                     cwd: PathBuf::from("/tmp/agent"),
                     cli_version: "0.0.0".to_string(),
-                    source: galaxy_code_app_server_protocol::SessionSource::Unknown,
+                    source: galaxy_code_acp_protocol::SessionSource::Unknown,
                     agent_nickname: Some("Robie".to_string()),
                     agent_role: Some("explorer".to_string()),
                     git_info: None,
@@ -8831,7 +8876,7 @@ guardian_approval = true
 
         assert_eq!(
             app.active_non_primary_shutdown_target(&ServerNotification::SkillsChanged(
-                galaxy_code_app_server_protocol::SkillsChangedNotification {},
+                galaxy_code_acp_protocol::SkillsChangedNotification {},
             )),
             None
         );
@@ -9109,7 +9154,7 @@ guardian_approval = true
             last_subagent_backfill_attempt: None,
             primary_session_configured: None,
             pending_primary_events: VecDeque::new(),
-            pending_app_server_requests: PendingAppServerRequests::default(),
+            pending_acp_requests: PendingAcpRequests::default(),
         }
     }
 
@@ -9162,7 +9207,7 @@ guardian_approval = true
                 last_subagent_backfill_attempt: None,
                 primary_session_configured: None,
                 pending_primary_events: VecDeque::new(),
-                pending_app_server_requests: PendingAppServerRequests::default(),
+                pending_acp_requests: PendingAcpRequests::default(),
             },
             rx,
             op_rx,
@@ -9407,7 +9452,7 @@ guardian_approval = true
             /*approval_id*/ None,
         ));
         store.push_notification(ServerNotification::ServerRequestResolved(
-            galaxy_code_app_server_protocol::ServerRequestResolvedNotification {
+            galaxy_code_acp_protocol::ServerRequestResolvedNotification {
                 request_id: AppServerRequestId::Integer(1),
                 thread_id: thread_id.to_string(),
             },
@@ -10521,13 +10566,13 @@ guardian_approval = true
                 session: None,
                 turns: Vec::new(),
                 events: vec![ThreadBufferedEvent::Notification(
-                    ServerNotification::ItemStarted(galaxy_code_app_server_protocol::ItemStartedNotification {
+                    ServerNotification::ItemStarted(galaxy_code_acp_protocol::ItemStartedNotification {
                         thread_id: "thread-1".to_string(),
                         turn_id: "turn-1".to_string(),
                         item: ThreadItem::CollabAgentToolCall {
                             id: "wait-1".to_string(),
-                            tool: galaxy_code_app_server_protocol::CollabAgentTool::Wait,
-                            status: galaxy_code_app_server_protocol::CollabAgentToolCallStatus::InProgress,
+                            tool: galaxy_code_acp_protocol::CollabAgentTool::Wait,
+                            status: galaxy_code_acp_protocol::CollabAgentToolCallStatus::InProgress,
                             sender_thread_id: ThreadId::new().to_string(),
                             receiver_thread_ids: vec![receiver_thread_id.to_string()],
                             prompt: None,
@@ -10594,7 +10639,7 @@ guardian_approval = true
 
         app.apply_refreshed_snapshot_thread(
             thread_id,
-            AppServerStartedThread {
+            AcpStartedThread {
                 session: resumed_session.clone(),
                 turns: resumed_turns.clone(),
             },
@@ -10700,7 +10745,7 @@ guardian_approval = true
                     model_provider: "openai".to_string(),
                     created_at: 0,
                     updated_at: 0,
-                    status: galaxy_code_app_server_protocol::ThreadStatus::Idle,
+                    status: galaxy_code_acp_protocol::ThreadStatus::Idle,
                     path: None,
                     cwd: PathBuf::from("/tmp/project"),
                     cli_version: "0.0.0".to_string(),
@@ -10755,7 +10800,7 @@ guardian_approval = true
         while op_rx.try_recv().is_ok() {}
 
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         app.shutdown_current_thread(&mut app_server).await;
@@ -10773,7 +10818,7 @@ guardian_approval = true
         app.active_thread_id = Some(thread_id);
 
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let control = app
@@ -10794,7 +10839,7 @@ guardian_approval = true
         app.active_thread_id = Some(thread_id);
 
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let control = app
@@ -10817,7 +10862,7 @@ guardian_approval = true
         let mut app = make_test_app().await;
         let thread_id = ThreadId::new();
         let mut app_server =
-            crate::start_embedded_app_server_for_picker(app.chat_widget.config_ref())
+            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
                 .await
                 .expect("embedded app server");
         let op = AppCommand::interrupt();

@@ -39,7 +39,7 @@ use crate::wrapping::RtOptions;
 use crate::wrapping::adaptive_wrap_line;
 use crate::wrapping::adaptive_wrap_lines;
 use base64::Engine;
-use galaxy_code_app_server_protocol::McpServerStatus;
+use galaxy_code_acp_protocol::McpServerStatus;
 use galaxy_code_config::types::McpServerTransportConfig;
 use galaxy_code_core::config::Config;
 #[cfg(test)]
@@ -2015,16 +2015,16 @@ pub(crate) fn new_mcp_tools_output_from_statuses(
         lines.push(header.into());
         let auth_status = status
             .map(|status| match status.auth_status {
-                galaxy_code_app_server_protocol::McpAuthStatus::Unsupported => {
+                galaxy_code_acp_protocol::McpAuthStatus::Unsupported => {
                     McpAuthStatus::Unsupported
                 }
-                galaxy_code_app_server_protocol::McpAuthStatus::NotLoggedIn => {
+                galaxy_code_acp_protocol::McpAuthStatus::NotLoggedIn => {
                     McpAuthStatus::NotLoggedIn
                 }
-                galaxy_code_app_server_protocol::McpAuthStatus::BearerToken => {
+                galaxy_code_acp_protocol::McpAuthStatus::BearerToken => {
                     McpAuthStatus::BearerToken
                 }
-                galaxy_code_app_server_protocol::McpAuthStatus::OAuth => McpAuthStatus::OAuth,
+                galaxy_code_acp_protocol::McpAuthStatus::OAuth => McpAuthStatus::OAuth,
             })
             .unwrap_or(McpAuthStatus::Unsupported);
         lines.push(vec!["    • Auth: ".into(), auth_status.to_string().into()].into());
@@ -3345,7 +3345,7 @@ mod tests {
             )]),
             resources: Vec::new(),
             resource_templates: Vec::new(),
-            auth_status: galaxy_code_app_server_protocol::McpAuthStatus::Unsupported,
+            auth_status: galaxy_code_acp_protocol::McpAuthStatus::Unsupported,
         }];
 
         let cell = new_mcp_tools_output_from_statuses(&config, &statuses);

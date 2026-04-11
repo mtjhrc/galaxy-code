@@ -12,7 +12,7 @@ use anyhow::Context;
 use anyhow::Result;
 use clap::ArgAction;
 use clap::Parser;
-use galaxy_code_app_server_protocol::AskForApproval;
+use galaxy_code_acp_protocol::AskForApproval;
 
 use crate::client::AppServerClient;
 use crate::client::build_thread_resume_params;

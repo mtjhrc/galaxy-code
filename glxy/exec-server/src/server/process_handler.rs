@@ -1,4 +1,4 @@
-use galaxy_code_app_server_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::JSONRPCErrorError;
 
 use crate::local_process::LocalProcess;
 use crate::protocol::ExecParams;

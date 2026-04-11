@@ -4,68 +4,69 @@ use crate::status::plan_type_display_name;
 use color_eyre::eyre::ContextCompat;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
-use galaxy_code_app_server_client::AppServerClient;
-use galaxy_code_app_server_client::AppServerEvent;
-use galaxy_code_app_server_client::AppServerRequestHandle;
-use galaxy_code_app_server_client::TypedRequestError;
-use galaxy_code_app_server_protocol::Account;
-use galaxy_code_app_server_protocol::AuthMode;
-use galaxy_code_app_server_protocol::ClientRequest;
-use galaxy_code_app_server_protocol::ConfigBatchWriteParams;
-use galaxy_code_app_server_protocol::ConfigWriteResponse;
-use galaxy_code_app_server_protocol::GetAccountParams;
-use galaxy_code_app_server_protocol::GetAccountRateLimitsResponse;
-use galaxy_code_app_server_protocol::GetAccountResponse;
-use galaxy_code_app_server_protocol::JSONRPCErrorError;
-use galaxy_code_app_server_protocol::Model as ApiModel;
-use galaxy_code_app_server_protocol::ModelListParams;
-use galaxy_code_app_server_protocol::ModelListResponse;
-use galaxy_code_app_server_protocol::RequestId;
-use galaxy_code_app_server_protocol::ReviewDelivery;
-use galaxy_code_app_server_protocol::ReviewStartParams;
-use galaxy_code_app_server_protocol::ReviewStartResponse;
-use galaxy_code_app_server_protocol::SkillsListParams;
-use galaxy_code_app_server_protocol::SkillsListResponse;
-use galaxy_code_app_server_protocol::Thread;
-use galaxy_code_app_server_protocol::ThreadBackgroundTerminalsCleanParams;
-use galaxy_code_app_server_protocol::ThreadBackgroundTerminalsCleanResponse;
-use galaxy_code_app_server_protocol::ThreadCompactStartParams;
-use galaxy_code_app_server_protocol::ThreadCompactStartResponse;
-use galaxy_code_app_server_protocol::ThreadForkParams;
-use galaxy_code_app_server_protocol::ThreadForkResponse;
-use galaxy_code_app_server_protocol::ThreadListParams;
-use galaxy_code_app_server_protocol::ThreadListResponse;
-use galaxy_code_app_server_protocol::ThreadLoadedListParams;
-use galaxy_code_app_server_protocol::ThreadLoadedListResponse;
-use galaxy_code_app_server_protocol::ThreadReadParams;
-use galaxy_code_app_server_protocol::ThreadReadResponse;
-use galaxy_code_app_server_protocol::ThreadRealtimeAppendAudioParams;
-use galaxy_code_app_server_protocol::ThreadRealtimeAppendAudioResponse;
-use galaxy_code_app_server_protocol::ThreadRealtimeAppendTextParams;
-use galaxy_code_app_server_protocol::ThreadRealtimeAppendTextResponse;
-use galaxy_code_app_server_protocol::ThreadRealtimeStartParams;
-use galaxy_code_app_server_protocol::ThreadRealtimeStartResponse;
-use galaxy_code_app_server_protocol::ThreadRealtimeStopParams;
-use galaxy_code_app_server_protocol::ThreadRealtimeStopResponse;
-use galaxy_code_app_server_protocol::ThreadResumeParams;
-use galaxy_code_app_server_protocol::ThreadResumeResponse;
-use galaxy_code_app_server_protocol::ThreadRollbackParams;
-use galaxy_code_app_server_protocol::ThreadRollbackResponse;
-use galaxy_code_app_server_protocol::ThreadSetNameParams;
-use galaxy_code_app_server_protocol::ThreadSetNameResponse;
-use galaxy_code_app_server_protocol::ThreadShellCommandParams;
-use galaxy_code_app_server_protocol::ThreadShellCommandResponse;
-use galaxy_code_app_server_protocol::ThreadStartParams;
-use galaxy_code_app_server_protocol::ThreadStartResponse;
-use galaxy_code_app_server_protocol::ThreadUnsubscribeParams;
-use galaxy_code_app_server_protocol::ThreadUnsubscribeResponse;
-use galaxy_code_app_server_protocol::Turn;
-use galaxy_code_app_server_protocol::TurnInterruptParams;
-use galaxy_code_app_server_protocol::TurnInterruptResponse;
-use galaxy_code_app_server_protocol::TurnStartParams;
-use galaxy_code_app_server_protocol::TurnStartResponse;
-use galaxy_code_app_server_protocol::TurnSteerParams;
-use galaxy_code_app_server_protocol::TurnSteerResponse;
+use galaxy_code_acp_client::AcpClient;
+use galaxy_code_acp_client::AcpEvent;
+use galaxy_code_acp_client::GooseAcpPermissionDecision;
+use galaxy_code_acp_client::AcpRequestHandle;
+use galaxy_code_acp_client::TypedRequestError;
+use galaxy_code_acp_protocol::Account;
+use galaxy_code_acp_protocol::AuthMode;
+use galaxy_code_acp_protocol::ClientRequest;
+use galaxy_code_acp_protocol::ConfigBatchWriteParams;
+use galaxy_code_acp_protocol::ConfigWriteResponse;
+use galaxy_code_acp_protocol::GetAccountParams;
+use galaxy_code_acp_protocol::GetAccountRateLimitsResponse;
+use galaxy_code_acp_protocol::GetAccountResponse;
+use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::Model as ApiModel;
+use galaxy_code_acp_protocol::ModelListParams;
+use galaxy_code_acp_protocol::ModelListResponse;
+use galaxy_code_acp_protocol::RequestId;
+use galaxy_code_acp_protocol::ReviewDelivery;
+use galaxy_code_acp_protocol::ReviewStartParams;
+use galaxy_code_acp_protocol::ReviewStartResponse;
+use galaxy_code_acp_protocol::SkillsListParams;
+use galaxy_code_acp_protocol::SkillsListResponse;
+use galaxy_code_acp_protocol::Thread;
+use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanParams;
+use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanResponse;
+use galaxy_code_acp_protocol::ThreadCompactStartParams;
+use galaxy_code_acp_protocol::ThreadCompactStartResponse;
+use galaxy_code_acp_protocol::ThreadForkParams;
+use galaxy_code_acp_protocol::ThreadForkResponse;
+use galaxy_code_acp_protocol::ThreadListParams;
+use galaxy_code_acp_protocol::ThreadListResponse;
+use galaxy_code_acp_protocol::ThreadLoadedListParams;
+use galaxy_code_acp_protocol::ThreadLoadedListResponse;
+use galaxy_code_acp_protocol::ThreadReadParams;
+use galaxy_code_acp_protocol::ThreadReadResponse;
+use galaxy_code_acp_protocol::ThreadRealtimeAppendAudioParams;
+use galaxy_code_acp_protocol::ThreadRealtimeAppendAudioResponse;
+use galaxy_code_acp_protocol::ThreadRealtimeAppendTextParams;
+use galaxy_code_acp_protocol::ThreadRealtimeAppendTextResponse;
+use galaxy_code_acp_protocol::ThreadRealtimeStartParams;
+use galaxy_code_acp_protocol::ThreadRealtimeStartResponse;
+use galaxy_code_acp_protocol::ThreadRealtimeStopParams;
+use galaxy_code_acp_protocol::ThreadRealtimeStopResponse;
+use galaxy_code_acp_protocol::ThreadResumeParams;
+use galaxy_code_acp_protocol::ThreadResumeResponse;
+use galaxy_code_acp_protocol::ThreadRollbackParams;
+use galaxy_code_acp_protocol::ThreadRollbackResponse;
+use galaxy_code_acp_protocol::ThreadSetNameParams;
+use galaxy_code_acp_protocol::ThreadSetNameResponse;
+use galaxy_code_acp_protocol::ThreadShellCommandParams;
+use galaxy_code_acp_protocol::ThreadShellCommandResponse;
+use galaxy_code_acp_protocol::ThreadStartParams;
+use galaxy_code_acp_protocol::ThreadStartResponse;
+use galaxy_code_acp_protocol::ThreadUnsubscribeParams;
+use galaxy_code_acp_protocol::ThreadUnsubscribeResponse;
+use galaxy_code_acp_protocol::Turn;
+use galaxy_code_acp_protocol::TurnInterruptParams;
+use galaxy_code_acp_protocol::TurnInterruptResponse;
+use galaxy_code_acp_protocol::TurnStartParams;
+use galaxy_code_acp_protocol::TurnStartResponse;
+use galaxy_code_acp_protocol::TurnSteerParams;
+use galaxy_code_acp_protocol::TurnSteerResponse;
 use galaxy_code_core::config::Config;
 use galaxy_code_core::message_history;
 use galaxy_code_otel::TelemetryAuthMode;
@@ -88,7 +89,7 @@ use galaxy_code_protocol::protocol::SessionNetworkProxyRuntime;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-pub(crate) struct AppServerBootstrap {
+pub(crate) struct AcpBootstrap {
     pub(crate) account_auth_mode: Option<AuthMode>,
     pub(crate) account_email: Option<String>,
     pub(crate) auth_mode: Option<TelemetryAuthMode>,
@@ -101,8 +102,8 @@ pub(crate) struct AppServerBootstrap {
     pub(crate) rate_limit_snapshots: Vec<RateLimitSnapshot>,
 }
 
-pub(crate) struct AppServerSession {
-    client: AppServerClient,
+pub(crate) struct AcpSession {
+    client: AcpClient,
     next_request_id: i64,
     remote_cwd_override: Option<PathBuf>,
 }
@@ -141,13 +142,13 @@ impl ThreadParamsMode {
     }
 }
 
-pub(crate) struct AppServerStartedThread {
+pub(crate) struct AcpStartedThread {
     pub(crate) session: ThreadSessionState,
     pub(crate) turns: Vec<Turn>,
 }
 
-impl AppServerSession {
-    pub(crate) fn new(client: AppServerClient) -> Self {
+impl AcpSession {
+    pub(crate) fn new(client: AcpClient) -> Self {
         Self {
             client,
             next_request_id: 1,
@@ -165,12 +166,12 @@ impl AppServerSession {
     }
 
     pub(crate) fn is_remote(&self) -> bool {
-        matches!(self.client, AppServerClient::Goose(_))
+        matches!(self.client, AcpClient::Goose(_))
     }
 
-    pub(crate) async fn bootstrap(&mut self, config: &Config) -> Result<AppServerBootstrap> {
-        if matches!(self.client, AppServerClient::Goose(_)) {
-            return Ok(AppServerBootstrap {
+    pub(crate) async fn bootstrap(&mut self, config: &Config) -> Result<AcpBootstrap> {
+        if matches!(self.client, AcpClient::Goose(_)) {
+            return Ok(AcpBootstrap {
                 account_auth_mode: None,
                 account_email: None,
                 auth_mode: None,
@@ -282,7 +283,7 @@ impl AppServerSession {
                 })
                 .await
             {
-                Ok(rate_limits) => app_server_rate_limit_snapshots_to_core(rate_limits),
+                Ok(rate_limits) => acp_rate_limit_snapshots_to_core(rate_limits),
                 Err(err) => {
                     tracing::warn!("account/rateLimits/read failed during TUI bootstrap: {err}");
                     Vec::new()
@@ -292,7 +293,7 @@ impl AppServerSession {
             Vec::new()
         };
 
-        Ok(AppServerBootstrap {
+        Ok(AcpBootstrap {
             account_auth_mode,
             account_email,
             auth_mode,
@@ -306,11 +307,11 @@ impl AppServerSession {
         })
     }
 
-    pub(crate) async fn next_event(&mut self) -> Option<AppServerEvent> {
+    pub(crate) async fn next_event(&mut self) -> Option<AcpEvent> {
         self.client.next_event().await
     }
 
-    pub(crate) async fn start_thread(&mut self, config: &Config) -> Result<AppServerStartedThread> {
+    pub(crate) async fn start_thread(&mut self, config: &Config) -> Result<AcpStartedThread> {
         let request_id = self.next_request_id();
         let response: ThreadStartResponse = self
             .client
@@ -331,7 +332,7 @@ impl AppServerSession {
         &mut self,
         config: Config,
         thread_id: ThreadId,
-    ) -> Result<AppServerStartedThread> {
+    ) -> Result<AcpStartedThread> {
         let request_id = self.next_request_id();
         let response: ThreadResumeResponse = self
             .client
@@ -353,7 +354,7 @@ impl AppServerSession {
         &mut self,
         config: Config,
         thread_id: ThreadId,
-    ) -> Result<AppServerStartedThread> {
+    ) -> Result<AcpStartedThread> {
         let request_id = self.next_request_id();
         let response: ThreadForkResponse = self
             .client
@@ -748,11 +749,21 @@ impl AppServerSession {
         self.client.resolve_server_request(request_id, result).await
     }
 
+    pub(crate) async fn resolve_permission_request(
+        &self,
+        request_id: RequestId,
+        decision: GooseAcpPermissionDecision,
+    ) -> std::io::Result<()> {
+        self.client
+            .resolve_permission_request(request_id, decision)
+            .await
+    }
+
     pub(crate) async fn shutdown(self) -> std::io::Result<()> {
         self.client.shutdown().await
     }
 
-    pub(crate) fn request_handle(&self) -> AppServerRequestHandle {
+    pub(crate) fn request_handle(&self) -> AcpRequestHandle {
         self.client.request_handle()
     }
 
@@ -835,7 +846,7 @@ fn model_preset_from_api_model(model: ApiModel) -> ModelPreset {
 
 fn approvals_reviewer_override_from_config(
     config: &Config,
-) -> Option<galaxy_code_app_server_protocol::ApprovalsReviewer> {
+) -> Option<galaxy_code_acp_protocol::ApprovalsReviewer> {
     Some(config.approvals_reviewer.into())
 }
 
@@ -852,16 +863,16 @@ fn config_request_overrides_from_config(
 
 fn sandbox_mode_from_policy(
     policy: SandboxPolicy,
-) -> Option<galaxy_code_app_server_protocol::SandboxMode> {
+) -> Option<galaxy_code_acp_protocol::SandboxMode> {
     match policy {
         SandboxPolicy::DangerFullAccess => {
-            Some(galaxy_code_app_server_protocol::SandboxMode::DangerFullAccess)
+            Some(galaxy_code_acp_protocol::SandboxMode::DangerFullAccess)
         }
         SandboxPolicy::ReadOnly { .. } => {
-            Some(galaxy_code_app_server_protocol::SandboxMode::ReadOnly)
+            Some(galaxy_code_acp_protocol::SandboxMode::ReadOnly)
         }
         SandboxPolicy::WorkspaceWrite { .. } => {
-            Some(galaxy_code_app_server_protocol::SandboxMode::WorkspaceWrite)
+            Some(galaxy_code_acp_protocol::SandboxMode::WorkspaceWrite)
         }
         SandboxPolicy::ExternalSandbox { .. } => None,
     }
@@ -943,11 +954,11 @@ fn thread_cwd_from_config(
 async fn started_thread_from_start_response(
     response: ThreadStartResponse,
     config: &Config,
-) -> Result<AppServerStartedThread> {
+) -> Result<AcpStartedThread> {
     let session = thread_session_state_from_thread_start_response(&response, config)
         .await
         .map_err(color_eyre::eyre::Report::msg)?;
-    Ok(AppServerStartedThread {
+    Ok(AcpStartedThread {
         session,
         turns: response.thread.turns,
     })
@@ -956,11 +967,11 @@ async fn started_thread_from_start_response(
 async fn started_thread_from_resume_response(
     response: ThreadResumeResponse,
     config: &Config,
-) -> Result<AppServerStartedThread> {
+) -> Result<AcpStartedThread> {
     let session = thread_session_state_from_thread_resume_response(&response, config)
         .await
         .map_err(color_eyre::eyre::Report::msg)?;
-    Ok(AppServerStartedThread {
+    Ok(AcpStartedThread {
         session,
         turns: response.thread.turns,
     })
@@ -969,11 +980,11 @@ async fn started_thread_from_resume_response(
 async fn started_thread_from_fork_response(
     response: ThreadForkResponse,
     config: &Config,
-) -> Result<AppServerStartedThread> {
+) -> Result<AcpStartedThread> {
     let session = thread_session_state_from_thread_fork_response(&response, config)
         .await
         .map_err(color_eyre::eyre::Report::msg)?;
-    Ok(AppServerStartedThread {
+    Ok(AcpStartedThread {
         session,
         turns: response.thread.turns,
     })
@@ -1047,19 +1058,19 @@ async fn thread_session_state_from_thread_fork_response(
 
 fn review_target_to_app_server(
     target: CoreReviewTarget,
-) -> galaxy_code_app_server_protocol::ReviewTarget {
+) -> galaxy_code_acp_protocol::ReviewTarget {
     match target {
         CoreReviewTarget::UncommittedChanges => {
-            galaxy_code_app_server_protocol::ReviewTarget::UncommittedChanges
+            galaxy_code_acp_protocol::ReviewTarget::UncommittedChanges
         }
         CoreReviewTarget::BaseBranch { branch } => {
-            galaxy_code_app_server_protocol::ReviewTarget::BaseBranch { branch }
+            galaxy_code_acp_protocol::ReviewTarget::BaseBranch { branch }
         }
         CoreReviewTarget::Commit { sha, title } => {
-            galaxy_code_app_server_protocol::ReviewTarget::Commit { sha, title }
+            galaxy_code_acp_protocol::ReviewTarget::Commit { sha, title }
         }
         CoreReviewTarget::Custom { instructions } => {
-            galaxy_code_app_server_protocol::ReviewTarget::Custom { instructions }
+            galaxy_code_acp_protocol::ReviewTarget::Custom { instructions }
         }
     }
 }
@@ -1112,23 +1123,23 @@ async fn thread_session_state_from_thread_response(
     })
 }
 
-pub(crate) fn app_server_rate_limit_snapshots_to_core(
+pub(crate) fn acp_rate_limit_snapshots_to_core(
     response: GetAccountRateLimitsResponse,
 ) -> Vec<RateLimitSnapshot> {
     let mut snapshots = Vec::new();
-    snapshots.push(app_server_rate_limit_snapshot_to_core(response.rate_limits));
+    snapshots.push(acp_rate_limit_snapshot_to_core(response.rate_limits));
     if let Some(by_limit_id) = response.rate_limits_by_limit_id {
         snapshots.extend(
             by_limit_id
                 .into_values()
-                .map(app_server_rate_limit_snapshot_to_core),
+                .map(acp_rate_limit_snapshot_to_core),
         );
     }
     snapshots
 }
 
-pub(crate) fn app_server_rate_limit_snapshot_to_core(
-    snapshot: galaxy_code_app_server_protocol::RateLimitSnapshot,
+pub(crate) fn acp_rate_limit_snapshot_to_core(
+    snapshot: galaxy_code_acp_protocol::RateLimitSnapshot,
 ) -> RateLimitSnapshot {
     RateLimitSnapshot {
         limit_id: snapshot.limit_id,
@@ -1141,7 +1152,7 @@ pub(crate) fn app_server_rate_limit_snapshot_to_core(
 }
 
 fn app_server_rate_limit_window_to_core(
-    window: galaxy_code_app_server_protocol::RateLimitWindow,
+    window: galaxy_code_acp_protocol::RateLimitWindow,
 ) -> RateLimitWindow {
     RateLimitWindow {
         used_percent: window.used_percent as f64,
@@ -1151,7 +1162,7 @@ fn app_server_rate_limit_window_to_core(
 }
 
 fn app_server_credits_snapshot_to_core(
-    snapshot: galaxy_code_app_server_protocol::CreditsSnapshot,
+    snapshot: galaxy_code_acp_protocol::CreditsSnapshot,
 ) -> CreditsSnapshot {
     CreditsSnapshot {
         has_credits: snapshot.has_credits,
@@ -1163,9 +1174,9 @@ fn app_server_credits_snapshot_to_core(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use galaxy_code_app_server_protocol::ThreadStatus;
-    use galaxy_code_app_server_protocol::Turn;
-    use galaxy_code_app_server_protocol::TurnStatus;
+    use galaxy_code_acp_protocol::ThreadStatus;
+    use galaxy_code_acp_protocol::Turn;
+    use galaxy_code_acp_protocol::TurnStatus;
     use galaxy_code_core::config::ConfigBuilder;
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
@@ -1265,7 +1276,7 @@ mod tests {
         let thread_id = ThreadId::new();
         let forked_from_id = ThreadId::new();
         let response = ThreadResumeResponse {
-            thread: galaxy_code_app_server_protocol::Thread {
+            thread: galaxy_code_acp_protocol::Thread {
                 id: thread_id.to_string(),
                 forked_from_id: Some(forked_from_id.to_string()),
                 preview: "hello".to_string(),
@@ -1285,14 +1296,14 @@ mod tests {
                 turns: vec![Turn {
                     id: "turn-1".to_string(),
                     items: vec![
-                        galaxy_code_app_server_protocol::ThreadItem::UserMessage {
+                        galaxy_code_acp_protocol::ThreadItem::UserMessage {
                             id: "user-1".to_string(),
-                            content: vec![galaxy_code_app_server_protocol::UserInput::Text {
+                            content: vec![galaxy_code_acp_protocol::UserInput::Text {
                                 text: "hello from history".to_string(),
                                 text_elements: Vec::new(),
                             }],
                         },
-                        galaxy_code_app_server_protocol::ThreadItem::AgentMessage {
+                        galaxy_code_acp_protocol::ThreadItem::AgentMessage {
                             id: "assistant-1".to_string(),
                             text: "assistant reply".to_string(),
                             phase: None,
@@ -1308,7 +1319,7 @@ mod tests {
             service_tier: None,
             cwd: PathBuf::from("/tmp/project"),
             approval_policy: galaxy_code_protocol::protocol::AskForApproval::Never.into(),
-            approvals_reviewer: galaxy_code_app_server_protocol::ApprovalsReviewer::User,
+            approvals_reviewer: galaxy_code_acp_protocol::ApprovalsReviewer::User,
             sandbox: galaxy_code_protocol::protocol::SandboxPolicy::new_read_only_policy().into(),
             reasoning_effort: None,
         };

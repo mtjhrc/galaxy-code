@@ -1,8 +1,8 @@
 use super::PluginManifestInterface;
 use super::load_plugin_manifest;
 use dirs::home_dir;
-use galaxy_code_app_server_protocol::PluginAuthPolicy;
-use galaxy_code_app_server_protocol::PluginInstallPolicy;
+use galaxy_code_acp_protocol::PluginAuthPolicy;
+use galaxy_code_acp_protocol::PluginInstallPolicy;
 use galaxy_code_git_utils::get_git_repo_root;
 use galaxy_code_plugin::PluginId;
 use galaxy_code_plugin::PluginIdError;

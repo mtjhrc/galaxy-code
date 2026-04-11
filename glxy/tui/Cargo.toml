@@ -22,8 +22,8 @@ base64 = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 clap = { workspace = true, features = ["derive"] }
 galaxy-code-ansi-escape = { workspace = true }
-galaxy-code-app-server-client = { workspace = true }
-galaxy-code-app-server-protocol = { workspace = true }
+galaxy-code-acp-client = { workspace = true }
+galaxy-code-acp-protocol = { workspace = true }
 galaxy-code-arg0 = { workspace = true }
 galaxy-code-chatgpt = { workspace = true }
 galaxy-code-cloud-requirements = { workspace = true }

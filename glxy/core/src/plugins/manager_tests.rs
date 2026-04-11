@@ -13,7 +13,7 @@ use crate::plugins::test_support::write_curated_plugin_sha_with as write_curated
 use crate::plugins::test_support::write_file;
 use crate::plugins::test_support::write_openai_curated_marketplace;
 use core_test_support::skip_if_no_network;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_config::types::McpServerTransportConfig;
 use galaxy_code_login::CodexAuth;
 use galaxy_code_protocol::protocol::Product;

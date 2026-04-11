@@ -11,9 +11,9 @@ use std::time::Instant;
 
 use anyhow::Context;
 use async_channel::unbounded;
-pub use galaxy_code_app_server_protocol::AppBranding;
-pub use galaxy_code_app_server_protocol::AppInfo;
-pub use galaxy_code_app_server_protocol::AppMetadata;
+pub use galaxy_code_acp_protocol::AppBranding;
+pub use galaxy_code_acp_protocol::AppInfo;
+pub use galaxy_code_acp_protocol::AppMetadata;
 use galaxy_code_connectors::AllConnectorsCacheKey;
 use galaxy_code_connectors::DirectoryListResponse;
 use galaxy_code_login::token_data::TokenData;

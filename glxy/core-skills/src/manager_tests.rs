@@ -2,7 +2,7 @@ use super::*;
 use crate::SkillMetadata;
 use crate::config_rules::resolve_disabled_skill_paths;
 use crate::config_rules::skill_config_rules_from_stack;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_config::CONFIG_TOML_FILE;
 use galaxy_code_config::ConfigLayerEntry;
 use galaxy_code_config::ConfigLayerStack;

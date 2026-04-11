@@ -20,7 +20,7 @@ use core_test_support::responses::mount_sse_once;
 use core_test_support::responses::sse;
 use core_test_support::responses::start_mock_server;
 use core_test_support::skip_if_no_network;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_exec_server::EnvironmentManager;
 use galaxy_code_execpolicy::Decision;
 use galaxy_code_execpolicy::Evaluation;

@@ -14,8 +14,8 @@
 //! `SessionSource::SubAgent(ThreadSpawn { parent_thread_id, .. })` edges until no new children are
 //! found. The primary thread itself is never included in the output.
 
-use galaxy_code_app_server_protocol::SessionSource;
-use galaxy_code_app_server_protocol::Thread;
+use galaxy_code_acp_protocol::SessionSource;
+use galaxy_code_acp_protocol::Thread;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::protocol::SubAgentSource;
 use std::collections::HashMap;
@@ -100,9 +100,9 @@ pub(crate) fn find_loaded_subagent_threads_for_primary(
 mod tests {
     use super::LoadedSubagentThread;
     use super::find_loaded_subagent_threads_for_primary;
-    use galaxy_code_app_server_protocol::SessionSource;
-    use galaxy_code_app_server_protocol::Thread;
-    use galaxy_code_app_server_protocol::ThreadStatus;
+    use galaxy_code_acp_protocol::SessionSource;
+    use galaxy_code_acp_protocol::Thread;
+    use galaxy_code_acp_protocol::ThreadStatus;
     use galaxy_code_protocol::ThreadId;
     use galaxy_code_protocol::protocol::SubAgentSource;
     use pretty_assertions::assert_eq;

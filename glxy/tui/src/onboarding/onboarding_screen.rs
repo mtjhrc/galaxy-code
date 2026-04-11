@@ -1,9 +1,9 @@
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
-use galaxy_code_app_server_client::AppServerEvent;
-use galaxy_code_app_server_client::AppServerRequestHandle;
-use galaxy_code_app_server_protocol::ServerNotification;
+use galaxy_code_acp_client::AcpEvent;
+use galaxy_code_acp_client::AcpRequestHandle;
+use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_core::config::Config;
 #[cfg(target_os = "windows")]
 use galaxy_code_core::windows_sandbox::WindowsSandboxLevelExt;
@@ -19,7 +19,7 @@ use ratatui::widgets::WidgetRef;
 use galaxy_code_protocol::config_types::ForcedLoginMethod;
 
 use crate::LoginStatus;
-use crate::app_server_session::AppServerSession;
+use crate::acp_session::AcpSession;
 use crate::onboarding::auth::AuthModeWidget;
 use crate::onboarding::auth::SignInOption;
 use crate::onboarding::auth::SignInState;
@@ -67,7 +67,7 @@ pub(crate) struct OnboardingScreenArgs {
     pub show_trust_screen: bool,
     pub show_login_screen: bool,
     pub login_status: LoginStatus,
-    pub app_server_request_handle: Option<AppServerRequestHandle>,
+    pub acp_request_handle: Option<AcpRequestHandle>,
     pub config: Config,
 }
 
@@ -82,7 +82,7 @@ impl OnboardingScreen {
             show_trust_screen,
             show_login_screen,
             login_status,
-            app_server_request_handle,
+            acp_request_handle,
             config,
         } = args;
         let cwd = config.cwd.to_path_buf();
@@ -101,7 +101,7 @@ impl OnboardingScreen {
                 Some(ForcedLoginMethod::Api) => SignInOption::ApiKey,
                 _ => SignInOption::ChatGpt,
             };
-            if let Some(app_server_request_handle) = app_server_request_handle {
+            if let Some(acp_request_handle) = acp_request_handle {
                 steps.push(Step::Auth(AuthModeWidget {
                     request_frame: tui.frame_requester(),
                     highlighted_mode,
@@ -110,13 +110,13 @@ impl OnboardingScreen {
                     galaxy_code_home: galaxy_code_home.clone(),
                     cli_auth_credentials_store_mode,
                     login_status,
-                    app_server_request_handle,
+                    acp_request_handle,
                     forced_chatgpt_workspace_id,
                     forced_login_method,
                     animations_enabled: config.animations,
                 }));
             } else {
-                tracing::warn!("skipping onboarding login step without app-server request handle");
+                tracing::warn!("skipping onboarding login step without ACP request handle");
             }
         }
         #[cfg(target_os = "windows")]
@@ -221,7 +221,7 @@ impl OnboardingScreen {
         })
     }
 
-    fn handle_app_server_notification(&mut self, notification: ServerNotification) {
+    fn handle_acp_notification(&mut self, notification: ServerNotification) {
         match notification {
             ServerNotification::AccountLoginCompleted(notification) => {
                 if let Some(widget) = self.auth_widget_mut() {
@@ -433,7 +433,7 @@ impl WidgetRef for Step {
 
 pub(crate) async fn run_onboarding_app(
     args: OnboardingScreenArgs,
-    mut app_server: Option<AppServerSession>,
+    mut acp_session: Option<AcpSession>,
     tui: &mut Tui,
 ) -> Result<OnboardingResult> {
     use tokio_stream::StreamExt;
@@ -499,28 +499,29 @@ pub(crate) async fn run_onboarding_app(
                 }
             }
             event = async {
-                match app_server.as_mut() {
-                    Some(app_server) => app_server.next_event().await,
+                match acp_session.as_mut() {
+                    Some(acp_session) => acp_session.next_event().await,
                     None => None,
                 }
-            }, if app_server.is_some() => {
+            }, if acp_session.is_some() => {
                 if let Some(event) = event {
                     match event {
-                        AppServerEvent::ServerNotification(notification) => {
-                            onboarding_screen.handle_app_server_notification(notification);
+                        AcpEvent::ServerNotification(notification) => {
+                            onboarding_screen.handle_acp_notification(notification);
                         }
-                        AppServerEvent::Disconnected { message } => {
+                        AcpEvent::Disconnected { message } => {
                             return Err(color_eyre::eyre::eyre!(message));
                         }
-                        AppServerEvent::Lagged { .. }
-                        | AppServerEvent::ServerRequest(_) => {}
+                        AcpEvent::Lagged { .. }
+                        | AcpEvent::PermissionRequest(_)
+                        | AcpEvent::ServerRequest(_) => {}
                     }
                 }
             }
         }
     }
-    if let Some(app_server) = app_server {
-        app_server.shutdown().await.ok();
+    if let Some(acp_session) = acp_session {
+        acp_session.shutdown().await.ok();
     }
     Ok(OnboardingResult {
         directory_trust_decision: onboarding_screen.directory_trust_decision(),

@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use tracing::warn;
 
 use crate::token_data::TokenData;
-use galaxy_code_app_server_protocol::AuthMode;
+use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_keyring_store::DefaultKeyringStore;
 use galaxy_code_keyring_store::KeyringStore;
 use once_cell::sync::Lazy;

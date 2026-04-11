@@ -41,10 +41,10 @@ use std::time::Instant;
 use url::Url;
 
 use self::realtime::PendingSteerCompareKey;
+use crate::acp_approval_conversions::network_approval_context_to_core;
+use crate::acp_session::ThreadSessionState;
 use crate::app_command::AppCommand;
 use crate::app_event::RealtimeAudioDeviceKind;
-use crate::app_server_approval_conversions::network_approval_context_to_core;
-use crate::app_server_session::ThreadSessionState;
 #[cfg(not(target_os = "linux"))]
 use crate::audio_device::list_realtime_audio_device_names;
 use crate::bottom_pane::StatusLineItem;
@@ -71,30 +71,30 @@ use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use crossterm::event::KeyModifiers;
-use galaxy_code_app_server_protocol::AppSummary;
-use galaxy_code_app_server_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
-use galaxy_code_app_server_protocol::CollabAgentState as AppServerCollabAgentState;
-use galaxy_code_app_server_protocol::CollabAgentStatus as AppServerCollabAgentStatus;
-use galaxy_code_app_server_protocol::CollabAgentTool;
-use galaxy_code_app_server_protocol::CollabAgentToolCallStatus;
-use galaxy_code_app_server_protocol::CommandExecutionRequestApprovalParams;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
-use galaxy_code_app_server_protocol::ErrorNotification;
-use galaxy_code_app_server_protocol::FileChangeRequestApprovalParams;
-use galaxy_code_app_server_protocol::GuardianApprovalReviewAction;
-use galaxy_code_app_server_protocol::ItemCompletedNotification;
-use galaxy_code_app_server_protocol::ItemStartedNotification;
-use galaxy_code_app_server_protocol::McpServerStartupState;
-use galaxy_code_app_server_protocol::McpServerStatusUpdatedNotification;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ServerRequest;
-use galaxy_code_app_server_protocol::ThreadItem;
-use galaxy_code_app_server_protocol::ThreadTokenUsage;
-use galaxy_code_app_server_protocol::ToolRequestUserInputParams;
-use galaxy_code_app_server_protocol::Turn;
-use galaxy_code_app_server_protocol::TurnCompletedNotification;
-use galaxy_code_app_server_protocol::TurnPlanStepStatus;
-use galaxy_code_app_server_protocol::TurnStatus;
+use galaxy_code_acp_protocol::AppSummary;
+use galaxy_code_acp_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
+use galaxy_code_acp_protocol::CollabAgentState as AppServerCollabAgentState;
+use galaxy_code_acp_protocol::CollabAgentStatus as AppServerCollabAgentStatus;
+use galaxy_code_acp_protocol::CollabAgentTool;
+use galaxy_code_acp_protocol::CollabAgentToolCallStatus;
+use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
+use galaxy_code_acp_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ErrorNotification;
+use galaxy_code_acp_protocol::FileChangeRequestApprovalParams;
+use galaxy_code_acp_protocol::GuardianApprovalReviewAction;
+use galaxy_code_acp_protocol::ItemCompletedNotification;
+use galaxy_code_acp_protocol::ItemStartedNotification;
+use galaxy_code_acp_protocol::McpServerStartupState;
+use galaxy_code_acp_protocol::McpServerStatusUpdatedNotification;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ServerRequest;
+use galaxy_code_acp_protocol::ThreadItem;
+use galaxy_code_acp_protocol::ThreadTokenUsage;
+use galaxy_code_acp_protocol::ToolRequestUserInputParams;
+use galaxy_code_acp_protocol::Turn;
+use galaxy_code_acp_protocol::TurnCompletedNotification;
+use galaxy_code_acp_protocol::TurnPlanStepStatus;
+use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_chatgpt::connectors;
 use galaxy_code_config::types::ApprovalsReviewer;
 use galaxy_code_config::types::Notifications;
@@ -1285,7 +1285,7 @@ fn thread_session_state_to_legacy_event(
 }
 
 fn hook_output_entry_from_notification(
-    entry: galaxy_code_app_server_protocol::HookOutputEntry,
+    entry: galaxy_code_acp_protocol::HookOutputEntry,
 ) -> galaxy_code_protocol::protocol::HookOutputEntry {
     galaxy_code_protocol::protocol::HookOutputEntry {
         kind: entry.kind.to_core(),
@@ -1294,7 +1294,7 @@ fn hook_output_entry_from_notification(
 }
 
 fn hook_run_summary_from_notification(
-    run: galaxy_code_app_server_protocol::HookRunSummary,
+    run: galaxy_code_acp_protocol::HookRunSummary,
 ) -> galaxy_code_protocol::protocol::HookRunSummary {
     galaxy_code_protocol::protocol::HookRunSummary {
         id: run.id,
@@ -1318,7 +1318,7 @@ fn hook_run_summary_from_notification(
 }
 
 fn hook_started_event_from_notification(
-    notification: galaxy_code_app_server_protocol::HookStartedNotification,
+    notification: galaxy_code_acp_protocol::HookStartedNotification,
 ) -> galaxy_code_protocol::protocol::HookStartedEvent {
     galaxy_code_protocol::protocol::HookStartedEvent {
         turn_id: notification.turn_id,
@@ -1327,7 +1327,7 @@ fn hook_started_event_from_notification(
 }
 
 fn hook_completed_event_from_notification(
-    notification: galaxy_code_app_server_protocol::HookCompletedNotification,
+    notification: galaxy_code_acp_protocol::HookCompletedNotification,
 ) -> galaxy_code_protocol::protocol::HookCompletedEvent {
     galaxy_code_protocol::protocol::HookCompletedEvent {
         turn_id: notification.turn_id,
@@ -1335,14 +1335,14 @@ fn hook_completed_event_from_notification(
     }
 }
 
-fn app_server_request_id_to_mcp_request_id(
-    request_id: &galaxy_code_app_server_protocol::RequestId,
+fn acp_request_id_to_mcp_request_id(
+    request_id: &galaxy_code_acp_protocol::RequestId,
 ) -> galaxy_code_protocol::mcp::RequestId {
     match request_id {
-        galaxy_code_app_server_protocol::RequestId::String(value) => {
+        galaxy_code_acp_protocol::RequestId::String(value) => {
             galaxy_code_protocol::mcp::RequestId::String(value.clone())
         }
-        galaxy_code_app_server_protocol::RequestId::Integer(value) => {
+        galaxy_code_acp_protocol::RequestId::Integer(value) => {
             galaxy_code_protocol::mcp::RequestId::Integer(*value)
         }
     }
@@ -1368,12 +1368,12 @@ fn exec_approval_request_from_params(
         approval_id: params.approval_id,
         proposed_execpolicy_amendment: params
             .proposed_execpolicy_amendment
-            .map(galaxy_code_app_server_protocol::ExecPolicyAmendment::into_core),
+            .map(galaxy_code_acp_protocol::ExecPolicyAmendment::into_core),
         proposed_network_policy_amendments: params.proposed_network_policy_amendments.map(
             |amendments| {
                 amendments
                     .into_iter()
-                    .map(galaxy_code_app_server_protocol::NetworkPolicyAmendment::into_core)
+                    .map(galaxy_code_acp_protocol::NetworkPolicyAmendment::into_core)
                     .collect()
             },
         ),
@@ -1381,26 +1381,26 @@ fn exec_approval_request_from_params(
             decisions
                 .into_iter()
                 .map(|decision| match decision {
-                    galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::Accept => {
+                    galaxy_code_acp_protocol::CommandExecutionApprovalDecision::Accept => {
                         galaxy_code_protocol::protocol::ReviewDecision::Approved
                     }
-                    galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::AcceptForSession => {
+                    galaxy_code_acp_protocol::CommandExecutionApprovalDecision::AcceptForSession => {
                         galaxy_code_protocol::protocol::ReviewDecision::ApprovedForSession
                     }
-                    galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::AcceptWithExecpolicyAmendment {
+                    galaxy_code_acp_protocol::CommandExecutionApprovalDecision::AcceptWithExecpolicyAmendment {
                         execpolicy_amendment,
                     } => galaxy_code_protocol::protocol::ReviewDecision::ApprovedExecpolicyAmendment {
                         proposed_execpolicy_amendment: execpolicy_amendment.into_core(),
                     },
-                    galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::ApplyNetworkPolicyAmendment {
+                    galaxy_code_acp_protocol::CommandExecutionApprovalDecision::ApplyNetworkPolicyAmendment {
                         network_policy_amendment,
                     } => galaxy_code_protocol::protocol::ReviewDecision::NetworkPolicyAmendment {
                         network_policy_amendment: network_policy_amendment.into_core(),
                     },
-                    galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::Decline => {
+                    galaxy_code_acp_protocol::CommandExecutionApprovalDecision::Decline => {
                         galaxy_code_protocol::protocol::ReviewDecision::Denied
                     }
-                    galaxy_code_app_server_protocol::CommandExecutionApprovalDecision::Cancel => {
+                    galaxy_code_acp_protocol::CommandExecutionApprovalDecision::Cancel => {
                         galaxy_code_protocol::protocol::ReviewDecision::Abort
                     }
                 })
@@ -1410,7 +1410,7 @@ fn exec_approval_request_from_params(
             .command_actions
             .unwrap_or_default()
             .into_iter()
-            .map(galaxy_code_app_server_protocol::CommandAction::into_core)
+            .map(galaxy_code_acp_protocol::CommandAction::into_core)
             .collect(),
     }
 }
@@ -1428,24 +1428,24 @@ fn patch_approval_request_from_params(
 }
 
 fn app_server_patch_changes_to_core(
-    changes: Vec<galaxy_code_app_server_protocol::FileUpdateChange>,
+    changes: Vec<galaxy_code_acp_protocol::FileUpdateChange>,
 ) -> HashMap<PathBuf, galaxy_code_protocol::protocol::FileChange> {
     changes
         .into_iter()
         .map(|change| {
             let path = PathBuf::from(change.path);
             let file_change = match change.kind {
-                galaxy_code_app_server_protocol::PatchChangeKind::Add => {
+                galaxy_code_acp_protocol::PatchChangeKind::Add => {
                     galaxy_code_protocol::protocol::FileChange::Add {
                         content: change.diff,
                     }
                 }
-                galaxy_code_app_server_protocol::PatchChangeKind::Delete => {
+                galaxy_code_acp_protocol::PatchChangeKind::Delete => {
                     galaxy_code_protocol::protocol::FileChange::Delete {
                         content: change.diff,
                     }
                 }
-                galaxy_code_app_server_protocol::PatchChangeKind::Update { move_path } => {
+                galaxy_code_acp_protocol::PatchChangeKind::Update { move_path } => {
                     galaxy_code_protocol::protocol::FileChange::Update {
                         unified_diff: change.diff,
                         move_path,
@@ -1544,7 +1544,7 @@ fn app_server_collab_receiver_agent_refs(
 }
 
 fn request_permissions_from_params(
-    params: galaxy_code_app_server_protocol::PermissionsRequestApprovalParams,
+    params: galaxy_code_acp_protocol::PermissionsRequestApprovalParams,
 ) -> RequestPermissionsEvent {
     RequestPermissionsEvent {
         turn_id: params.turn_id,
@@ -1604,19 +1604,19 @@ fn token_usage_info_from_app_server(token_usage: ThreadTokenUsage) -> TokenUsage
 }
 
 fn web_search_action_to_core(
-    action: galaxy_code_app_server_protocol::WebSearchAction,
+    action: galaxy_code_acp_protocol::WebSearchAction,
 ) -> galaxy_code_protocol::models::WebSearchAction {
     match action {
-        galaxy_code_app_server_protocol::WebSearchAction::Search { query, queries } => {
+        galaxy_code_acp_protocol::WebSearchAction::Search { query, queries } => {
             galaxy_code_protocol::models::WebSearchAction::Search { query, queries }
         }
-        galaxy_code_app_server_protocol::WebSearchAction::OpenPage { url } => {
+        galaxy_code_acp_protocol::WebSearchAction::OpenPage { url } => {
             galaxy_code_protocol::models::WebSearchAction::OpenPage { url }
         }
-        galaxy_code_app_server_protocol::WebSearchAction::FindInPage { url, pattern } => {
+        galaxy_code_acp_protocol::WebSearchAction::FindInPage { url, pattern } => {
             galaxy_code_protocol::models::WebSearchAction::FindInPage { url, pattern }
         }
-        galaxy_code_app_server_protocol::WebSearchAction::Other => {
+        galaxy_code_acp_protocol::WebSearchAction::Other => {
             galaxy_code_protocol::models::WebSearchAction::Other
         }
     }
@@ -5948,7 +5948,7 @@ impl ChatWidget {
                     id,
                     content: content
                         .into_iter()
-                        .map(galaxy_code_app_server_protocol::UserInput::into_core)
+                        .map(galaxy_code_acp_protocol::UserInput::into_core)
                         .collect(),
                 };
                 let galaxy_code_protocol::protocol::EventMsg::UserMessage(event) =
@@ -6052,7 +6052,7 @@ impl ChatWidget {
             } => {
                 if matches!(
                     status,
-                    galaxy_code_app_server_protocol::CommandExecutionStatus::InProgress
+                    galaxy_code_acp_protocol::CommandExecutionStatus::InProgress
                 ) {
                     self.on_exec_command_begin(ExecCommandBeginEvent {
                         call_id: id,
@@ -6062,7 +6062,7 @@ impl ChatWidget {
                         cwd,
                         parsed_cmd: command_actions
                             .into_iter()
-                            .map(galaxy_code_app_server_protocol::CommandAction::into_core)
+                            .map(galaxy_code_acp_protocol::CommandAction::into_core)
                             .collect(),
                         source: source.to_core(),
                         interaction_input: None,
@@ -6077,7 +6077,7 @@ impl ChatWidget {
                         cwd,
                         parsed_cmd: command_actions
                             .into_iter()
-                            .map(galaxy_code_app_server_protocol::CommandAction::into_core)
+                            .map(galaxy_code_acp_protocol::CommandAction::into_core)
                             .collect(),
                         source: source.to_core(),
                         interaction_input: None,
@@ -6090,16 +6090,16 @@ impl ChatWidget {
                         ),
                         formatted_output: aggregated_output,
                         status: match status {
-                            galaxy_code_app_server_protocol::CommandExecutionStatus::Completed => {
+                            galaxy_code_acp_protocol::CommandExecutionStatus::Completed => {
                                 galaxy_code_protocol::protocol::ExecCommandStatus::Completed
                             }
-                            galaxy_code_app_server_protocol::CommandExecutionStatus::Failed => {
+                            galaxy_code_acp_protocol::CommandExecutionStatus::Failed => {
                                 galaxy_code_protocol::protocol::ExecCommandStatus::Failed
                             }
-                            galaxy_code_app_server_protocol::CommandExecutionStatus::Declined => {
+                            galaxy_code_acp_protocol::CommandExecutionStatus::Declined => {
                                 galaxy_code_protocol::protocol::ExecCommandStatus::Declined
                             }
-                            galaxy_code_app_server_protocol::CommandExecutionStatus::InProgress => {
+                            galaxy_code_acp_protocol::CommandExecutionStatus::InProgress => {
                                 galaxy_code_protocol::protocol::ExecCommandStatus::Failed
                             }
                         },
@@ -6113,7 +6113,7 @@ impl ChatWidget {
             } => {
                 if !matches!(
                     status,
-                    galaxy_code_app_server_protocol::PatchApplyStatus::InProgress
+                    galaxy_code_acp_protocol::PatchApplyStatus::InProgress
                 ) {
                     self.on_patch_apply_end(galaxy_code_protocol::protocol::PatchApplyEndEvent {
                         call_id: id,
@@ -6122,20 +6122,20 @@ impl ChatWidget {
                         stderr: String::new(),
                         success: !matches!(
                             status,
-                            galaxy_code_app_server_protocol::PatchApplyStatus::Failed
+                            galaxy_code_acp_protocol::PatchApplyStatus::Failed
                         ),
                         changes: app_server_patch_changes_to_core(changes),
                         status: match status {
-                            galaxy_code_app_server_protocol::PatchApplyStatus::Completed => {
+                            galaxy_code_acp_protocol::PatchApplyStatus::Completed => {
                                 galaxy_code_protocol::protocol::PatchApplyStatus::Completed
                             }
-                            galaxy_code_app_server_protocol::PatchApplyStatus::Failed => {
+                            galaxy_code_acp_protocol::PatchApplyStatus::Failed => {
                                 galaxy_code_protocol::protocol::PatchApplyStatus::Failed
                             }
-                            galaxy_code_app_server_protocol::PatchApplyStatus::Declined => {
+                            galaxy_code_acp_protocol::PatchApplyStatus::Declined => {
                                 galaxy_code_protocol::protocol::PatchApplyStatus::Declined
                             }
-                            galaxy_code_app_server_protocol::PatchApplyStatus::InProgress => {
+                            galaxy_code_acp_protocol::PatchApplyStatus::InProgress => {
                                 galaxy_code_protocol::protocol::PatchApplyStatus::Failed
                             }
                         },
@@ -6264,7 +6264,7 @@ impl ChatWidget {
             }
             ServerRequest::McpServerElicitationRequest { request_id, params } => {
                 self.on_mcp_server_elicitation_request(
-                    app_server_request_id_to_mcp_request_id(&request_id),
+                    acp_request_id_to_mcp_request_id(&request_id),
                     params,
                 );
             }
@@ -6546,14 +6546,14 @@ impl ChatWidget {
     fn on_mcp_server_elicitation_request(
         &mut self,
         request_id: galaxy_code_protocol::mcp::RequestId,
-        params: galaxy_code_app_server_protocol::McpServerElicitationRequestParams,
+        params: galaxy_code_acp_protocol::McpServerElicitationRequestParams,
     ) {
         let request = galaxy_code_protocol::approvals::ElicitationRequestEvent {
             turn_id: params.turn_id,
             server_name: params.server_name,
             id: request_id,
             request: match params.request {
-                galaxy_code_app_server_protocol::McpServerElicitationRequest::Form {
+                galaxy_code_acp_protocol::McpServerElicitationRequest::Form {
                     meta,
                     message,
                     requested_schema,
@@ -6563,7 +6563,7 @@ impl ChatWidget {
                     requested_schema: serde_json::to_value(requested_schema)
                         .unwrap_or(serde_json::Value::Null),
                 },
-                galaxy_code_app_server_protocol::McpServerElicitationRequest::Url {
+                galaxy_code_acp_protocol::McpServerElicitationRequest::Url {
                     meta,
                     message,
                     url,
@@ -6636,7 +6636,7 @@ impl ChatWidget {
                     cwd,
                     parsed_cmd: command_actions
                         .into_iter()
-                        .map(galaxy_code_app_server_protocol::CommandAction::into_core)
+                        .map(galaxy_code_acp_protocol::CommandAction::into_core)
                         .collect(),
                     source: source.to_core(),
                     interaction_input: None,
@@ -6720,35 +6720,35 @@ impl ChatWidget {
         &mut self,
         id: String,
         turn_id: String,
-        review: galaxy_code_app_server_protocol::GuardianApprovalReview,
+        review: galaxy_code_acp_protocol::GuardianApprovalReview,
         action: GuardianApprovalReviewAction,
     ) {
         self.on_guardian_assessment(GuardianAssessmentEvent {
             id,
             turn_id,
             status: match review.status {
-                galaxy_code_app_server_protocol::GuardianApprovalReviewStatus::InProgress => {
+                galaxy_code_acp_protocol::GuardianApprovalReviewStatus::InProgress => {
                     GuardianAssessmentStatus::InProgress
                 }
-                galaxy_code_app_server_protocol::GuardianApprovalReviewStatus::Approved => {
+                galaxy_code_acp_protocol::GuardianApprovalReviewStatus::Approved => {
                     GuardianAssessmentStatus::Approved
                 }
-                galaxy_code_app_server_protocol::GuardianApprovalReviewStatus::Denied => {
+                galaxy_code_acp_protocol::GuardianApprovalReviewStatus::Denied => {
                     GuardianAssessmentStatus::Denied
                 }
-                galaxy_code_app_server_protocol::GuardianApprovalReviewStatus::Aborted => {
+                galaxy_code_acp_protocol::GuardianApprovalReviewStatus::Aborted => {
                     GuardianAssessmentStatus::Aborted
                 }
             },
             risk_score: review.risk_score,
             risk_level: review.risk_level.map(|risk_level| match risk_level {
-                galaxy_code_app_server_protocol::GuardianRiskLevel::Low => {
+                galaxy_code_acp_protocol::GuardianRiskLevel::Low => {
                     galaxy_code_protocol::protocol::GuardianRiskLevel::Low
                 }
-                galaxy_code_app_server_protocol::GuardianRiskLevel::Medium => {
+                galaxy_code_acp_protocol::GuardianRiskLevel::Medium => {
                     galaxy_code_protocol::protocol::GuardianRiskLevel::Medium
                 }
-                galaxy_code_app_server_protocol::GuardianRiskLevel::High => {
+                galaxy_code_acp_protocol::GuardianRiskLevel::High => {
                     galaxy_code_protocol::protocol::GuardianRiskLevel::High
                 }
             }),

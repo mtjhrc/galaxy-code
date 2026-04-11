@@ -3,16 +3,16 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
-use galaxy_code_app_server_protocol::CollabAgentTool;
-use galaxy_code_app_server_protocol::CollabAgentToolCallStatus;
-use galaxy_code_app_server_protocol::CommandExecutionStatus;
-use galaxy_code_app_server_protocol::McpToolCallStatus;
-use galaxy_code_app_server_protocol::PatchApplyStatus;
-use galaxy_code_app_server_protocol::PatchChangeKind;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ThreadItem;
-use galaxy_code_app_server_protocol::ThreadTokenUsage;
-use galaxy_code_app_server_protocol::TurnStatus;
+use galaxy_code_acp_protocol::CollabAgentTool;
+use galaxy_code_acp_protocol::CollabAgentToolCallStatus;
+use galaxy_code_acp_protocol::CommandExecutionStatus;
+use galaxy_code_acp_protocol::McpToolCallStatus;
+use galaxy_code_acp_protocol::PatchApplyStatus;
+use galaxy_code_acp_protocol::PatchChangeKind;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ThreadItem;
+use galaxy_code_acp_protocol::ThreadTokenUsage;
+use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_core::config::Config;
 use galaxy_code_protocol::models::WebSearchAction;
 use galaxy_code_protocol::protocol::SessionConfiguredEvent;
@@ -125,13 +125,13 @@ impl EventProcessorWithJsonOutput {
         }
     }
 
-    pub fn map_todo_items(plan: &[galaxy_code_app_server_protocol::TurnPlanStep]) -> Vec<TodoItem> {
+    pub fn map_todo_items(plan: &[galaxy_code_acp_protocol::TurnPlanStep]) -> Vec<TodoItem> {
         plan.iter()
             .map(|step| TodoItem {
                 text: step.step.clone(),
                 completed: matches!(
                     step.status,
-                    galaxy_code_app_server_protocol::TurnPlanStepStatus::Completed
+                    galaxy_code_acp_protocol::TurnPlanStepStatus::Completed
                 ),
             })
             .collect()
@@ -257,25 +257,25 @@ impl EventProcessorWithJsonOutput {
                                 thread_id,
                                 CollabAgentState {
                                     status: match state.status {
-                                        galaxy_code_app_server_protocol::CollabAgentStatus::PendingInit => {
+                                        galaxy_code_acp_protocol::CollabAgentStatus::PendingInit => {
                                             CollabAgentStatus::PendingInit
                                         }
-                                        galaxy_code_app_server_protocol::CollabAgentStatus::Running => {
+                                        galaxy_code_acp_protocol::CollabAgentStatus::Running => {
                                             CollabAgentStatus::Running
                                         }
-                                        galaxy_code_app_server_protocol::CollabAgentStatus::Interrupted => {
+                                        galaxy_code_acp_protocol::CollabAgentStatus::Interrupted => {
                                             CollabAgentStatus::Interrupted
                                         }
-                                        galaxy_code_app_server_protocol::CollabAgentStatus::Completed => {
+                                        galaxy_code_acp_protocol::CollabAgentStatus::Completed => {
                                             CollabAgentStatus::Completed
                                         }
-                                        galaxy_code_app_server_protocol::CollabAgentStatus::Errored => {
+                                        galaxy_code_acp_protocol::CollabAgentStatus::Errored => {
                                             CollabAgentStatus::Errored
                                         }
-                                        galaxy_code_app_server_protocol::CollabAgentStatus::Shutdown => {
+                                        galaxy_code_acp_protocol::CollabAgentStatus::Shutdown => {
                                             CollabAgentStatus::Shutdown
                                         }
-                                        galaxy_code_app_server_protocol::CollabAgentStatus::NotFound => {
+                                        galaxy_code_acp_protocol::CollabAgentStatus::NotFound => {
                                             CollabAgentStatus::NotFound
                                         }
                                     },

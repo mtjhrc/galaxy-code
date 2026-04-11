@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use galaxy_code_app_server_protocol::ServerNotification;
+use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_core::config::Config;
 use galaxy_code_protocol::protocol::SessionConfiguredEvent;
 

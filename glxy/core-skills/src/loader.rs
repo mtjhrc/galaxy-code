@@ -8,7 +8,7 @@ use crate::model::SkillToolDependency;
 use crate::system::system_cache_root_dir;
 use dirs::home_dir;
 use dunce::canonicalize as canonicalize_path;
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_config::ConfigLayerStack;
 use galaxy_code_config::ConfigLayerStackOrdering;
 use galaxy_code_config::default_project_root_markers;

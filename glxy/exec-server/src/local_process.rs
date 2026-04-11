@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use galaxy_code_app_server_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_utils_pty::ExecCommandSession;
 use galaxy_code_utils_pty::TerminalSize;
 use tokio::sync::Mutex;

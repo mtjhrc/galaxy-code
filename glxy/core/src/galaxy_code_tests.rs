@@ -62,7 +62,7 @@ use core_test_support::skip_if_no_network;
 use core_test_support::test_codex::test_codex;
 use core_test_support::tracing::install_test_tracing;
 use core_test_support::wait_for_event;
-use galaxy_code_app_server_protocol::AppInfo;
+use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_execpolicy::Decision;
 use galaxy_code_execpolicy::NetworkRuleProtocol;
 use galaxy_code_execpolicy::Policy;

@@ -11,7 +11,7 @@ fn failed_turn_does_not_overwrite_output_last_message_file() {
     let mut processor = EventProcessorWithJsonOutput::new(Some(output_path.clone()));
 
     let collected = processor.collect_thread_events(ServerNotification::ItemCompleted(
-        galaxy_code_app_server_protocol::ItemCompletedNotification {
+        galaxy_code_acp_protocol::ItemCompletedNotification {
             item: ThreadItem::AgentMessage {
                 id: "msg-1".to_string(),
                 text: "partial answer".to_string(),
@@ -27,13 +27,13 @@ fn failed_turn_does_not_overwrite_output_last_message_file() {
     assert_eq!(processor.final_message(), Some("partial answer"));
 
     let status = processor.process_server_notification(ServerNotification::TurnCompleted(
-        galaxy_code_app_server_protocol::TurnCompletedNotification {
+        galaxy_code_acp_protocol::TurnCompletedNotification {
             thread_id: "thread-1".to_string(),
-            turn: galaxy_code_app_server_protocol::Turn {
+            turn: galaxy_code_acp_protocol::Turn {
                 id: "turn-1".to_string(),
                 items: Vec::new(),
                 status: TurnStatus::Failed,
-                error: Some(galaxy_code_app_server_protocol::TurnError {
+                error: Some(galaxy_code_acp_protocol::TurnError {
                     message: "turn failed".to_string(),
                     additional_details: None,
                     galaxy_code_error_info: None,

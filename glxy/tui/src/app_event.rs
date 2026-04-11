@@ -10,12 +10,12 @@
 
 use std::path::PathBuf;
 
-use galaxy_code_app_server_protocol::McpServerStatus;
-use galaxy_code_app_server_protocol::PluginInstallResponse;
-use galaxy_code_app_server_protocol::PluginListResponse;
-use galaxy_code_app_server_protocol::PluginReadParams;
-use galaxy_code_app_server_protocol::PluginReadResponse;
-use galaxy_code_app_server_protocol::PluginUninstallResponse;
+use galaxy_code_acp_protocol::McpServerStatus;
+use galaxy_code_acp_protocol::PluginInstallResponse;
+use galaxy_code_acp_protocol::PluginListResponse;
+use galaxy_code_acp_protocol::PluginReadParams;
+use galaxy_code_acp_protocol::PluginReadResponse;
+use galaxy_code_acp_protocol::PluginUninstallResponse;
 use galaxy_code_chatgpt::connectors::AppInfo;
 use galaxy_code_file_search::FileMatch;
 use galaxy_code_protocol::ThreadId;

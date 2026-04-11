@@ -5,7 +5,7 @@ use crate::ResponsesApiTool;
 use crate::ToolSearchOutputTool;
 use crate::ToolSpec;
 use crate::mcp_tool_to_deferred_responses_api_tool;
-use galaxy_code_app_server_protocol::AppInfo;
+use galaxy_code_acp_protocol::AppInfo;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;

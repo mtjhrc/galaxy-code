@@ -5,9 +5,9 @@ use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 use std::time::Instant;
 
-use galaxy_code_app_server_protocol::AppBranding;
-use galaxy_code_app_server_protocol::AppInfo;
-use galaxy_code_app_server_protocol::AppMetadata;
+use galaxy_code_acp_protocol::AppBranding;
+use galaxy_code_acp_protocol::AppInfo;
+use galaxy_code_acp_protocol::AppMetadata;
 use serde::Deserialize;
 
 pub const CONNECTORS_CACHE_TTL: Duration = Duration::from_secs(3600);

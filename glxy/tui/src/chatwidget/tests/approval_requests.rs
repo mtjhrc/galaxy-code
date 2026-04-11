@@ -98,9 +98,9 @@ fn app_server_exec_approval_request_preserves_permissions_context() {
             approval_id: Some("approval-1".to_string()),
             reason: None,
             network_approval_context: Some(
-                galaxy_code_app_server_protocol::NetworkApprovalContext {
+                galaxy_code_acp_protocol::NetworkApprovalContext {
                     host: "example.com".to_string(),
-                    protocol: galaxy_code_app_server_protocol::NetworkApprovalProtocol::Socks5Tcp,
+                    protocol: galaxy_code_acp_protocol::NetworkApprovalProtocol::Socks5Tcp,
                 },
             ),
             command: Some("ls".to_string()),
@@ -153,7 +153,7 @@ fn app_server_request_permissions_preserves_file_system_permissions() {
         turn_id: "turn-1".to_string(),
         item_id: "item-1".to_string(),
         reason: Some("Select a workspace root".to_string()),
-        permissions: galaxy_code_app_server_protocol::RequestPermissionProfile {
+        permissions: galaxy_code_acp_protocol::RequestPermissionProfile {
             network: Some(AppServerAdditionalNetworkPermissions {
                 enabled: Some(true),
             }),

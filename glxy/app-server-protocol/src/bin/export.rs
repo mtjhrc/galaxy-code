@@ -22,15 +22,15 @@ struct Args {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    galaxy_code_app_server_protocol::generate_ts_with_options(
+    galaxy_code_acp_protocol::generate_ts_with_options(
         &args.out_dir,
         args.prettier.as_deref(),
-        galaxy_code_app_server_protocol::GenerateTsOptions {
+        galaxy_code_acp_protocol::GenerateTsOptions {
             experimental_api: args.experimental,
-            ..galaxy_code_app_server_protocol::GenerateTsOptions::default()
+            ..galaxy_code_acp_protocol::GenerateTsOptions::default()
         },
     )?;
-    galaxy_code_app_server_protocol::generate_json_with_experimental(
+    galaxy_code_acp_protocol::generate_json_with_experimental(
         &args.out_dir,
         args.experimental,
     )

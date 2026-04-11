@@ -4939,6 +4939,57 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-code-acp-client"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "galaxy-code-acp-protocol",
+ "galaxy-code-arg0",
+ "galaxy-code-core",
+ "galaxy-code-feedback",
+ "galaxy-code-protocol",
+ "pretty_assertions",
+ "sacp 11.0.0",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "toml 0.9.12+spec-1.1.0",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "galaxy-code-acp-protocol"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "galaxy-code-experimental-api-macros",
+ "galaxy-code-git-utils",
+ "galaxy-code-protocol",
+ "galaxy-code-utils-absolute-path",
+ "galaxy-code-utils-cargo-bin",
+ "inventory",
+ "pretty_assertions",
+ "rmcp 0.15.0",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "serde_with",
+ "shlex",
+ "similar",
+ "strum_macros 0.28.0",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tracing",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
 name = "galaxy-code-ansi-escape"
 version = "0.0.0"
 dependencies = [
@@ -4977,57 +5028,6 @@ dependencies = [
  "tungstenite",
  "url",
  "wiremock",
-]
-
-[[package]]
-name = "galaxy-code-app-server-client"
-version = "0.0.0"
-dependencies = [
- "futures",
- "galaxy-code-app-server-protocol",
- "galaxy-code-arg0",
- "galaxy-code-core",
- "galaxy-code-feedback",
- "galaxy-code-protocol",
- "pretty_assertions",
- "sacp 11.0.0",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
- "tokio-util",
- "toml 0.9.12+spec-1.1.0",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "galaxy-code-app-server-protocol"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "galaxy-code-experimental-api-macros",
- "galaxy-code-git-utils",
- "galaxy-code-protocol",
- "galaxy-code-utils-absolute-path",
- "galaxy-code-utils-cargo-bin",
- "inventory",
- "pretty_assertions",
- "rmcp 0.15.0",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "serde_with",
- "shlex",
- "similar",
- "strum_macros 0.28.0",
- "tempfile",
- "thiserror 2.0.18",
- "tracing",
- "ts-rs",
- "uuid",
 ]
 
 [[package]]
@@ -5282,7 +5282,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "futures",
- "galaxy-code-app-server-protocol",
+ "galaxy-code-acp-protocol",
  "galaxy-code-execpolicy",
  "galaxy-code-protocol",
  "galaxy-code-utils-absolute-path",
@@ -5307,7 +5307,7 @@ name = "galaxy-code-connectors"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "galaxy-code-app-server-protocol",
+ "galaxy-code-acp-protocol",
  "pretty_assertions",
  "serde",
  "tokio",
@@ -5337,8 +5337,8 @@ dependencies = [
  "env-flags",
  "eventsource-stream",
  "futures",
+ "galaxy-code-acp-protocol",
  "galaxy-code-api",
- "galaxy-code-app-server-protocol",
  "galaxy-code-apply-patch",
  "galaxy-code-arg0",
  "galaxy-code-async-utils",
@@ -5439,7 +5439,7 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "dunce",
- "galaxy-code-app-server-protocol",
+ "galaxy-code-acp-protocol",
  "galaxy-code-config",
  "galaxy-code-instructions",
  "galaxy-code-login",
@@ -5466,7 +5466,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
- "galaxy-code-app-server-protocol",
+ "galaxy-code-acp-protocol",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -5480,8 +5480,8 @@ dependencies = [
  "assert_cmd",
  "clap",
  "core_test_support",
- "galaxy-code-app-server-client",
- "galaxy-code-app-server-protocol",
+ "galaxy-code-acp-client",
+ "galaxy-code-acp-protocol",
  "galaxy-code-apply-patch",
  "galaxy-code-arg0",
  "galaxy-code-cloud-requirements",
@@ -5526,7 +5526,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "futures",
- "galaxy-code-app-server-protocol",
+ "galaxy-code-acp-protocol",
  "galaxy-code-utils-absolute-path",
  "galaxy-code-utils-cargo-bin",
  "galaxy-code-utils-pty",
@@ -5730,8 +5730,8 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "core_test_support",
+ "galaxy-code-acp-protocol",
  "galaxy-code-api",
- "galaxy-code-app-server-protocol",
  "galaxy-code-client",
  "galaxy-code-config",
  "galaxy-code-keyring-store",
@@ -5828,8 +5828,8 @@ dependencies = [
 name = "galaxy-code-model-provider-info"
 version = "0.0.0"
 dependencies = [
+ "galaxy-code-acp-protocol",
  "galaxy-code-api",
- "galaxy-code-app-server-protocol",
  "galaxy-code-protocol",
  "galaxy-code-utils-absolute-path",
  "http 1.4.0",
@@ -5848,8 +5848,8 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "core_test_support",
+ "galaxy-code-acp-protocol",
  "galaxy-code-api",
- "galaxy-code-app-server-protocol",
  "galaxy-code-collaboration-mode-templates",
  "galaxy-code-feedback",
  "galaxy-code-login",
@@ -5927,8 +5927,8 @@ version = "0.0.0"
 dependencies = [
  "chrono",
  "eventsource-stream",
+ "galaxy-code-acp-protocol",
  "galaxy-code-api",
- "galaxy-code-app-server-protocol",
  "galaxy-code-protocol",
  "galaxy-code-utils-absolute-path",
  "galaxy-code-utils-string",
@@ -6231,7 +6231,7 @@ dependencies = [
 name = "galaxy-code-tools"
 version = "0.0.0"
 dependencies = [
- "galaxy-code-app-server-protocol",
+ "galaxy-code-acp-protocol",
  "galaxy-code-features",
  "galaxy-code-protocol",
  "galaxy-code-utils-absolute-path",
@@ -6260,9 +6260,9 @@ dependencies = [
  "diffy",
  "dirs 6.0.0",
  "dunce",
+ "galaxy-code-acp-client",
+ "galaxy-code-acp-protocol",
  "galaxy-code-ansi-escape",
- "galaxy-code-app-server-client",
- "galaxy-code-app-server-protocol",
  "galaxy-code-arg0",
  "galaxy-code-chatgpt",
  "galaxy-code-cli",

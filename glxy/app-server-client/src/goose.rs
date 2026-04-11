@@ -6,107 +6,70 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::AppServerEvent;
+use crate::AcpEvent;
 use crate::RequestResult;
 use crate::TypedRequestError;
 use crate::request_method_name;
-use futures::StreamExt;
-use galaxy_code_app_server_protocol::ApprovalsReviewer;
-use galaxy_code_app_server_protocol::AskForApproval;
-use galaxy_code_app_server_protocol::ClientNotification;
-use galaxy_code_app_server_protocol::ClientRequest;
-use galaxy_code_app_server_protocol::CommandAction;
-use galaxy_code_app_server_protocol::CommandExecutionApprovalDecision;
-use galaxy_code_app_server_protocol::CommandExecutionRequestApprovalParams;
-use galaxy_code_app_server_protocol::CommandExecutionRequestApprovalResponse;
-use galaxy_code_app_server_protocol::CommandExecutionSource;
-use galaxy_code_app_server_protocol::CommandExecutionStatus;
-use galaxy_code_app_server_protocol::ConfigBatchWriteParams;
-use galaxy_code_app_server_protocol::GetAccountParams;
-use galaxy_code_app_server_protocol::GetAccountRateLimitsResponse;
-use galaxy_code_app_server_protocol::GetAccountResponse;
-use galaxy_code_app_server_protocol::JSONRPCErrorError;
-use galaxy_code_app_server_protocol::Model;
-use galaxy_code_app_server_protocol::ModelListParams;
-use galaxy_code_app_server_protocol::ModelListResponse;
-use galaxy_code_app_server_protocol::ReadOnlyAccess;
-use galaxy_code_app_server_protocol::PermissionGrantScope;
-use galaxy_code_app_server_protocol::PermissionsRequestApprovalParams;
-use galaxy_code_app_server_protocol::PermissionsRequestApprovalResponse;
-use galaxy_code_app_server_protocol::RequestId;
-use galaxy_code_app_server_protocol::Result as JsonRpcResult;
-use galaxy_code_app_server_protocol::SandboxPolicy;
-use galaxy_code_app_server_protocol::ServerNotification;
-use galaxy_code_app_server_protocol::ServerRequest;
-use galaxy_code_app_server_protocol::SkillsListParams;
-use galaxy_code_app_server_protocol::SkillsListResponse;
-use galaxy_code_app_server_protocol::Thread;
-use galaxy_code_app_server_protocol::ThreadBackgroundTerminalsCleanParams;
-use galaxy_code_app_server_protocol::ThreadBackgroundTerminalsCleanResponse;
-use galaxy_code_app_server_protocol::ThreadCompactStartParams;
-use galaxy_code_app_server_protocol::ThreadCompactStartResponse;
-use galaxy_code_app_server_protocol::ThreadForkParams;
-use galaxy_code_app_server_protocol::ThreadForkResponse;
-use galaxy_code_app_server_protocol::ThreadItem;
-use galaxy_code_app_server_protocol::ThreadListParams;
-use galaxy_code_app_server_protocol::ThreadListResponse;
-use galaxy_code_app_server_protocol::ThreadLoadedListParams;
-use galaxy_code_app_server_protocol::ThreadLoadedListResponse;
-use galaxy_code_app_server_protocol::ThreadReadParams;
-use galaxy_code_app_server_protocol::ThreadReadResponse;
-use galaxy_code_app_server_protocol::ThreadRealtimeAppendAudioParams;
-use galaxy_code_app_server_protocol::ThreadRealtimeAppendAudioResponse;
-use galaxy_code_app_server_protocol::ThreadRealtimeAppendTextParams;
-use galaxy_code_app_server_protocol::ThreadRealtimeAppendTextResponse;
-use galaxy_code_app_server_protocol::ThreadRealtimeStartParams;
-use galaxy_code_app_server_protocol::ThreadRealtimeStartResponse;
-use galaxy_code_app_server_protocol::ThreadRealtimeStopParams;
-use galaxy_code_app_server_protocol::ThreadRealtimeStopResponse;
-use galaxy_code_app_server_protocol::ThreadResumeParams;
-use galaxy_code_app_server_protocol::ThreadResumeResponse;
-use galaxy_code_app_server_protocol::ThreadSetNameParams;
-use galaxy_code_app_server_protocol::ThreadSetNameResponse;
-use galaxy_code_app_server_protocol::ThreadShellCommandParams;
-use galaxy_code_app_server_protocol::ThreadShellCommandResponse;
-use galaxy_code_app_server_protocol::ThreadSortKey;
-use galaxy_code_app_server_protocol::ThreadStartParams;
-use galaxy_code_app_server_protocol::ThreadStartResponse;
-use galaxy_code_app_server_protocol::ThreadStatus;
-use galaxy_code_app_server_protocol::ThreadUnsubscribeParams;
-use galaxy_code_app_server_protocol::ThreadUnsubscribeResponse;
-use galaxy_code_app_server_protocol::Turn;
-use galaxy_code_app_server_protocol::TurnCompletedNotification;
-use galaxy_code_app_server_protocol::TurnInterruptParams;
-use galaxy_code_app_server_protocol::TurnInterruptResponse;
-use galaxy_code_app_server_protocol::TurnStartParams;
-use galaxy_code_app_server_protocol::TurnStartResponse;
-use galaxy_code_app_server_protocol::TurnStartedNotification;
-use galaxy_code_app_server_protocol::TurnSteerParams;
-use galaxy_code_app_server_protocol::TurnSteerResponse;
+use galaxy_code_acp_protocol::ApprovalsReviewer;
+use galaxy_code_acp_protocol::AskForApproval;
+use galaxy_code_acp_protocol::ClientNotification;
+use galaxy_code_acp_protocol::ClientRequest;
+use galaxy_code_acp_protocol::CommandExecutionApprovalDecision;
+use galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse;
+use galaxy_code_acp_protocol::CommandExecutionSource;
+use galaxy_code_acp_protocol::CommandExecutionStatus;
+use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::ReadOnlyAccess;
+use galaxy_code_acp_protocol::RequestId;
+use galaxy_code_acp_protocol::Result as JsonRpcResult;
+use galaxy_code_acp_protocol::SandboxPolicy;
+use galaxy_code_acp_protocol::ServerNotification;
+use galaxy_code_acp_protocol::SkillsListResponse;
+use galaxy_code_acp_protocol::Thread;
+use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanResponse;
+use galaxy_code_acp_protocol::ThreadCompactStartResponse;
+use galaxy_code_acp_protocol::ThreadForkResponse;
+use galaxy_code_acp_protocol::ThreadItem;
+use galaxy_code_acp_protocol::ThreadListResponse;
+use galaxy_code_acp_protocol::ThreadLoadedListResponse;
+use galaxy_code_acp_protocol::ThreadReadResponse;
+use galaxy_code_acp_protocol::ThreadRealtimeAppendAudioResponse;
+use galaxy_code_acp_protocol::ThreadRealtimeAppendTextResponse;
+use galaxy_code_acp_protocol::ThreadRealtimeStartResponse;
+use galaxy_code_acp_protocol::ThreadRealtimeStopResponse;
+use galaxy_code_acp_protocol::ThreadResumeResponse;
+use galaxy_code_acp_protocol::ThreadSetNameResponse;
+use galaxy_code_acp_protocol::ThreadShellCommandResponse;
+use galaxy_code_acp_protocol::ThreadStartResponse;
+use galaxy_code_acp_protocol::ThreadStatus;
+use galaxy_code_acp_protocol::ThreadUnsubscribeResponse;
+use galaxy_code_acp_protocol::Turn;
+use galaxy_code_acp_protocol::TurnCompletedNotification;
+use galaxy_code_acp_protocol::TurnInterruptResponse;
+use galaxy_code_acp_protocol::TurnStartResponse;
+use galaxy_code_acp_protocol::TurnStartedNotification;
+use galaxy_code_acp_protocol::TurnSteerResponse;
+use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
 use galaxy_code_protocol::protocol::SessionSource;
-use galaxy_code_app_server_protocol::UserInput as AppServerUserInput;
+use sacp::Client;
+use sacp::ConnectionTo;
 use sacp::schema::ContentBlock;
 use sacp::schema::InitializeRequest;
 use sacp::schema::InitializeResponse;
 use sacp::schema::NewSessionRequest;
 use sacp::schema::PermissionOptionKind;
-use sacp::schema::ProtocolVersion;
 use sacp::schema::PromptResponse;
+use sacp::schema::ProtocolVersion;
 use sacp::schema::RequestPermissionOutcome;
 use sacp::schema::RequestPermissionRequest;
 use sacp::schema::RequestPermissionResponse;
 use sacp::schema::SelectedPermissionOutcome;
+use sacp::schema::SetSessionModeRequest;
+use sacp::schema::SetSessionModeResponse;
 use sacp::schema::SessionNotification;
 use sacp::schema::SessionUpdate;
 use sacp::schema::StopReason;
 use sacp::schema::TextContent;
-use sacp::schema::ToolCall;
-use sacp::schema::ToolCallStatus;
-use sacp::schema::ToolCallUpdate;
-use sacp::schema::ToolCallUpdateFields;
-use sacp::Client;
-use sacp::ConnectionTo;
-use sacp::Responder;
 use serde::de::DeserializeOwned;
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
@@ -120,7 +83,25 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
-pub struct GooseAppServerConnectArgs {
+pub struct GooseAcpPermissionRequest {
+    pub request_id: RequestId,
+    pub thread_id: String,
+    pub turn_id: String,
+    pub item_id: String,
+    pub title: Option<String>,
+    pub raw_input: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum GooseAcpPermissionDecision {
+    AllowOnce,
+    AllowAlways,
+    RejectOnce,
+    Cancel,
+}
+
+#[derive(Debug, Clone)]
+pub struct GooseAcpConnectArgs {
     pub socket_path: PathBuf,
     pub client_name: String,
     pub client_version: String,
@@ -133,12 +114,17 @@ enum GooseClientCommand {
         response_tx: oneshot::Sender<IoResult<RequestResult>>,
     },
     Notify {
-        notification: ClientNotification,
+        _notification: ClientNotification,
         response_tx: oneshot::Sender<IoResult<()>>,
     },
     ResolveServerRequest {
         request_id: RequestId,
         result: JsonRpcResult,
+        response_tx: oneshot::Sender<IoResult<()>>,
+    },
+    ResolvePermissionRequest {
+        request_id: RequestId,
+        decision: GooseAcpPermissionDecision,
         response_tx: oneshot::Sender<IoResult<()>>,
     },
     RejectServerRequest {
@@ -152,13 +138,13 @@ enum GooseClientCommand {
 }
 
 #[derive(Clone)]
-pub struct GooseAppServerRequestHandle {
+pub struct GooseAcpRequestHandle {
     command_tx: mpsc::Sender<GooseClientCommand>,
 }
 
-pub struct GooseAppServerClient {
+pub struct GooseAcpClient {
     command_tx: mpsc::Sender<GooseClientCommand>,
-    event_rx: mpsc::Receiver<AppServerEvent>,
+    event_rx: mpsc::Receiver<AcpEvent>,
     worker_handle: tokio::task::JoinHandle<()>,
 }
 
@@ -180,7 +166,6 @@ struct PendingPermissionRequest {
 enum PermissionDecision {
     AllowAlways,
     AllowOnce,
-    RejectAlways,
     RejectOnce,
     Cancel,
 }
@@ -224,23 +209,25 @@ fn thread_item_from_prompt(prompt: &[AppServerUserInput]) -> Vec<AppServerUserIn
     for block in prompt {
         match block {
             AppServerUserInput::Text { text, .. } => content.push(AppServerUserInput::Text {
-                    text: text.clone(),
-                    text_elements: Vec::new(),
-                }),
-            AppServerUserInput::Image { url } => content.push(AppServerUserInput::Image {
-                url: url.clone(),
+                text: text.clone(),
+                text_elements: Vec::new(),
             }),
-            AppServerUserInput::LocalImage { path } => content.push(AppServerUserInput::LocalImage {
+            AppServerUserInput::Image { url } => {
+                content.push(AppServerUserInput::Image { url: url.clone() })
+            }
+            AppServerUserInput::LocalImage { path } => {
+                content.push(AppServerUserInput::LocalImage { path: path.clone() })
+            }
+            AppServerUserInput::Skill { name, path } => content.push(AppServerUserInput::Skill {
+                name: name.clone(),
                 path: path.clone(),
             }),
-            AppServerUserInput::Skill { name, path } => content.push(AppServerUserInput::Skill {
+            AppServerUserInput::Mention { name, path } => {
+                content.push(AppServerUserInput::Mention {
                     name: name.clone(),
                     path: path.clone(),
-                }),
-            AppServerUserInput::Mention { name, path } => content.push(AppServerUserInput::Mention {
-                    name: name.clone(),
-                    path: path.clone(),
-                }),
+                })
+            }
         }
     }
     content
@@ -258,7 +245,7 @@ fn turn_from_prompt(prompt: &[AppServerUserInput]) -> Turn {
                 content,
             }]
         },
-        status: galaxy_code_app_server_protocol::TurnStatus::InProgress,
+        status: galaxy_code_acp_protocol::TurnStatus::InProgress,
         error: None,
     }
 }
@@ -281,16 +268,46 @@ fn default_sandbox_policy() -> SandboxPolicy {
     }
 }
 
-fn sandbox_policy_from_mode(mode: Option<galaxy_code_app_server_protocol::SandboxMode>) -> SandboxPolicy {
+fn goose_mode_id_for_policy(policy: Option<AskForApproval>) -> &'static str {
+    match policy {
+        Some(AskForApproval::Never) => "auto",
+        _ => "approve",
+    }
+}
+
+async fn create_session(
+    cx: &ConnectionTo<sacp::Agent>,
+    cwd: &std::path::Path,
+    approval_policy: Option<AskForApproval>,
+) -> IoResult<sacp::schema::NewSessionResponse> {
+    let session: sacp::schema::NewSessionResponse = cx
+        .send_request(NewSessionRequest::new(cwd).mcp_servers(Vec::new()))
+        .block_task()
+        .await
+        .map_err(|err| request_error(format!("goose new session request failed: {err}")))?;
+    let _: SetSessionModeResponse = cx
+        .send_request(SetSessionModeRequest::new(
+            session.session_id.clone(),
+            goose_mode_id_for_policy(approval_policy).to_string(),
+        ))
+        .block_task()
+        .await
+        .map_err(|err| request_error(format!("goose set session mode failed: {err}")))?;
+    Ok(session)
+}
+
+fn sandbox_policy_from_mode(
+    mode: Option<galaxy_code_acp_protocol::SandboxMode>,
+) -> SandboxPolicy {
     match mode {
-        Some(galaxy_code_app_server_protocol::SandboxMode::ReadOnly) => SandboxPolicy::ReadOnly {
+        Some(galaxy_code_acp_protocol::SandboxMode::ReadOnly) => SandboxPolicy::ReadOnly {
             access: ReadOnlyAccess::FullAccess,
             network_access: false,
         },
-        Some(galaxy_code_app_server_protocol::SandboxMode::WorkspaceWrite) => {
+        Some(galaxy_code_acp_protocol::SandboxMode::WorkspaceWrite) => {
             default_sandbox_policy()
         }
-        Some(galaxy_code_app_server_protocol::SandboxMode::DangerFullAccess) => {
+        Some(galaxy_code_acp_protocol::SandboxMode::DangerFullAccess) => {
             SandboxPolicy::DangerFullAccess
         }
         None => default_sandbox_policy(),
@@ -312,7 +329,16 @@ fn permission_decision_from_command_decision(
     }
 }
 
-fn app_server_permission_response(
+fn permission_decision_from_acp_decision(decision: GooseAcpPermissionDecision) -> PermissionDecision {
+    match decision {
+        GooseAcpPermissionDecision::AllowOnce => PermissionDecision::AllowOnce,
+        GooseAcpPermissionDecision::AllowAlways => PermissionDecision::AllowAlways,
+        GooseAcpPermissionDecision::RejectOnce => PermissionDecision::RejectOnce,
+        GooseAcpPermissionDecision::Cancel => PermissionDecision::Cancel,
+    }
+}
+
+fn acp_permission_response(
     request: &RequestPermissionRequest,
     decision: PermissionDecision,
 ) -> RequestPermissionResponse {
@@ -321,22 +347,32 @@ fn app_server_permission_response(
             .options
             .iter()
             .find(|opt| opt.kind == PermissionOptionKind::AllowAlways)
-            .or_else(|| request.options.iter().find(|opt| opt.kind == PermissionOptionKind::AllowOnce)),
+            .or_else(|| {
+                request
+                    .options
+                    .iter()
+                    .find(|opt| opt.kind == PermissionOptionKind::AllowOnce)
+            }),
         PermissionDecision::AllowOnce => request
             .options
             .iter()
             .find(|opt| opt.kind == PermissionOptionKind::AllowOnce)
-            .or_else(|| request.options.iter().find(|opt| opt.kind == PermissionOptionKind::AllowAlways)),
-        PermissionDecision::RejectAlways => request
-            .options
-            .iter()
-            .find(|opt| opt.kind == PermissionOptionKind::RejectAlways)
-            .or_else(|| request.options.iter().find(|opt| opt.kind == PermissionOptionKind::RejectOnce)),
+            .or_else(|| {
+                request
+                    .options
+                    .iter()
+                    .find(|opt| opt.kind == PermissionOptionKind::AllowAlways)
+            }),
         PermissionDecision::RejectOnce => request
             .options
             .iter()
             .find(|opt| opt.kind == PermissionOptionKind::RejectOnce)
-            .or_else(|| request.options.iter().find(|opt| opt.kind == PermissionOptionKind::RejectAlways)),
+            .or_else(|| {
+                request
+                    .options
+                    .iter()
+                    .find(|opt| opt.kind == PermissionOptionKind::RejectAlways)
+            }),
         PermissionDecision::Cancel => None,
     };
 
@@ -352,10 +388,10 @@ fn request_error(message: impl Into<String>) -> IoError {
     IoError::new(ErrorKind::InvalidInput, message.into())
 }
 
-fn app_server_event_for_session_update(
+fn acp_event_for_session_update(
     state: &GooseSessionState,
     notification: &SessionNotification,
-) -> Option<AppServerEvent> {
+) -> Option<AcpEvent> {
     let thread_id = notification.session_id.0.to_string();
     let turn_id = state
         .current_turn_id
@@ -374,7 +410,7 @@ fn app_server_event_for_session_update(
                 _ => String::new(),
             };
             Some(ServerNotification::AgentMessageDelta(
-                galaxy_code_app_server_protocol::AgentMessageDeltaNotification {
+                galaxy_code_acp_protocol::AgentMessageDeltaNotification {
                     thread_id,
                     turn_id,
                     item_id,
@@ -388,7 +424,7 @@ fn app_server_event_for_session_update(
                 _ => String::new(),
             };
             Some(ServerNotification::ReasoningTextDelta(
-                galaxy_code_app_server_protocol::ReasoningTextDeltaNotification {
+                galaxy_code_acp_protocol::ReasoningTextDeltaNotification {
                     thread_id,
                     turn_id,
                     item_id,
@@ -398,7 +434,7 @@ fn app_server_event_for_session_update(
             ))
         }
         SessionUpdate::Plan(plan) => Some(ServerNotification::PlanDelta(
-            galaxy_code_app_server_protocol::PlanDeltaNotification {
+            galaxy_code_acp_protocol::PlanDeltaNotification {
                 thread_id,
                 turn_id,
                 item_id,
@@ -406,10 +442,10 @@ fn app_server_event_for_session_update(
             },
         )),
         SessionUpdate::ToolCall(tool_call) => Some(ServerNotification::ItemStarted(
-            galaxy_code_app_server_protocol::ItemStartedNotification {
+            galaxy_code_acp_protocol::ItemStartedNotification {
                 thread_id,
                 turn_id,
-                item: galaxy_code_app_server_protocol::ThreadItem::CommandExecution {
+                item: galaxy_code_acp_protocol::ThreadItem::CommandExecution {
                     id: item_id,
                     command: tool_call.title.clone(),
                     cwd: state
@@ -435,7 +471,7 @@ fn app_server_event_for_session_update(
                 .or_else(|| update.fields.title.clone())
                 .unwrap_or_default();
             Some(ServerNotification::CommandExecutionOutputDelta(
-                galaxy_code_app_server_protocol::CommandExecutionOutputDeltaNotification {
+                galaxy_code_acp_protocol::CommandExecutionOutputDeltaNotification {
                     thread_id,
                     turn_id,
                     item_id,
@@ -444,13 +480,13 @@ fn app_server_event_for_session_update(
             ))
         }
         SessionUpdate::CurrentModeUpdate(update) => Some(ServerNotification::ThreadStatusChanged(
-            galaxy_code_app_server_protocol::ThreadStatusChangedNotification {
+            galaxy_code_acp_protocol::ThreadStatusChangedNotification {
                 thread_id,
-                status: galaxy_code_app_server_protocol::ThreadStatus::Active {
+                status: galaxy_code_acp_protocol::ThreadStatus::Active {
                     active_flags: if update.current_mode_id.0.as_ref().is_empty() {
                         Vec::new()
                     } else {
-                        vec![galaxy_code_app_server_protocol::ThreadActiveFlag::WaitingOnApproval]
+                        vec![galaxy_code_acp_protocol::ThreadActiveFlag::WaitingOnApproval]
                     },
                 },
             },
@@ -458,13 +494,12 @@ fn app_server_event_for_session_update(
         SessionUpdate::ConfigOptionUpdate(_) => None,
         SessionUpdate::AvailableCommandsUpdate(_) => None,
         SessionUpdate::SessionInfoUpdate(_) => None,
-        #[cfg(feature = "unstable_session_usage")]
         SessionUpdate::UsageUpdate(_) => None,
         SessionUpdate::UserMessageChunk(_) => None,
         _ => None,
     }?;
 
-    Some(AppServerEvent::ServerNotification(event))
+    Some(AcpEvent::ServerNotification(event))
 }
 
 async fn resolve_pending_permission(
@@ -478,14 +513,34 @@ async fn resolve_pending_permission(
             "unknown goose permission request `{request_id}`"
         )));
     };
-    let command_response: CommandExecutionRequestApprovalResponse =
-        serde_json::from_value(result).map_err(|err| {
+    let command_response: CommandExecutionRequestApprovalResponse = serde_json::from_value(result)
+        .map_err(|err| {
             request_error(format!(
                 "failed to decode goose permission resolution for `{request_id}`: {err}"
             ))
         })?;
     let decision = permission_decision_from_command_decision(command_response.decision);
-    let response = app_server_permission_response(&pending.request, decision);
+    let response = acp_permission_response(&pending.request, decision);
+    pending
+        .response_tx
+        .send(response)
+        .map_err(|_| request_error("goose permission responder dropped"))?;
+    Ok(())
+}
+
+async fn resolve_pending_permission_with_decision(
+    state: &Arc<tokio::sync::Mutex<GooseSessionState>>,
+    request_id: RequestId,
+    decision: GooseAcpPermissionDecision,
+) -> IoResult<()> {
+    let mut guard = state.lock().await;
+    let Some(pending) = guard.pending_permissions.remove(&request_id.to_string()) else {
+        return Err(request_error(format!(
+            "unknown goose permission request `{request_id}`"
+        )));
+    };
+    let response =
+        acp_permission_response(&pending.request, permission_decision_from_acp_decision(decision));
     pending
         .response_tx
         .send(response)
@@ -509,7 +564,7 @@ async fn reject_pending_permission(
         message = %error.message,
         "rejecting goose permission request"
     );
-    let response = app_server_permission_response(&pending.request, PermissionDecision::Cancel);
+    let response = acp_permission_response(&pending.request, PermissionDecision::Cancel);
     pending
         .response_tx
         .send(response)
@@ -520,8 +575,8 @@ async fn reject_pending_permission(
 async fn handle_goose_request(
     cx: &ConnectionTo<sacp::Agent>,
     state: &Arc<tokio::sync::Mutex<GooseSessionState>>,
-    event_tx: &mpsc::Sender<AppServerEvent>,
-    request_id: RequestId,
+    event_tx: &mpsc::Sender<AcpEvent>,
+    _request_id: RequestId,
     method: String,
     request: ClientRequest,
 ) -> IoResult<RequestResult> {
@@ -535,11 +590,7 @@ async fn handle_goose_request(
                 .clone()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
-            let new_session: sacp::schema::NewSessionResponse = cx
-                .send_request(NewSessionRequest::new(cwd.as_path()).mcp_servers(Vec::new()))
-                .block_task()
-                .await
-                .map_err(|err| request_error(format!("goose new session request failed: {err}")))?;
+            let new_session = create_session(cx, cwd.as_path(), params.approval_policy).await?;
             let thread = thread_from_session(
                 new_session.session_id.0.to_string(),
                 cwd.clone(),
@@ -551,7 +602,9 @@ async fn handle_goose_request(
                 guard.current_session_id = Some(thread.id.clone());
                 guard.current_turn_id = None;
                 guard.current_cwd = Some(cwd.clone());
-                guard.known_threads.insert(thread.id.clone(), thread.clone());
+                guard
+                    .known_threads
+                    .insert(thread.id.clone(), thread.clone());
             }
             let response = ThreadStartResponse {
                 thread: thread.clone(),
@@ -568,7 +621,9 @@ async fn handle_goose_request(
                 sandbox: sandbox_policy_from_mode(params.sandbox),
                 reasoning_effort: None,
             };
-            Ok(Ok(serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?))
+            Ok(Ok(
+                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
+            ))
         }
         "thread/resume" => {
             let ClientRequest::ThreadResume { params, .. } = request else {
@@ -579,11 +634,7 @@ async fn handle_goose_request(
                 .clone()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
-            let new_session: sacp::schema::NewSessionResponse = cx
-                .send_request(NewSessionRequest::new(cwd.as_path()).mcp_servers(Vec::new()))
-                .block_task()
-                .await
-                .map_err(|err| request_error(format!("goose new session request failed: {err}")))?;
+            let new_session = create_session(cx, cwd.as_path(), params.approval_policy).await?;
             let thread = thread_from_session(
                 new_session.session_id.0.to_string(),
                 cwd.clone(),
@@ -598,14 +649,14 @@ async fn handle_goose_request(
                 guard.current_session_id = Some(thread.id.clone());
                 guard.current_turn_id = Some(Uuid::new_v4().to_string());
                 guard.current_cwd = Some(cwd.clone());
-                guard.known_threads.insert(thread.id.clone(), thread.clone());
+                guard
+                    .known_threads
+                    .insert(thread.id.clone(), thread.clone());
             }
             let response = ThreadResumeResponse {
                 thread: thread.clone(),
                 model: params.model.unwrap_or_else(|| "goose".to_string()),
-                model_provider: params
-                    .model_provider
-                    .unwrap_or_else(|| "goose".to_string()),
+                model_provider: params.model_provider.unwrap_or_else(|| "goose".to_string()),
                 service_tier: params.service_tier.flatten(),
                 cwd,
                 approval_policy: params
@@ -617,7 +668,9 @@ async fn handle_goose_request(
                 sandbox: sandbox_policy_from_mode(params.sandbox),
                 reasoning_effort: None,
             };
-            Ok(Ok(serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?))
+            Ok(Ok(
+                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
+            ))
         }
         "thread/fork" => {
             let ClientRequest::ThreadFork { params, .. } = request else {
@@ -628,11 +681,7 @@ async fn handle_goose_request(
                 .clone()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
-            let new_session: sacp::schema::NewSessionResponse = cx
-                .send_request(NewSessionRequest::new(cwd.as_path()).mcp_servers(Vec::new()))
-                .block_task()
-                .await
-                .map_err(|err| request_error(format!("goose new session request failed: {err}")))?;
+            let new_session = create_session(cx, cwd.as_path(), params.approval_policy).await?;
             let thread = thread_from_session(
                 new_session.session_id.0.to_string(),
                 cwd.clone(),
@@ -647,14 +696,14 @@ async fn handle_goose_request(
                 guard.current_session_id = Some(thread.id.clone());
                 guard.current_turn_id = Some(Uuid::new_v4().to_string());
                 guard.current_cwd = Some(cwd.clone());
-                guard.known_threads.insert(thread.id.clone(), thread.clone());
+                guard
+                    .known_threads
+                    .insert(thread.id.clone(), thread.clone());
             }
             let response = ThreadForkResponse {
                 thread: thread.clone(),
                 model: params.model.unwrap_or_else(|| "goose".to_string()),
-                model_provider: params
-                    .model_provider
-                    .unwrap_or_else(|| "goose".to_string()),
+                model_provider: params.model_provider.unwrap_or_else(|| "goose".to_string()),
                 service_tier: params.service_tier.flatten(),
                 cwd,
                 approval_policy: params
@@ -666,7 +715,9 @@ async fn handle_goose_request(
                 sandbox: sandbox_policy_from_mode(params.sandbox),
                 reasoning_effort: None,
             };
-            Ok(Ok(serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?))
+            Ok(Ok(
+                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
+            ))
         }
         "thread/list" => {
             let guard = state.lock().await;
@@ -676,7 +727,9 @@ async fn handle_goose_request(
                 data,
                 next_cursor: None,
             };
-            Ok(Ok(serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?))
+            Ok(Ok(
+                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
+            ))
         }
         "thread/loaded/list" => {
             let guard = state.lock().await;
@@ -684,7 +737,9 @@ async fn handle_goose_request(
                 data: guard.known_threads.keys().cloned().collect(),
                 next_cursor: None,
             };
-            Ok(Ok(serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?))
+            Ok(Ok(
+                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
+            ))
         }
         "thread/read" => {
             let ClientRequest::ThreadRead { params, .. } = request else {
@@ -695,7 +750,9 @@ async fn handle_goose_request(
                 .known_threads
                 .get(&params.thread_id)
                 .cloned()
-                .unwrap_or_else(|| thread_from_session(params.thread_id.clone(), ".", None, "goose"));
+                .unwrap_or_else(|| {
+                    thread_from_session(params.thread_id.clone(), ".", None, "goose")
+                });
             Ok(Ok(serde_json::to_value(ThreadReadResponse { thread })
                 .map_err(|err| request_error(err.to_string()))?))
         }
@@ -709,17 +766,9 @@ async fn handle_goose_request(
                 if let Some(session_id) = guard.current_session_id.clone() {
                     session_id
                 } else {
-                    let cwd = params
-                        .cwd
-                        .clone()
-                        .unwrap_or_else(|| PathBuf::from("."));
-                    let new_session: sacp::schema::NewSessionResponse = cx
-                        .send_request(NewSessionRequest::new(cwd.as_path()).mcp_servers(Vec::new()))
-                        .block_task()
-                        .await
-                        .map_err(|err| {
-                            request_error(format!("goose new session request failed: {err}"))
-                        })?;
+                    let cwd = params.cwd.clone().unwrap_or_else(|| PathBuf::from("."));
+                    let new_session =
+                        create_session(cx, cwd.as_path(), params.approval_policy).await?;
                     let session_id = new_session.session_id.0.to_string();
                     guard.current_session_id = Some(session_id.clone());
                     guard.current_cwd = Some(cwd);
@@ -727,7 +776,7 @@ async fn handle_goose_request(
                 }
             };
             if let Err(err) = event_tx
-                .send(AppServerEvent::ServerNotification(
+                .send(AcpEvent::ServerNotification(
                     ServerNotification::TurnStarted(TurnStartedNotification {
                         thread_id: session_id.clone(),
                         turn: turn.clone(),
@@ -785,10 +834,12 @@ async fn handle_goose_request(
                         })?;
                     let status = match prompt_response.stop_reason {
                         StopReason::Cancelled => {
-                            galaxy_code_app_server_protocol::TurnStatus::Interrupted
+                            galaxy_code_acp_protocol::TurnStatus::Interrupted
                         }
-                        StopReason::EndTurn => galaxy_code_app_server_protocol::TurnStatus::Completed,
-                        _ => galaxy_code_app_server_protocol::TurnStatus::Completed,
+                        StopReason::EndTurn => {
+                            galaxy_code_acp_protocol::TurnStatus::Completed
+                        }
+                        _ => galaxy_code_acp_protocol::TurnStatus::Completed,
                     };
                     Ok(Turn {
                         status,
@@ -800,7 +851,7 @@ async fn handle_goose_request(
                 match completion_result {
                     Ok(completed_turn) => {
                         if let Err(err) = event_tx_for_task
-                            .send(AppServerEvent::ServerNotification(
+                            .send(AcpEvent::ServerNotification(
                                 ServerNotification::TurnCompleted(TurnCompletedNotification {
                                     thread_id: session_id_for_task.clone(),
                                     turn: completed_turn,
@@ -817,8 +868,8 @@ async fn handle_goose_request(
                             guard.current_turn_id = None;
                         }
                         let failed_turn = Turn {
-                            status: galaxy_code_app_server_protocol::TurnStatus::Failed,
-                            error: Some(galaxy_code_app_server_protocol::TurnError {
+                            status: galaxy_code_acp_protocol::TurnStatus::Failed,
+                            error: Some(galaxy_code_acp_protocol::TurnError {
                                 message: err.to_string(),
                                 galaxy_code_error_info: None,
                                 additional_details: None,
@@ -826,7 +877,7 @@ async fn handle_goose_request(
                             ..turn_for_task.clone()
                         };
                         if let Err(send_err) = event_tx_for_task
-                            .send(AppServerEvent::ServerNotification(
+                            .send(AcpEvent::ServerNotification(
                                 ServerNotification::TurnCompleted(TurnCompletedNotification {
                                     thread_id: session_id_for_task,
                                     turn: failed_turn,
@@ -834,9 +885,7 @@ async fn handle_goose_request(
                             ))
                             .await
                         {
-                            warn!(
-                                "failed to forward goose turn failure notification: {send_err}"
-                            );
+                            warn!("failed to forward goose turn failure notification: {send_err}");
                         }
                     }
                 }
@@ -857,24 +906,26 @@ async fn handle_goose_request(
         "thread/name/set" => Ok(Ok(serde_json::to_value(ThreadSetNameResponse {})
             .map_err(|err| request_error(err.to_string()))?)),
         "thread/unsubscribe" => Ok(Ok(serde_json::to_value(ThreadUnsubscribeResponse {
-            status: galaxy_code_app_server_protocol::ThreadUnsubscribeStatus::Unsubscribed,
+            status: galaxy_code_acp_protocol::ThreadUnsubscribeStatus::Unsubscribed,
         })
         .map_err(|err| request_error(err.to_string()))?)),
         "thread/compact/start" => Ok(Ok(serde_json::to_value(ThreadCompactStartResponse {})
             .map_err(|err| request_error(err.to_string()))?)),
         "thread/shellCommand" => Ok(Ok(serde_json::to_value(ThreadShellCommandResponse {})
             .map_err(|err| request_error(err.to_string()))?)),
-        "thread/backgroundTerminals/clean" => Ok(Ok(
-            serde_json::to_value(ThreadBackgroundTerminalsCleanResponse {})
-                .map_err(|err| request_error(err.to_string()))?,
-        )),
+        "thread/backgroundTerminals/clean" => Ok(Ok(serde_json::to_value(
+            ThreadBackgroundTerminalsCleanResponse {},
+        )
+        .map_err(|err| request_error(err.to_string()))?)),
         "thread/rollback" => Ok(Err(JSONRPCErrorError {
             code: -32601,
             message: "thread/rollback is not supported on goose backend yet".to_string(),
             data: None,
         })),
-        "skills/list" => Ok(Ok(serde_json::to_value(SkillsListResponse { data: Vec::new() })
-            .map_err(|err| request_error(err.to_string()))?)),
+        "skills/list" => Ok(Ok(serde_json::to_value(SkillsListResponse {
+            data: Vec::new(),
+        })
+        .map_err(|err| request_error(err.to_string()))?)),
         "config/batchWrite" => Ok(Err(JSONRPCErrorError {
             code: -32601,
             message: "config/batchWrite is not supported on goose backend yet".to_string(),
@@ -882,25 +933,27 @@ async fn handle_goose_request(
         })),
         "thread/realtime/start" => Ok(Ok(serde_json::to_value(ThreadRealtimeStartResponse {})
             .map_err(|err| request_error(err.to_string()))?)),
-        "thread/realtime/appendAudio" => Ok(Ok(
-            serde_json::to_value(ThreadRealtimeAppendAudioResponse {})
-                .map_err(|err| request_error(err.to_string()))?,
-        )),
-        "thread/realtime/appendText" => Ok(Ok(
-            serde_json::to_value(ThreadRealtimeAppendTextResponse {})
-                .map_err(|err| request_error(err.to_string()))?,
-        )),
+        "thread/realtime/appendAudio" => Ok(Ok(serde_json::to_value(
+            ThreadRealtimeAppendAudioResponse {},
+        )
+        .map_err(|err| request_error(err.to_string()))?)),
+        "thread/realtime/appendText" => Ok(Ok(serde_json::to_value(
+            ThreadRealtimeAppendTextResponse {},
+        )
+        .map_err(|err| request_error(err.to_string()))?)),
         "thread/realtime/stop" => Ok(Ok(serde_json::to_value(ThreadRealtimeStopResponse {})
             .map_err(|err| request_error(err.to_string()))?)),
         "thread/requestPermission" => Err(request_error(
             "thread/requestPermission is handled asynchronously by permission callbacks",
         )),
-        _ => Err(request_error(format!("goose backend does not yet support `{method}`"))),
+        _ => Err(request_error(format!(
+            "goose backend does not yet support `{method}`"
+        ))),
     }
 }
 
-impl GooseAppServerClient {
-    pub async fn connect(args: GooseAppServerConnectArgs) -> IoResult<Self> {
+impl GooseAcpClient {
+    pub async fn connect(args: GooseAcpConnectArgs) -> IoResult<Self> {
         let channel_capacity = args.channel_capacity.max(1);
         let stream = timeout(CONNECT_TIMEOUT, UnixStream::connect(&args.socket_path))
             .await
@@ -923,12 +976,12 @@ impl GooseAppServerClient {
         let (read_stream, write_stream) = stream.into_split();
         let transport = sacp::ByteStreams::new(write_stream.compat_write(), read_stream.compat());
         let (command_tx, mut command_rx) = mpsc::channel::<GooseClientCommand>(channel_capacity);
-        let (event_tx, event_rx) = mpsc::channel::<AppServerEvent>(channel_capacity);
+        let (event_tx, event_rx) = mpsc::channel::<AcpEvent>(channel_capacity);
         let state: Arc<tokio::sync::Mutex<GooseSessionState>> =
             Arc::new(tokio::sync::Mutex::new(GooseSessionState::default()));
         let state_for_builder = state.clone();
         let client_name = args.client_name.clone();
-        let client_version = args.client_version.clone();
+        let _client_version = args.client_version.clone();
 
         let worker_handle = tokio::spawn(async move {
             let event_tx_for_turns = event_tx.clone();
@@ -941,8 +994,7 @@ impl GooseAppServerClient {
                         let state = state_for_builder.clone();
                         async move |notification: SessionNotification, _cx| {
                             let state = state.lock().await;
-                            if let Some(event) =
-                                app_server_event_for_session_update(&state, &notification)
+                            if let Some(event) = acp_event_for_session_update(&state, &notification)
                                 && let Err(err) = event_tx.send(event).await
                             {
                                 warn!("failed to forward goose session notification: {err}");
@@ -974,40 +1026,14 @@ impl GooseAppServerClient {
                                     .current_turn_id
                                     .clone()
                                     .unwrap_or_else(|| thread_id.clone());
-                                let command = request
-                                    .tool_call
-                                    .fields
-                                    .raw_input
-                                    .as_ref()
-                                    .map(ToString::to_string)
-                                    .or_else(|| request.tool_call.fields.title.clone())
-                                    .unwrap_or_else(|| "permission request".to_string());
-                                let params = CommandExecutionRequestApprovalParams {
-                                    thread_id,
-                                    turn_id,
-                                    item_id: request.tool_call.tool_call_id.0.to_string(),
-                                    approval_id: Some(
-                                        request.tool_call.tool_call_id.0.to_string(),
-                                    ),
-                                    reason: request.tool_call.fields.title.clone(),
-                                    network_approval_context: None,
-                                    command: Some(command),
-                                    cwd: None,
-                                    command_actions: None,
-                                    additional_permissions: None,
-                                    proposed_execpolicy_amendment: None,
-                                    proposed_network_policy_amendments: None,
-                                    available_decisions: Some(vec![
-                                        CommandExecutionApprovalDecision::Accept,
-                                        CommandExecutionApprovalDecision::AcceptForSession,
-                                        CommandExecutionApprovalDecision::Decline,
-                                        CommandExecutionApprovalDecision::Cancel,
-                                    ]),
-                                };
-                                let event = AppServerEvent::ServerRequest(
-                                    ServerRequest::CommandExecutionRequestApproval {
+                                let event = AcpEvent::PermissionRequest(
+                                    GooseAcpPermissionRequest {
                                         request_id: request_id.clone(),
-                                        params,
+                                        thread_id,
+                                        turn_id,
+                                        item_id: request.tool_call.tool_call_id.0.to_string(),
+                                        title: request.tool_call.fields.title.clone(),
+                                        raw_input: request.tool_call.fields.raw_input.clone(),
                                     },
                                 );
                                 if let Err(err) = event_tx.send(event).await {
@@ -1016,7 +1042,7 @@ impl GooseAppServerClient {
                             }
 
                             let response = response_rx.await.unwrap_or_else(|_| {
-                                app_server_permission_response(&request, PermissionDecision::Cancel)
+                                acp_permission_response(&request, PermissionDecision::Cancel)
                             });
                             responder.respond(response)
                         }
@@ -1053,7 +1079,7 @@ impl GooseAppServerClient {
                                 let _ = response_tx.send(result);
                             }
                             GooseClientCommand::Notify {
-                                notification: _,
+                                _notification: _,
                                 response_tx,
                             } => {
                                 let _ = response_tx.send(Ok(()));
@@ -1065,6 +1091,19 @@ impl GooseAppServerClient {
                             } => {
                                 let result =
                                     resolve_pending_permission(&state, request_id, result).await;
+                                let _ = response_tx.send(result);
+                            }
+                            GooseClientCommand::ResolvePermissionRequest {
+                                request_id,
+                                decision,
+                                response_tx,
+                            } => {
+                                let result = resolve_pending_permission_with_decision(
+                                    &state,
+                                    request_id,
+                                    decision,
+                                )
+                                .await;
                                 let _ = response_tx.send(result);
                             }
                             GooseClientCommand::RejectServerRequest {
@@ -1089,7 +1128,7 @@ impl GooseAppServerClient {
 
             if let Err(err) = result {
                 let _ = event_tx
-                    .send(AppServerEvent::Disconnected {
+                    .send(AcpEvent::Disconnected {
                         message: format!("goose backend connection failed: {err}"),
                     })
                     .await;
@@ -1103,8 +1142,8 @@ impl GooseAppServerClient {
         })
     }
 
-    pub fn request_handle(&self) -> GooseAppServerRequestHandle {
-        GooseAppServerRequestHandle {
+    pub fn request_handle(&self) -> GooseAcpRequestHandle {
+        GooseAcpRequestHandle {
             command_tx: self.command_tx.clone(),
         }
     }
@@ -1117,10 +1156,10 @@ impl GooseAppServerClient {
                 response_tx,
             })
             .await
-            .map_err(|_| request_error("goose app-server worker channel is closed"))?;
+            .map_err(|_| request_error("goose ACP worker channel is closed"))?;
         response_rx
             .await
-            .map_err(|_| request_error("goose app-server request channel is closed"))?
+            .map_err(|_| request_error("goose ACP request channel is closed"))?
     }
 
     pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
@@ -1128,32 +1167,33 @@ impl GooseAppServerClient {
         T: DeserializeOwned,
     {
         let method = request_method_name(&request);
-        let response = self
-            .request(request)
-            .await
-            .map_err(|source| TypedRequestError::Transport {
-                method: method.clone(),
-                source,
-            })?;
+        let response =
+            self.request(request)
+                .await
+                .map_err(|source| TypedRequestError::Transport {
+                    method: method.clone(),
+                    source,
+                })?;
         let result = response.map_err(|source| TypedRequestError::Server {
             method: method.clone(),
             source,
         })?;
-        serde_json::from_value(result).map_err(|source| TypedRequestError::Deserialize { method, source })
+        serde_json::from_value(result)
+            .map_err(|source| TypedRequestError::Deserialize { method, source })
     }
 
     pub async fn notify(&self, notification: ClientNotification) -> IoResult<()> {
         let (response_tx, response_rx) = oneshot::channel();
         self.command_tx
             .send(GooseClientCommand::Notify {
-                notification,
+                _notification: notification,
                 response_tx,
             })
             .await
-            .map_err(|_| request_error("goose app-server worker channel is closed"))?;
+            .map_err(|_| request_error("goose ACP worker channel is closed"))?;
         response_rx
             .await
-            .map_err(|_| request_error("goose app-server notify channel is closed"))?
+            .map_err(|_| request_error("goose ACP notify channel is closed"))?
     }
 
     pub async fn resolve_server_request(
@@ -1169,10 +1209,29 @@ impl GooseAppServerClient {
                 response_tx,
             })
             .await
-            .map_err(|_| request_error("goose app-server worker channel is closed"))?;
+            .map_err(|_| request_error("goose ACP worker channel is closed"))?;
         response_rx
             .await
-            .map_err(|_| request_error("goose app-server resolve channel is closed"))?
+            .map_err(|_| request_error("goose ACP resolve channel is closed"))?
+    }
+
+    pub async fn resolve_permission_request(
+        &self,
+        request_id: RequestId,
+        decision: GooseAcpPermissionDecision,
+    ) -> IoResult<()> {
+        let (response_tx, response_rx) = oneshot::channel();
+        self.command_tx
+            .send(GooseClientCommand::ResolvePermissionRequest {
+                request_id,
+                decision,
+                response_tx,
+            })
+            .await
+            .map_err(|_| request_error("goose ACP worker channel is closed"))?;
+        response_rx
+            .await
+            .map_err(|_| request_error("goose ACP resolve channel is closed"))?
     }
 
     pub async fn reject_server_request(
@@ -1188,13 +1247,13 @@ impl GooseAppServerClient {
                 response_tx,
             })
             .await
-            .map_err(|_| request_error("goose app-server worker channel is closed"))?;
+            .map_err(|_| request_error("goose ACP worker channel is closed"))?;
         response_rx
             .await
-            .map_err(|_| request_error("goose app-server reject channel is closed"))?
+            .map_err(|_| request_error("goose ACP reject channel is closed"))?
     }
 
-    pub async fn next_event(&mut self) -> Option<AppServerEvent> {
+    pub async fn next_event(&mut self) -> Option<AcpEvent> {
         self.event_rx.recv().await
     }
 
@@ -1219,7 +1278,7 @@ impl GooseAppServerClient {
     }
 }
 
-impl GooseAppServerRequestHandle {
+impl GooseAcpRequestHandle {
     pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
         let (response_tx, response_rx) = oneshot::channel();
         self.command_tx
@@ -1228,10 +1287,10 @@ impl GooseAppServerRequestHandle {
                 response_tx,
             })
             .await
-            .map_err(|_| request_error("goose app-server worker channel is closed"))?;
+            .map_err(|_| request_error("goose ACP worker channel is closed"))?;
         response_rx
             .await
-            .map_err(|_| request_error("goose app-server request channel is closed"))?
+            .map_err(|_| request_error("goose ACP request channel is closed"))?
     }
 
     pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
@@ -1239,17 +1298,18 @@ impl GooseAppServerRequestHandle {
         T: DeserializeOwned,
     {
         let method = request_method_name(&request);
-        let response = self
-            .request(request)
-            .await
-            .map_err(|source| TypedRequestError::Transport {
-                method: method.clone(),
-                source,
-            })?;
+        let response =
+            self.request(request)
+                .await
+                .map_err(|source| TypedRequestError::Transport {
+                    method: method.clone(),
+                    source,
+                })?;
         let result = response.map_err(|source| TypedRequestError::Server {
             method: method.clone(),
             source,
         })?;
-        serde_json::from_value(result).map_err(|source| TypedRequestError::Deserialize { method, source })
+        serde_json::from_value(result)
+            .map_err(|source| TypedRequestError::Deserialize { method, source })
     }
 }

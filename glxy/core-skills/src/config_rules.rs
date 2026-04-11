@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
-use galaxy_code_app_server_protocol::ConfigLayerSource;
+use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_config::ConfigLayerStack;
 use galaxy_code_config::ConfigLayerStackOrdering;
 use galaxy_code_config::SkillConfig;

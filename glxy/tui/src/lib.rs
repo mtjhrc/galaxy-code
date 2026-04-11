@@ -3,24 +3,24 @@
 // alternate‑screen mode starts; that file opts‑out locally via `allow`.
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 #![deny(clippy::disallowed_methods)]
+use acp_session::AcpSession;
 use additional_dirs::add_dir_warning_message;
 use app::App;
 pub use app::AppExitInfo;
 pub use app::ExitReason;
-use app_server_session::AppServerSession;
 use color_eyre::eyre::WrapErr;
 use cwd_prompt::CwdPromptAction;
 use cwd_prompt::CwdPromptOutcome;
 use cwd_prompt::CwdSelection;
-use galaxy_code_app_server_client::AppServerClient;
-use galaxy_code_app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
-use galaxy_code_app_server_client::GooseAppServerClient;
-use galaxy_code_app_server_client::GooseAppServerConnectArgs;
-use galaxy_code_app_server_protocol::AuthMode as AppServerAuthMode;
-use galaxy_code_app_server_protocol::Thread as AppServerThread;
-use galaxy_code_app_server_protocol::ThreadListParams;
-use galaxy_code_app_server_protocol::ThreadSortKey as AppServerThreadSortKey;
-use galaxy_code_app_server_protocol::ThreadSourceKind;
+use galaxy_code_acp_client::AcpClient;
+use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
+use galaxy_code_acp_client::GooseAcpClient;
+use galaxy_code_acp_client::GooseAcpConnectArgs;
+use galaxy_code_acp_protocol::AuthMode as AcpAuthMode;
+use galaxy_code_acp_protocol::Thread as AcpThread;
+use galaxy_code_acp_protocol::ThreadListParams;
+use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
+use galaxy_code_acp_protocol::ThreadSourceKind;
 use galaxy_code_cloud_requirements::cloud_requirements_loader_for_storage;
 use galaxy_code_core::check_execpolicy_for_warnings;
 use galaxy_code_core::config::Config;
@@ -36,11 +36,13 @@ use galaxy_code_core::config_loader::format_config_error_with_source;
 use galaxy_code_core::format_exec_policy_error_with_source;
 use galaxy_code_core::path_utils;
 use galaxy_code_core::read_session_meta_line;
+#[cfg(target_os = "windows")]
 use galaxy_code_core::windows_sandbox::WindowsSandboxLevelExt;
 use galaxy_code_login::default_client::set_default_client_residency_requirement;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::config_types::AltScreenMode;
 use galaxy_code_protocol::config_types::SandboxMode;
+#[cfg(target_os = "windows")]
 use galaxy_code_protocol::config_types::WindowsSandboxLevel;
 use galaxy_code_protocol::protocol::AskForApproval;
 use galaxy_code_protocol::protocol::RolloutItem;
@@ -55,8 +57,6 @@ use galaxy_code_utils_oss::get_default_model_for_oss_provider;
 use std::fs::OpenOptions;
 use std::path::Path;
 use std::path::PathBuf;
-#[cfg(test)]
-use std::sync::Arc;
 use tracing::error;
 use tracing::warn;
 use tracing_appender::non_blocking;
@@ -64,14 +64,14 @@ use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 use uuid::Uuid;
 
+mod acp_approval_conversions;
+mod acp_session;
 mod additional_dirs;
 mod app;
 mod app_backtrack;
 mod app_command;
 mod app_event;
 mod app_event_sender;
-mod app_server_approval_conversions;
-mod app_server_session;
 mod ascii_animation;
 #[cfg(not(target_os = "linux"))]
 mod audio_device;
@@ -210,7 +210,6 @@ pub mod test_backend;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-use crate::onboarding::onboarding_screen::OnboardingScreenArgs;
 use crate::tui::Tui;
 pub use cli::Cli;
 use galaxy_code_arg0::Arg0DispatchPaths;
@@ -219,8 +218,8 @@ pub use public_widgets::composer_input::ComposerAction;
 pub use public_widgets::composer_input::ComposerInput;
 // (tests access modules directly within the crate)
 
-async fn connect_goose_backend(socket_path: PathBuf) -> color_eyre::Result<AppServerClient> {
-    let app_server = GooseAppServerClient::connect(GooseAppServerConnectArgs {
+async fn connect_goose_backend(socket_path: PathBuf) -> color_eyre::Result<AcpClient> {
+    let app_server = GooseAcpClient::connect(GooseAcpConnectArgs {
         socket_path,
         client_name: "galaxy-code-tui".to_string(),
         client_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -228,26 +227,26 @@ async fn connect_goose_backend(socket_path: PathBuf) -> color_eyre::Result<AppSe
     })
     .await
     .wrap_err("failed to connect to goose backend")?;
-    Ok(AppServerClient::Goose(app_server))
+    Ok(AcpClient::Goose(app_server))
 }
 
-pub(crate) async fn start_app_server_for_picker(
+pub(crate) async fn start_acp_backend_for_picker(
     config: &Config,
     socket_path: PathBuf,
-) -> color_eyre::Result<AppServerSession> {
+) -> color_eyre::Result<AcpSession> {
     let _ = config;
     let app_server = connect_goose_backend(socket_path).await?;
-    Ok(AppServerSession::new(app_server))
+    Ok(AcpSession::new(app_server))
 }
 
 #[cfg(test)]
-pub(crate) async fn start_embedded_app_server_for_picker(
+pub(crate) async fn start_embedded_acp_backend_for_picker(
     config: &Config,
-) -> color_eyre::Result<AppServerSession> {
-    start_app_server_for_picker(config, PathBuf::from("/tmp/goose.sock")).await
+) -> color_eyre::Result<AcpSession> {
+    start_acp_backend_for_picker(config, PathBuf::from("/tmp/goose.sock")).await
 }
 
-async fn shutdown_app_server_if_present(app_server: Option<AppServerSession>) {
+async fn shutdown_acp_backend_if_present(app_server: Option<AcpSession>) {
     if let Some(app_server) = app_server
         && let Err(err) = app_server.shutdown().await
     {
@@ -255,9 +254,7 @@ async fn shutdown_app_server_if_present(app_server: Option<AppServerSession>) {
     }
 }
 
-fn session_target_from_app_server_thread(
-    thread: AppServerThread,
-) -> Option<resume_picker::SessionTarget> {
+fn session_target_from_acp_thread(thread: AcpThread) -> Option<resume_picker::SessionTarget> {
     match ThreadId::from_string(&thread.id) {
         Ok(thread_id) => Some(resume_picker::SessionTarget {
             path: thread.path,
@@ -267,24 +264,24 @@ fn session_target_from_app_server_thread(
             warn!(
                 thread_id = thread.id,
                 %err,
-                "Ignoring app-server thread with invalid thread id during TUI session lookup"
+                "Ignoring ACP thread with invalid thread id during TUI session lookup"
             );
             None
         }
     }
 }
 
-async fn lookup_session_target_by_name_with_app_server(
-    app_server: &mut AppServerSession,
+async fn lookup_session_target_by_name_via_acp(
+    acp_session: &mut AcpSession,
     name: &str,
 ) -> color_eyre::Result<Option<resume_picker::SessionTarget>> {
     let mut cursor = None;
     loop {
-        let response = app_server
+        let response = acp_session
             .thread_list(ThreadListParams {
                 cursor: cursor.clone(),
                 limit: Some(100),
-                sort_key: Some(AppServerThreadSortKey::UpdatedAt),
+                sort_key: Some(AcpThreadSortKey::UpdatedAt),
                 model_providers: None,
                 source_kinds: Some(vec![ThreadSourceKind::Cli, ThreadSourceKind::VsCode]),
                 archived: Some(false),
@@ -300,7 +297,7 @@ async fn lookup_session_target_by_name_with_app_server(
             .into_iter()
             .find(|thread| thread.name.as_deref() == Some(name))
         {
-            return Ok(session_target_from_app_server_thread(thread));
+            return Ok(session_target_from_acp_thread(thread));
         }
         if response.next_cursor.is_none() {
             return Ok(None);
@@ -309,8 +306,8 @@ async fn lookup_session_target_by_name_with_app_server(
     }
 }
 
-async fn lookup_session_target_with_app_server(
-    app_server: &mut AppServerSession,
+async fn lookup_session_target_via_acp(
+    acp_session: &mut AcpSession,
     id_or_name: &str,
 ) -> color_eyre::Result<Option<resume_picker::SessionTarget>> {
     if Uuid::parse_str(id_or_name).is_ok() {
@@ -325,11 +322,11 @@ async fn lookup_session_target_with_app_server(
                 return Ok(None);
             }
         };
-        return match app_server
+        return match acp_session
             .thread_read(thread_id, /*include_turns*/ false)
             .await
         {
-            Ok(thread) => Ok(session_target_from_app_server_thread(thread)),
+            Ok(thread) => Ok(session_target_from_acp_thread(thread)),
             Err(err) => {
                 warn!(
                     session = id_or_name,
@@ -341,18 +338,18 @@ async fn lookup_session_target_with_app_server(
         };
     }
 
-    lookup_session_target_by_name_with_app_server(app_server, id_or_name).await
+    lookup_session_target_by_name_via_acp(acp_session, id_or_name).await
 }
 
-async fn lookup_latest_session_target_with_app_server(
-    app_server: &mut AppServerSession,
+async fn lookup_latest_session_target_via_acp(
+    acp_session: &mut AcpSession,
     config: &Config,
     cwd_filter: Option<&Path>,
     include_non_interactive: bool,
 ) -> color_eyre::Result<Option<resume_picker::SessionTarget>> {
-    let response = app_server
+    let response = acp_session
         .thread_list(latest_session_lookup_params(
-            app_server.is_remote(),
+            acp_session.is_remote(),
             config,
             cwd_filter,
             include_non_interactive,
@@ -361,7 +358,7 @@ async fn lookup_latest_session_target_with_app_server(
     Ok(response
         .data
         .into_iter()
-        .find_map(session_target_from_app_server_thread))
+        .find_map(session_target_from_acp_thread))
 }
 
 fn latest_session_lookup_params(
@@ -373,7 +370,7 @@ fn latest_session_lookup_params(
     ThreadListParams {
         cursor: None,
         limit: Some(1),
-        sort_key: Some(AppServerThreadSortKey::UpdatedAt),
+        sort_key: Some(AcpThreadSortKey::UpdatedAt),
         model_providers: if is_remote {
             None
         } else {
@@ -800,7 +797,7 @@ async fn run_ratatui_app(
         })
     };
 
-    let needs_app_server_session_lookup = cli.resume_last
+    let needs_session_lookup = cli.resume_last
         || cli.fork_last
         || cli.resume_session_id.is_some()
         || cli.fork_session_id.is_some()
@@ -812,9 +809,9 @@ async fn run_ratatui_app(
             "glxy requires --goose-socket to connect to the Goose backend",
         )
     })?;
-    let mut session_lookup_app_server = if needs_app_server_session_lookup {
+    let mut session_lookup_session = if needs_session_lookup {
         Some(
-            AppServerSession::new(connect_goose_backend(goose_socket_path.clone()).await?)
+            AcpSession::new(connect_goose_backend(goose_socket_path.clone()).await?)
                 .with_remote_cwd_override(remote_cwd_override.clone()),
         )
     } else {
@@ -824,13 +821,13 @@ async fn run_ratatui_app(
     let use_fork = cli.fork_picker || cli.fork_last || cli.fork_session_id.is_some();
     let session_selection = if use_fork {
         if let Some(id_str) = cli.fork_session_id.as_deref() {
-            let Some(app_server) = session_lookup_app_server.as_mut() else {
-                unreachable!("session lookup app server should be initialized for --fork <id>");
+            let Some(acp_session) = session_lookup_session.as_mut() else {
+                unreachable!("session lookup ACP session should be initialized for --fork <id>");
             };
-            match lookup_session_target_with_app_server(app_server, id_str).await? {
+            match lookup_session_target_via_acp(acp_session, id_str).await? {
                 Some(target_session) => resume_picker::SessionSelection::Fork(target_session),
                 None => {
-                    shutdown_app_server_if_present(session_lookup_app_server.take()).await;
+                    shutdown_acp_backend_if_present(session_lookup_session.take()).await;
                     return missing_session_exit(id_str, "fork");
                 }
             }
@@ -845,11 +842,14 @@ async fn run_ratatui_app(
             } else {
                 None
             };
-            let Some(app_server) = session_lookup_app_server.as_mut() else {
-                unreachable!("session lookup app server should be initialized for --fork --last");
+            let Some(acp_session) = session_lookup_session.as_mut() else {
+                unreachable!("session lookup ACP session should be initialized for --fork --last");
             };
-            match lookup_latest_session_target_with_app_server(
-                app_server, &config, filter_cwd, /*include_non_interactive*/ false,
+            match lookup_latest_session_target_via_acp(
+                acp_session,
+                &config,
+                filter_cwd,
+                /*include_non_interactive*/ false,
             )
             .await?
             {
@@ -857,14 +857,14 @@ async fn run_ratatui_app(
                 None => resume_picker::SessionSelection::StartFresh,
             }
         } else if cli.fork_picker {
-            let Some(app_server) = session_lookup_app_server.take() else {
-                unreachable!("session lookup app server should be initialized for --fork picker");
+            let Some(acp_session) = session_lookup_session.take() else {
+                unreachable!("session lookup ACP session should be initialized for --fork picker");
             };
-            match resume_picker::run_fork_picker_with_app_server(
+            match resume_picker::run_fork_picker_with_acp(
                 &mut tui,
                 &config,
                 cli.fork_show_all,
-                app_server,
+                acp_session,
             )
             .await?
             {
@@ -885,13 +885,13 @@ async fn run_ratatui_app(
             resume_picker::SessionSelection::StartFresh
         }
     } else if let Some(id_str) = cli.resume_session_id.as_deref() {
-        let Some(app_server) = session_lookup_app_server.as_mut() else {
-            unreachable!("session lookup app server should be initialized for --resume <id>");
+        let Some(acp_session) = session_lookup_session.as_mut() else {
+            unreachable!("session lookup ACP session should be initialized for --resume <id>");
         };
-        match lookup_session_target_with_app_server(app_server, id_str).await? {
+        match lookup_session_target_via_acp(acp_session, id_str).await? {
             Some(target_session) => resume_picker::SessionSelection::Resume(target_session),
             None => {
-                shutdown_app_server_if_present(session_lookup_app_server.take()).await;
+                shutdown_acp_backend_if_present(session_lookup_session.take()).await;
                 return missing_session_exit(id_str, "resume");
             }
         }
@@ -902,11 +902,11 @@ async fn run_ratatui_app(
             &config,
             cli.resume_show_all,
         );
-        let Some(app_server) = session_lookup_app_server.as_mut() else {
-            unreachable!("session lookup app server should be initialized for --resume --last");
+        let Some(acp_session) = session_lookup_session.as_mut() else {
+            unreachable!("session lookup ACP session should be initialized for --resume --last");
         };
-        match lookup_latest_session_target_with_app_server(
-            app_server,
+        match lookup_latest_session_target_via_acp(
+            acp_session,
             &config,
             filter_cwd,
             cli.resume_include_non_interactive,
@@ -917,15 +917,15 @@ async fn run_ratatui_app(
             None => resume_picker::SessionSelection::StartFresh,
         }
     } else if cli.resume_picker {
-        let Some(app_server) = session_lookup_app_server.take() else {
-            unreachable!("session lookup app server should be initialized for --resume picker");
+        let Some(acp_session) = session_lookup_session.take() else {
+            unreachable!("session lookup ACP session should be initialized for --resume picker");
         };
-        match resume_picker::run_resume_picker_with_app_server(
+        match resume_picker::run_resume_picker_with_acp(
             &mut tui,
             &config,
             cli.resume_show_all,
             cli.resume_include_non_interactive,
-            app_server,
+            acp_session,
         )
         .await?
         {
@@ -945,7 +945,7 @@ async fn run_ratatui_app(
     } else {
         resume_picker::SessionSelection::StartFresh
     };
-    shutdown_app_server_if_present(session_lookup_app_server.take()).await;
+    shutdown_acp_backend_if_present(session_lookup_session.take()).await;
 
     let current_cwd = config.cwd.clone();
     let allow_prompt = !remote_mode && cli.cwd.is_none();
@@ -1040,7 +1040,7 @@ async fn run_ratatui_app(
 
     let app_result = App::run(
         &mut tui,
-        AppServerSession::new(app_server).with_remote_cwd_override(remote_cwd_override),
+        AcpSession::new(app_server).with_remote_cwd_override(remote_cwd_override),
         config,
         cli_kv_overrides.clone(),
         overrides.clone(),
@@ -1262,12 +1262,12 @@ fn determine_alt_screen_mode(no_alt_screen: bool, tui_alternate_screen: AltScree
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginStatus {
-    AuthMode(AppServerAuthMode),
+    AuthMode(AcpAuthMode),
     NotAuthenticated,
 }
 
 async fn get_login_status(
-    app_server: &mut AppServerSession,
+    app_server: &mut AcpSession,
     config: &Config,
 ) -> color_eyre::Result<LoginStatus> {
     if !config.model_provider.requires_openai_auth {
@@ -1348,10 +1348,6 @@ fn should_show_login_screen(login_status: LoginStatus, config: &Config) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use galaxy_code_app_server_protocol::ClientRequest;
-    use galaxy_code_app_server_protocol::RequestId;
-    use galaxy_code_app_server_protocol::ThreadStartParams;
-    use galaxy_code_app_server_protocol::ThreadStartResponse;
     use galaxy_code_core::config::ConfigBuilder;
     use galaxy_code_core::config::ConfigOverrides;
     use galaxy_code_core::config::ProjectConfig;
@@ -1371,20 +1367,6 @@ mod tests {
             .galaxy_code_home(temp_dir.path().to_path_buf())
             .build()
             .await
-    }
-
-    async fn start_test_embedded_app_server(
-        config: Config,
-    ) -> color_eyre::Result<InProcessAppServerClient> {
-        start_embedded_app_server(
-            Arg0DispatchPaths::default(),
-            config,
-            Vec::new(),
-            LoaderOverrides::default(),
-            CloudRequirementsLoader::default(),
-            galaxy_code_feedback::GalaxyCodeFeedback::new(),
-        )
-        .await
     }
 
     #[test]
@@ -1479,115 +1461,6 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn embedded_app_server_supports_thread_start_rpc() -> color_eyre::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let config = build_config(&temp_dir).await?;
-        let app_server = start_test_embedded_app_server(config).await?;
-        let response: ThreadStartResponse = app_server
-            .request_typed(ClientRequest::ThreadStart {
-                request_id: RequestId::Integer(1),
-                params: ThreadStartParams {
-                    ephemeral: Some(true),
-                    ..ThreadStartParams::default()
-                },
-            })
-            .await
-            .expect("thread/start should succeed");
-        assert!(!response.thread.id.is_empty());
-
-        app_server.shutdown().await?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn lookup_session_target_by_name_ignores_backend_search_term_mismatch()
-    -> color_eyre::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let config = build_config(&temp_dir).await?;
-        let thread_id = ThreadId::new();
-        let rollout_path = temp_dir
-            .path()
-            .join("sessions/2025/02/01")
-            .join(format!("rollout-2025-02-01T10-00-00-{thread_id}.jsonl"));
-        let rollout_dir = rollout_path.parent().expect("rollout parent");
-        std::fs::create_dir_all(rollout_dir)?;
-        std::fs::write(&rollout_path, "")?;
-
-        let state_runtime = galaxy_code_state::StateRuntime::init(
-            config.galaxy_code_home.clone(),
-            config.model_provider_id.clone(),
-        )
-        .await
-        .map_err(std::io::Error::other)?;
-        state_runtime
-            .mark_backfill_complete(/*last_watermark*/ None)
-            .await
-            .map_err(std::io::Error::other)?;
-
-        let session_cwd = temp_dir.path().join("project");
-        std::fs::create_dir_all(&session_cwd)?;
-        let created_at = chrono::DateTime::parse_from_rfc3339("2025-02-01T10:00:00Z")
-            .expect("timestamp should parse")
-            .with_timezone(&chrono::Utc);
-        let mut builder = galaxy_code_state::ThreadMetadataBuilder::new(
-            thread_id,
-            rollout_path.clone(),
-            created_at,
-            SessionSource::Cli,
-        );
-        builder.cwd = session_cwd;
-        let mut metadata = builder.build(config.model_provider_id.as_str());
-        metadata.title = "Different rollout title".to_string();
-        metadata.first_user_message = Some("preview text".to_string());
-        state_runtime
-            .upsert_thread(&metadata)
-            .await
-            .map_err(std::io::Error::other)?;
-
-        galaxy_code_core::append_thread_name(&config.galaxy_code_home, thread_id, "saved-session")
-            .await?;
-
-        let mut app_server =
-            AppServerSession::new(galaxy_code_app_server_client::AppServerClient::InProcess(
-                start_test_embedded_app_server(config).await?,
-            ));
-        let target =
-            lookup_session_target_by_name_with_app_server(&mut app_server, "saved-session").await?;
-        let target = target.expect("name lookup should find the saved thread");
-        assert_eq!(target.path, Some(rollout_path));
-        assert_eq!(target.thread_id, thread_id);
-
-        app_server.shutdown().await?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn embedded_app_server_start_failure_is_returned() -> color_eyre::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let config = build_config(&temp_dir).await?;
-        let result = start_embedded_app_server_with(
-            Arg0DispatchPaths::default(),
-            config,
-            Vec::new(),
-            LoaderOverrides::default(),
-            CloudRequirementsLoader::default(),
-            galaxy_code_feedback::GalaxyCodeFeedback::new(),
-            |_args| async { Err(std::io::Error::other("boom")) },
-        )
-        .await;
-        let err = match result {
-            Ok(_) => panic!("startup failure should be returned"),
-            Err(err) => err,
-        };
-
-        assert!(
-            err.to_string()
-                .contains("failed to start embedded app server"),
-            "error should preserve the embedded app server startup context"
-        );
-        Ok(())
-    }
     #[tokio::test]
     #[serial]
     async fn windows_shows_trust_prompt_with_sandbox() -> std::io::Result<()> {

@@ -15,24 +15,24 @@ use std::sync::mpsc::Sender;
 
 use anyhow::Context;
 use anyhow::Result;
-use galaxy_code_app_server_protocol::AskForApproval;
-use galaxy_code_app_server_protocol::ClientInfo;
-use galaxy_code_app_server_protocol::ClientNotification;
-use galaxy_code_app_server_protocol::ClientRequest;
-use galaxy_code_app_server_protocol::CommandExecutionApprovalDecision;
-use galaxy_code_app_server_protocol::FileChangeApprovalDecision;
-use galaxy_code_app_server_protocol::InitializeCapabilities;
-use galaxy_code_app_server_protocol::JSONRPCMessage;
-use galaxy_code_app_server_protocol::JSONRPCRequest;
-use galaxy_code_app_server_protocol::JSONRPCResponse;
-use galaxy_code_app_server_protocol::RequestId;
-use galaxy_code_app_server_protocol::ThreadListParams;
-use galaxy_code_app_server_protocol::ThreadResumeParams;
-use galaxy_code_app_server_protocol::ThreadResumeResponse;
-use galaxy_code_app_server_protocol::ThreadStartParams;
-use galaxy_code_app_server_protocol::ThreadStartResponse;
-use galaxy_code_app_server_protocol::TurnStartParams;
-use galaxy_code_app_server_protocol::UserInput;
+use galaxy_code_acp_protocol::AskForApproval;
+use galaxy_code_acp_protocol::ClientInfo;
+use galaxy_code_acp_protocol::ClientNotification;
+use galaxy_code_acp_protocol::ClientRequest;
+use galaxy_code_acp_protocol::CommandExecutionApprovalDecision;
+use galaxy_code_acp_protocol::FileChangeApprovalDecision;
+use galaxy_code_acp_protocol::InitializeCapabilities;
+use galaxy_code_acp_protocol::JSONRPCMessage;
+use galaxy_code_acp_protocol::JSONRPCRequest;
+use galaxy_code_acp_protocol::JSONRPCResponse;
+use galaxy_code_acp_protocol::RequestId;
+use galaxy_code_acp_protocol::ThreadListParams;
+use galaxy_code_acp_protocol::ThreadResumeParams;
+use galaxy_code_acp_protocol::ThreadResumeResponse;
+use galaxy_code_acp_protocol::ThreadStartParams;
+use galaxy_code_acp_protocol::ThreadStartResponse;
+use galaxy_code_acp_protocol::TurnStartParams;
+use galaxy_code_acp_protocol::UserInput;
 use serde::Serialize;
 
 use crate::output::Output;
@@ -95,7 +95,7 @@ impl AppServerClient {
         let request_id = self.next_request_id();
         let request = ClientRequest::Initialize {
             request_id: request_id.clone(),
-            params: galaxy_code_app_server_protocol::InitializeParams {
+            params: galaxy_code_acp_protocol::InitializeParams {
                 client_info: ClientInfo {
                     name: "debug-client".to_string(),
                     title: Some("Debug Client".to_string()),
@@ -110,7 +110,7 @@ impl AppServerClient {
 
         self.send(&request)?;
         let response = self.read_until_response(&request_id)?;
-        let _parsed: galaxy_code_app_server_protocol::InitializeResponse =
+        let _parsed: galaxy_code_acp_protocol::InitializeResponse =
             serde_json::from_value(response.result).context("decode initialize response")?;
         let initialized = ClientNotification::Initialized;
         self.send(&initialized)?;
@@ -327,27 +327,27 @@ fn handle_server_request(
     request: JSONRPCRequest,
     stdin: &Arc<Mutex<Option<ChildStdin>>>,
 ) -> Result<()> {
-    let Ok(server_request) = galaxy_code_app_server_protocol::ServerRequest::try_from(request)
+    let Ok(server_request) = galaxy_code_acp_protocol::ServerRequest::try_from(request)
     else {
         return Ok(());
     };
 
     match server_request {
-        galaxy_code_app_server_protocol::ServerRequest::CommandExecutionRequestApproval {
+        galaxy_code_acp_protocol::ServerRequest::CommandExecutionRequestApproval {
             request_id,
             ..
         } => {
             let response =
-                galaxy_code_app_server_protocol::CommandExecutionRequestApprovalResponse {
+                galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse {
                     decision: CommandExecutionApprovalDecision::Decline,
                 };
             send_jsonrpc_response(stdin, request_id, response)
         }
-        galaxy_code_app_server_protocol::ServerRequest::FileChangeRequestApproval {
+        galaxy_code_acp_protocol::ServerRequest::FileChangeRequestApproval {
             request_id,
             ..
         } => {
-            let response = galaxy_code_app_server_protocol::FileChangeRequestApprovalResponse {
+            let response = galaxy_code_acp_protocol::FileChangeRequestApprovalResponse {
                 decision: FileChangeApprovalDecision::Decline,
             };
             send_jsonrpc_response(stdin, request_id, response)

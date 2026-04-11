@@ -1500,7 +1500,7 @@ mod requirements_exec_policy_tests {
     use crate::config_loader::ConfigRequirementsWithSources;
     use crate::config_loader::RequirementSource;
     use crate::exec_policy::load_exec_policy;
-    use galaxy_code_app_server_protocol::ConfigLayerSource;
+    use galaxy_code_acp_protocol::ConfigLayerSource;
     use galaxy_code_config::RequirementsExecPolicyDecisionToml;
     use galaxy_code_config::RequirementsExecPolicyParseError;
     use galaxy_code_config::RequirementsExecPolicyPatternTokenToml;
