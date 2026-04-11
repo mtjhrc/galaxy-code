@@ -121,9 +121,10 @@ fn schema_root() -> Result<PathBuf> {
         "schema/json/galaxy_code_acp_protocol.schemas.json"
     )
     .context("resolve JSON schema bundle")?;
-    let json_root = json_bundle.parent().and_then(|p| p.parent()).context(
-        "derive schema root from schema/json/galaxy_code_acp_protocol.schemas.json",
-    )?;
+    let json_root = json_bundle
+        .parent()
+        .and_then(|p| p.parent())
+        .context("derive schema root from schema/json/galaxy_code_acp_protocol.schemas.json")?;
     anyhow::ensure!(
         schema_root == json_root,
         "schema roots disagree: typescript={} json={}",

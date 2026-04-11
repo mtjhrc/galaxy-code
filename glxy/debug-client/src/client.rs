@@ -327,8 +327,7 @@ fn handle_server_request(
     request: JSONRPCRequest,
     stdin: &Arc<Mutex<Option<ChildStdin>>>,
 ) -> Result<()> {
-    let Ok(server_request) = galaxy_code_acp_protocol::ServerRequest::try_from(request)
-    else {
+    let Ok(server_request) = galaxy_code_acp_protocol::ServerRequest::try_from(request) else {
         return Ok(());
     };
 
@@ -337,15 +336,13 @@ fn handle_server_request(
             request_id,
             ..
         } => {
-            let response =
-                galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse {
-                    decision: CommandExecutionApprovalDecision::Decline,
-                };
+            let response = galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse {
+                decision: CommandExecutionApprovalDecision::Decline,
+            };
             send_jsonrpc_response(stdin, request_id, response)
         }
         galaxy_code_acp_protocol::ServerRequest::FileChangeRequestApproval {
-            request_id,
-            ..
+            request_id, ..
         } => {
             let response = galaxy_code_acp_protocol::FileChangeRequestApprovalResponse {
                 decision: FileChangeApprovalDecision::Decline,

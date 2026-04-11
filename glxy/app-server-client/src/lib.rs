@@ -164,7 +164,11 @@ impl AcpClient {
         decision: GooseAcpPermissionDecision,
     ) -> IoResult<()> {
         match self {
-            Self::Goose(client) => client.resolve_permission_request(request_id, decision).await,
+            Self::Goose(client) => {
+                client
+                    .resolve_permission_request(request_id, decision)
+                    .await
+            }
         }
     }
 

@@ -22,9 +22,6 @@ use galaxy_code_protocol::protocol::AskForApproval;
 #[schemars(deny_unknown_fields)]
 pub struct ConfigProfile {
     pub model: Option<String>,
-    pub service_tier: Option<ServiceTier>,
-    /// The key in the `model_providers` map identifying the
-    /// [`ModelProviderInfo`] to use.
     pub model_provider: Option<String>,
     pub approval_policy: Option<AskForApproval>,
     pub approvals_reviewer: Option<ApprovalsReviewer>,

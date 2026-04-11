@@ -140,6 +140,13 @@ impl ThreadParamsMode {
             Self::Remote => None,
         }
     }
+
+    fn model_from_config(self, config: &Config) -> Option<String> {
+        match self {
+            Self::Embedded => config.model.clone(),
+            Self::Remote => None,
+        }
+    }
 }
 
 pub(crate) struct AcpStartedThread {
@@ -171,16 +178,45 @@ impl AcpSession {
 
     pub(crate) async fn bootstrap(&mut self, config: &Config) -> Result<AcpBootstrap> {
         if matches!(self.client, AcpClient::Goose(_)) {
+            let model_request_id = self.next_request_id();
+            let models: ModelListResponse = self
+                .client
+                .request_typed(ClientRequest::ModelList {
+                    request_id: model_request_id,
+                    params: ModelListParams {
+                        cursor: None,
+                        limit: None,
+                        include_hidden: Some(true),
+                    },
+                })
+                .await
+                .wrap_err("model/list failed during TUI bootstrap")?;
+            let available_models = models
+                .data
+                .into_iter()
+                .map(model_preset_from_api_model)
+                .collect::<Vec<_>>();
+            let default_model = config
+                .model
+                .clone()
+                .or_else(|| {
+                    available_models
+                        .iter()
+                        .find(|model| model.is_default)
+                        .map(|model| model.model.clone())
+                })
+                .or_else(|| available_models.first().map(|model| model.model.clone()))
+                .wrap_err("model/list returned no models for TUI bootstrap")?;
             return Ok(AcpBootstrap {
                 account_auth_mode: None,
                 account_email: None,
                 auth_mode: None,
                 status_account_display: None,
                 plan_type: None,
-                default_model: String::new(),
+                default_model,
                 feedback_audience: FeedbackAudience::External,
                 has_chatgpt_account: false,
-                available_models: Vec::new(),
+                available_models,
                 rate_limit_snapshots: Vec::new(),
             });
         }
@@ -882,7 +918,7 @@ fn thread_start_params_from_config(
     remote_cwd_override: Option<&std::path::Path>,
 ) -> ThreadStartParams {
     ThreadStartParams {
-        model: config.model.clone(),
+        model: thread_params_mode.model_from_config(config),
         model_provider: thread_params_mode.model_provider_from_config(config),
         cwd: thread_cwd_from_config(config, thread_params_mode, remote_cwd_override),
         approval_policy: Some(config.permissions.approval_policy.value().into()),
@@ -903,7 +939,7 @@ fn thread_resume_params_from_config(
 ) -> ThreadResumeParams {
     ThreadResumeParams {
         thread_id: thread_id.to_string(),
-        model: config.model.clone(),
+        model: thread_params_mode.model_from_config(&config),
         model_provider: thread_params_mode.model_provider_from_config(&config),
         cwd: thread_cwd_from_config(&config, thread_params_mode, remote_cwd_override),
         approval_policy: Some(config.permissions.approval_policy.value().into()),
@@ -923,7 +959,7 @@ fn thread_fork_params_from_config(
 ) -> ThreadForkParams {
     ThreadForkParams {
         thread_id: thread_id.to_string(),
-        model: config.model.clone(),
+        model: thread_params_mode.model_from_config(&config),
         model_provider: thread_params_mode.model_provider_from_config(&config),
         cwd: thread_cwd_from_config(&config, thread_params_mode, remote_cwd_override),
         approval_policy: Some(config.permissions.approval_policy.value().into()),

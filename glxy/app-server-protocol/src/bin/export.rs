@@ -30,8 +30,5 @@ fn main() -> Result<()> {
             ..galaxy_code_acp_protocol::GenerateTsOptions::default()
         },
     )?;
-    galaxy_code_acp_protocol::generate_json_with_experimental(
-        &args.out_dir,
-        args.experimental,
-    )
+    galaxy_code_acp_protocol::generate_json_with_experimental(&args.out_dir, args.experimental)
 }

@@ -537,7 +537,6 @@ fn build_mode_state(current_mode: GooseMode) -> Result<SessionModeState, sacp::E
 async fn build_eager_config(
     resolved: &Result<(String, goose::model::ModelConfig), String>,
     mode_state: &SessionModeState,
-    goose_session: &Session,
 ) -> (Option<SessionModelState>, Option<Vec<SessionConfigOption>>) {
     let Ok((ref provider_name, ref mc)) = resolved else {
         return (None, None);
@@ -548,11 +547,65 @@ async fn build_eager_config(
         .map(|name| ModelInfo::new(ModelId::new(&**name), &**name))
         .collect();
     let ms = SessionModelState::new(ModelId::new(mc.model_name.as_str()), available);
-    let provider_selection = session_provider_selection(goose_session);
+    let provider_selection = provider_name.as_str();
     let provider_options = build_provider_options(Some(provider_name.as_str())).await;
     let config_options =
         build_config_options(mode_state, &ms, provider_selection, provider_options);
     (Some(ms), Some(config_options))
+}
+
+async fn build_live_config(
+    provider_factory: &AcpProviderFactory,
+    builtins: &[String],
+    config_dir: &std::path::Path,
+    resolved: &Result<(String, goose::model::ModelConfig), String>,
+    mode_state: &SessionModeState,
+) -> (Option<SessionModelState>, Option<Vec<SessionConfigOption>>) {
+    let Ok((provider_name, model_config)) = resolved.as_ref() else {
+        return (None, None);
+    };
+
+    let config_path = config_dir.join(CONFIG_YAML_NAME);
+    let mut extensions = Config::new(&config_path, "goose")
+        .ok()
+        .map(|config| get_enabled_extensions_with_config(&config))
+        .unwrap_or_default();
+    extensions.extend(
+        builtins
+            .iter()
+            .map(|builtin| builtin_to_extension_config(builtin)),
+    );
+
+    match provider_factory(provider_name.clone(), model_config.clone(), extensions).await {
+        Ok(provider) => match build_model_state(&*provider).await {
+            Ok(model_state) => {
+                let provider_options = build_provider_options(Some(provider_name.as_str())).await;
+                let config_options = build_config_options(
+                    mode_state,
+                    &model_state,
+                    provider_name.as_str(),
+                    provider_options,
+                );
+                (Some(model_state), Some(config_options))
+            }
+            Err(err) => {
+                warn!(
+                    provider = provider_name,
+                    error = %err,
+                    "failed to build live ACP model state; falling back to eager config"
+                );
+                build_eager_config(resolved, mode_state).await
+            }
+        },
+        Err(err) => {
+            warn!(
+                provider = provider_name,
+                error = %err,
+                "failed to create provider for live ACP model state; falling back to eager config"
+            );
+            build_eager_config(resolved, mode_state).await
+        }
+    }
 }
 
 fn build_config_options(
@@ -1327,8 +1380,14 @@ impl GooseAcpAgent {
         // Resolve provider + model from config so we can include the current
         // model in the response without waiting for the full agent setup.
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let (model_state, config_options) =
-            build_eager_config(&resolved, &mode_state, &goose_session).await;
+        let (model_state, config_options) = build_live_config(
+            &self.provider_factory,
+            &self.builtins,
+            &self.config_dir,
+            &resolved,
+            &mode_state,
+        )
+        .await;
 
         self.spawn_agent_setup(
             cx,
@@ -1656,8 +1715,14 @@ impl GooseAcpAgent {
         let mode_state = build_mode_state(loaded_mode)?;
 
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let (model_state, config_options) =
-            build_eager_config(&resolved, &mode_state, &goose_session).await;
+        let (model_state, config_options) = build_live_config(
+            &self.provider_factory,
+            &self.builtins,
+            &self.config_dir,
+            &resolved,
+            &mode_state,
+        )
+        .await;
 
         self.spawn_agent_setup(
             cx,
@@ -1888,7 +1953,7 @@ impl GooseAcpAgent {
         let config_options = build_config_options(
             &mode_state,
             &model_state,
-            session_provider_selection(&session),
+            provider.get_name(),
             provider_options,
         );
         let notification = SessionNotification::new(
@@ -2007,7 +2072,7 @@ impl GooseAcpAgent {
             sacp::Error::internal_error().data(format!("Failed to get provider: {}", e))
         })?;
 
-        let provider_name_owned = provider_name.to_string();
+        let provider_name_owned = resolved_provider_name.clone();
         self.update_thread_metadata(thread_id, move |meta| {
             meta.provider_id = Some(provider_name_owned);
         })
@@ -2114,8 +2179,14 @@ impl GooseAcpAgent {
 
         let mode_state = build_mode_state(self.goose_mode)?;
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let (model_state, config_options) =
-            build_eager_config(&resolved, &mode_state, &goose_session).await;
+        let (model_state, config_options) = build_live_config(
+            &self.provider_factory,
+            &self.builtins,
+            &self.config_dir,
+            &resolved,
+            &mode_state,
+        )
+        .await;
 
         self.spawn_agent_setup(
             cx,

@@ -141,6 +141,7 @@ pub(super) async fn make_chatwidget_manual(
         cfg.model = Some(model.to_string());
     }
     let prevent_idle_sleep = cfg.features.enabled(Feature::PreventIdleSleep);
+    let session_model_provider_id = cfg.model_provider_id.clone();
     let mut bottom = BottomPane::new(BottomPaneParams {
         app_event_tx: app_event_tx.clone(),
         frame_requester: FrameRequester::test_dummy(),
@@ -173,9 +174,14 @@ pub(super) async fn make_chatwidget_manual(
         config: cfg,
         current_collaboration_mode,
         active_collaboration_mask,
+        session_model_provider_id: session_model_provider_id.clone(),
         has_chatgpt_account: false,
         model_catalog,
-        session_header: SessionHeader::new(resolved_model.clone()),
+        session_header: SessionHeader::new(format!(
+            "{}/{}",
+            session_model_provider_id.clone(),
+            resolved_model
+        )),
         initial_user_message: None,
         status_account_display: None,
         token_info: None,

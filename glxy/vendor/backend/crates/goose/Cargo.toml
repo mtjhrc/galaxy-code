@@ -8,7 +8,7 @@ repository = "https://github.com/aaif-goose/goose"
 description = "An AI agent"
 
 [features]
-default = ["code-mode", "local-inference", "aws-providers", "telemetry", "otel", "rustls-tls"]
+default = ["local-inference", "aws-providers", "telemetry", "otel", "rustls-tls"]
 telemetry = []
 otel = [
     "dep:tracing-opentelemetry",

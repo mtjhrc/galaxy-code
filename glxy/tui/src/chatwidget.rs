@@ -755,6 +755,7 @@ pub(crate) struct ChatWidget {
     current_collaboration_mode: CollaborationMode,
     /// The currently active collaboration mask, if any.
     active_collaboration_mask: Option<CollaborationModeMask>,
+    session_model_provider_id: String,
     has_chatgpt_account: bool,
     model_catalog: Arc<ModelCatalog>,
     session_header: SessionHeader,
@@ -1971,7 +1972,9 @@ impl ChatWidget {
         self.pending_turn_copyable_output = None;
         let forked_from_id = event.forked_from_id;
         let model_for_header = event.model.clone();
-        self.session_header.set_model(&model_for_header);
+        self.session_model_provider_id = event.model_provider_id.clone();
+        let model_label = self.model_display_label(&model_for_header, None, false);
+        self.session_header.set_model(&model_label);
         self.current_collaboration_mode = self.current_collaboration_mode.with_updates(
             Some(model_for_header.clone()),
             Some(event.reasoning_effort),
@@ -4582,6 +4585,8 @@ impl ChatWidget {
             .as_ref()
             .and_then(|mask| mask.model.clone())
             .unwrap_or_else(|| model_for_header.clone());
+        let session_model_provider_id = config.model_provider_id.clone();
+        let header_model_display = format!("{}/{}", config.model_provider_id, header_model);
         let fallback_default = Settings {
             model: header_model.clone(),
             reasoning_effort: None,
@@ -4618,9 +4623,10 @@ impl ChatWidget {
             skills_initial_state: None,
             current_collaboration_mode,
             active_collaboration_mask,
+            session_model_provider_id,
             has_chatgpt_account,
             model_catalog,
-            session_header: SessionHeader::new(header_model),
+            session_header: SessionHeader::new(header_model_display),
             initial_user_message,
             status_account_display,
             token_info: None,
@@ -7298,7 +7304,7 @@ impl ChatWidget {
             rate_limit_snapshots.as_slice(),
             self.plan_type,
             Local::now(),
-            self.model_display_name(),
+            &self.model_display_name(),
             collaboration_mode,
             reasoning_effort_override,
             refreshing_rate_limits,
@@ -7428,11 +7434,11 @@ impl ChatWidget {
 
     fn status_line_reasoning_effort_label(effort: Option<ReasoningEffortConfig>) -> &'static str {
         match effort {
-            Some(ReasoningEffortConfig::Minimal) => "minimal",
-            Some(ReasoningEffortConfig::Low) => "low",
-            Some(ReasoningEffortConfig::Medium) => "medium",
-            Some(ReasoningEffortConfig::High) => "high",
-            Some(ReasoningEffortConfig::XHigh) => "xhigh",
+            Some(ReasoningEffortConfig::Minimal) => "Minimal",
+            Some(ReasoningEffortConfig::Low) => "Low",
+            Some(ReasoningEffortConfig::Medium) => "Medium",
+            Some(ReasoningEffortConfig::High) => "High",
+            Some(ReasoningEffortConfig::XHigh) => "Extra high",
             None | Some(ReasoningEffortConfig::None) => "default",
         }
     }
@@ -7963,8 +7969,10 @@ impl ChatWidget {
         let current_label = presets
             .iter()
             .find(|preset| preset.model.as_str() == current_model)
-            .map(|preset| preset.model.to_string())
-            .unwrap_or_else(|| self.model_display_name().to_string());
+            .map(|_| {
+                self.model_display_label(current_model, self.effective_reasoning_effort(), false)
+            })
+            .unwrap_or_else(|| self.model_display_name());
 
         let (mut auto_presets, other_presets): (Vec<ModelPreset>, Vec<ModelPreset>) = presets
             .into_iter()
@@ -7982,6 +7990,11 @@ impl ChatWidget {
                 let description =
                     (!preset.description.is_empty()).then_some(preset.description.clone());
                 let model = preset.model.clone();
+                let display_name = self.model_display_label(
+                    model.as_str(),
+                    Some(preset.default_reasoning_effort),
+                    preset.is_default,
+                );
                 let should_prompt_plan_mode_scope = self.should_prompt_plan_mode_reasoning_scope(
                     model.as_str(),
                     Some(preset.default_reasoning_effort),
@@ -7992,7 +8005,7 @@ impl ChatWidget {
                     should_prompt_plan_mode_scope,
                 );
                 SelectionItem {
-                    name: model.clone(),
+                    name: display_name,
                     description,
                     is_current: model.as_str() == current_model,
                     is_default: preset.is_default,
@@ -8067,6 +8080,11 @@ impl ChatWidget {
             let is_current = preset.model.as_str() == self.current_model();
             let single_supported_effort = preset.supported_reasoning_efforts.len() == 1;
             let preset_for_action = preset.clone();
+            let display_name = self.model_display_label(
+                preset.model.as_str(),
+                Some(preset.default_reasoning_effort),
+                preset.is_default,
+            );
             let actions: Vec<SelectionAction> = vec![Box::new(move |tx| {
                 let preset_for_event = preset_for_action.clone();
                 tx.send(AppEvent::OpenReasoningPopup {
@@ -8074,7 +8092,7 @@ impl ChatWidget {
                 });
             })];
             items.push(SelectionItem {
-                name: preset.model.clone(),
+                name: display_name,
                 description,
                 is_current,
                 is_default: preset.is_default,
@@ -8425,7 +8443,11 @@ impl ChatWidget {
 
         let mut header = ColumnRenderable::new();
         header.push(Line::from(
-            format!("Select Reasoning Level for {model_slug}").bold(),
+            format!(
+                "Select Reasoning Level for {}",
+                self.model_display_label(model_slug.as_str(), None, preset.is_default)
+            )
+            .bold(),
         ));
 
         self.bottom_pane.show_selection_view(SelectionViewParams {
@@ -9640,7 +9662,9 @@ impl ChatWidget {
 
     fn refresh_model_display(&mut self) {
         let effective = self.effective_collaboration_mode();
-        self.session_header.set_model(effective.model());
+        let model_label =
+            self.model_display_label(effective.model(), self.effective_reasoning_effort(), false);
+        self.session_header.set_model(&model_label);
         // Keep composer paste affordances aligned with the currently effective model.
         self.sync_image_paste_enabled();
         self.refresh_terminal_title();
@@ -9659,12 +9683,37 @@ impl ChatWidget {
         self.refresh_status_line();
     }
 
-    fn model_display_name(&self) -> &str {
-        let model = self.current_model();
-        if model.is_empty() {
+    fn model_display_name(&self) -> String {
+        self.model_display_label(self.current_model(), None, false)
+    }
+
+    fn model_display_label(
+        &self,
+        model: &str,
+        reasoning_effort: Option<ReasoningEffortConfig>,
+        is_default: bool,
+    ) -> String {
+        let model = if model.is_empty() {
             DEFAULT_MODEL_DISPLAY_NAME
         } else {
             model
+        };
+        let provider = self.session_model_provider_id.trim();
+        let base = if provider.is_empty() {
+            model.to_string()
+        } else {
+            format!("{provider}/{model}")
+        };
+
+        if let Some(reasoning_effort) = reasoning_effort {
+            format!(
+                "{base} ({})",
+                Self::reasoning_effort_label(reasoning_effort)
+            )
+        } else if is_default {
+            format!("{base} (default)")
+        } else {
+            base
         }
     }
 

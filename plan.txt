@@ -1,0 +1,143 @@
+  # Fix Remote Model Identity And /model Listing
+
+  ## Summary
+
+  Replace the Goose ACP bridge’s fake "goose" model/provider data with real session metadata from the backend, and make the TUI render the
+  active model from that metadata instead of from hardcoded/raw fallback strings.
+
+  The implementation should keep machine-facing model ids raw, but use user-facing display labels everywhere in the UI:
+
+  - Raw model id: backend/model API input, persisted selection, turn/start payloads.
+  - Display label: {provider}/{model} plus a single suffix when applicable.
+
+  ## Key Changes
+
+  ### 1. ACP bridge: stop fabricating model state
+
+  In glxy/app-server-client/src/goose.rs, replace the current fake handling for:
+
+  - model/list
+  - thread/start
+  - thread/resume
+  - thread/fork
+  - turn/start model application
+
+  with direct ACP session introspection and config updates.
+
+  Implementation shape:
+
+  - Add a small internal snapshot/helper type for ACP session metadata:
+      - session_id
+      - provider_id
+      - current_model
+      - available_models
+  - After NewSessionRequest, parse NewSessionResponse.models or config_options to extract:
+      - current model
+      - available model ids
+      - current provider from config option id "provider"
+  - Apply overrides by using ACP config/session APIs directly:
+      - SetSessionModeRequest for approval-policy-to-mode mapping
+      - SetSessionConfigOptionRequest("provider", ...) when a provider override exists
+      - SetSessionConfigOptionRequest("model", ...) when a model override exists
+  - Build app-server responses from that resolved backend state, never from request params, never from "goose" fallbacks.
+
+  model/list behavior:
+
+  - Return models for the current session provider if one is already active.
+  - If there is no active session, create a temporary ACP session, inspect it, build the list, then close it.
+  - If the current provider is overridden from backend default, apply that provider to the temporary session before reading model state.
+  - Return one Model entry per backend model id with:
+      - model: raw backend model id
+      - display_name: {provider_id}/{model}
+      - id: {provider_id}/{model} for uniqueness
+      - is_default: true only for the provider default model from the inspected fresh session
+      - description: empty string
+      - hidden: false
+      - supported_reasoning_efforts: a single default option only for remote/goose-backed models
+      - default_reasoning_effort: Medium
+      - supports_personality: false
+  - This keeps /model functional without inventing unsupported backend semantics.
+
+  turn/start behavior:
+
+  - Before sending the prompt, ensure the ACP session model matches params.model by applying SetSessionConfigOptionRequest("model", ...) if
+    needed.
+  - Do not ignore the requested model anymore.
+
+  ### 2. TUI bootstrap: keep remote model catalog instead of discarding it
+
+  In glxy/tui/src/acp_session.rs:
+
+  - Remove the special remote bootstrap behavior that converts model/list into a single default_model string and drops available_models.
+  - For remote ACP sessions, map ModelListResponse.data into ModelPresets exactly like the non-Goose path already does.
+  - Compute default_model from:
+      - explicit config model if present
+      - else the returned is_default
+      - else the first returned model
+  - Keep account/rate-limit fields as remote-safe defaults, but do not throw away model catalog data.
+
+  This is the direct cause of /model currently showing “No additional models are available right now.”
+
+  ### 3. TUI rendering: show display labels, not raw model ids
+
+  In the chat/header/session-info rendering path:
+
+  - Keep raw model ids for behavior and persistence.
+  - Add a single formatter for user-facing model text:
+      - base label: ModelPreset.display_name when available
+      - fallback: {provider_id}/{raw_model} when provider is known
+      - final fallback: raw model
+  - Suffix rule:
+      - if reasoning effort is known: append  ({Title Case Effort})
+      - else if the current preset is default: append  (default)
+      - else no suffix
+
+  Use that formatter in:
+
+  - the live session header
+  - the startup/session-info history header box
+  - the /model popup item names
+  - the reasoning popup title (Select Reasoning Level for {display_name})
+
+  Do not mutate current_model() semantics; it should stay raw and continue to drive turn payloads.
+
+  Implementation detail:
+
+  - ChatWidget needs a session-scoped provider id field instead of relying on frontend config defaults.
+  - Populate it from SessionConfiguredEvent.model_provider_id.
+  - history_cell should stop appending lowercase effort text itself; it should render a preformatted display string.
+
+  ### 4. Remove remaining hardcoded goose model/provider fallbacks in this flow
+
+  Any remaining bridge or TUI code path that uses "goose" as a model/provider display fallback in this feature flow should be removed.
+  Acceptable fallback is:
+
+  - provider unknown: raw model only
+  - model unknown: empty string / existing placeholder behavior
+
+  ## Test Plan
+
+  - galaxy-code-acp-client
+      - Add focused unit tests for ACP response parsing helpers:
+          - extract current provider/model from NewSessionResponse
+          - build model/list entries from ACP model/config state
+          - thread start/resume/fork responses use inspected backend state instead of request params
+  - galaxy-code-tui
+      - Add/adjust tests so remote bootstrap preserves returned model catalog.
+      - Add a test that a remote/default model list no longer produces the “No additional models” path.
+      - Add/adjust UI tests/snapshots for:
+          - clear header showing provider/model (default) or provider/model (High)
+          - model picker showing display_name rather than raw model ids
+          - session info header using the formatted display label
+  - Update any affected insta snapshots in galaxy-code-tui.
+
+  ## Assumptions
+
+  - /model remains a model picker for the current session provider only; this change does not add provider switching UI.
+  - For Goose-backed remote sessions, reasoning metadata is not authoritative from ACP today, so the bridge should expose a single default
+    reasoning option rather than invent full support matrices.
+  - The display suffix uses this priority:
+      1. reasoning effort if known
+      2. otherwise default if the model is the provider default
+      3. otherwise nothing
+

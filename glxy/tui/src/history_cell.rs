@@ -1136,12 +1136,20 @@ pub(crate) fn new_session_info(
 ) -> SessionInfoCell {
     let SessionConfiguredEvent {
         model,
+        model_provider_id,
         reasoning_effort,
         ..
     } = event;
+    let model_display = if model.is_empty() {
+        "loading".to_string()
+    } else if model_provider_id.is_empty() {
+        model.clone()
+    } else {
+        format!("{model_provider_id}/{model}")
+    };
     // Header box rendered as history (so it appears at the very top)
     let header = SessionHeaderHistoryCell::new(
-        model.clone(),
+        model_display,
         reasoning_effort,
         show_fast_status,
         config.cwd.to_path_buf(),
@@ -1299,12 +1307,12 @@ impl SessionHeaderHistoryCell {
 
     fn reasoning_label(&self) -> Option<&'static str> {
         self.reasoning_effort.map(|effort| match effort {
-            ReasoningEffortConfig::Minimal => "minimal",
-            ReasoningEffortConfig::Low => "low",
-            ReasoningEffortConfig::Medium => "medium",
-            ReasoningEffortConfig::High => "high",
-            ReasoningEffortConfig::XHigh => "xhigh",
-            ReasoningEffortConfig::None => "none",
+            ReasoningEffortConfig::Minimal => "Minimal",
+            ReasoningEffortConfig::Low => "Low",
+            ReasoningEffortConfig::Medium => "Medium",
+            ReasoningEffortConfig::High => "High",
+            ReasoningEffortConfig::XHigh => "Extra high",
+            ReasoningEffortConfig::None => "None",
         })
     }
 }
@@ -1343,7 +1351,7 @@ impl HistoryCell for SessionHeaderHistoryCell {
             ];
             if let Some(reasoning) = reasoning_label {
                 spans.push(Span::from(" "));
-                spans.push(Span::from(reasoning));
+                spans.push(Span::from(format!("({reasoning})")));
             }
             if self.show_fast_status {
                 spans.push("   ".into());
@@ -3870,7 +3878,7 @@ mod tests {
             .find(|line| line.contains("model:"))
             .expect("model line");
 
-        assert!(model_line.contains("gpt-4o high   fast"));
+        assert!(model_line.contains("gpt-4o (High)   fast"));
         assert!(model_line.contains("/model to change"));
     }
 
@@ -3890,7 +3898,7 @@ mod tests {
             .find(|line| line.contains("model:"))
             .expect("model line");
 
-        assert!(model_line.contains("gpt-4o high"));
+        assert!(model_line.contains("gpt-4o (High)"));
         assert!(!model_line.contains("fast"));
     }
 

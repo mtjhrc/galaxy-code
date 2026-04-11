@@ -19,7 +19,10 @@ use galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse;
 use galaxy_code_acp_protocol::CommandExecutionSource;
 use galaxy_code_acp_protocol::CommandExecutionStatus;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_acp_protocol::Model as AppServerModel;
+use galaxy_code_acp_protocol::ModelListResponse;
 use galaxy_code_acp_protocol::ReadOnlyAccess;
+use galaxy_code_acp_protocol::ReasoningEffortOption;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::Result as JsonRpcResult;
 use galaxy_code_acp_protocol::SandboxPolicy;
@@ -50,6 +53,8 @@ use galaxy_code_acp_protocol::TurnStartResponse;
 use galaxy_code_acp_protocol::TurnStartedNotification;
 use galaxy_code_acp_protocol::TurnSteerResponse;
 use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
+use galaxy_code_protocol::openai_models::ReasoningEffort;
+use galaxy_code_protocol::openai_models::default_input_modalities;
 use galaxy_code_protocol::protocol::SessionSource;
 use sacp::Client;
 use sacp::ConnectionTo;
@@ -64,8 +69,15 @@ use sacp::schema::RequestPermissionOutcome;
 use sacp::schema::RequestPermissionRequest;
 use sacp::schema::RequestPermissionResponse;
 use sacp::schema::SelectedPermissionOutcome;
+use sacp::schema::SessionConfigKind;
+use sacp::schema::SessionConfigOption;
+use sacp::schema::SessionConfigSelectOption;
+use sacp::schema::SessionConfigSelectOptions;
+use sacp::schema::SessionConfigValueId;
 use sacp::schema::SessionNotification;
 use sacp::schema::SessionUpdate;
+use sacp::schema::SetSessionConfigOptionRequest;
+use sacp::schema::SetSessionConfigOptionResponse;
 use sacp::schema::SetSessionModeRequest;
 use sacp::schema::SetSessionModeResponse;
 use sacp::schema::StopReason;
@@ -294,6 +306,132 @@ async fn create_session(
         .await
         .map_err(|err| request_error(format!("goose set session mode failed: {err}")))?;
     Ok(session)
+}
+
+async fn set_session_config_option(
+    cx: &ConnectionTo<sacp::Agent>,
+    session_id: impl Into<String>,
+    config_id: impl Into<String>,
+    value: impl Into<String>,
+) -> IoResult<Vec<SessionConfigOption>> {
+    let session_id = session_id.into();
+    let config_id = config_id.into();
+    let config_id_for_err = config_id.clone();
+    let value = value.into();
+    let response: SetSessionConfigOptionResponse = cx
+        .send_request(SetSessionConfigOptionRequest::new(
+            session_id,
+            config_id,
+            SessionConfigValueId::new(value),
+        ))
+        .block_task()
+        .await
+        .map_err(|err| {
+            request_error(format!(
+                "goose set session config option `{config_id_for_err}` failed: {err}"
+            ))
+        })?;
+    Ok(response.config_options)
+}
+
+fn session_config_select_value(config_options: &[SessionConfigOption], id: &str) -> Option<String> {
+    config_options.iter().find_map(|option| {
+        if option.id.to_string() != id {
+            return None;
+        }
+        let SessionConfigKind::Select(select) = &option.kind else {
+            return None;
+        };
+        Some(select.current_value.to_string())
+    })
+}
+
+fn session_config_select_options(
+    config_options: &[SessionConfigOption],
+    id: &str,
+) -> Vec<SessionConfigSelectOption> {
+    config_options
+        .iter()
+        .find_map(|option| {
+            if option.id.to_string() != id {
+                return None;
+            }
+            let SessionConfigKind::Select(select) = &option.kind else {
+                return None;
+            };
+            Some(match &select.options {
+                SessionConfigSelectOptions::Ungrouped(options) => options.clone(),
+                SessionConfigSelectOptions::Grouped(groups) => groups
+                    .iter()
+                    .flat_map(|group| group.options.iter())
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                _ => Vec::new(),
+            })
+        })
+        .unwrap_or_default()
+}
+
+fn session_provider_from_response(session: &sacp::schema::NewSessionResponse) -> String {
+    normalized_provider_id(
+        session_config_select_value(session.config_options.as_deref().unwrap_or(&[]), "provider")
+            .unwrap_or_default(),
+    )
+}
+
+fn normalized_provider_id(provider_id: String) -> String {
+    if provider_id == "goose" {
+        String::new()
+    } else {
+        provider_id
+    }
+}
+
+fn model_list_response_from_config(
+    provider_id: &str,
+    config_options: &[SessionConfigOption],
+) -> ModelListResponse {
+    let provider_id = if provider_id == "goose" {
+        ""
+    } else {
+        provider_id
+    };
+    let current_model_id = session_config_select_value(config_options, "model").unwrap_or_default();
+    let model_options = session_config_select_options(config_options, "model");
+    let data = model_options
+        .into_iter()
+        .map(|model| {
+            let model_id = model.value.to_string();
+            let display_name = if provider_id.is_empty() {
+                model_id.clone()
+            } else {
+                format!("{provider_id}/{model_id}")
+            };
+            AppServerModel {
+                id: display_name.clone(),
+                model: model_id,
+                upgrade: None,
+                upgrade_info: None,
+                availability_nux: None,
+                display_name,
+                description: model.description.unwrap_or_default(),
+                hidden: false,
+                supported_reasoning_efforts: vec![ReasoningEffortOption {
+                    reasoning_effort: ReasoningEffort::Medium,
+                    description: "Default".to_string(),
+                }],
+                default_reasoning_effort: ReasoningEffort::Medium,
+                input_modalities: default_input_modalities(),
+                supports_personality: false,
+                is_default: model.value.to_string() == current_model_id,
+            }
+        })
+        .collect();
+
+    ModelListResponse {
+        data,
+        next_cursor: None,
+    }
 }
 
 fn sandbox_policy_from_mode(mode: Option<galaxy_code_acp_protocol::SandboxMode>) -> SandboxPolicy {
@@ -580,22 +718,58 @@ async fn handle_goose_request(
     request: ClientRequest,
 ) -> IoResult<RequestResult> {
     match method.as_str() {
+        // TODO: goose-acp server needs to implement model/list endpoint - return models from Goose registry
+        "model/list" => {
+            let ClientRequest::ModelList { .. } = request else {
+                return Err(request_error("model/list request shape mismatch"));
+            };
+            let cwd = {
+                let guard = state.lock().await;
+                guard
+                    .current_cwd
+                    .clone()
+                    .unwrap_or_else(|| PathBuf::from("."))
+            };
+            let session = create_session(cx, cwd.as_path(), None).await?;
+            let config_options = session.config_options.as_deref().unwrap_or(&[]);
+            let provider = session_provider_from_response(&session);
+            let response = model_list_response_from_config(&provider, config_options);
+            Ok(Ok(
+                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
+            ))
+        }
         "thread/start" => {
             let ClientRequest::ThreadStart { params, .. } = request else {
                 return Err(request_error("thread/start request shape mismatch"));
             };
+
             let cwd = params
                 .cwd
                 .clone()
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
             let new_session = create_session(cx, cwd.as_path(), params.approval_policy).await?;
-            let thread = thread_from_session(
-                new_session.session_id.0.to_string(),
-                cwd.clone(),
-                None,
-                "goose",
+            let session_id = new_session.session_id.to_string();
+            let mut config_options = new_session.config_options.clone().unwrap_or_default();
+            if let Some(provider) = params.model_provider.as_deref() {
+                config_options = set_session_config_option(
+                    cx,
+                    session_id.clone(),
+                    "provider",
+                    provider.to_string(),
+                )
+                .await?;
+            }
+            if let Some(model) = params.model.as_deref() {
+                config_options =
+                    set_session_config_option(cx, session_id.clone(), "model", model.to_string())
+                        .await?;
+            }
+            let provider = normalized_provider_id(
+                session_config_select_value(&config_options, "provider")
+                    .unwrap_or_else(|| session_provider_from_response(&new_session)),
             );
+            let thread = thread_from_session(session_id, cwd.clone(), None, provider.clone());
             {
                 let mut guard = state.lock().await;
                 guard.current_session_id = Some(thread.id.clone());
@@ -607,8 +781,8 @@ async fn handle_goose_request(
             }
             let response = ThreadStartResponse {
                 thread: thread.clone(),
-                model: params.model.unwrap_or_else(|| "goose".to_string()),
-                model_provider: "goose".to_string(),
+                model: session_config_select_value(&config_options, "model").unwrap_or_default(),
+                model_provider: provider,
                 service_tier: params.service_tier.flatten(),
                 cwd: cwd.clone(),
                 approval_policy: params
@@ -634,15 +808,27 @@ async fn handle_goose_request(
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
             let new_session = create_session(cx, cwd.as_path(), params.approval_policy).await?;
-            let thread = thread_from_session(
-                new_session.session_id.0.to_string(),
-                cwd.clone(),
-                None,
-                params
-                    .model_provider
-                    .clone()
-                    .unwrap_or_else(|| "goose".to_string()),
+            let session_id = new_session.session_id.to_string();
+            let mut config_options = new_session.config_options.clone().unwrap_or_default();
+            if let Some(provider) = params.model_provider.as_deref() {
+                config_options = set_session_config_option(
+                    cx,
+                    session_id.clone(),
+                    "provider",
+                    provider.to_string(),
+                )
+                .await?;
+            }
+            if let Some(model) = params.model.as_deref() {
+                config_options =
+                    set_session_config_option(cx, session_id.clone(), "model", model.to_string())
+                        .await?;
+            }
+            let provider = normalized_provider_id(
+                session_config_select_value(&config_options, "provider")
+                    .unwrap_or_else(|| session_provider_from_response(&new_session)),
             );
+            let thread = thread_from_session(session_id, cwd.clone(), None, provider.clone());
             {
                 let mut guard = state.lock().await;
                 guard.current_session_id = Some(thread.id.clone());
@@ -654,8 +840,8 @@ async fn handle_goose_request(
             }
             let response = ThreadResumeResponse {
                 thread: thread.clone(),
-                model: params.model.unwrap_or_else(|| "goose".to_string()),
-                model_provider: params.model_provider.unwrap_or_else(|| "goose".to_string()),
+                model: session_config_select_value(&config_options, "model").unwrap_or_default(),
+                model_provider: provider,
                 service_tier: params.service_tier.flatten(),
                 cwd,
                 approval_policy: params
@@ -681,15 +867,27 @@ async fn handle_goose_request(
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
             let new_session = create_session(cx, cwd.as_path(), params.approval_policy).await?;
-            let thread = thread_from_session(
-                new_session.session_id.0.to_string(),
-                cwd.clone(),
-                None,
-                params
-                    .model_provider
-                    .clone()
-                    .unwrap_or_else(|| "goose".to_string()),
+            let session_id = new_session.session_id.to_string();
+            let mut config_options = new_session.config_options.clone().unwrap_or_default();
+            if let Some(provider) = params.model_provider.as_deref() {
+                config_options = set_session_config_option(
+                    cx,
+                    session_id.clone(),
+                    "provider",
+                    provider.to_string(),
+                )
+                .await?;
+            }
+            if let Some(model) = params.model.as_deref() {
+                config_options =
+                    set_session_config_option(cx, session_id.clone(), "model", model.to_string())
+                        .await?;
+            }
+            let provider = normalized_provider_id(
+                session_config_select_value(&config_options, "provider")
+                    .unwrap_or_else(|| session_provider_from_response(&new_session)),
             );
+            let thread = thread_from_session(session_id, cwd.clone(), None, provider.clone());
             {
                 let mut guard = state.lock().await;
                 guard.current_session_id = Some(thread.id.clone());
@@ -701,8 +899,8 @@ async fn handle_goose_request(
             }
             let response = ThreadForkResponse {
                 thread: thread.clone(),
-                model: params.model.unwrap_or_else(|| "goose".to_string()),
-                model_provider: params.model_provider.unwrap_or_else(|| "goose".to_string()),
+                model: session_config_select_value(&config_options, "model").unwrap_or_default(),
+                model_provider: provider,
                 service_tier: params.service_tier.flatten(),
                 cwd,
                 approval_policy: params
@@ -749,9 +947,7 @@ async fn handle_goose_request(
                 .known_threads
                 .get(&params.thread_id)
                 .cloned()
-                .unwrap_or_else(|| {
-                    thread_from_session(params.thread_id.clone(), ".", None, "goose")
-                });
+                .unwrap_or_else(|| thread_from_session(params.thread_id.clone(), ".", None, ""));
             Ok(Ok(serde_json::to_value(ThreadReadResponse { thread })
                 .map_err(|err| request_error(err.to_string()))?))
         }
@@ -774,6 +970,10 @@ async fn handle_goose_request(
                     session_id
                 }
             };
+            if let Some(model) = params.model.as_deref() {
+                set_session_config_option(cx, session_id.clone(), "model", model.to_string())
+                    .await?;
+            }
             if let Err(err) = event_tx
                 .send(AcpEvent::ServerNotification(
                     ServerNotification::TurnStarted(TurnStartedNotification {

@@ -1,10 +1,11 @@
 ---
 source: tui/src/app.rs
+assertion_line: 8976
 expression: rendered
 ---
-╭─────────────────────────────────────────────╮
-│ >_ Galaxy Code (v<VERSION>)                 │
-│                                             │
-│ model:     gpt-test high   /model to change │
-│ directory: /tmp/project                     │
-╰─────────────────────────────────────────────╯
+╭───────────────────────────────────────────────╮
+│ >_ Galaxy Code (v<VERSION>)                   │
+│                                               │
+│ model:     gpt-test (High)   /model to change │
+│ directory: /tmp/project                       │
+╰───────────────────────────────────────────────╯

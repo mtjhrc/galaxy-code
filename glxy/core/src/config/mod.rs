@@ -222,14 +222,15 @@ pub struct Config {
     /// Warnings collected during config load that should be shown on startup.
     pub startup_warnings: Vec<String>,
 
-    /// Optional override of model selection.
+    /// Model - comes from Goose ACP when using Goose backend
+    /// For non-Goose backends, can be set via config/profile
     pub model: Option<String>,
-
-    /// Effective service tier preference for new turns (`fast` or `flex`).
-    pub service_tier: Option<ServiceTier>,
 
     /// Model used specifically for review sessions.
     pub review_model: Option<String>,
+
+    /// Service tier (fast/flex)
+    pub service_tier: Option<ServiceTier>,
 
     /// Size of the context window for the model, in tokens.
     pub model_context_window: Option<i64>,
@@ -237,10 +238,10 @@ pub struct Config {
     /// Token usage threshold triggering auto-compaction of conversation history.
     pub model_auto_compact_token_limit: Option<i64>,
 
-    /// Key into the model_providers map that specifies which provider to use.
+    /// Model provider ID - comes from Goose ACP when using Goose backend
     pub model_provider_id: String,
 
-    /// Info needed to make an API request to the model.
+    /// Model provider info - comes from Goose ACP when using Goose backend
     pub model_provider: ModelProviderInfo,
 
     /// Optionally specify the personality of the model
@@ -1123,13 +1124,12 @@ pub fn set_default_oss_provider(galaxy_code_home: &Path, provider: &str) -> std:
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ConfigToml {
-    /// Optional override of model selection.
+    /// Model selection (for non-Goose backends)
     pub model: Option<String>,
-    /// Review model override used by the `/review` feature.
-    pub review_model: Option<String>,
-
-    /// Provider to use from the model_providers map.
+    /// Model provider selection (for non-Goose backends)
     pub model_provider: Option<String>,
+    /// Review model selection (for non-Goose backends)
+    pub review_model: Option<String>,
 
     /// Size of the context window for the model, in tokens.
     pub model_context_window: Option<i64>,
@@ -1846,12 +1846,11 @@ fn resolve_permission_config_syntax(
 pub struct ConfigOverrides {
     pub model: Option<String>,
     pub review_model: Option<String>,
+    pub model_provider: Option<String>,
     pub cwd: Option<PathBuf>,
     pub approval_policy: Option<AskForApproval>,
     pub approvals_reviewer: Option<ApprovalsReviewer>,
     pub sandbox_mode: Option<SandboxMode>,
-    pub model_provider: Option<String>,
-    pub service_tier: Option<Option<ServiceTier>>,
     pub config_profile: Option<String>,
     pub galaxy_code_self_exe: Option<PathBuf>,
     pub galaxy_code_linux_sandbox_exe: Option<PathBuf>,
@@ -2060,7 +2059,6 @@ impl Config {
             approvals_reviewer: approvals_reviewer_override,
             sandbox_mode,
             model_provider,
-            service_tier: service_tier_override,
             config_profile: config_profile_key,
             galaxy_code_self_exe,
             galaxy_code_linux_sandbox_exe,
@@ -2415,15 +2413,6 @@ impl Config {
         let forced_login_method = cfg.forced_login_method;
 
         let model = model.or(config_profile.model).or(cfg.model);
-        let service_tier = service_tier_override
-            .unwrap_or_else(|| config_profile.service_tier.or(cfg.service_tier));
-        let service_tier = match service_tier {
-            Some(ServiceTier::Fast) if features.enabled(Feature::FastMode) => {
-                Some(ServiceTier::Fast)
-            }
-            Some(ServiceTier::Flex) => Some(ServiceTier::Flex),
-            _ => None,
-        };
 
         let compact_prompt = compact_prompt.or(cfg.compact_prompt).and_then(|value| {
             let trimmed = value.trim();
@@ -2583,7 +2572,7 @@ impl Config {
             };
         let config = Self {
             model,
-            service_tier,
+            service_tier: None,
             review_model,
             model_context_window: cfg.model_context_window,
             model_auto_compact_token_limit: cfg.model_auto_compact_token_limit,
