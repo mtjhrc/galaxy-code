@@ -1,14 +1,14 @@
 {
   "projects": {
-    "/var/home/mtjhrc/Dev/galaxy-code": {
-      "path": "/var/home/mtjhrc/Dev/galaxy-code",
-      "last_accessed": "2026-04-10T20:16:34.248379868Z",
+    "/var/home/mtjhrc/Dev/galaxy-code/t/main": {
+      "path": "/var/home/mtjhrc/Dev/galaxy-code/t/main",
+      "last_accessed": "2026-04-11T12:17:26.078323698Z",
       "last_instruction": null,
       "last_session_id": null
     },
-    "/var/home/mtjhrc/Dev/galaxy-code/t/main": {
-      "path": "/var/home/mtjhrc/Dev/galaxy-code/t/main",
-      "last_accessed": "2026-04-11T12:08:11.631285603Z",
+    "/var/home/mtjhrc/Dev/galaxy-code": {
+      "path": "/var/home/mtjhrc/Dev/galaxy-code",
+      "last_accessed": "2026-04-10T20:16:34.248379868Z",
       "last_instruction": null,
       "last_session_id": null
     }
