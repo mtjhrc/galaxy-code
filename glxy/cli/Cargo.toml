@@ -28,7 +28,6 @@ galaxy-code-cloud-tasks = { path = "../cloud-tasks" }
 galaxy-code-utils-cli = { workspace = true }
 galaxy-code-config = { workspace = true }
 galaxy-code-core = { workspace = true }
-galaxy-code-exec = { workspace = true }
 galaxy-code-execpolicy = { workspace = true }
 galaxy-code-features = { workspace = true }
 galaxy-code-login = { workspace = true }

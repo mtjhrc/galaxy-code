@@ -16,10 +16,7 @@ use galaxy_code_app_server_client::AppServerClient;
 use galaxy_code_app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
 use galaxy_code_app_server_client::GooseAppServerClient;
 use galaxy_code_app_server_client::GooseAppServerConnectArgs;
-use galaxy_code_app_server_client::InProcessAppServerClient;
-use galaxy_code_app_server_client::InProcessClientStartArgs;
 use galaxy_code_app_server_protocol::AuthMode as AppServerAuthMode;
-use galaxy_code_app_server_protocol::ConfigWarningNotification;
 use galaxy_code_app_server_protocol::Thread as AppServerThread;
 use galaxy_code_app_server_protocol::ThreadListParams;
 use galaxy_code_app_server_protocol::ThreadSortKey as AppServerThreadSortKey;
@@ -40,9 +37,7 @@ use galaxy_code_core::format_exec_policy_error_with_source;
 use galaxy_code_core::path_utils;
 use galaxy_code_core::read_session_meta_line;
 use galaxy_code_core::windows_sandbox::WindowsSandboxLevelExt;
-use galaxy_code_login::AuthConfig;
 use galaxy_code_login::default_client::set_default_client_residency_requirement;
-use galaxy_code_login::enforce_login_restrictions;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::config_types::AltScreenMode;
 use galaxy_code_protocol::config_types::SandboxMode;
@@ -58,9 +53,9 @@ use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use galaxy_code_utils_oss::ensure_oss_provider_ready;
 use galaxy_code_utils_oss::get_default_model_for_oss_provider;
 use std::fs::OpenOptions;
-use std::future::Future;
 use std::path::Path;
 use std::path::PathBuf;
+#[cfg(test)]
 use std::sync::Arc;
 use tracing::error;
 use tracing::warn;
@@ -217,7 +212,6 @@ pub mod test_backend;
 pub(crate) mod test_support;
 
 use crate::onboarding::onboarding_screen::OnboardingScreenArgs;
-use crate::onboarding::onboarding_screen::run_onboarding_app;
 use crate::tui::Tui;
 pub use cli::Cli;
 use galaxy_code_arg0::Arg0DispatchPaths;
@@ -226,29 +220,8 @@ pub use public_widgets::composer_input::ComposerAction;
 pub use public_widgets::composer_input::ComposerInput;
 // (tests access modules directly within the crate)
 
-async fn start_embedded_app_server(
-    arg0_paths: Arg0DispatchPaths,
-    config: Config,
-    cli_kv_overrides: Vec<(String, toml::Value)>,
-    loader_overrides: LoaderOverrides,
-    cloud_requirements: CloudRequirementsLoader,
-    feedback: galaxy_code_feedback::GalaxyCodeFeedback,
-) -> color_eyre::Result<InProcessAppServerClient> {
-    start_embedded_app_server_with(
-        arg0_paths,
-        config,
-        cli_kv_overrides,
-        loader_overrides,
-        cloud_requirements,
-        feedback,
-        InProcessAppServerClient::start,
-    )
-    .await
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum AppServerTarget {
-    Embedded,
     Remote { socket_path: PathBuf },
 }
 
@@ -343,24 +316,8 @@ async fn connect_remote_app_server(socket_path: PathBuf) -> color_eyre::Result<A
 
 async fn start_app_server(
     target: &AppServerTarget,
-    arg0_paths: Arg0DispatchPaths,
-    config: Config,
-    cli_kv_overrides: Vec<(String, toml::Value)>,
-    loader_overrides: LoaderOverrides,
-    cloud_requirements: CloudRequirementsLoader,
-    feedback: galaxy_code_feedback::GalaxyCodeFeedback,
 ) -> color_eyre::Result<AppServerClient> {
     match target {
-        AppServerTarget::Embedded => start_embedded_app_server(
-            arg0_paths,
-            config,
-            cli_kv_overrides,
-            loader_overrides,
-            cloud_requirements,
-            feedback,
-        )
-        .await
-        .map(AppServerClient::InProcess),
         AppServerTarget::Remote { socket_path } => {
             connect_remote_app_server(socket_path.clone()).await
         }
@@ -371,16 +328,8 @@ pub(crate) async fn start_app_server_for_picker(
     config: &Config,
     target: &AppServerTarget,
 ) -> color_eyre::Result<AppServerSession> {
-    let app_server = start_app_server(
-        target,
-        Arg0DispatchPaths::default(),
-        config.clone(),
-        Vec::new(),
-        LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
-        galaxy_code_feedback::GalaxyCodeFeedback::new(),
-    )
-    .await?;
+    let _ = config;
+    let app_server = start_app_server(target).await?;
     Ok(AppServerSession::new(app_server))
 }
 
@@ -388,51 +337,13 @@ pub(crate) async fn start_app_server_for_picker(
 pub(crate) async fn start_embedded_app_server_for_picker(
     config: &Config,
 ) -> color_eyre::Result<AppServerSession> {
-    start_app_server_for_picker(config, &AppServerTarget::Embedded).await
-}
-
-async fn start_embedded_app_server_with<F, Fut>(
-    arg0_paths: Arg0DispatchPaths,
-    config: Config,
-    cli_kv_overrides: Vec<(String, toml::Value)>,
-    loader_overrides: LoaderOverrides,
-    cloud_requirements: CloudRequirementsLoader,
-    feedback: galaxy_code_feedback::GalaxyCodeFeedback,
-    start_client: F,
-) -> color_eyre::Result<InProcessAppServerClient>
-where
-    F: FnOnce(InProcessClientStartArgs) -> Fut,
-    Fut: Future<Output = std::io::Result<InProcessAppServerClient>>,
-{
-    let config_warnings = config
-        .startup_warnings
-        .iter()
-        .map(|warning| ConfigWarningNotification {
-            summary: warning.clone(),
-            details: None,
-            path: None,
-            range: None,
-        })
-        .collect();
-    let client = start_client(InProcessClientStartArgs {
-        arg0_paths,
-        config: Arc::new(config),
-        cli_overrides: cli_kv_overrides,
-        loader_overrides,
-        cloud_requirements,
-        feedback,
-        config_warnings,
-        session_source: galaxy_code_protocol::protocol::SessionSource::Cli,
-        enable_galaxy_code_api_key_env: false,
-        client_name: "galaxy-code-tui".to_string(),
-        client_version: env!("CARGO_PKG_VERSION").to_string(),
-        experimental_api: true,
-        opt_out_notification_methods: Vec::new(),
-        channel_capacity: DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
-    })
+    start_app_server_for_picker(
+        config,
+        &AppServerTarget::Remote {
+            socket_path: PathBuf::from("/tmp/goose.sock"),
+        },
+    )
     .await
-    .wrap_err("failed to start embedded app server")?;
-    Ok(client)
 }
 
 async fn shutdown_app_server_if_present(app_server: Option<AppServerSession>) {
@@ -612,15 +523,16 @@ pub async fn run_main(
     loader_overrides: LoaderOverrides,
     goose_socket: Option<String>,
 ) -> std::io::Result<AppExitInfo> {
-    let goose_socket_path = goose_socket.as_ref().map(PathBuf::from);
-    let app_server_target = goose_socket_path
-        .clone()
-        .map(|socket_path| AppServerTarget::Remote { socket_path })
-        .unwrap_or(AppServerTarget::Embedded);
-    let remote_cwd_override = cli
-        .cwd
-        .clone()
-        .filter(|_| matches!(app_server_target, AppServerTarget::Remote { .. }));
+    let goose_socket_path = goose_socket.as_ref().map(PathBuf::from).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "glxy requires --goose-socket to connect to the Goose backend",
+        )
+    })?;
+    let app_server_target = AppServerTarget::Remote {
+        socket_path: goose_socket_path.clone(),
+    };
+    let remote_cwd_override = cli.cwd.clone();
     let (sandbox_mode, approval_policy) = if cli.full_auto {
         (
             Some(SandboxMode::WorkspaceWrite),
@@ -761,11 +673,7 @@ pub async fn run_main(
         model,
         approval_policy,
         sandbox_mode,
-        cwd: if matches!(app_server_target, AppServerTarget::Remote { .. }) {
-            None
-        } else {
-            cwd
-        },
+        cwd: None,
         model_provider: model_provider_override.clone(),
         config_profile: cli.config_profile.clone(),
         galaxy_code_self_exe: arg0_paths.galaxy_code_self_exe.clone(),
@@ -803,19 +711,6 @@ pub async fn run_main(
         #[allow(clippy::print_stderr)]
         {
             eprintln!("Error adding directories: {warning}");
-            std::process::exit(1);
-        }
-    }
-
-    if matches!(app_server_target, AppServerTarget::Embedded) {
-        #[allow(clippy::print_stderr)]
-        if let Err(err) = enforce_login_restrictions(&AuthConfig {
-            galaxy_code_home: config.galaxy_code_home.clone(),
-            auth_credentials_store_mode: config.cli_auth_credentials_store_mode,
-            forced_login_method: config.forced_login_method,
-            forced_chatgpt_workspace_id: config.forced_chatgpt_workspace_id.clone(),
-        }) {
-            eprintln!("{err}");
             std::process::exit(1);
         }
     }
@@ -934,7 +829,7 @@ pub async fn run_main(
         cli_kv_overrides,
         cloud_requirements,
         feedback,
-        goose_socket_path,
+        Some(goose_socket_path),
     )
     .await
     .map_err(|err| std::io::Error::other(err.to_string()))
@@ -954,6 +849,8 @@ async fn run_ratatui_app(
     feedback: galaxy_code_feedback::GalaxyCodeFeedback,
     goose_socket: Option<PathBuf>,
 ) -> color_eyre::Result<AppExitInfo> {
+    let _ = arg0_paths;
+    let _ = loader_overrides;
     let remote_mode = matches!(&app_server_target, AppServerTarget::Remote { .. });
     color_eyre::install()?;
 
@@ -999,104 +896,7 @@ async fn run_ratatui_app(
     // Initialize high-fidelity session event logging if enabled.
     session_log::maybe_init(&initial_config);
 
-    let should_show_trust_screen_flag = !remote_mode && should_show_trust_screen(&initial_config);
-    let mut trust_decision_was_made = false;
-    let needs_onboarding_app_server =
-        should_show_trust_screen_flag || initial_config.model_provider.requires_openai_auth;
-    let mut onboarding_app_server = if needs_onboarding_app_server {
-        Some(
-            AppServerSession::new(
-                start_app_server(
-                    &app_server_target,
-                    arg0_paths.clone(),
-                    initial_config.clone(),
-                    cli_kv_overrides.clone(),
-                    loader_overrides.clone(),
-                    cloud_requirements.clone(),
-                    feedback.clone(),
-                )
-                .await?,
-            )
-            .with_remote_cwd_override(remote_cwd_override.clone()),
-        )
-    } else {
-        None
-    };
-    let login_status = if initial_config.model_provider.requires_openai_auth {
-        let Some(app_server) = onboarding_app_server.as_mut() else {
-            unreachable!("onboarding app server should exist when auth is required");
-        };
-        get_login_status(app_server, &initial_config).await?
-    } else {
-        LoginStatus::NotAuthenticated
-    };
-    let should_show_onboarding =
-        should_show_onboarding(login_status, &initial_config, should_show_trust_screen_flag);
-
-    let config = if should_show_onboarding {
-        let show_login_screen = should_show_login_screen(login_status, &initial_config);
-        let onboarding_result = run_onboarding_app(
-            OnboardingScreenArgs {
-                show_login_screen,
-                show_trust_screen: should_show_trust_screen_flag,
-                login_status,
-                app_server_request_handle: onboarding_app_server
-                    .as_ref()
-                    .map(AppServerSession::request_handle),
-                config: initial_config.clone(),
-            },
-            if show_login_screen {
-                onboarding_app_server.take()
-            } else {
-                None
-            },
-            &mut tui,
-        )
-        .await?;
-        if onboarding_result.should_exit {
-            terminal_restore_guard.restore_silently();
-            session_log::log_session_end();
-            let _ = tui.terminal.clear();
-            return Ok(AppExitInfo {
-                token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
-                thread_id: None,
-                thread_name: None,
-                update_action: None,
-                exit_reason: ExitReason::UserRequested,
-            });
-        }
-        trust_decision_was_made = onboarding_result.directory_trust_decision.is_some();
-        // If this onboarding run included the login step, always refresh cloud requirements and
-        // rebuild config. This avoids missing newly available cloud requirements due to login
-        // status detection edge cases.
-        if show_login_screen && !remote_mode {
-            cloud_requirements = cloud_requirements_loader_for_storage(
-                initial_config.galaxy_code_home.clone(),
-                /*enable_galaxy_code_api_key_env*/ false,
-                initial_config.cli_auth_credentials_store_mode,
-                initial_config.chatgpt_base_url.clone(),
-            );
-        }
-
-        // If the user made an explicit trust decision, or we showed the login flow, reload config
-        // so current process state reflects persisted trust/auth changes.
-        if onboarding_result.directory_trust_decision.is_some()
-            || (show_login_screen && !remote_mode)
-        {
-            load_config_or_exit(
-                cli_kv_overrides.clone(),
-                overrides.clone(),
-                cloud_requirements.clone(),
-            )
-            .await
-        } else {
-            initial_config
-        }
-    } else {
-        shutdown_app_server_if_present(onboarding_app_server.take()).await;
-        initial_config
-    };
-    shutdown_app_server_if_present(onboarding_app_server.take()).await;
+    let config = initial_config;
 
     let mut missing_session_exit = |id_str: &str, action: &str| {
         error!("Error finding conversation path: {id_str}");
@@ -1125,12 +925,6 @@ async fn run_ratatui_app(
             AppServerSession::new(
                 start_app_server(
                     &app_server_target,
-                    arg0_paths.clone(),
-                    config.clone(),
-                    cli_kv_overrides.clone(),
-                    loader_overrides.clone(),
-                    cloud_requirements.clone(),
-                    feedback.clone(),
                 )
                 .await?,
             )
@@ -1337,9 +1131,7 @@ async fn run_ratatui_app(
     set_default_client_residency_requirement(config.enforce_residency.value());
     let active_profile = config.active_profile.clone();
     let should_show_trust_screen = should_show_trust_screen(&config);
-    let should_prompt_windows_sandbox_nux_at_startup = cfg!(target_os = "windows")
-        && trust_decision_was_made
-        && WindowsSandboxLevel::from_config(&config) == WindowsSandboxLevel::Disabled;
+    let should_prompt_windows_sandbox_nux_at_startup = false;
 
     let Cli {
         prompt,
@@ -1350,17 +1142,7 @@ async fn run_ratatui_app(
 
     let use_alt_screen = determine_alt_screen_mode(no_alt_screen, config.tui_alternate_screen);
     tui.set_alt_screen_enabled(use_alt_screen);
-    let app_server = match start_app_server(
-        &app_server_target,
-        arg0_paths,
-        config.clone(),
-        cli_kv_overrides.clone(),
-        loader_overrides,
-        cloud_requirements.clone(),
-        feedback.clone(),
-    )
-    .await
-    {
+    let app_server = match start_app_server(&app_server_target).await {
         Ok(app_server) => app_server,
         Err(err) => {
             terminal_restore_guard.restore_silently();

@@ -165,10 +165,7 @@ impl AppServerSession {
     }
 
     pub(crate) fn is_remote(&self) -> bool {
-        matches!(
-            self.client,
-            AppServerClient::Remote(_) | AppServerClient::Goose(_)
-        )
+        matches!(self.client, AppServerClient::Goose(_))
     }
 
     pub(crate) async fn bootstrap(&mut self, config: &Config) -> Result<AppServerBootstrap> {
@@ -375,10 +372,7 @@ impl AppServerSession {
     }
 
     fn thread_params_mode(&self) -> ThreadParamsMode {
-        match &self.client {
-            AppServerClient::InProcess(_) => ThreadParamsMode::Embedded,
-            AppServerClient::Remote(_) | AppServerClient::Goose(_) => ThreadParamsMode::Remote,
-        }
+        ThreadParamsMode::Remote
     }
 
     pub(crate) async fn thread_list(

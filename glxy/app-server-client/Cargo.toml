@@ -12,7 +12,6 @@ path = "src/lib.rs"
 workspace = true
 
 [dependencies]
-galaxy-code-app-server = { workspace = true }
 galaxy-code-app-server-protocol = { workspace = true }
 galaxy-code-arg0 = { workspace = true }
 galaxy-code-core = { workspace = true }
@@ -21,11 +20,14 @@ galaxy-code-protocol = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sacp = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "rt"] }
+tokio-util = { workspace = true, features = ["compat"] }
 tokio-tungstenite = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

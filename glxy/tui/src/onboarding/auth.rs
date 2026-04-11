@@ -882,10 +882,7 @@ impl WidgetRef for AuthModeWidget {
 }
 
 pub(super) fn maybe_open_auth_url_in_browser(request_handle: &AppServerRequestHandle, url: &str) {
-    if !matches!(request_handle, AppServerRequestHandle::InProcess(_)) {
-        return;
-    }
-
+    let _ = request_handle;
     if let Err(err) = webbrowser::open(url) {
         tracing::warn!("failed to open browser for login URL: {err}");
     }

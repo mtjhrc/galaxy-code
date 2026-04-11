@@ -332,7 +332,7 @@ tracing-test = "0.2.5"
 tree-sitter = "0.25.10"
 tree-sitter-bash = "0.25"
 ts-rs = "11"
-sacp = { git = "https://github.com/agentclientprotocol/symposium-acp", tag = "v11.0.0", features = ["tokio-io"] }
+sacp = { path = "/var/home/mtjhrc/.cargo/git/checkouts/symposium-acp-c65967c185f678eb/14086c9/src/sacp" }
 tungstenite = { version = "0.27.0", features = ["deflate", "proxy"] }
 uds_windows = "1.1.0"
 unicode-segmentation = "1.12.0"
