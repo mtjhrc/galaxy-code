@@ -1,0 +1,25 @@
+{
+  "name": "lemoande",
+  "engine": "openai",
+  "display_name": "Lemoande",
+  "description": "Local Lemoande server",
+  "api_key_env": "",
+  "base_url": "http://localhost:13305/v1",
+  "models": [
+    {
+      "name": "Gemma-4-26B-A4B-it-GGUF",
+      "context_limit": 100000
+    },
+    {
+      "name": "Qwen3.5-27B-GGUF",
+      "context_limit": 100000
+    },
+    {
+      "name": "Qwen3.5-4B-GGUF",
+      "context_limit": 100000
+    }
+  ],
+  "headers": {},
+  "supports_streaming": true,
+  "requires_auth": false
+}
