@@ -1,11 +1,11 @@
 [package]
 name = "goose-acp-macros"
-edition.workspace = true
-version.workspace = true
-authors.workspace = true
-license.workspace = true
-repository.workspace = true
-description.workspace = true
+edition = "2021"
+version = "1.30.0"
+authors = ["AAIF <ai-oss-tools@block.xyz>"]
+license = "Apache-2.0"
+repository = "https://github.com/aaif-goose/goose"
+description = "An AI agent"
 
 [lib]
 proc-macro = true
@@ -13,6 +13,3 @@ proc-macro = true
 [dependencies]
 quote = "1"
 syn = { version = "2", features = ["full", "extra-traits"] }
-
-[lints]
-workspace = true

@@ -5,8 +5,8 @@ Vendored from the upstream backend source tree.
 ## Build
 
 ```bash
-cd glxy/vendor/backend
-cargo build --release
+cd glxy
+cargo build -p galaxy-code-cli
 ```
 
 ## Config
@@ -41,49 +41,36 @@ CURSOR_AGENT_COMMAND: /var/home/mtjhrc/.local/bin/cursor-agent
 
 ## Launch
 
-Always launch Goose with the vendored root exported first:
+Always launch `glxy` with the vendored backend root exported first:
 
 ```bash
 cd /var/home/mtjhrc/Dev/galaxy-code/t/main
 export GOOSE_PATH_ROOT="$PWD/glxy/vendor/backend"
 ```
 
-This matters because Goose writes logs and state on startup. Without `GOOSE_PATH_ROOT`, it falls back to the default per-user Goose directories instead of the vendored local setup.
+This matters because the integrated backend still reads Goose config, logs, and state from that root. Without `GOOSE_PATH_ROOT`, it falls back to the default per-user Goose directories instead of the vendored local setup.
 
-### Basic CLI smoke test
+### Backend server over Unix socket
 
-If the Lemoande server is already running on `http://localhost:13305`, this is the simplest verification path:
+Run the backend process:
 
 ```bash
-./glxy/vendor/backend/target/release/goose run --no-session -t "Reply with exactly: goose ok"
+./glxy/target/debug/glxy backend --socket /tmp/goose.sock
 ```
 
-### Interactive CLI
+Then connect the TUI from another terminal:
 
 ```bash
-./glxy/vendor/backend/target/release/goose session
-```
-
-### Separate backend process for a frontend
-
-Run Goose as a long-lived server over HTTP/WebSocket:
-
-```bash
-./glxy/vendor/backend/target/release/goose serve --host 127.0.0.1 --port 3284
-```
-
-ACP over stdio is also available if the frontend wants to launch and own the backend process directly:
-
-```bash
-./glxy/vendor/backend/target/release/goose acp
+cd /var/home/mtjhrc/Dev/galaxy-code/t/main
+export GOOSE_PATH_ROOT="$PWD/glxy/vendor/backend"
+./glxy/target/debug/glxy --goose-socket /tmp/goose.sock
 ```
 
 ## Quick checks
 
 ```bash
-./glxy/vendor/backend/target/release/goose --help
-./glxy/vendor/backend/target/release/goose serve --help
-./glxy/vendor/backend/target/release/goose acp --help
+./glxy/target/debug/glxy --help
+./glxy/target/debug/glxy backend --help
 ```
 
 If model calls fail, check whether the local OpenAI-compatible server is actually listening:
