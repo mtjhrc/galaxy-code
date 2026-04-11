@@ -97,12 +97,10 @@ fn app_server_exec_approval_request_preserves_permissions_context() {
             item_id: "item-1".to_string(),
             approval_id: Some("approval-1".to_string()),
             reason: None,
-            network_approval_context: Some(
-                galaxy_code_acp_protocol::NetworkApprovalContext {
-                    host: "example.com".to_string(),
-                    protocol: galaxy_code_acp_protocol::NetworkApprovalProtocol::Socks5Tcp,
-                },
-            ),
+            network_approval_context: Some(galaxy_code_acp_protocol::NetworkApprovalContext {
+                host: "example.com".to_string(),
+                protocol: galaxy_code_acp_protocol::NetworkApprovalProtocol::Socks5Tcp,
+            }),
             command: Some("ls".to_string()),
             cwd: Some(PathBuf::from("/tmp")),
             command_actions: None,

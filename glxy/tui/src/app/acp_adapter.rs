@@ -985,15 +985,9 @@ fn command_execution_completed_event(turn_id: &str, item: &ThreadItem) -> Option
         galaxy_code_acp_protocol::CommandExecutionStatus::InProgress => {
             return Some(Vec::new());
         }
-        galaxy_code_acp_protocol::CommandExecutionStatus::Completed => {
-            ExecCommandStatus::Completed
-        }
-        galaxy_code_acp_protocol::CommandExecutionStatus::Failed => {
-            ExecCommandStatus::Failed
-        }
-        galaxy_code_acp_protocol::CommandExecutionStatus::Declined => {
-            ExecCommandStatus::Declined
-        }
+        galaxy_code_acp_protocol::CommandExecutionStatus::Completed => ExecCommandStatus::Completed,
+        galaxy_code_acp_protocol::CommandExecutionStatus::Failed => ExecCommandStatus::Failed,
+        galaxy_code_acp_protocol::CommandExecutionStatus::Declined => ExecCommandStatus::Declined,
     };
 
     let duration = Duration::from_millis(

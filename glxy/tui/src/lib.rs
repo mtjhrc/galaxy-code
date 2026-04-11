@@ -16,7 +16,6 @@ use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
 use galaxy_code_acp_client::GooseAcpClient;
 use galaxy_code_acp_client::GooseAcpConnectArgs;
-use galaxy_code_acp_protocol::AuthMode as AcpAuthMode;
 use galaxy_code_acp_protocol::Thread as AcpThread;
 use galaxy_code_acp_protocol::ThreadListParams;
 use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
@@ -107,11 +106,11 @@ mod file_search;
 mod frames;
 mod get_git_diff;
 mod history_cell;
+mod hyperlink;
 pub mod insert_history;
 mod key_hint;
 mod line_truncation;
 pub mod live_wrap;
-mod local_chatgpt_auth;
 mod markdown;
 mod markdown_render;
 mod markdown_stream;
@@ -120,7 +119,6 @@ mod model_catalog;
 mod model_migration;
 mod multi_agents;
 mod notifications;
-pub mod onboarding;
 mod oss_selection;
 mod pager_overlay;
 pub mod public_widgets;
@@ -1005,8 +1003,8 @@ async fn run_ratatui_app(
         _ => config,
     };
 
-    // Configure syntax highlighting theme from the final config — onboarding
-    // and resume/fork can both reload config with a different tui_theme, so
+    // Configure syntax highlighting theme from the final config — resume
+    // and fork can both reload config with a different tui_theme, so
     // this must happen after the last possible reload.
     if let Some(w) = crate::render::highlight::set_theme_override(
         config.tui_theme.clone(),
@@ -1260,27 +1258,6 @@ fn determine_alt_screen_mode(no_alt_screen: bool, tui_alternate_screen: AltScree
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoginStatus {
-    AuthMode(AcpAuthMode),
-    NotAuthenticated,
-}
-
-async fn get_login_status(
-    app_server: &mut AcpSession,
-    config: &Config,
-) -> color_eyre::Result<LoginStatus> {
-    if !config.model_provider.requires_openai_auth {
-        return Ok(LoginStatus::NotAuthenticated);
-    }
-
-    let bootstrap = app_server.bootstrap(config).await?;
-    Ok(match bootstrap.account_auth_mode {
-        Some(auth_mode) => LoginStatus::AuthMode(auth_mode),
-        None => LoginStatus::NotAuthenticated,
-    })
-}
-
 async fn load_config_or_exit(
     cli_kv_overrides: Vec<(String, toml::Value)>,
     overrides: ConfigOverrides,
@@ -1321,28 +1298,6 @@ async fn load_config_or_exit_with_fallback_cwd(
 /// Determine if the user has decided whether to trust the current directory.
 fn should_show_trust_screen(config: &Config) -> bool {
     config.active_project.trust_level.is_none()
-}
-
-fn should_show_onboarding(
-    login_status: LoginStatus,
-    config: &Config,
-    show_trust_screen: bool,
-) -> bool {
-    if show_trust_screen {
-        return true;
-    }
-
-    should_show_login_screen(login_status, config)
-}
-
-fn should_show_login_screen(login_status: LoginStatus, config: &Config) -> bool {
-    // Only show the login screen for providers that actually require OpenAI auth
-    // (OpenAI or equivalents). For OSS/other providers, skip login entirely.
-    if !config.model_provider.requires_openai_auth {
-        return false;
-    }
-
-    login_status == LoginStatus::NotAuthenticated
 }
 
 #[cfg(test)]
@@ -1660,11 +1615,11 @@ trust_level = "untrusted"
 
     /// Regression: theme must be configured from the *final* config.
     ///
-    /// `run_ratatui_app` can reload config during onboarding and again
-    /// during session resume/fork.  The syntax theme override (stored in
-    /// a `OnceLock`) must use the final config's `tui_theme`, not the
-    /// initial one — otherwise users resuming a thread in a project with
-    /// a different theme get the wrong highlighting.
+    /// `run_ratatui_app` can reload config during session resume/fork.
+    /// The syntax theme override (stored in a `OnceLock`) must use
+    /// the final config's `tui_theme`, not the initial one — otherwise
+    /// users resuming a thread in a project with a different theme
+    /// get the wrong highlighting.
     ///
     /// We verify the invariant indirectly: `validate_theme_name` (the
     /// pure validation core of `set_theme_override`) must be called with

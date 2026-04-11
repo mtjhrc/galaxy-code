@@ -57,7 +57,6 @@ use color_eyre::eyre::WrapErr;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
-use galaxy_code_ansi_escape::ansi_escape_line;
 use galaxy_code_acp_client::AcpRequestHandle;
 use galaxy_code_acp_client::GooseAcpPermissionDecision;
 use galaxy_code_acp_client::TypedRequestError;
@@ -88,6 +87,7 @@ use galaxy_code_acp_protocol::ThreadRollbackResponse;
 use galaxy_code_acp_protocol::Turn;
 use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
 use galaxy_code_acp_protocol::TurnStatus;
+use galaxy_code_ansi_escape::ansi_escape_line;
 use galaxy_code_config::types::ApprovalsReviewer;
 use galaxy_code_config::types::ModelAvailabilityNuxConfig;
 use galaxy_code_core::config::Config;
@@ -6221,15 +6221,9 @@ fn mcp_inventory_maps_from_statuses(statuses: Vec<McpServerStatus>) -> McpInvent
         auth_statuses.insert(
             server_name.clone(),
             match status.auth_status {
-                galaxy_code_acp_protocol::McpAuthStatus::Unsupported => {
-                    McpAuthStatus::Unsupported
-                }
-                galaxy_code_acp_protocol::McpAuthStatus::NotLoggedIn => {
-                    McpAuthStatus::NotLoggedIn
-                }
-                galaxy_code_acp_protocol::McpAuthStatus::BearerToken => {
-                    McpAuthStatus::BearerToken
-                }
+                galaxy_code_acp_protocol::McpAuthStatus::Unsupported => McpAuthStatus::Unsupported,
+                galaxy_code_acp_protocol::McpAuthStatus::NotLoggedIn => McpAuthStatus::NotLoggedIn,
+                galaxy_code_acp_protocol::McpAuthStatus::BearerToken => McpAuthStatus::BearerToken,
                 galaxy_code_acp_protocol::McpAuthStatus::OAuth => McpAuthStatus::OAuth,
             },
         );
@@ -10566,21 +10560,24 @@ guardian_approval = true
                 session: None,
                 turns: Vec::new(),
                 events: vec![ThreadBufferedEvent::Notification(
-                    ServerNotification::ItemStarted(galaxy_code_acp_protocol::ItemStartedNotification {
-                        thread_id: "thread-1".to_string(),
-                        turn_id: "turn-1".to_string(),
-                        item: ThreadItem::CollabAgentToolCall {
-                            id: "wait-1".to_string(),
-                            tool: galaxy_code_acp_protocol::CollabAgentTool::Wait,
-                            status: galaxy_code_acp_protocol::CollabAgentToolCallStatus::InProgress,
-                            sender_thread_id: ThreadId::new().to_string(),
-                            receiver_thread_ids: vec![receiver_thread_id.to_string()],
-                            prompt: None,
-                            model: None,
-                            reasoning_effort: None,
-                            agents_states: HashMap::new(),
+                    ServerNotification::ItemStarted(
+                        galaxy_code_acp_protocol::ItemStartedNotification {
+                            thread_id: "thread-1".to_string(),
+                            turn_id: "turn-1".to_string(),
+                            item: ThreadItem::CollabAgentToolCall {
+                                id: "wait-1".to_string(),
+                                tool: galaxy_code_acp_protocol::CollabAgentTool::Wait,
+                                status:
+                                    galaxy_code_acp_protocol::CollabAgentToolCallStatus::InProgress,
+                                sender_thread_id: ThreadId::new().to_string(),
+                                receiver_thread_ids: vec![receiver_thread_id.to_string()],
+                                prompt: None,
+                                model: None,
+                                reasoning_effort: None,
+                                agents_states: HashMap::new(),
+                            },
                         },
-                    }),
+                    ),
                 )],
                 input_state: None,
             },

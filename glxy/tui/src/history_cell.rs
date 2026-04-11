@@ -2015,15 +2015,9 @@ pub(crate) fn new_mcp_tools_output_from_statuses(
         lines.push(header.into());
         let auth_status = status
             .map(|status| match status.auth_status {
-                galaxy_code_acp_protocol::McpAuthStatus::Unsupported => {
-                    McpAuthStatus::Unsupported
-                }
-                galaxy_code_acp_protocol::McpAuthStatus::NotLoggedIn => {
-                    McpAuthStatus::NotLoggedIn
-                }
-                galaxy_code_acp_protocol::McpAuthStatus::BearerToken => {
-                    McpAuthStatus::BearerToken
-                }
+                galaxy_code_acp_protocol::McpAuthStatus::Unsupported => McpAuthStatus::Unsupported,
+                galaxy_code_acp_protocol::McpAuthStatus::NotLoggedIn => McpAuthStatus::NotLoggedIn,
+                galaxy_code_acp_protocol::McpAuthStatus::BearerToken => McpAuthStatus::BearerToken,
                 galaxy_code_acp_protocol::McpAuthStatus::OAuth => McpAuthStatus::OAuth,
             })
             .unwrap_or(McpAuthStatus::Unsupported);

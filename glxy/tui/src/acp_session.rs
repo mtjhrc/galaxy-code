@@ -6,8 +6,8 @@ use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpEvent;
-use galaxy_code_acp_client::GooseAcpPermissionDecision;
 use galaxy_code_acp_client::AcpRequestHandle;
+use galaxy_code_acp_client::GooseAcpPermissionDecision;
 use galaxy_code_acp_client::TypedRequestError;
 use galaxy_code_acp_protocol::Account;
 use galaxy_code_acp_protocol::AuthMode;
@@ -868,9 +868,7 @@ fn sandbox_mode_from_policy(
         SandboxPolicy::DangerFullAccess => {
             Some(galaxy_code_acp_protocol::SandboxMode::DangerFullAccess)
         }
-        SandboxPolicy::ReadOnly { .. } => {
-            Some(galaxy_code_acp_protocol::SandboxMode::ReadOnly)
-        }
+        SandboxPolicy::ReadOnly { .. } => Some(galaxy_code_acp_protocol::SandboxMode::ReadOnly),
         SandboxPolicy::WorkspaceWrite { .. } => {
             Some(galaxy_code_acp_protocol::SandboxMode::WorkspaceWrite)
         }
@@ -1056,9 +1054,7 @@ async fn thread_session_state_from_thread_fork_response(
     .await
 }
 
-fn review_target_to_app_server(
-    target: CoreReviewTarget,
-) -> galaxy_code_acp_protocol::ReviewTarget {
+fn review_target_to_app_server(target: CoreReviewTarget) -> galaxy_code_acp_protocol::ReviewTarget {
     match target {
         CoreReviewTarget::UncommittedChanges => {
             galaxy_code_acp_protocol::ReviewTarget::UncommittedChanges
