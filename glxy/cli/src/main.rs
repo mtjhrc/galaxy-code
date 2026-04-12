@@ -3,6 +3,8 @@ use clap::Parser;
 use clap::Subcommand;
 use galaxy_code_arg0::Arg0DispatchPaths;
 use galaxy_code_arg0::arg0_dispatch_or_else;
+use galaxy_code_core::config::find_galaxy_code_home;
+use galaxy_code_state::StateRuntime;
 use galaxy_code_tui::Cli;
 use galaxy_code_tui::run_main;
 use galaxy_code_utils_cli::CliConfigOverrides;
@@ -25,6 +27,12 @@ struct TopCli {
 enum Command {
     /// Run the ACP backend over a Unix domain socket.
     Backend(BackendCli),
+
+    /// Run the interactive setup flow.
+    Setup,
+
+    /// Debug commands for local state.
+    Debug(DebugCli),
 }
 
 #[derive(Args, Debug)]
@@ -38,6 +46,33 @@ struct BackendCli {
     builtins: Vec<String>,
 }
 
+#[derive(Args, Debug)]
+struct DebugCli {
+    #[command(subcommand)]
+    command: DebugCommand,
+}
+
+#[derive(Subcommand, Debug)]
+enum DebugCommand {
+    /// Clear persisted memory state and memory files.
+    ClearMemories,
+}
+
+async fn clear_memories() -> anyhow::Result<()> {
+    let galaxy_code_home = find_galaxy_code_home()
+        .map_err(|err| anyhow::anyhow!("failed to resolve CODEX_HOME: {err}"))?;
+    let runtime = StateRuntime::init(galaxy_code_home.clone(), "glxy".to_string()).await?;
+    runtime.reset_memory_data_for_fresh_start().await?;
+
+    let memory_root = galaxy_code_home.join("memories");
+    if tokio::fs::try_exists(&memory_root).await? {
+        tokio::fs::remove_dir_all(&memory_root).await?;
+    }
+
+    println!("Cleared memory state");
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     arg0_dispatch_or_else(|arg0_paths: Arg0DispatchPaths| async move {
         let top_cli = TopCli::parse();
@@ -47,6 +82,16 @@ fn main() -> anyhow::Result<()> {
                 goose_acp::server::run_socket(backend.socket, backend.builtins).await?;
                 Ok(())
             }
+            Some(Command::Setup) => {
+                if let Err(err) = goose_cli::logging::setup_logging(None) {
+                    eprintln!("Warning: Failed to initialize logging: {err}");
+                }
+
+                goose_cli::commands::configure::handle_configure().await
+            }
+            Some(Command::Debug(debug)) => match debug.command {
+                DebugCommand::ClearMemories => clear_memories().await,
+            },
             None => {
                 let mut inner = top_cli.frontend;
                 inner

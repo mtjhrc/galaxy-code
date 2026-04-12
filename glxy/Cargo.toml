@@ -1,6 +1,15 @@
 [workspace]
 members = [
     "backend-client",
+    "backend/crates/goose-acp-macros",
+    "backend/crates/goose-acp",
+    "backend/crates/goose-cli",
+    "backend/crates/goose-mcp",
+    "backend/crates/goose-sdk",
+    "backend/crates/goose-server",
+    "backend/crates/goose-test-support",
+    "backend/crates/goose-test",
+    "backend/crates/goose",
     "ansi-escape",
     "async-utils",
     "app-server-client",

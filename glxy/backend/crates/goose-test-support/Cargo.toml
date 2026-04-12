@@ -1,0 +1,25 @@
+[package]
+name = "goose-test-support"
+edition = "2021"
+version = "1.30.0"
+authors = ["Galaxy Code <dev@galaxy.code>"]
+license = "Apache-2.0"
+repository = "https://github.com/galaxy-code/glxy"
+description = "Galaxy test support utilities"
+
+[dependencies]
+axum = "0.8"
+env-lock = "1.0.1"
+opentelemetry = "0.31"
+rmcp = { version = "=1.2.0", features = ["server", "macros", "transport-streamable-http-server", "schemars", "auth"] }
+serde_json = "1.0"
+tokio = { version = "1.49", features = ["full"] }
+
+[[example]]
+name = "mcp_fixture_server"
+path = "examples/mcp_fixture_server.rs"
+
+
+[package.metadata.cargo-machete]
+# Used for tool description in mcp.rs
+ignored = ["serde_json"]
