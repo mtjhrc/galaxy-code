@@ -1,9 +1,12 @@
 use crate::config::paths::Paths;
-use crate::download_manager::{get_download_manager, DownloadStatus};
+use crate::download_manager::get_download_manager;
+use crate::download_manager::DownloadStatus;
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
+use std::sync::OnceLock;
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

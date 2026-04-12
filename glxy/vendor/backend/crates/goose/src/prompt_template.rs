@@ -1,6 +1,9 @@
 use crate::config::paths::Paths;
-use include_dir::{include_dir, Dir};
-use minijinja::{Environment, Error as MiniJinjaError, Value as MJValue};
+use include_dir::include_dir;
+use include_dir::Dir;
+use minijinja::Environment;
+use minijinja::Error as MiniJinjaError;
+use minijinja::Value as MJValue;
 use serde::Serialize;
 use std::path::PathBuf;
 

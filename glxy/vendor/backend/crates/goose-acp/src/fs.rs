@@ -2,20 +2,40 @@ use crate::tools::AcpAwareToolMeta;
 use agent_client_protocol_schema::TerminalId;
 use async_trait::async_trait;
 use fs_err as fs;
-use goose::agents::mcp_client::{Error as McpError, McpClientTrait};
-use goose::agents::platform_extensions::developer::edit::{
-    resolve_path, string_replace, FileEditParams, FileReadParams, FileWriteParams,
-};
-use goose::agents::platform_extensions::developer::shell::{ShellParams, OUTPUT_LIMIT_BYTES};
+use goose::agents::mcp_client::Error as McpError;
+use goose::agents::mcp_client::McpClientTrait;
+use goose::agents::platform_extensions::developer::edit::resolve_path;
+use goose::agents::platform_extensions::developer::edit::string_replace;
+use goose::agents::platform_extensions::developer::edit::FileEditParams;
+use goose::agents::platform_extensions::developer::edit::FileReadParams;
+use goose::agents::platform_extensions::developer::edit::FileWriteParams;
+use goose::agents::platform_extensions::developer::shell::ShellParams;
+use goose::agents::platform_extensions::developer::shell::OUTPUT_LIMIT_BYTES;
 use goose::agents::platform_extensions::developer::DeveloperClient;
-use rmcp::model::{CallToolResult, Content as RmcpContent, Tool, ToolAnnotations};
-use sacp::schema::{
-    CreateTerminalRequest, Diff, KillTerminalRequest, ReadTextFileRequest, ReleaseTerminalRequest,
-    SessionId, SessionNotification, SessionUpdate, Terminal, TerminalOutputRequest,
-    ToolCallContent, ToolCallId, ToolCallLocation, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
-    WaitForTerminalExitRequest, WriteTextFileRequest,
-};
-use sacp::{Client, ConnectionTo};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content as RmcpContent;
+use rmcp::model::Tool;
+use rmcp::model::ToolAnnotations;
+use sacp::schema::CreateTerminalRequest;
+use sacp::schema::Diff;
+use sacp::schema::KillTerminalRequest;
+use sacp::schema::ReadTextFileRequest;
+use sacp::schema::ReleaseTerminalRequest;
+use sacp::schema::SessionId;
+use sacp::schema::SessionNotification;
+use sacp::schema::SessionUpdate;
+use sacp::schema::Terminal;
+use sacp::schema::TerminalOutputRequest;
+use sacp::schema::ToolCallContent;
+use sacp::schema::ToolCallId;
+use sacp::schema::ToolCallLocation;
+use sacp::schema::ToolCallUpdate;
+use sacp::schema::ToolCallUpdateFields;
+use sacp::schema::ToolKind;
+use sacp::schema::WaitForTerminalExitRequest;
+use sacp::schema::WriteTextFileRequest;
+use sacp::Client;
+use sacp::ConnectionTo;
 use schemars::schema_for;
 use std::path::Path;
 use std::sync::Arc;

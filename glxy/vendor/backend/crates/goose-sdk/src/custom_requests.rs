@@ -1,6 +1,8 @@
-use sacp::{JsonRpcRequest, JsonRpcResponse};
+use sacp::JsonRpcRequest;
+use sacp::JsonRpcResponse;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use std::collections::HashMap;
 
 /// Schema descriptor for a single custom method, produced by the

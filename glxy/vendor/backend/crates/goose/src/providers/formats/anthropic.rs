@@ -1,13 +1,23 @@
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::mcp_utils::extract_text_from_resource;
 use crate::model::ModelConfig;
 use crate::providers::base::Usage;
 use crate::providers::errors::ProviderError;
-use crate::providers::utils::{convert_image, ImageFormat};
-use anyhow::{anyhow, Result};
-use rmcp::model::{object, CallToolRequestParams, ErrorCode, ErrorData, JsonObject, Role, Tool};
+use crate::providers::utils::convert_image;
+use crate::providers::utils::ImageFormat;
+use anyhow::anyhow;
+use anyhow::Result;
+use rmcp::model::object;
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::JsonObject;
+use rmcp::model::Role;
+use rmcp::model::Tool;
 use rmcp::object as json_object;
-use serde_json::{json, Value};
+use serde_json::json;
+use serde_json::Value;
 use std::collections::HashSet;
 use std::fmt;
 use std::str::FromStr;
@@ -567,7 +577,8 @@ where
 {
     use async_stream::try_stream;
     use futures::StreamExt;
-    use serde::{Deserialize, Serialize};
+    use serde::Deserialize;
+    use serde::Serialize;
 
     #[derive(Serialize, Deserialize, Debug)]
     struct StreamingEvent {
@@ -1085,7 +1096,8 @@ mod tests {
     #[test]
     fn test_tool_error_handling_maintains_pairing() {
         use crate::conversation::message::Message;
-        use rmcp::model::{ErrorCode, ErrorData};
+        use rmcp::model::ErrorCode;
+        use rmcp::model::ErrorData;
 
         let messages = vec![
             Message::assistant().with_tool_request(
@@ -1145,7 +1157,8 @@ mod tests {
 
     #[test]
     fn test_tool_response_with_resource_content() {
-        use rmcp::model::{CallToolResult, Content};
+        use rmcp::model::CallToolResult;
+        use rmcp::model::Content;
 
         let resource_content = Content::embedded_text(
             "file:///test/file.txt",
@@ -1178,7 +1191,8 @@ mod tests {
 
     #[test]
     fn test_tool_response_with_mixed_content() {
-        use rmcp::model::{CallToolResult, Content};
+        use rmcp::model::CallToolResult;
+        use rmcp::model::Content;
 
         let text_content = Content::text("Summary: file loaded");
         let resource_content = Content::embedded_text("file:///test/file.txt", "File content here");

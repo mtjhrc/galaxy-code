@@ -1,8 +1,12 @@
 use docx_rs::*;
-use image::{self, ImageFormat};
-use rmcp::model::{Content, ErrorCode, ErrorData};
+use image::ImageFormat;
+use image::{self};
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
 use std::borrow::Cow;
-use std::{fs, io::Cursor};
+use std::fs;
+use std::io::Cursor;
 
 #[derive(Debug)]
 enum UpdateMode {

@@ -1,22 +1,37 @@
-use crate::conversation::message::{Message, MessageContent, ProviderMetadata};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::message::ProviderMetadata;
 use crate::mcp_utils::extract_text_from_resource;
 use crate::model::ModelConfig;
-use crate::providers::base::{ProviderUsage, Usage};
+use crate::providers::base::ProviderUsage;
+use crate::providers::base::Usage;
 use crate::providers::errors::ProviderError;
-use crate::providers::utils::{
-    convert_image, detect_image_path, extract_reasoning_effort, is_valid_function_name,
-    load_image_file, safely_parse_json, sanitize_function_name, ImageFormat,
-};
-use anyhow::{anyhow, Error};
+use crate::providers::utils::convert_image;
+use crate::providers::utils::detect_image_path;
+use crate::providers::utils::extract_reasoning_effort;
+use crate::providers::utils::is_valid_function_name;
+use crate::providers::utils::load_image_file;
+use crate::providers::utils::safely_parse_json;
+use crate::providers::utils::sanitize_function_name;
+use crate::providers::utils::ImageFormat;
+use anyhow::anyhow;
+use anyhow::Error;
 use async_stream::try_stream;
 use chrono;
 use futures::Stream;
-use rmcp::model::{
-    object, AnnotateAble, CallToolRequestParams, Content, ErrorCode, ErrorData, RawContent, Role,
-    Tool,
-};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use rmcp::model::object;
+use rmcp::model::AnnotateAble;
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::RawContent;
+use rmcp::model::Role;
+use rmcp::model::Tool;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::json;
+use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Deref;
@@ -1038,7 +1053,8 @@ mod tests {
     use serde_json::json;
     use test_case::test_case;
     use tokio::pin;
-    use tokio_stream::{self, StreamExt};
+    use tokio_stream::StreamExt;
+    use tokio_stream::{self};
 
     #[test]
     fn test_validate_tool_schemas() {

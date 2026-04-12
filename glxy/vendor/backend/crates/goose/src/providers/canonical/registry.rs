@@ -1,5 +1,6 @@
 use super::CanonicalModel;
-use anyhow::{Context, Result};
+use anyhow::Context;
+use anyhow::Result;
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
 use std::path::Path;

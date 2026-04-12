@@ -1,7 +1,11 @@
-use crate::conversation::message::{Message, MessageContent, MessageMetadata};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::message::MessageMetadata;
 use crate::mcp_utils::extract_text_from_resource;
-use rmcp::model::{Content, Role};
-use serde::{Deserialize, Serialize};
+use rmcp::model::Content;
+use rmcp::model::Role;
+use serde::Deserialize;
+use serde::Serialize;
 use std::collections::HashSet;
 use thiserror::Error;
 use utoipa::ToSchema;
@@ -547,9 +551,12 @@ pub fn debug_conversation_fix(
 
 #[cfg(test)]
 mod tests {
+    use crate::conversation::debug_conversation_fix;
+    use crate::conversation::fix_conversation;
     use crate::conversation::message::Message;
-    use crate::conversation::{debug_conversation_fix, fix_conversation, Conversation};
-    use rmcp::model::{CallToolRequestParams, Role};
+    use crate::conversation::Conversation;
+    use rmcp::model::CallToolRequestParams;
+    use rmcp::model::Role;
     use rmcp::object;
 
     macro_rules! assert_has_issues_unordered {
@@ -791,7 +798,8 @@ mod tests {
     #[test]
     fn test_merge_text_content_items() {
         use crate::conversation::message::MessageContent;
-        use rmcp::model::{AnnotateAble, RawTextContent};
+        use rmcp::model::AnnotateAble;
+        use rmcp::model::RawTextContent;
 
         let mut message = Message::assistant().with_text("Hello");
 
@@ -834,7 +842,8 @@ mod tests {
     #[test]
     fn test_merge_text_content_items_with_mixed_content() {
         use crate::conversation::message::MessageContent;
-        use rmcp::model::{AnnotateAble, RawTextContent};
+        use rmcp::model::AnnotateAble;
+        use rmcp::model::RawTextContent;
 
         let mut image_message = Message::assistant().with_text("Look at");
 

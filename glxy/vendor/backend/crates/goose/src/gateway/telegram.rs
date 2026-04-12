@@ -1,6 +1,9 @@
-use super::{
-    Gateway, GatewayConfig, GatewayHandler, IncomingMessage, OutgoingMessage, PlatformUser,
-};
+use super::Gateway;
+use super::GatewayConfig;
+use super::GatewayHandler;
+use super::IncomingMessage;
+use super::OutgoingMessage;
+use super::PlatformUser;
 use async_trait::async_trait;
 use reqwest::Client;
 use serde::Deserialize;

@@ -3,20 +3,28 @@ use crate::config::GooseMode;
 use crate::conversation::message::Message;
 use crate::conversation::Conversation;
 use crate::model::ModelConfig;
-use crate::providers::base::{Provider, MSG_COUNT_FOR_SESSION_NAME_GENERATION};
+use crate::providers::base::Provider;
+use crate::providers::base::MSG_COUNT_FOR_SESSION_NAME_GENERATION;
 use crate::recipe::Recipe;
 use crate::session::extension_data::ExtensionData;
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use chrono::DateTime;
+use chrono::Utc;
 use rmcp::model::Role;
-use serde::{Deserialize, Serialize};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Pool, Sqlite};
+use serde::Deserialize;
+use serde::Serialize;
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::sqlite::SqlitePoolOptions;
+use sqlx::Pool;
+use sqlx::Sqlite;
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
-use tracing::{info, warn};
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::LazyLock;
+use tracing::info;
+use tracing::warn;
 use utoipa::ToSchema;
 
 pub const CURRENT_SCHEMA_VERSION: i32 = 10;
@@ -1670,7 +1678,8 @@ impl SessionStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::conversation::message::{Message, MessageContent};
+    use crate::conversation::message::Message;
+    use crate::conversation::message::MessageContent;
     use tempfile::TempDir;
     use test_case::test_case;
 

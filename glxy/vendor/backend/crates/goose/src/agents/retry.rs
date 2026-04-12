@@ -4,14 +4,17 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::sync::Mutex;
-use tracing::{debug, info, warn};
+use tracing::debug;
+use tracing::info;
+use tracing::warn;
 
 use crate::subprocess::SubprocessExt;
 
+use crate::agents::types::RetryConfig;
 use crate::agents::types::SessionConfig;
-use crate::agents::types::{
-    RetryConfig, SuccessCheck, DEFAULT_ON_FAILURE_TIMEOUT_SECONDS, DEFAULT_RETRY_TIMEOUT_SECONDS,
-};
+use crate::agents::types::SuccessCheck;
+use crate::agents::types::DEFAULT_ON_FAILURE_TIMEOUT_SECONDS;
+use crate::agents::types::DEFAULT_RETRY_TIMEOUT_SECONDS;
 use crate::config::Config;
 use crate::conversation::message::Message;
 use crate::conversation::Conversation;

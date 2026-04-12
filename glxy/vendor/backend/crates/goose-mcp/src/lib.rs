@@ -1,6 +1,7 @@
 use etcetera::AppStrategyArgs;
 use once_cell::sync::Lazy;
-use rmcp::{ServerHandler, ServiceExt};
+use rmcp::ServerHandler;
+use rmcp::ServiceExt;
 use std::collections::HashMap;
 
 // NOTE: "Block" is kept here for backwards compatibility with existing

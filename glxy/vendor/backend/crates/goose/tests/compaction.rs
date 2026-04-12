@@ -1,20 +1,27 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use futures::StreamExt;
-use goose::agents::{Agent, AgentEvent, SessionConfig};
+use goose::agents::Agent;
+use goose::agents::AgentEvent;
+use goose::agents::SessionConfig;
 use goose::config::GooseMode;
-use goose::conversation::message::{Message, MessageContent};
+use goose::conversation::message::Message;
+use goose::conversation::message::MessageContent;
 use goose::conversation::Conversation;
 use goose::model::ModelConfig;
-use goose::providers::base::{
-    stream_from_single_message, MessageStream, Provider, ProviderDef, ProviderMetadata,
-    ProviderUsage, Usage,
-};
+use goose::providers::base::stream_from_single_message;
+use goose::providers::base::MessageStream;
+use goose::providers::base::Provider;
+use goose::providers::base::ProviderDef;
+use goose::providers::base::ProviderMetadata;
+use goose::providers::base::ProviderUsage;
+use goose::providers::base::Usage;
 use goose::providers::errors::ProviderError;
 use goose::session::session_manager::SessionType;
 use goose::session::Session;
 use rmcp::model::Tool;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tempfile::TempDir;
 

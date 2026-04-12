@@ -9,14 +9,24 @@
 use crate::config::paths::Paths;
 
 pub const LOCAL_WHISPER_MODEL_CONFIG_KEY: &str = "LOCAL_WHISPER_MODEL";
-use anyhow::{Context, Result};
-use candle_core::{Device, IndexOp, Tensor};
+use anyhow::Context;
+use anyhow::Result;
+use candle_core::Device;
+use candle_core::IndexOp;
+use candle_core::Tensor;
 use candle_nn::ops::log_softmax;
-use candle_transformers::models::whisper::{self as m, audio, Config, N_FRAMES};
-use serde::{Deserialize, Serialize};
+use candle_transformers::models::whisper::audio;
+use candle_transformers::models::whisper::Config;
+use candle_transformers::models::whisper::N_FRAMES;
+use candle_transformers::models::whisper::{self as m};
+use serde::Deserialize;
+use serde::Serialize;
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
-use symphonia::core::audio::{AudioBufferRef, Layout, Signal};
+use std::path::Path;
+use std::path::PathBuf;
+use symphonia::core::audio::AudioBufferRef;
+use symphonia::core::audio::Layout;
+use symphonia::core::audio::Signal;
 use symphonia::core::codecs::DecoderOptions;
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
@@ -1058,9 +1068,11 @@ fn convert_to_mono(data: &[f32], channels: usize) -> Vec<f32> {
 }
 
 fn resample_audio(data: &[f32], from_rate: u32, to_rate: u32) -> Result<Vec<f32>> {
-    use rubato::{
-        Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
-    };
+    use rubato::Resampler;
+    use rubato::SincFixedIn;
+    use rubato::SincInterpolationParameters;
+    use rubato::SincInterpolationType;
+    use rubato::WindowFunction;
 
     if from_rate == to_rate {
         return Ok(data.to_vec());

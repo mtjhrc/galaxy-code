@@ -1,49 +1,47 @@
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
+use std::sync::RwLock;
 
+use super::amp_acp::AmpAcpProvider;
+use super::anthropic::AnthropicProvider;
+use super::avian::AvianProvider;
+use super::azure::AzureProvider;
+use super::base::Provider;
+use super::base::ProviderMetadata;
 #[cfg(feature = "aws-providers")]
 use super::bedrock::BedrockProvider;
+use super::chatgpt_codex::ChatGptCodexProvider;
+use super::claude_acp::ClaudeAcpProvider;
+use super::claude_code::ClaudeCodeProvider;
+use super::codex::CodexProvider;
+use super::codex_acp::CodexAcpProvider;
+use super::copilot_acp::CopilotAcpProvider;
+use super::cursor_agent::CursorAgentProvider;
+use super::databricks::DatabricksProvider;
+use super::gcpvertexai::GcpVertexAIProvider;
+use super::gemini_cli::GeminiCliProvider;
+use super::gemini_oauth::GeminiOAuthProvider;
+use super::githubcopilot::GithubCopilotProvider;
+use super::google::GoogleProvider;
+use super::litellm::LiteLLMProvider;
 #[cfg(feature = "local-inference")]
 use super::local_inference::LocalInferenceProvider;
+use super::nanogpt::NanoGptProvider;
+use super::ollama::OllamaProvider;
+use super::openai::OpenAiProvider;
+use super::openrouter::OpenRouterProvider;
+use super::pi_acp::PiAcpProvider;
+use super::provider_registry::ProviderRegistry;
 #[cfg(feature = "aws-providers")]
 use super::sagemaker_tgi::SageMakerTgiProvider;
-use super::{
-    amp_acp::AmpAcpProvider,
-    anthropic::AnthropicProvider,
-    avian::AvianProvider,
-    azure::AzureProvider,
-    base::{Provider, ProviderMetadata},
-    chatgpt_codex::ChatGptCodexProvider,
-    claude_acp::ClaudeAcpProvider,
-    claude_code::ClaudeCodeProvider,
-    codex::CodexProvider,
-    codex_acp::CodexAcpProvider,
-    copilot_acp::CopilotAcpProvider,
-    cursor_agent::CursorAgentProvider,
-    databricks::DatabricksProvider,
-    gcpvertexai::GcpVertexAIProvider,
-    gemini_cli::GeminiCliProvider,
-    gemini_oauth::GeminiOAuthProvider,
-    githubcopilot::GithubCopilotProvider,
-    google::GoogleProvider,
-    litellm::LiteLLMProvider,
-    nanogpt::NanoGptProvider,
-    ollama::OllamaProvider,
-    openai::OpenAiProvider,
-    openrouter::OpenRouterProvider,
-    pi_acp::PiAcpProvider,
-    provider_registry::ProviderRegistry,
-    snowflake::SnowflakeProvider,
-    tetrate::TetrateProvider,
-    venice::VeniceProvider,
-    xai::XaiProvider,
-};
+use super::snowflake::SnowflakeProvider;
+use super::tetrate::TetrateProvider;
+use super::venice::VeniceProvider;
+use super::xai::XaiProvider;
+use crate::config::declarative_providers::register_declarative_providers;
 use crate::config::ExtensionConfig;
 use crate::model::ModelConfig;
 use crate::providers::base::ProviderType;
-use crate::{
-    config::declarative_providers::register_declarative_providers,
-    providers::provider_registry::ProviderEntry,
-};
+use crate::providers::provider_registry::ProviderEntry;
 use anyhow::Result;
 use tokio::sync::OnceCell;
 

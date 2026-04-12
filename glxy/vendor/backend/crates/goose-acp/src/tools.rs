@@ -1,7 +1,6 @@
-use rmcp::{
-    model::{CallToolResult, Meta},
-    object,
-};
+use rmcp::model::CallToolResult;
+use rmcp::model::Meta;
+use rmcp::object;
 
 const ACP_AWARE_META_KEY: &str = "_goose/acp-aware";
 

@@ -7,15 +7,16 @@ use crate::config::Config;
 use rmcp::model::Tool;
 use rmcp::service::ClientInitializeError;
 use rmcp::ServiceError as ClientError;
+use serde::Deserialize;
 use serde::Deserializer;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use thiserror::Error;
 use tracing::warn;
 use utoipa::ToSchema;
 
-pub use crate::agents::platform_extensions::{
-    PlatformExtensionContext, PlatformExtensionDef, PLATFORM_EXTENSIONS,
-};
+pub use crate::agents::platform_extensions::PlatformExtensionContext;
+pub use crate::agents::platform_extensions::PlatformExtensionDef;
+pub use crate::agents::platform_extensions::PLATFORM_EXTENSIONS;
 
 #[derive(Error, Debug)]
 #[error("process quit before initialization: stderr = {stderr}")]
@@ -425,7 +426,8 @@ impl ExtensionConfig {
     }
 
     pub async fn resolve(self, config: &Config) -> ExtensionResult<Self> {
-        use crate::agents::extension_manager::{merge_environments, substitute_env_vars};
+        use crate::agents::extension_manager::merge_environments;
+        use crate::agents::extension_manager::substitute_env_vars;
 
         match self {
             Self::Stdio {

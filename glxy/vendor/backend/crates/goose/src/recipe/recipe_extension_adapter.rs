@@ -1,4 +1,5 @@
-use crate::agents::extension::{Envs, ExtensionConfig};
+use crate::agents::extension::Envs;
+use crate::agents::extension::ExtensionConfig;
 use rmcp::model::Tool;
 use serde::de::Deserializer;
 use serde::Deserialize;

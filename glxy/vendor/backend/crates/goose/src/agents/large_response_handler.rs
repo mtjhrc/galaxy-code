@@ -1,5 +1,7 @@
 use chrono::Utc;
-use rmcp::model::{CallToolResult, Content, ErrorData};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::ErrorData;
 use std::fs::File;
 use std::io::Write;
 
@@ -79,7 +81,9 @@ fn write_large_text_to_file(content: &str) -> Result<String, std::io::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rmcp::model::{Content, ErrorCode, ErrorData};
+    use rmcp::model::Content;
+    use rmcp::model::ErrorCode;
+    use rmcp::model::ErrorData;
     use std::borrow::Cow;
     use std::fs;
     use std::path::Path;

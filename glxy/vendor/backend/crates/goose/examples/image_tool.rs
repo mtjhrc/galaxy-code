@@ -1,12 +1,15 @@
 use anyhow::Result;
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use dotenvy::dotenv;
 use goose::conversation::message::Message;
 use goose::providers::anthropic::ANTHROPIC_DEFAULT_MODEL;
 use goose::providers::create_with_named_model;
 use goose::providers::databricks::DATABRICKS_DEFAULT_MODEL;
 use goose::providers::openai::OPEN_AI_DEFAULT_MODEL;
-use rmcp::model::{CallToolRequestParams, Content, Tool};
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::Content;
+use rmcp::model::Tool;
 use rmcp::object;
 use std::fs;
 use std::sync::Arc;

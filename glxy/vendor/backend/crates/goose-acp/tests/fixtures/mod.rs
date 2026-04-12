@@ -3,31 +3,54 @@
 
 use async_trait::async_trait;
 use fs_err as fs;
-pub use goose::acp::{map_permission_response, PermissionDecision};
+pub use goose::acp::map_permission_response;
+pub use goose::acp::PermissionDecision;
 use goose::builtin_extension::register_builtin_extensions;
 use goose::config::paths::Paths;
-use goose::config::{GooseMode, PermissionManager};
-use goose::providers::api_client::{ApiClient, AuthMethod as ApiAuthMethod};
+use goose::config::GooseMode;
+use goose::config::PermissionManager;
+use goose::providers::api_client::ApiClient;
+use goose::providers::api_client::AuthMethod as ApiAuthMethod;
 use goose::providers::base::Provider;
 use goose::providers::openai::OpenAiProvider;
 use goose::session_context::SESSION_ID_HEADER;
-use goose_acp::server::{serve, AcpProviderFactory, GooseAcpAgent};
-use goose_test_support::{ExpectedSessionId, TEST_MODEL};
-use sacp::schema::{
-    CreateTerminalResponse, KillTerminalResponse, ListSessionsResponse, McpServer,
-    ReadTextFileRequest, ReadTextFileResponse, ReleaseTerminalResponse, SessionModeState,
-    SessionModelState, SessionUpdate, TerminalExitStatus, TerminalId, TerminalOutputResponse,
-    ToolCallContent, ToolCallStatus, ToolKind, WaitForTerminalExitResponse, WriteTextFileRequest,
-    WriteTextFileResponse,
-};
+use goose_acp::server::serve;
+use goose_acp::server::AcpProviderFactory;
+use goose_acp::server::GooseAcpAgent;
+use goose_test_support::ExpectedSessionId;
+use goose_test_support::TEST_MODEL;
+use sacp::schema::CreateTerminalResponse;
+use sacp::schema::KillTerminalResponse;
+use sacp::schema::ListSessionsResponse;
+use sacp::schema::McpServer;
+use sacp::schema::ReadTextFileRequest;
+use sacp::schema::ReadTextFileResponse;
+use sacp::schema::ReleaseTerminalResponse;
+use sacp::schema::SessionModeState;
+use sacp::schema::SessionModelState;
+use sacp::schema::SessionUpdate;
+use sacp::schema::TerminalExitStatus;
+use sacp::schema::TerminalId;
+use sacp::schema::TerminalOutputResponse;
+use sacp::schema::ToolCallContent;
+use sacp::schema::ToolCallStatus;
+use sacp::schema::ToolKind;
+use sacp::schema::WaitForTerminalExitResponse;
+use sacp::schema::WriteTextFileRequest;
+use sacp::schema::WriteTextFileResponse;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::Mutex;
 use tokio::task::JoinHandle;
-use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use tokio_util::compat::TokioAsyncReadCompatExt;
+use tokio_util::compat::TokioAsyncWriteCompatExt;
+use wiremock::matchers::method;
+use wiremock::matchers::path;
+use wiremock::Mock;
+use wiremock::MockServer;
+use wiremock::ResponseTemplate;
 
 pub struct OpenAiFixture {
     _server: MockServer,

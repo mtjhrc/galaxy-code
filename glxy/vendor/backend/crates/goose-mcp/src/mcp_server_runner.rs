@@ -1,7 +1,8 @@
 use std::str::FromStr;
 
 use anyhow::Result;
-use rmcp::{transport::stdio, ServiceExt};
+use rmcp::transport::stdio;
+use rmcp::ServiceExt;
 
 #[derive(Clone, Debug)]
 pub enum McpCommand {

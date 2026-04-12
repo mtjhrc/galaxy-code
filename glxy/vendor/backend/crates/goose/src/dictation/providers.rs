@@ -1,9 +1,11 @@
 use crate::config::Config;
 #[cfg(feature = "local-inference")]
 use crate::dictation::whisper::LOCAL_WHISPER_MODEL_CONFIG_KEY;
-use crate::providers::api_client::{ApiClient, AuthMethod};
+use crate::providers::api_client::ApiClient;
+use crate::providers::api_client::AuthMethod;
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 #[cfg(feature = "local-inference")]
 use std::sync::Mutex;
 use std::time::Duration;

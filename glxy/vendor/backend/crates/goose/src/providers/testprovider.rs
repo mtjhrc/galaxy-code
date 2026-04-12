@@ -1,20 +1,30 @@
-use anyhow::{anyhow, Result};
+use anyhow::anyhow;
+use anyhow::Result;
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use serde::Deserialize;
+use serde::Serialize;
+use sha2::Digest;
+use sha2::Sha256;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::Mutex;
 
 #[cfg(test)]
 use super::base::stream_from_single_message;
-use super::base::{MessageStream, Provider, ProviderDef, ProviderMetadata, ProviderUsage};
+use super::base::MessageStream;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::base::ProviderUsage;
 use super::errors::ProviderError;
-use crate::conversation::message::{Message, ToolResponse};
+use crate::conversation::message::Message;
+use crate::conversation::message::ToolResponse;
 use crate::model::ModelConfig;
 use futures::future::BoxFuture;
-use rmcp::model::{CallToolResult, Tool};
+use rmcp::model::CallToolResult;
+use rmcp::model::Tool;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TestInput {
@@ -223,10 +233,14 @@ impl Provider for TestProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::conversation::message::{Message, MessageContent};
-    use crate::providers::base::{ProviderUsage, Usage};
+    use crate::conversation::message::Message;
+    use crate::conversation::message::MessageContent;
+    use crate::providers::base::ProviderUsage;
+    use crate::providers::base::Usage;
     use chrono::Utc;
-    use rmcp::model::{RawTextContent, Role, TextContent};
+    use rmcp::model::RawTextContent;
+    use rmcp::model::Role;
+    use rmcp::model::TextContent;
     use std::env;
 
     #[derive(Clone)]

@@ -1,14 +1,19 @@
 use goose::conversation::message::Message;
 use goose::model::ModelConfig;
-use goose::providers::api_client::{ApiClient, AuthMethod};
+use goose::providers::api_client::ApiClient;
+use goose::providers::api_client::AuthMethod;
 use goose::providers::base::Provider;
 use goose::providers::openai::OpenAiProvider;
 use goose::session_context::SESSION_ID_HEADER;
 use serde_json::json;
 use std::sync::Arc;
 use std::sync::Mutex;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+use wiremock::matchers::method;
+use wiremock::matchers::path;
+use wiremock::Mock;
+use wiremock::MockServer;
+use wiremock::Request;
+use wiremock::ResponseTemplate;
 
 #[derive(Clone, Default)]
 struct HeaderCapture {
@@ -110,7 +115,8 @@ async fn test_session_id_propagates_to_log_records() {
     use opentelemetry::logs::AnyValue;
     use opentelemetry::Key;
     use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
-    use opentelemetry_sdk::logs::{InMemoryLogExporterBuilder, SdkLoggerProvider};
+    use opentelemetry_sdk::logs::InMemoryLogExporterBuilder;
+    use opentelemetry_sdk::logs::SdkLoggerProvider;
     use tracing_subscriber::prelude::*;
 
     let exporter = InMemoryLogExporterBuilder::default().build();

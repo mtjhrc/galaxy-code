@@ -1,22 +1,32 @@
-use etcetera::{choose_app_strategy, AppStrategy};
+use etcetera::choose_app_strategy;
+use etcetera::AppStrategy;
 use indoc::formatdoc;
-use rmcp::{
-    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{
-        CallToolResult, Content, ErrorCode, ErrorData, Implementation, InitializeResult, Meta,
-        ServerCapabilities, ServerInfo,
-    },
-    schemars::JsonSchema,
-    service::RequestContext,
-    tool, tool_handler, tool_router, RoleServer, ServerHandler,
-};
-use serde::{Deserialize, Serialize};
-use std::{
-    collections::HashMap,
-    fs,
-    io::{self, Read, Write},
-    path::PathBuf,
-};
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::Meta;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::ServerInfo;
+use rmcp::schemars::JsonSchema;
+use rmcp::service::RequestContext;
+use rmcp::tool;
+use rmcp::tool_handler;
+use rmcp::tool_router;
+use rmcp::RoleServer;
+use rmcp::ServerHandler;
+use serde::Deserialize;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::fs;
+use std::io::Read;
+use std::io::Write;
+use std::io::{self};
+use std::path::PathBuf;
 
 const WORKING_DIR_HEADER: &str = "agent-working-dir";
 

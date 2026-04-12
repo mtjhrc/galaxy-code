@@ -1,10 +1,14 @@
 use std::collections::HashMap;
 
-use super::base::{
-    ConfigKey, MessageStream, Provider, ProviderDef, ProviderMetadata, ProviderUsage,
-};
+use super::base::ConfigKey;
+use super::base::MessageStream;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::base::ProviderUsage;
 use super::errors::ProviderError;
-use super::retry::{ProviderRetry, RetryConfig};
+use super::retry::ProviderRetry;
+use super::retry::RetryConfig;
 use crate::conversation::message::Message;
 use crate::model::ModelConfig;
 use crate::providers::utils::RequestLog;
@@ -12,16 +16,17 @@ use anyhow::Result;
 use async_trait::async_trait;
 use aws_sdk_bedrockruntime::config::ProvideCredentials;
 use aws_sdk_bedrockruntime::operation::converse::ConverseError;
-use aws_sdk_bedrockruntime::{types as bedrock, Client};
+use aws_sdk_bedrockruntime::types as bedrock;
+use aws_sdk_bedrockruntime::Client;
 use futures::future::BoxFuture;
 use reqwest::header::HeaderValue;
 use rmcp::model::Tool;
 use serde_json::Value;
 
-use super::formats::bedrock::{
-    from_bedrock_message, from_bedrock_usage, to_bedrock_message_with_caching,
-    to_bedrock_tool_config,
-};
+use super::formats::bedrock::from_bedrock_message;
+use super::formats::bedrock::from_bedrock_usage;
+use super::formats::bedrock::to_bedrock_message_with_caching;
+use super::formats::bedrock::to_bedrock_tool_config;
 use crate::session_context::SESSION_ID_HEADER;
 
 const BEDROCK_PROVIDER_NAME: &str = "aws_bedrock";

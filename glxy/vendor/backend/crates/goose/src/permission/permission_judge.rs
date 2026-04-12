@@ -1,12 +1,16 @@
-use crate::conversation::message::{Message, MessageContent, ToolRequest};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::message::ToolRequest;
 use crate::conversation::Conversation;
 use crate::prompt_template::render_template;
 use crate::providers::base::Provider;
 use chrono::Utc;
 use indoc::indoc;
-use rmcp::model::{Tool, ToolAnnotations};
+use rmcp::model::Tool;
+use rmcp::model::ToolAnnotations;
 use rmcp::object;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use std::sync::Arc;
 

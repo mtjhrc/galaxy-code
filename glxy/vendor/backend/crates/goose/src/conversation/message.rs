@@ -1,13 +1,25 @@
 use crate::conversation::tool_result_serde;
-use crate::mcp_utils::{extract_text_from_resource, ToolResult};
+use crate::mcp_utils::extract_text_from_resource;
+use crate::mcp_utils::ToolResult;
 use crate::utils::sanitize_unicode_tags;
 use chrono::Utc;
-use rmcp::model::{
-    AnnotateAble, CallToolRequestParams, CallToolResult, Content, ImageContent, JsonObject,
-    PromptMessage, PromptMessageContent, PromptMessageRole, RawContent, RawImageContent,
-    RawTextContent, Role, TextContent,
-};
-use serde::{Deserialize, Deserializer, Serialize};
+use rmcp::model::AnnotateAble;
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::ImageContent;
+use rmcp::model::JsonObject;
+use rmcp::model::PromptMessage;
+use rmcp::model::PromptMessageContent;
+use rmcp::model::PromptMessageRole;
+use rmcp::model::RawContent;
+use rmcp::model::RawImageContent;
+use rmcp::model::RawTextContent;
+use rmcp::model::Role;
+use rmcp::model::TextContent;
+use serde::Deserialize;
+use serde::Deserializer;
+use serde::Serialize;
 use std::collections::HashSet;
 use std::fmt;
 use utoipa::ToSchema;
@@ -982,13 +994,20 @@ pub struct TokenState {
 
 #[cfg(test)]
 mod tests {
-    use crate::conversation::message::{Message, MessageContent, MessageMetadata};
+    use crate::conversation::message::Message;
+    use crate::conversation::message::MessageContent;
+    use crate::conversation::message::MessageMetadata;
     use crate::conversation::*;
-    use rmcp::model::{
-        AnnotateAble, CallToolRequestParams, PromptMessage, PromptMessageContent,
-        PromptMessageRole, RawEmbeddedResource, RawImageContent, ResourceContents,
-    };
-    use rmcp::model::{ErrorCode, ErrorData};
+    use rmcp::model::AnnotateAble;
+    use rmcp::model::CallToolRequestParams;
+    use rmcp::model::ErrorCode;
+    use rmcp::model::ErrorData;
+    use rmcp::model::PromptMessage;
+    use rmcp::model::PromptMessageContent;
+    use rmcp::model::PromptMessageRole;
+    use rmcp::model::RawEmbeddedResource;
+    use rmcp::model::RawImageContent;
+    use rmcp::model::ResourceContents;
     use rmcp::object;
     use serde_json::Value;
 

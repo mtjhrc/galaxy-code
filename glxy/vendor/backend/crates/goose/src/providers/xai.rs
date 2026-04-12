@@ -1,5 +1,8 @@
-use super::api_client::{ApiClient, AuthMethod};
-use super::base::{ConfigKey, ProviderDef, ProviderMetadata};
+use super::api_client::ApiClient;
+use super::api_client::AuthMethod;
+use super::base::ConfigKey;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
 use super::openai_compatible::OpenAiCompatibleProvider;
 use crate::model::ModelConfig;
 use anyhow::Result;

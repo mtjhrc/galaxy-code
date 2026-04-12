@@ -6,9 +6,13 @@ use std::sync::OnceLock;
 use crate::agents::types::SharedProvider;
 use crate::config::paths::Paths;
 use crate::config::GooseMode;
-use crate::conversation::message::{Message, MessageContent, ToolRequest};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::message::ToolRequest;
 use crate::conversation::Conversation;
-use crate::tool_inspection::{InspectionAction, InspectionResult, ToolInspector};
+use crate::tool_inspection::InspectionAction;
+use crate::tool_inspection::InspectionResult;
+use crate::tool_inspection::ToolInspector;
 use crate::utils::safe_truncate;
 
 const DEFAULT_TOOLS: &[&str] = &["shell", "computercontroller__automation_script"];

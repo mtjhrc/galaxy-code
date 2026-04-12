@@ -1,7 +1,9 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use std::time::Instant;
 use tokio::sync::mpsc;
 use tokio::time::sleep;
-use tracing::{info, warn};
+use tracing::info;
+use tracing::warn;
 
 pub struct RateLimitedTelemetrySender {
     sender: mpsc::UnboundedSender<TelemetryEvent>,
@@ -111,7 +113,8 @@ impl Default for RateLimitedTelemetrySender {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::time::{timeout, Duration as TokioDuration};
+    use tokio::time::timeout;
+    use tokio::time::Duration as TokioDuration;
 
     #[tokio::test]
     async fn test_rate_limited_sender() {

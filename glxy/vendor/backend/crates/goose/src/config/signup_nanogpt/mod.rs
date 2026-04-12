@@ -1,11 +1,14 @@
-use anyhow::{anyhow, Result};
+use anyhow::anyhow;
+use anyhow::Result;
 use serde::Deserialize;
 use serde_json::json;
 use std::time::Duration;
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
+use tokio::time::timeout;
 
 use crate::config::Config;
-use crate::providers::api_client::{ApiClient, AuthMethod};
+use crate::providers::api_client::ApiClient;
+use crate::providers::api_client::AuthMethod;
 
 const NANOGPT_CLI_LOGIN_HOST: &str = "https://nano-gpt.com/api/cli-login";
 const AUTH_TIMEOUT: Duration = Duration::from_secs(180); // 3 minutes

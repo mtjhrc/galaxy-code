@@ -1,7 +1,10 @@
-use crate::agents::{Agent, AgentConfig, GoosePlatform};
+use crate::agents::Agent;
+use crate::agents::AgentConfig;
+use crate::agents::GoosePlatform;
 use crate::config::paths::Paths;
 use crate::config::permission::PermissionManager;
-use crate::config::{Config, GooseMode};
+use crate::config::Config;
+use crate::config::GooseMode;
 use crate::scheduler::Scheduler;
 use crate::scheduler_trait::SchedulerTrait;
 use crate::session::SessionManager;
@@ -10,9 +13,11 @@ use lru::LruCache;
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use tokio::sync::{OnceCell, RwLock};
+use tokio::sync::OnceCell;
+use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, info};
+use tracing::debug;
+use tracing::info;
 
 const DEFAULT_MAX_SESSION: usize = 100;
 

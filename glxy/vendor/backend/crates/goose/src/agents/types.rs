@@ -1,9 +1,12 @@
 use crate::mcp_utils::ToolResult;
 use crate::providers::base::Provider;
-use rmcp::model::{CallToolResult, Tool};
-use serde::{Deserialize, Serialize};
+use rmcp::model::CallToolResult;
+use rmcp::model::Tool;
+use serde::Deserialize;
+use serde::Serialize;
 use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::mpsc;
+use tokio::sync::Mutex;
 use utoipa::ToSchema;
 
 /// Type alias for the tool result channel receiver

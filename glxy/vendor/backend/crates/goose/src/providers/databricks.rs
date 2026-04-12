@@ -2,38 +2,49 @@ use anyhow::Result;
 use async_stream::try_stream;
 use async_trait::async_trait;
 use futures::future::BoxFuture;
-use futures::{StreamExt, TryStreamExt};
-use serde::{Deserialize, Serialize};
+use futures::StreamExt;
+use futures::TryStreamExt;
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::pin;
-use tokio_util::codec::{FramedRead, LinesCodec};
+use tokio_util::codec::FramedRead;
+use tokio_util::codec::LinesCodec;
 use tokio_util::io::StreamReader;
 
-use super::api_client::{ApiClient, AuthMethod, AuthProvider};
-use super::base::{ConfigKey, MessageStream, Provider, ProviderDef, ProviderMetadata};
+use super::api_client::ApiClient;
+use super::api_client::AuthMethod;
+use super::api_client::AuthProvider;
+use super::base::ConfigKey;
+use super::base::MessageStream;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
 use super::embedding::EmbeddingCapable;
 use super::errors::ProviderError;
 use super::formats::databricks::create_request;
-use super::formats::openai_responses::{
-    create_responses_request, responses_api_to_streaming_message,
-};
+use super::formats::openai_responses::create_responses_request;
+use super::formats::openai_responses::responses_api_to_streaming_message;
 use super::oauth;
-use super::openai_compatible::{
-    handle_response_openai_compat, handle_status_openai_compat, map_http_error_to_provider_error,
-    stream_openai_compat,
-};
+use super::openai_compatible::handle_response_openai_compat;
+use super::openai_compatible::handle_status_openai_compat;
+use super::openai_compatible::map_http_error_to_provider_error;
+use super::openai_compatible::stream_openai_compat;
 use super::retry::ProviderRetry;
-use super::utils::{ImageFormat, RequestLog};
+use super::utils::ImageFormat;
+use super::utils::RequestLog;
 use crate::config::ConfigError;
 use crate::conversation::message::Message;
 use crate::model::ModelConfig;
-use crate::providers::retry::{
-    RetryConfig, DEFAULT_BACKOFF_MULTIPLIER, DEFAULT_INITIAL_RETRY_INTERVAL_MS,
-    DEFAULT_MAX_RETRIES, DEFAULT_MAX_RETRY_INTERVAL_MS,
-};
+use crate::providers::retry::RetryConfig;
+use crate::providers::retry::DEFAULT_BACKOFF_MULTIPLIER;
+use crate::providers::retry::DEFAULT_INITIAL_RETRY_INTERVAL_MS;
+use crate::providers::retry::DEFAULT_MAX_RETRIES;
+use crate::providers::retry::DEFAULT_MAX_RETRY_INTERVAL_MS;
 use rmcp::model::Tool;
 use serde_json::json;
 

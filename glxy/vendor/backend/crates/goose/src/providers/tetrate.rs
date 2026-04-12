@@ -1,10 +1,15 @@
-use super::api_client::{ApiClient, AuthMethod};
-use super::base::{ConfigKey, MessageStream, Provider, ProviderDef, ProviderMetadata};
+use super::api_client::ApiClient;
+use super::api_client::AuthMethod;
+use super::base::ConfigKey;
+use super::base::MessageStream;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
 use super::errors::ProviderError;
-use super::openai_compatible::{
-    handle_response_openai_compat, handle_status_openai_compat, map_http_error_to_provider_error,
-    stream_openai_compat,
-};
+use super::openai_compatible::handle_response_openai_compat;
+use super::openai_compatible::handle_status_openai_compat;
+use super::openai_compatible::map_http_error_to_provider_error;
+use super::openai_compatible::stream_openai_compat;
 use super::retry::ProviderRetry;
 use super::utils::RequestLog;
 use crate::config::signup_tetrate::TETRATE_DEFAULT_MODEL;

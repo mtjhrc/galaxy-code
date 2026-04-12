@@ -1,4 +1,5 @@
-use include_dir::{include_dir, Dir};
+use include_dir::include_dir;
+use include_dir::Dir;
 
 static BUILTIN_SKILLS_DIR: Dir =
     include_dir!("$CARGO_MANIFEST_DIR/src/agents/builtin_skills/skills");

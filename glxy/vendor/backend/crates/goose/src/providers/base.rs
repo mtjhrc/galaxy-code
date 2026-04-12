@@ -2,14 +2,18 @@ use anyhow::Result;
 use async_trait::async_trait;
 use futures::future::BoxFuture;
 use futures::Stream;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 
-use super::canonical::{map_to_canonical_model, CanonicalModelRegistry};
+use super::canonical::map_to_canonical_model;
+use super::canonical::CanonicalModelRegistry;
 use super::errors::ProviderError;
 use super::retry::RetryConfig;
 use crate::config::base::ConfigValue;
-use crate::config::{ExtensionConfig, GooseMode};
-use crate::conversation::message::{Message, MessageContent};
+use crate::config::ExtensionConfig;
+use crate::config::GooseMode;
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::conversation::Conversation;
 use crate::model::ModelConfig;
 use crate::permission::PermissionConfirmation;
@@ -19,7 +23,8 @@ use utoipa::ToSchema;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
-use std::ops::{Add, AddAssign};
+use std::ops::Add;
+use std::ops::AddAssign;
 use std::pin::Pin;
 use std::sync::LazyLock;
 use std::sync::Mutex;
@@ -715,9 +720,9 @@ pub trait Provider: Send + Sync {
         )
         .map_err(|e| ProviderError::ContextLengthExceeded(e.to_string()))?;
 
-        use super::cli_common::{
-            SESSION_NAME_BEGIN_MARKER, SESSION_NAME_END_MARKER, SESSION_NAME_SUFFIX,
-        };
+        use super::cli_common::SESSION_NAME_BEGIN_MARKER;
+        use super::cli_common::SESSION_NAME_END_MARKER;
+        use super::cli_common::SESSION_NAME_SUFFIX;
         let user_text = format!(
             "{}\n{}\n{}\n\n{}",
             SESSION_NAME_BEGIN_MARKER,

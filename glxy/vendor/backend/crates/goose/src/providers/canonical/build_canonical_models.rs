@@ -7,15 +7,33 @@
 ///   cargo run --bin build_canonical_models              # Build and check (default)
 ///   cargo run --bin build_canonical_models --no-check   # Build only, skip checker
 ///
-use anyhow::{Context, Result};
+use anyhow::Context;
+/// Build canonical models from models.dev API
+///
+/// This script fetches models from models.dev and converts them to canonical format.
+/// By default, it also checks which models from top providers are properly mapped.
+///
+/// Usage:
+///   cargo run --bin build_canonical_models              # Build and check (default)
+///   cargo run --bin build_canonical_models --no-check   # Build only, skip checker
+///
+use anyhow::Result;
 use clap::Parser;
-use goose::providers::canonical::{
-    canonical_name, CanonicalModel, CanonicalModelRegistry, Limit, Modalities, Modality, Pricing,
-};
-use goose::providers::{canonical::ModelMapping, create_with_named_model};
-use serde::{Deserialize, Serialize};
+use goose::providers::canonical::canonical_name;
+use goose::providers::canonical::CanonicalModel;
+use goose::providers::canonical::CanonicalModelRegistry;
+use goose::providers::canonical::Limit;
+use goose::providers::canonical::Modalities;
+use goose::providers::canonical::Modality;
+use goose::providers::canonical::ModelMapping;
+use goose::providers::canonical::Pricing;
+use goose::providers::create_with_named_model;
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

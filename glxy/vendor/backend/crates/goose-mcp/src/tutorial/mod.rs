@@ -1,15 +1,24 @@
-use include_dir::{include_dir, Dir};
+use include_dir::include_dir;
+use include_dir::Dir;
 use indoc::formatdoc;
-use rmcp::{
-    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{
-        CallToolResult, Content, ErrorCode, ErrorData, Implementation, InitializeResult, Role,
-        ServerCapabilities, ServerInfo,
-    },
-    schemars::JsonSchema,
-    tool, tool_handler, tool_router, ServerHandler,
-};
-use serde::{Deserialize, Serialize};
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::Role;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::ServerInfo;
+use rmcp::schemars::JsonSchema;
+use rmcp::tool;
+use rmcp::tool_handler;
+use rmcp::tool_router;
+use rmcp::ServerHandler;
+use serde::Deserialize;
+use serde::Serialize;
 
 static TUTORIALS_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/src/tutorial/tutorials");
 

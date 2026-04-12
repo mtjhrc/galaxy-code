@@ -1,4 +1,5 @@
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::providers::errors::ProviderError;
 use llama_cpp_2::model::AddBos;
 use llama_cpp_2::openai::OpenAIChatTemplateParams;
@@ -8,10 +9,13 @@ use std::borrow::Cow;
 use uuid::Uuid;
 
 use super::finalize_usage;
-use super::inference_engine::{
-    context_cap, create_and_prefill_context, estimate_max_context_for_memory, generation_loop,
-    validate_and_compute_context, GenerationContext, TokenAction,
-};
+use super::inference_engine::context_cap;
+use super::inference_engine::create_and_prefill_context;
+use super::inference_engine::estimate_max_context_for_memory;
+use super::inference_engine::generation_loop;
+use super::inference_engine::validate_and_compute_context;
+use super::inference_engine::GenerationContext;
+use super::inference_engine::TokenAction;
 
 pub(super) fn generate_with_native_tools(
     ctx: &mut GenerationContext<'_>,

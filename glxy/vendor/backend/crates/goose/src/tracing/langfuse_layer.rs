@@ -1,8 +1,13 @@
-use crate::tracing::observation_layer::{BatchManager, ObservationLayer, SpanTracker};
+use crate::tracing::observation_layer::BatchManager;
+use crate::tracing::observation_layer::ObservationLayer;
+use crate::tracing::observation_layer::SpanTracker;
 use chrono::Utc;
-use reqwest::{Client, StatusCode};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use reqwest::Client;
+use reqwest::StatusCode;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::json;
+use serde_json::Value;
 use std::env;
 use std::sync::Arc;
 use std::time::Duration;
@@ -192,8 +197,11 @@ mod tests {
     use std::collections::HashMap;
     use tokio::sync::Mutex;
     use tracing::dispatcher;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::matchers::method;
+    use wiremock::matchers::path;
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
 
     struct TestFixture {
         original_subscriber: Option<dispatcher::Dispatch>,

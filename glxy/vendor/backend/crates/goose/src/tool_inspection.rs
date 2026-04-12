@@ -3,7 +3,8 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 
 use crate::config::GooseMode;
-use crate::conversation::message::{Message, ToolRequest};
+use crate::conversation::message::Message;
+use crate::conversation::message::ToolRequest;
 use crate::permission::permission_inspector::PermissionInspector;
 use crate::permission::permission_judge::PermissionCheckResult;
 

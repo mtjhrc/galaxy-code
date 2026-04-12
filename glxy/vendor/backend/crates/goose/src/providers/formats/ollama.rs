@@ -9,21 +9,28 @@
 //! - qwen3-coder
 //! - qwen3-coder-32b
 
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::providers::base::ProviderUsage;
 use crate::providers::utils::is_valid_function_name;
 use async_stream::try_stream;
 use chrono;
 use futures::Stream;
 use regex::Regex;
-use rmcp::model::{object, CallToolRequestParams, ErrorCode, ErrorData, Role};
+use rmcp::model::object;
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::Role;
 use serde_json::Value;
 use std::borrow::Cow;
 use uuid::Uuid;
 
-pub use super::openai::{
-    create_request, format_messages, format_tools, get_usage, validate_tool_schemas,
-};
+pub use super::openai::create_request;
+pub use super::openai::format_messages;
+pub use super::openai::format_tools;
+pub use super::openai::get_usage;
+pub use super::openai::validate_tool_schemas;
 
 /// Parse XML-style tool calls from content (Ollama/Qwen3-coder fallback format).
 ///

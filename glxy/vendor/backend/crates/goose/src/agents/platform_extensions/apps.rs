@@ -1,21 +1,34 @@
 use crate::agents::extension::PlatformExtensionContext;
-use crate::agents::mcp_client::{Error, McpClientTrait};
+use crate::agents::mcp_client::Error;
+use crate::agents::mcp_client::McpClientTrait;
 use crate::agents::reply_parts::coerce_tool_arguments;
 use crate::agents::tool_execution::ToolCallContext;
 use crate::config::paths::Paths;
 use crate::conversation::message::Message;
+use crate::goose_apps::GooseApp;
 use crate::goose_apps::McpAppResource;
-use crate::goose_apps::{GooseApp, WindowProps};
+use crate::goose_apps::WindowProps;
 use crate::prompt_template::render_template;
 use crate::providers::base::Provider;
 use async_trait::async_trait;
-use rmcp::model::{
-    CallToolResult, Content, Implementation, InitializeResult, JsonObject, ListResourcesResult,
-    ListToolsResult, Meta, RawResource, ReadResourceResult, Resource, ResourceContents,
-    ServerCapabilities, Tool as McpTool,
-};
-use schemars::{schema_for, JsonSchema};
-use serde::{Deserialize, Serialize};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::JsonObject;
+use rmcp::model::ListResourcesResult;
+use rmcp::model::ListToolsResult;
+use rmcp::model::Meta;
+use rmcp::model::RawResource;
+use rmcp::model::ReadResourceResult;
+use rmcp::model::Resource;
+use rmcp::model::ResourceContents;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::Tool as McpTool;
+use schemars::schema_for;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::json;
 use std::collections::HashMap;
 use std::fs;

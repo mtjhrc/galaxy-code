@@ -1,17 +1,26 @@
-use super::{parse_frontmatter, Source, SourceKind};
+use super::parse_frontmatter;
+use super::Source;
+use super::SourceKind;
 use crate::agents::builtin_skills;
 use crate::agents::extension::PlatformExtensionContext;
-use crate::agents::mcp_client::{Error, McpClientTrait};
+use crate::agents::mcp_client::Error;
+use crate::agents::mcp_client::McpClientTrait;
 use crate::agents::tool_execution::ToolCallContext;
 use crate::config::paths::Paths;
 use async_trait::async_trait;
-use rmcp::model::{
-    CallToolResult, Content, Implementation, InitializeResult, JsonObject, ListToolsResult,
-    ServerCapabilities, ServerNotification, Tool,
-};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::JsonObject;
+use rmcp::model::ListToolsResult;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::ServerNotification;
+use rmcp::model::Tool;
 use serde::Deserialize;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;

@@ -1,14 +1,24 @@
 use crate::config::paths::Paths;
 use anyhow::Result;
-use axum::{extract::Query, response::Html, routing::get, Router};
+use axum::extract::Query;
+use axum::response::Html;
+use axum::routing::get;
+use axum::Router;
 use base64::Engine;
-use chrono::{DateTime, Utc};
+use chrono::DateTime;
+use chrono::Utc;
 use once_cell::sync::Lazy;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use sha2::Digest;
-use std::{collections::HashMap, fs, net::SocketAddr, path::PathBuf, sync::Arc};
-use tokio::sync::{oneshot, Mutex as TokioMutex};
+use std::collections::HashMap;
+use std::fs;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::oneshot;
+use tokio::sync::Mutex as TokioMutex;
 use url::Url;
 
 static OAUTH_MUTEX: Lazy<TokioMutex<()>> = Lazy::new(|| TokioMutex::new(()));
@@ -469,10 +479,11 @@ pub(crate) async fn get_oauth_token_async(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wiremock::{
-        matchers::{method, path},
-        Mock, MockServer, ResponseTemplate,
-    };
+    use wiremock::matchers::method;
+    use wiremock::matchers::path;
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
 
     #[tokio::test]
     async fn test_get_workspace_endpoints() -> Result<()> {

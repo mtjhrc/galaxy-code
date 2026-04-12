@@ -1,7 +1,10 @@
-use crate::conversation::message::{Message, MessageContent, ProviderMetadata};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::message::ProviderMetadata;
 use crate::providers::formats::openai;
 use rmcp::model::Role;
-use serde_json::{json, Value};
+use serde_json::json;
+use serde_json::Value;
 
 pub const REASONING_DETAILS_KEY: &str = "reasoning_details";
 

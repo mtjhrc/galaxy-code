@@ -6,10 +6,14 @@ use crate::config::Config;
 use crate::conversation::message::Message;
 use crate::model::ModelConfig;
 use crate::providers::base::Provider;
-use crate::providers::{self, errors::ProviderError};
-use crate::session::{
-    config_path, latest_llm_log_path, latest_server_log_path, read_capped, read_tail, SystemInfo,
-};
+use crate::providers::errors::ProviderError;
+use crate::providers::{self};
+use crate::session::config_path;
+use crate::session::latest_llm_log_path;
+use crate::session::latest_server_log_path;
+use crate::session::read_capped;
+use crate::session::read_tail;
+use crate::session::SystemInfo;
 
 pub async fn run(agent: &crate::agents::Agent, session_id: &str) -> anyhow::Result<Message> {
     if let Some(msg) = ensure_working_provider(agent, session_id).await? {

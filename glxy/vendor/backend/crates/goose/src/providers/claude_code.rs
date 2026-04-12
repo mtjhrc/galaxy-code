@@ -2,36 +2,54 @@ use anyhow::Result;
 use async_stream::try_stream;
 use async_trait::async_trait;
 use futures::future::BoxFuture;
-use rmcp::model::{Role, Tool};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use rmcp::model::Role;
+use rmcp::model::Tool;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::json;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use tempfile::NamedTempFile;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::AsyncBufRead;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncWrite;
+use tokio::io::AsyncWriteExt;
+use tokio::io::BufReader;
 use tokio::process::Command;
 use tokio::sync::oneshot;
 
-use super::base::{
-    stream_from_single_message, ConfigKey, MessageStream, PermissionRouting, Provider, ProviderDef,
-    ProviderMetadata, ProviderUsage, Usage,
-};
+use super::base::stream_from_single_message;
+use super::base::ConfigKey;
+use super::base::MessageStream;
+use super::base::PermissionRouting;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::base::ProviderUsage;
+use super::base::Usage;
 use super::errors::ProviderError;
 use super::utils::filter_extensions_from_system_prompt;
 use crate::config::base::ClaudeCodeCommand;
 use crate::config::paths::Paths;
 use crate::config::search_path::SearchPaths;
-use crate::config::{Config, ExtensionConfig, GooseMode};
-use crate::conversation::message::{Message, MessageContent};
+use crate::config::Config;
+use crate::config::ExtensionConfig;
+use crate::config::GooseMode;
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::model::ModelConfig;
 use crate::permission::permission_confirmation::PrincipalType;
-use crate::permission::{Permission, PermissionConfirmation};
+use crate::permission::Permission;
+use crate::permission::PermissionConfirmation;
 use crate::subprocess::configure_subprocess;
 
-use super::cli_common::{error_from_event, extract_usage_tokens};
+use super::cli_common::error_from_event;
+use super::cli_common::extract_usage_tokens;
 
 const CLAUDE_CODE_PROVIDER_NAME: &str = "claude-code";
 pub const CLAUDE_CODE_DEFAULT_MODEL: &str = "default";

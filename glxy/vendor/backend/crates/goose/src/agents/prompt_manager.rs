@@ -7,13 +7,14 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 use crate::agents::extension::ExtensionInfo;
+use crate::config::Config;
+use crate::config::GooseMode;
+use crate::hints::get_context_filenames;
+use crate::hints::load_hint_files;
 use crate::hints::load_hints::build_gitignore;
-use crate::hints::{get_context_filenames, load_hint_files, SubdirectoryHintTracker};
-use crate::{
-    config::{Config, GooseMode},
-    prompt_template,
-    utils::sanitize_unicode_tags,
-};
+use crate::hints::SubdirectoryHintTracker;
+use crate::prompt_template;
+use crate::utils::sanitize_unicode_tags;
 use std::path::Path;
 
 const MAX_EXTENSIONS: usize = 5;
@@ -43,7 +44,6 @@ struct SystemPromptContext {
     enable_subagents: bool,
     max_extensions: usize,
     max_tools: usize,
-    code_execution_mode: bool,
 }
 
 pub struct SystemPromptBuilder<'a, M> {
@@ -54,7 +54,6 @@ pub struct SystemPromptBuilder<'a, M> {
     extension_tool_count: Option<(usize, usize)>,
     subagents_enabled: bool,
     hints: Option<String>,
-    code_execution_mode: bool,
     goose_mode: Option<GooseMode>,
 }
 
@@ -82,11 +81,6 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
         tool_count: usize,
     ) -> Self {
         self.extension_tool_count = Some((extension_count, tool_count));
-        self
-    }
-
-    pub fn with_code_execution_mode(mut self, enabled: bool) -> Self {
-        self.code_execution_mode = enabled;
         self
     }
 
@@ -151,7 +145,6 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
             enable_subagents: self.subagents_enabled,
             max_extensions: MAX_EXTENSIONS,
             max_tools: MAX_TOOLS,
-            code_execution_mode: self.code_execution_mode,
         };
 
         let base_prompt = if let Some(override_prompt) = &self.manager.system_prompt_override {
@@ -256,7 +249,6 @@ impl PromptManager {
             extension_tool_count: None,
             subagents_enabled: false,
             hints: None,
-            code_execution_mode: false,
             goose_mode: None,
         }
     }
@@ -410,7 +402,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_all_platform_extensions() {
-        use crate::agents::platform_extensions::{PlatformExtensionContext, PLATFORM_EXTENSIONS};
+        use crate::agents::platform_extensions::PlatformExtensionContext;
+        use crate::agents::platform_extensions::PLATFORM_EXTENSIONS;
         use crate::config::GooseMode;
         use crate::session::SessionManager;
         use std::sync::Arc;

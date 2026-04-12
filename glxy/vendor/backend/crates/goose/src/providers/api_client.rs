@@ -1,10 +1,14 @@
 use crate::session_context::SESSION_ID_HEADER;
 use anyhow::Result;
 use async_trait::async_trait;
-use reqwest::{
-    header::{HeaderMap, HeaderName, HeaderValue},
-    Certificate, Client, Identity, Response, StatusCode,
-};
+use reqwest::header::HeaderMap;
+use reqwest::header::HeaderName;
+use reqwest::header::HeaderValue;
+use reqwest::Certificate;
+use reqwest::Client;
+use reqwest::Identity;
+use reqwest::Response;
+use reqwest::StatusCode;
 use serde_json::Value;
 use std::fmt;
 use std::fs::read_to_string;
@@ -184,7 +188,8 @@ impl Default for TlsConfig {
 /// so this conversion is only needed for native-tls.
 #[cfg(feature = "native-tls")]
 fn convert_key_to_pkcs8_pem(key_pem_str: &str) -> Result<String> {
-    use pkcs8::der::{Decode, Encode};
+    use pkcs8::der::Decode;
+    use pkcs8::der::Encode;
 
     let parsed =
         pem::parse(key_pem_str).map_err(|e| anyhow::anyhow!("Failed to parse PEM key: {}", e))?;

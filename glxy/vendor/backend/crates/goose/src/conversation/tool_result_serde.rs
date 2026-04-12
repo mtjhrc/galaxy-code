@@ -1,7 +1,13 @@
 use crate::mcp_utils::ToolResult;
-use rmcp::model::{CallToolRequestParams, ErrorCode, ErrorData, JsonObject};
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::JsonObject;
 use serde::ser::SerializeStruct;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::Deserialize;
+use serde::Deserializer;
+use serde::Serialize;
+use serde::Serializer;
 use std::borrow::Cow;
 
 pub fn serialize<T, S>(value: &ToolResult<T>, serializer: S) -> Result<S::Ok, S::Error>
@@ -115,7 +121,8 @@ where
 
 pub mod call_tool_result {
     use super::*;
-    use rmcp::model::{CallToolResult, Content};
+    use rmcp::model::CallToolResult;
+    use rmcp::model::Content;
 
     pub fn serialize<S>(
         value: &ToolResult<CallToolResult>,

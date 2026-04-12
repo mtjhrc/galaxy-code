@@ -3,10 +3,12 @@ use crate::conversation::message::ToolRequest;
 use anyhow::Result;
 use blake3::Hasher;
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use std::collections::HashMap;
+use std::fs::File;
+use std::path::PathBuf;
 use std::time::Duration;
-use std::{fs::File, path::PathBuf};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ToolPermissionRecord {

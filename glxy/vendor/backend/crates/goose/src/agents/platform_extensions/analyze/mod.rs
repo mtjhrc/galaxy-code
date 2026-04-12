@@ -4,22 +4,31 @@ pub mod languages;
 pub mod parser;
 
 use crate::agents::extension::PlatformExtensionContext;
-use crate::agents::mcp_client::{Error, McpClientTrait};
+use crate::agents::mcp_client::Error;
+use crate::agents::mcp_client::McpClientTrait;
 use crate::agents::tool_execution::ToolCallContext;
 use anyhow::Result;
 use async_trait::async_trait;
 use ignore::WalkBuilder;
 use indoc::indoc;
-use parser::{FileAnalysis, Parser};
+use parser::FileAnalysis;
+use parser::Parser;
 use rayon::prelude::*;
-use rmcp::model::{
-    CallToolResult, Content, Implementation, InitializeResult, JsonObject, ListToolsResult,
-    ServerCapabilities, Tool, ToolAnnotations,
-};
-use schemars::{schema_for, JsonSchema};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::JsonObject;
+use rmcp::model::ListToolsResult;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::Tool;
+use rmcp::model::ToolAnnotations;
+use schemars::schema_for;
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
 
 pub static EXTENSION_NAME: &str = "analyze";

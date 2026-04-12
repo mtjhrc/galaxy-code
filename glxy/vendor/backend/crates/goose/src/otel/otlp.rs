@@ -1,16 +1,22 @@
+use opentelemetry::global;
 use opentelemetry::trace::TracerProvider;
-use opentelemetry::{global, KeyValue};
+use opentelemetry::KeyValue;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
-use opentelemetry_sdk::logs::{SdkLogger, SdkLoggerProvider};
-use opentelemetry_sdk::metrics::{SdkMeterProvider, Temporality};
+use opentelemetry_sdk::logs::SdkLogger;
+use opentelemetry_sdk::logs::SdkLoggerProvider;
+use opentelemetry_sdk::metrics::SdkMeterProvider;
+use opentelemetry_sdk::metrics::Temporality;
 use opentelemetry_sdk::propagation::TraceContextPropagator;
-use opentelemetry_sdk::resource::{EnvResourceDetector, TelemetryResourceDetector};
+use opentelemetry_sdk::resource::EnvResourceDetector;
+use opentelemetry_sdk::resource::TelemetryResourceDetector;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use opentelemetry_sdk::Resource;
 use std::env;
 use std::sync::Mutex;
-use tracing::{Level, Metadata};
-use tracing_opentelemetry::{MetricsLayer, OpenTelemetryLayer};
+use tracing::Level;
+use tracing::Metadata;
+use tracing_opentelemetry::MetricsLayer;
+use tracing_opentelemetry::OpenTelemetryLayer;
 use tracing_subscriber::filter::FilterFn;
 use tracing_subscriber::Layer as _;
 
@@ -241,9 +247,7 @@ fn create_otlp_logs_layer() -> OtlpResult<OtlpLogsLayer> {
         ExporterType::None => return Err("Logs exporter set to none".into()),
     };
 
-    let bridge = OpenTelemetryTracingBridge::builder(&logger_provider)
-        .with_span_attribute_allowlist(["session.id"])
-        .build();
+    let bridge = OpenTelemetryTracingBridge::new(&logger_provider);
     *LOGGER_PROVIDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(logger_provider);
 
     Ok(bridge)

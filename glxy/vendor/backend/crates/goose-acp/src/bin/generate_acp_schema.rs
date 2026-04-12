@@ -1,7 +1,10 @@
 use goose_acp::server::GooseAcpAgent;
 use schemars::SchemaGenerator;
-use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
+use serde_json::json;
+use serde_json::Map;
+use serde_json::Value;
+use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::PathBuf;

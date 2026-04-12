@@ -1,6 +1,11 @@
-use lopdf::{content::Content as PdfContent, Document, Object};
-use rmcp::model::{Content, ErrorCode, ErrorData};
-use std::{fs, path::Path};
+use lopdf::content::Content as PdfContent;
+use lopdf::Document;
+use lopdf::Object;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use std::fs;
+use std::path::Path;
 
 pub async fn pdf_tool(
     path: &str,

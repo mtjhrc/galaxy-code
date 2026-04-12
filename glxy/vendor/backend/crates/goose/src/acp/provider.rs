@@ -1,37 +1,85 @@
 use agent_client_protocol_schema::Usage as AcpUsage;
 use agent_client_protocol_schema::AGENT_METHOD_NAMES;
-use anyhow::{Context, Result};
+use anyhow::Context;
+use anyhow::Result;
 use async_stream::try_stream;
 use futures::future::BoxFuture;
-use rmcp::model::{CallToolRequestParams, CallToolResult, Content as RmcpContent, Role, Tool};
-use sacp::schema::{
-    ClientCapabilities, CloseSessionRequest, ContentBlock, ContentChunk, EnvVariable, HttpHeader,
-    ImageContent, InitializeRequest, InitializeResponse, McpCapabilities, McpServer, McpServerHttp,
-    McpServerStdio, NewSessionRequest, NewSessionResponse, PromptRequest, PromptResponse,
-    ProtocolVersion, RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
-    SessionConfigSelectOptions, SessionId, SessionNotification, SessionUpdate,
-    SetSessionConfigOptionRequest, SetSessionModeRequest, SetSessionModeResponse, StopReason,
-    TextContent, ToolCallContent, ToolCallStatus, ToolKind,
-};
-use sacp::{Agent, Client, ConnectionTo};
-use std::collections::{HashMap, HashSet};
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::CallToolResult;
+use rmcp::model::Content as RmcpContent;
+use rmcp::model::Role;
+use rmcp::model::Tool;
+use sacp::schema::ClientCapabilities;
+use sacp::schema::CloseSessionRequest;
+use sacp::schema::ContentBlock;
+use sacp::schema::ContentChunk;
+use sacp::schema::EnvVariable;
+use sacp::schema::HttpHeader;
+use sacp::schema::ImageContent;
+use sacp::schema::InitializeRequest;
+use sacp::schema::InitializeResponse;
+use sacp::schema::McpCapabilities;
+use sacp::schema::McpServer;
+use sacp::schema::McpServerHttp;
+use sacp::schema::McpServerStdio;
+use sacp::schema::NewSessionRequest;
+use sacp::schema::NewSessionResponse;
+use sacp::schema::PromptRequest;
+use sacp::schema::PromptResponse;
+use sacp::schema::ProtocolVersion;
+use sacp::schema::RequestPermissionOutcome;
+use sacp::schema::RequestPermissionRequest;
+use sacp::schema::RequestPermissionResponse;
+use sacp::schema::SessionConfigKind;
+use sacp::schema::SessionConfigOption;
+use sacp::schema::SessionConfigOptionCategory;
+use sacp::schema::SessionConfigSelectOptions;
+use sacp::schema::SessionId;
+use sacp::schema::SessionNotification;
+use sacp::schema::SessionUpdate;
+use sacp::schema::SetSessionConfigOptionRequest;
+use sacp::schema::SetSessionModeRequest;
+use sacp::schema::SetSessionModeResponse;
+use sacp::schema::StopReason;
+use sacp::schema::TextContent;
+use sacp::schema::ToolCallContent;
+use sacp::schema::ToolCallStatus;
+use sacp::schema::ToolKind;
+use sacp::Agent;
+use sacp::Client;
+use sacp::ConnectionTo;
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::future::Future;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::thread::JoinHandle;
-use tokio::process::{Child, Command};
-use tokio::sync::{mpsc, oneshot, Mutex as TokioMutex};
-use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
+use tokio::process::Child;
+use tokio::process::Command;
+use tokio::sync::mpsc;
+use tokio::sync::oneshot;
+use tokio::sync::Mutex as TokioMutex;
+use tokio_util::compat::TokioAsyncReadCompatExt as _;
+use tokio_util::compat::TokioAsyncWriteCompatExt as _;
 
-use crate::acp::{map_permission_response, PermissionDecision};
-use crate::config::{ExtensionConfig, GooseMode};
-use crate::conversation::message::{Message, MessageContent, TOOL_META_EXTERNAL_DISPATCH_KEY};
+use crate::acp::map_permission_response;
+use crate::acp::PermissionDecision;
+use crate::config::ExtensionConfig;
+use crate::config::GooseMode;
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::message::TOOL_META_EXTERNAL_DISPATCH_KEY;
 use crate::model::ModelConfig;
 use crate::permission::permission_confirmation::PrincipalType;
-use crate::permission::{Permission, PermissionConfirmation};
-use crate::providers::base::{MessageStream, PermissionRouting, Provider, ProviderUsage, Usage};
+use crate::permission::Permission;
+use crate::permission::PermissionConfirmation;
+use crate::providers::base::MessageStream;
+use crate::providers::base::PermissionRouting;
+use crate::providers::base::Provider;
+use crate::providers::base::ProviderUsage;
+use crate::providers::base::Usage;
 use crate::providers::errors::ProviderError;
 use crate::subprocess::configure_subprocess;
 
@@ -1612,7 +1660,10 @@ mod tests {
 
     #[test]
     fn acp_tool_call_content_handles_text_diff_terminal_and_image() {
-        use sacp::schema::{Diff, Terminal, TerminalId, TextContent};
+        use sacp::schema::Diff;
+        use sacp::schema::Terminal;
+        use sacp::schema::TerminalId;
+        use sacp::schema::TextContent;
 
         let diff_block = ToolCallContent::Diff(
             Diff::new(std::path::PathBuf::from("/tmp/file.txt"), "new\n").old_text("old\n"),

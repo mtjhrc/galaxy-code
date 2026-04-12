@@ -2,10 +2,15 @@ mod model;
 mod name_builder;
 mod registry;
 
-pub use model::{CanonicalModel, Limit, Modalities, Modality, Pricing};
-pub use name_builder::{
-    canonical_name, map_provider_name, map_to_canonical_model, strip_version_suffix,
-};
+pub use model::CanonicalModel;
+pub use model::Limit;
+pub use model::Modalities;
+pub use model::Modality;
+pub use model::Pricing;
+pub use name_builder::canonical_name;
+pub use name_builder::map_provider_name;
+pub use name_builder::map_to_canonical_model;
+pub use name_builder::strip_version_suffix;
 pub use registry::CanonicalModelRegistry;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

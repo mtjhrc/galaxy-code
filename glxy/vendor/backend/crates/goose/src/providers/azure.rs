@@ -1,9 +1,14 @@
 use anyhow::Result;
 use async_trait::async_trait;
 
-use super::api_client::{ApiClient, AuthMethod, AuthProvider};
-use super::azureauth::{AuthError, AzureAuth};
-use super::base::{ConfigKey, ProviderDef, ProviderMetadata};
+use super::api_client::ApiClient;
+use super::api_client::AuthMethod;
+use super::api_client::AuthProvider;
+use super::azureauth::AuthError;
+use super::azureauth::AzureAuth;
+use super::base::ConfigKey;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
 use super::openai_compatible::OpenAiCompatibleProvider;
 use crate::model::ModelConfig;
 use futures::future::BoxFuture;

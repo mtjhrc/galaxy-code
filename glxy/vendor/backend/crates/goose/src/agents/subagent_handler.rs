@@ -1,24 +1,29 @@
-use crate::{
-    agents::{subagent_task_config::TaskConfig, Agent, AgentConfig, AgentEvent, SessionConfig},
-    conversation::{
-        message::{Message, MessageContent},
-        Conversation,
-    },
-    prompt_template::render_template,
-    recipe::Recipe,
-};
-use anyhow::{anyhow, Result};
+use crate::agents::subagent_task_config::TaskConfig;
+use crate::agents::Agent;
+use crate::agents::AgentConfig;
+use crate::agents::AgentEvent;
+use crate::agents::SessionConfig;
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::Conversation;
+use crate::prompt_template::render_template;
+use crate::recipe::Recipe;
+use anyhow::anyhow;
+use anyhow::Result;
 use futures::StreamExt;
-use rmcp::model::{
-    ErrorCode, ErrorData, LoggingLevel, LoggingMessageNotificationParam, Notification,
-    ServerNotification,
-};
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::LoggingLevel;
+use rmcp::model::LoggingMessageNotificationParam;
+use rmcp::model::Notification;
+use rmcp::model::ServerNotification;
 use serde::Serialize;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, info};
+use tracing::debug;
+use tracing::info;
 
 pub type OnMessageCallback = Arc<dyn Fn(&Message) + Send + Sync>;
 
@@ -299,9 +304,11 @@ pub fn create_tool_notification(
 
 #[cfg(test)]
 mod tests {
-    use super::{create_tool_notification, SUBAGENT_TOOL_REQUEST_TYPE};
+    use super::create_tool_notification;
+    use super::SUBAGENT_TOOL_REQUEST_TYPE;
     use crate::conversation::message::MessageContent;
-    use rmcp::model::{CallToolRequestParams, ServerNotification};
+    use rmcp::model::CallToolRequestParams;
+    use rmcp::model::ServerNotification;
     use serde_json::json;
 
     #[test]

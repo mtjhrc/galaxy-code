@@ -1,10 +1,18 @@
 use async_trait::async_trait;
-use jsonwebtoken::{encode, EncodingKey, Header};
-use serde::{Deserialize, Serialize};
+use jsonwebtoken::encode;
+use jsonwebtoken::EncodingKey;
+use jsonwebtoken::Header;
+use serde::Deserialize;
+use serde::Serialize;
+use std::env;
+use std::fmt;
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use std::{env, fmt, io};
+use std::time::Duration;
+use std::time::Instant;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 use tokio::sync::RwLock;
 
 /// Represents errors that can occur during GCP authentication.
@@ -556,9 +564,13 @@ mod tests {
     use super::*;
     use mockall::predicate::eq;
     use tokio::time::sleep;
-    use wiremock::matchers::{header, method, path};
+    use wiremock::matchers::header;
+    use wiremock::matchers::method;
+    use wiremock::matchers::path;
     // Only import what we need
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
 
     mockall::mock! {
         #[derive(Debug)]

@@ -1,17 +1,21 @@
 mod persist;
 
-use axum::extract::{Query, State};
+use axum::extract::Query;
+use axum::extract::State;
 use axum::response::Html;
 use axum::routing::get;
 use axum::Router;
 use minijinja::render;
 use oauth2::TokenResponse;
-use rmcp::transport::auth::{CredentialStore, OAuthState, StoredCredentials};
+use rmcp::transport::auth::CredentialStore;
+use rmcp::transport::auth::OAuthState;
+use rmcp::transport::auth::StoredCredentials;
 use rmcp::transport::AuthorizationManager;
 use serde::Deserialize;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::oneshot;
+use tokio::sync::Mutex;
 use tracing::warn;
 
 use crate::oauth::persist::GooseCredentialStore;

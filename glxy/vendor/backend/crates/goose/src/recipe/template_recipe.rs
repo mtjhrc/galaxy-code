@@ -1,11 +1,12 @@
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-};
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::path::Path;
 
-use crate::recipe::{Recipe, BUILT_IN_RECIPE_DIR_PARAM};
+use crate::recipe::Recipe;
+use crate::recipe::BUILT_IN_RECIPE_DIR_PARAM;
 use anyhow::Result;
-use minijinja::{Environment, UndefinedBehavior};
+use minijinja::Environment;
+use minijinja::UndefinedBehavior;
 use regex::Regex;
 
 const CURRENT_TEMPLATE_NAME: &str = "recipe";

@@ -1,8 +1,10 @@
 // An example script to run an MCP server
 use anyhow::Result;
 use goose_mcp::MemoryServer;
-use tracing_appender::rolling::{RollingFileAppender, Rotation};
-use tracing_subscriber::{self, EnvFilter};
+use tracing_appender::rolling::RollingFileAppender;
+use tracing_appender::rolling::Rotation;
+use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{self};
 
 #[tokio::main]
 async fn main() -> Result<()> {

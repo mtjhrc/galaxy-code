@@ -2,7 +2,8 @@ use anyhow::Result;
 use std::sync::Arc;
 use tracing::info;
 
-use crate::server::{AcpProviderFactory, GooseAcpAgent};
+use crate::server::AcpProviderFactory;
+use crate::server::GooseAcpAgent;
 
 pub struct AcpServerFactoryConfig {
     pub builtins: Vec<String>,

@@ -23,8 +23,6 @@ pub async fn get_features() -> Json<FeaturesResponse> {
         "local-inference".to_string(),
         cfg!(feature = "local-inference"),
     );
-    features.insert("code-mode".to_string(), cfg!(feature = "code-mode"));
-
     Json(FeaturesResponse { features })
 }
 

@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::Component;
+use std::path::Path;
+use std::path::PathBuf;
 
 use ignore::WalkBuilder;
-use rmcp::model::{CallToolResult, Content};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
 use schemars::JsonSchema;
 use serde::Deserialize;
 

@@ -1,4 +1,5 @@
-use super::api_client::{ApiClient, AuthMethod};
+use super::api_client::ApiClient;
+use super::api_client::AuthMethod;
 use super::base::MessageStream;
 use super::errors::ProviderError;
 use super::openai_compatible::handle_status_openai_compat;
@@ -7,8 +8,12 @@ use super::utils::RequestLog;
 use crate::conversation::message::Message;
 
 use crate::model::ModelConfig;
-use crate::providers::base::{ConfigKey, Provider, ProviderDef, ProviderMetadata};
-use crate::providers::formats::google::{create_request, response_to_streaming_message};
+use crate::providers::base::ConfigKey;
+use crate::providers::base::Provider;
+use crate::providers::base::ProviderDef;
+use crate::providers::base::ProviderMetadata;
+use crate::providers::formats::google::create_request;
+use crate::providers::formats::google::response_to_streaming_message;
 use anyhow::Result;
 use async_stream::try_stream;
 use async_trait::async_trait;
@@ -19,7 +24,8 @@ use serde_json::Value;
 use std::io;
 use tokio::pin;
 use tokio_stream::StreamExt;
-use tokio_util::codec::{FramedRead, LinesCodec};
+use tokio_util::codec::FramedRead;
+use tokio_util::codec::LinesCodec;
 use tokio_util::io::StreamReader;
 
 const GOOGLE_PROVIDER_NAME: &str = "google";

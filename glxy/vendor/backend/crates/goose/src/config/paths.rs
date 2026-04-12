@@ -1,4 +1,6 @@
-use etcetera::{choose_app_strategy, AppStrategy, AppStrategyArgs};
+use etcetera::choose_app_strategy;
+use etcetera::AppStrategy;
+use etcetera::AppStrategyArgs;
 use std::path::PathBuf;
 
 pub struct Paths;

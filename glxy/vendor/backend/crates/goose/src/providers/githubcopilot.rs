@@ -1,30 +1,47 @@
 use crate::config::paths::Paths;
-use crate::providers::api_client::{ApiClient, AuthMethod};
-use crate::providers::openai_compatible::{handle_status_openai_compat, stream_openai_compat};
-use anyhow::{anyhow, Context, Result};
+use crate::providers::api_client::ApiClient;
+use crate::providers::api_client::AuthMethod;
+use crate::providers::openai_compatible::handle_status_openai_compat;
+use crate::providers::openai_compatible::stream_openai_compat;
+use anyhow::anyhow;
+use anyhow::Context;
+use anyhow::Result;
 use async_trait::async_trait;
 use axum::http;
-use chrono::{DateTime, Utc};
-use reqwest::{Client, Response};
-use serde::{Deserialize, Serialize};
+use chrono::DateTime;
+use chrono::Utc;
+use reqwest::Client;
+use reqwest::Response;
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use super::base::{Provider, ProviderDef, ProviderMetadata, ProviderUsage, Usage};
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::base::ProviderUsage;
+use super::base::Usage;
 use super::errors::ProviderError;
-use super::formats::openai::{create_request, get_usage, response_to_message};
+use super::formats::openai::create_request;
+use super::formats::openai::get_usage;
+use super::formats::openai::response_to_message;
 use super::openai_compatible::handle_response_openai_compat;
 use super::retry::ProviderRetry;
-use super::utils::{get_model, ImageFormat, RequestLog};
+use super::utils::get_model;
+use super::utils::ImageFormat;
+use super::utils::RequestLog;
 
-use crate::config::{Config, ConfigError};
+use crate::config::Config;
+use crate::config::ConfigError;
 use crate::conversation::message::Message;
 
 use crate::model::ModelConfig;
-use crate::providers::base::{ConfigKey, MessageStream};
+use crate::providers::base::ConfigKey;
+use crate::providers::base::MessageStream;
 use futures::future::BoxFuture;
 use rmcp::model::Tool;
 
@@ -693,7 +710,9 @@ fn promote_tool_choice(response: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_host, promote_tool_choice, GithubCopilotUrls};
+    use super::normalize_host;
+    use super::promote_tool_choice;
+    use super::GithubCopilotUrls;
     use serde_json::json;
 
     #[test]

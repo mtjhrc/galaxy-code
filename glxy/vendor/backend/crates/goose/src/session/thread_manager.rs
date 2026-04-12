@@ -1,9 +1,12 @@
-use super::session_manager::{role_to_string, SessionStorage};
+use super::session_manager::role_to_string;
+use super::session_manager::SessionStorage;
 use crate::conversation::message::Message;
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use chrono::DateTime;
+use chrono::Utc;
 use rmcp::model::Role;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

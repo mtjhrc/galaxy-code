@@ -5,20 +5,24 @@ mod inference_native_tools;
 pub mod local_model_registry;
 mod tool_parsing;
 
-use inference_emulated_tools::{
-    build_emulator_tool_description, generate_with_emulated_tools, load_tiny_model_prompt,
-};
+use inference_emulated_tools::build_emulator_tool_description;
+use inference_emulated_tools::generate_with_emulated_tools;
+use inference_emulated_tools::load_tiny_model_prompt;
 use inference_engine::GenerationContext;
 use inference_engine::LoadedModel;
 use inference_native_tools::generate_with_native_tools;
 use tool_parsing::compact_tools_json;
 
 use crate::config::ExtensionConfig;
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::model::ModelConfig;
-use crate::providers::base::{
-    MessageStream, Provider, ProviderDef, ProviderMetadata, ProviderUsage, Usage,
-};
+use crate::providers::base::MessageStream;
+use crate::providers::base::Provider;
+use crate::providers::base::ProviderDef;
+use crate::providers::base::ProviderMetadata;
+use crate::providers::base::ProviderUsage;
+use crate::providers::base::Usage;
 use crate::providers::errors::ProviderError;
 use crate::providers::formats::openai::format_tools;
 use crate::providers::utils::RequestLog;
@@ -26,20 +30,27 @@ use anyhow::Result;
 use async_stream::try_stream;
 use async_trait::async_trait;
 use futures::future::BoxFuture;
+use llama_cpp_2::list_llama_ggml_backend_devices;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::model::params::LlamaModelParams;
-use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate, LlamaModel};
-use llama_cpp_2::{list_llama_ggml_backend_devices, LlamaBackendDeviceType, LogOptions};
-use rmcp::model::{Role, Tool};
-use serde_json::{json, Value};
+use llama_cpp_2::model::LlamaChatMessage;
+use llama_cpp_2::model::LlamaChatTemplate;
+use llama_cpp_2::model::LlamaModel;
+use llama_cpp_2::LlamaBackendDeviceType;
+use llama_cpp_2::LogOptions;
+use rmcp::model::Role;
+use rmcp::model::Tool;
+use serde_json::json;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex, Weak};
+use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
+use std::sync::Weak;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const SHELL_TOOL: &str = "developer__shell";
-const CODE_EXECUTION_TOOL: &str = "code_execution__execute_typescript";
 
 type ModelSlot = Arc<Mutex<Option<LoadedModel>>>;
 
@@ -122,9 +133,8 @@ pub fn resolve_model_path(
     usize,
     crate::providers::local_inference::local_model_registry::ModelSettings,
 )> {
-    use crate::providers::local_inference::local_model_registry::{
-        default_settings_for_model, get_registry,
-    };
+    use crate::providers::local_inference::local_model_registry::default_settings_for_model;
+    use crate::providers::local_inference::local_model_registry::get_registry;
 
     if let Ok(registry) = get_registry().lock() {
         if let Some(entry) = registry.get_model(model_id) {
@@ -173,7 +183,9 @@ pub fn available_inference_memory_bytes(runtime: &InferenceRuntime) -> u64 {
 }
 
 pub fn recommend_local_model(runtime: &InferenceRuntime) -> String {
-    use local_model_registry::{get_registry, is_featured_model, FEATURED_MODELS};
+    use local_model_registry::get_registry;
+    use local_model_registry::is_featured_model;
+    use local_model_registry::FEATURED_MODELS;
 
     let available_memory = available_inference_memory_bytes(runtime);
 
@@ -218,14 +230,11 @@ fn build_openai_messages_json(system: &str, messages: &[Message]) -> String {
 /// the model:
 ///
 /// - `ToolRequest` with a `"command"` argument → `$ command`
-/// - `ToolRequest` with a `"code"` argument → `` ```execute_typescript\n…\n``` ``
 /// - `ToolResponse` → `Command output:\n…`
 ///
-/// Only `developer__shell` and `code_execution__execute_typescript` style tool calls are
-/// recognized (by argument shape, not tool name). Tool calls from other extensions
-/// (e.g. custom MCP tools made by a native-tool-calling model earlier in the
-/// conversation) are silently dropped, since the emulator path has no syntax to
-/// represent them.
+/// Only `developer__shell` style tool calls are recognized (by argument shape,
+/// not tool name). Tool calls from other extensions are silently dropped, since
+/// the emulator path has no syntax to represent them.
 fn extract_text_content(msg: &Message) -> String {
     let mut parts = Vec::new();
 
@@ -243,13 +252,6 @@ fn extract_text_content(msg: &Message) -> String {
                         .and_then(|v| v.as_str())
                     {
                         parts.push(format!("$ {}", cmd));
-                    } else if let Some(code) = call
-                        .arguments
-                        .as_ref()
-                        .and_then(|a| a.get("code"))
-                        .and_then(|v| v.as_str())
-                    {
-                        parts.push(format!("```execute_typescript\n{}\n```", code));
                     }
                 }
             }
@@ -381,9 +383,8 @@ impl ProviderDef for LocalInferenceProvider {
     where
         Self: Sized,
     {
-        use crate::providers::local_inference::local_model_registry::{
-            get_registry, FEATURED_MODELS,
-        };
+        use crate::providers::local_inference::local_model_registry::get_registry;
+        use crate::providers::local_inference::local_model_registry::FEATURED_MODELS;
 
         let mut known_models: Vec<&str> = FEATURED_MODELS.iter().map(|m| m.spec).collect();
 
@@ -516,10 +517,8 @@ impl Provider for LocalInferenceProvider {
                 )?,
             ];
 
-        let code_mode_enabled = tools.iter().any(|t| t.name == CODE_EXECUTION_TOOL);
-
         if use_emulator && !tools.is_empty() {
-            let tool_desc = build_emulator_tool_description(tools, code_mode_enabled);
+            let tool_desc = build_emulator_tool_description(tools);
             chat_messages = vec![LlamaChatMessage::new(
                 "system".to_string(),
                 format!("{}{}", system_prompt, tool_desc),
@@ -629,7 +628,7 @@ impl Provider for LocalInferenceProvider {
             };
 
             let result = if use_emulator {
-                generate_with_emulated_tools(&mut gen_ctx, code_mode_enabled)
+                generate_with_emulated_tools(&mut gen_ctx)
             } else {
                 generate_with_native_tools(
                     &mut gen_ctx,

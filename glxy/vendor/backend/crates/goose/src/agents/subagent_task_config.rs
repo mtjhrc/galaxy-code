@@ -2,7 +2,8 @@ use crate::agents::ExtensionConfig;
 use crate::config::Config;
 use crate::providers::base::Provider;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Default maximum number of turns for task execution

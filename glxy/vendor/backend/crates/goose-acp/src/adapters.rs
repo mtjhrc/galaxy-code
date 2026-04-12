@@ -1,10 +1,9 @@
 //! Shared adapter classes for converting mpsc channels to AsyncRead/AsyncWrite streams
 //! Used by both HTTP and WebSocket transports
 
-use std::{
-    pin::Pin,
-    task::{Context, Poll},
-};
+use std::pin::Pin;
+use std::task::Context;
+use std::task::Poll;
 use tokio::sync::mpsc;
 
 /// Converts an mpsc::Receiver<String> to AsyncRead

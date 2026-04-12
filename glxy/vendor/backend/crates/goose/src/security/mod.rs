@@ -6,7 +6,8 @@ pub mod scanner;
 pub mod security_inspector;
 
 use crate::config::Config;
-use crate::conversation::message::{Message, ToolRequest};
+use crate::conversation::message::Message;
+use crate::conversation::message::ToolRequest;
 use crate::permission::permission_judge::PermissionCheckResult;
 use anyhow::Result;
 use scanner::PromptInjectionScanner;

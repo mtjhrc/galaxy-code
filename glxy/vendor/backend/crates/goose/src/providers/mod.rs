@@ -52,8 +52,12 @@ pub mod utils;
 pub mod venice;
 pub mod xai;
 
-pub use init::{
-    cleanup_provider, create, create_with_default_model, create_with_named_model,
-    get_from_registry, providers, refresh_custom_providers,
-};
-pub use retry::{retry_operation, RetryConfig};
+pub use init::cleanup_provider;
+pub use init::create;
+pub use init::create_with_default_model;
+pub use init::create_with_named_model;
+pub use init::get_from_registry;
+pub use init::providers;
+pub use init::refresh_custom_providers;
+pub use retry::retry_operation;
+pub use retry::RetryConfig;

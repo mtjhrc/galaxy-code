@@ -3,15 +3,18 @@ use crate::config::GooseMode;
 use fs2::FileExt;
 use keyring::Entry;
 use once_cell::sync::OnceCell;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use serde_yaml::Mapping;
 use std::collections::HashMap;
 use std::env;
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
 use thiserror::Error;
 
 fn write_secrets_file(path: &Path, content: &str) -> std::io::Result<()> {
@@ -1109,7 +1112,8 @@ pub fn load_init_config_from_workspace() -> Result<Mapping, ConfigError> {
 mod tests {
     use super::*;
     use serial_test::serial;
-    use tempfile::{NamedTempFile, TempDir};
+    use tempfile::NamedTempFile;
+    use tempfile::TempDir;
     #[test]
     fn test_basic_config() -> Result<(), ConfigError> {
         let config = new_test_config();
@@ -1265,7 +1269,9 @@ mod tests {
 
     #[test]
     fn test_concurrent_writes() -> Result<(), ConfigError> {
-        use std::sync::{Arc, Barrier, Mutex};
+        use std::sync::Arc;
+        use std::sync::Barrier;
+        use std::sync::Mutex;
         use std::thread;
 
         let config = Arc::new(new_test_config());

@@ -1,5 +1,10 @@
-use super::base::{ModelInfo, Provider, ProviderDef, ProviderMetadata, ProviderType};
-use crate::config::{DeclarativeProviderConfig, ExtensionConfig};
+use super::base::ModelInfo;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::base::ProviderType;
+use crate::config::DeclarativeProviderConfig;
+use crate::config::ExtensionConfig;
 use crate::model::ModelConfig;
 use anyhow::Result;
 use futures::future::BoxFuture;

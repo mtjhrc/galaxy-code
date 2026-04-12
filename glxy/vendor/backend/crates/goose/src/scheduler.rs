@@ -1,21 +1,30 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::anyhow;
+use anyhow::Result;
 use async_trait::async_trait;
-use chrono::{DateTime, Local, Utc};
-use serde::{Deserialize, Serialize};
+use chrono::DateTime;
+use chrono::Local;
+use chrono::Utc;
+use serde::Deserialize;
+use serde::Serialize;
 use tokio::sync::Mutex;
-use tokio_cron_scheduler::{job::JobId, Job, JobScheduler as TokioJobScheduler};
+use tokio_cron_scheduler::job::JobId;
+use tokio_cron_scheduler::Job;
+use tokio_cron_scheduler::JobScheduler as TokioJobScheduler;
 use tokio_util::sync::CancellationToken;
 
+use crate::agents::Agent;
 use crate::agents::AgentEvent;
-use crate::agents::{Agent, SessionConfig};
+use crate::agents::SessionConfig;
 use crate::config::paths::Paths;
-use crate::config::{resolve_extensions_for_new_session, Config};
+use crate::config::resolve_extensions_for_new_session;
+use crate::config::Config;
 use crate::conversation::message::Message;
 use crate::conversation::Conversation;
 #[cfg(feature = "telemetry")]
@@ -24,7 +33,8 @@ use crate::providers::create;
 use crate::recipe::Recipe;
 use crate::scheduler_trait::SchedulerTrait;
 use crate::session::session_manager::SessionType;
-use crate::session::{Session, SessionManager};
+use crate::session::Session;
+use crate::session::SessionManager;
 
 type RunningTasksMap = HashMap<String, CancellationToken>;
 type JobsMap = HashMap<String, (JobId, ScheduledJob)>;
@@ -1011,7 +1021,8 @@ impl SchedulerTrait for Scheduler {
 mod tests {
     use super::*;
     use tempfile::tempdir;
-    use tokio::time::{sleep, Duration};
+    use tokio::time::sleep;
+    use tokio::time::Duration;
 
     fn create_test_recipe(dir: &Path, name: &str) -> PathBuf {
         let recipe_path = dir.join(format!("{}.yaml", name));

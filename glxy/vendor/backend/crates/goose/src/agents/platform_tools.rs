@@ -1,5 +1,6 @@
 use indoc::indoc;
-use rmcp::model::{Tool, ToolAnnotations};
+use rmcp::model::Tool;
+use rmcp::model::ToolAnnotations;
 use rmcp::object;
 pub const PLATFORM_MANAGE_SCHEDULE_TOOL_NAME: &str = "platform__manage_schedule";
 

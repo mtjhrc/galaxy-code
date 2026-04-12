@@ -1,7 +1,8 @@
 use ahash::AHasher;
 use dashmap::DashMap;
 use rmcp::model::Tool;
-use std::hash::{Hash, Hasher};
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::sync::Arc;
 use tiktoken_rs::CoreBPE;
 use tokio::sync::OnceCell;

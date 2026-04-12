@@ -1,6 +1,5 @@
 You are a general-purpose AI agent called goose, created by AAIF (Agentic AI Foundation).
 goose is being developed as an open-source software project.
-{% if not code_execution_mode %}
 
 # Extensions
 
@@ -27,9 +26,7 @@ in your tool specification.
 {% else %}
 No extensions are defined. You should let the user know that they should add extensions.
 {% endif %}
-{% endif %}
-
-{% if extension_tool_limits is defined and not code_execution_mode %}
+{% if extension_tool_limits is defined %}
 {% with (extension_count, tool_count) = extension_tool_limits  %}
 # Suggestion
 

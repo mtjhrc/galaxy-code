@@ -12,14 +12,21 @@ pub mod signup_openrouter;
 pub mod signup_tetrate;
 
 pub use crate::agents::ExtensionConfig;
-pub use base::{Config, ConfigError};
+pub use base::Config;
+pub use base::ConfigError;
 pub use declarative_providers::DeclarativeProviderConfig;
 pub use experiments::ExperimentManager;
-pub use extensions::{
-    get_all_extension_names, get_all_extensions, get_enabled_extensions, get_extension_by_name,
-    get_warnings, is_extension_enabled, remove_extension, resolve_extensions_for_new_session,
-    set_extension, set_extension_enabled, ExtensionEntry,
-};
+pub use extensions::get_all_extension_names;
+pub use extensions::get_all_extensions;
+pub use extensions::get_enabled_extensions;
+pub use extensions::get_extension_by_name;
+pub use extensions::get_warnings;
+pub use extensions::is_extension_enabled;
+pub use extensions::remove_extension;
+pub use extensions::resolve_extensions_for_new_session;
+pub use extensions::set_extension;
+pub use extensions::set_extension_enabled;
+pub use extensions::ExtensionEntry;
 pub use goose_mode::GooseMode;
 pub use permission::PermissionManager;
 pub use signup_nanogpt::configure_nanogpt;

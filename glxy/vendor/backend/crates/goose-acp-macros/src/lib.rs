@@ -1,9 +1,14 @@
 use proc_macro::TokenStream;
 use quote::quote;
-use syn::{
-    parse_macro_input, FnArg, GenericArgument, ImplItem, ItemImpl, Pat, PathArguments, ReturnType,
-    Type,
-};
+use syn::parse_macro_input;
+use syn::FnArg;
+use syn::GenericArgument;
+use syn::ImplItem;
+use syn::ItemImpl;
+use syn::Pat;
+use syn::PathArguments;
+use syn::ReturnType;
+use syn::Type;
 
 /// Marks an impl block as containing `#[custom_method(RequestType)]`-annotated handlers.
 ///

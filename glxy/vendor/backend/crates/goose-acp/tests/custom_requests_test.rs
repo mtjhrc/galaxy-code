@@ -1,17 +1,23 @@
 #[allow(dead_code)]
 mod common_tests;
 
+use common_tests::fixtures::run_test;
+use common_tests::fixtures::send_custom;
 use common_tests::fixtures::server::AcpServerConnection;
-use common_tests::fixtures::{
-    run_test, send_custom, Connection, PermissionDecision, Session, SessionData,
-    TestConnectionConfig,
-};
+use common_tests::fixtures::Connection;
+use common_tests::fixtures::PermissionDecision;
+use common_tests::fixtures::Session;
+use common_tests::fixtures::SessionData;
+use common_tests::fixtures::TestConnectionConfig;
 use goose::model::ModelConfig;
-use goose::providers::base::{MessageStream, Provider};
+use goose::providers::base::MessageStream;
+use goose::providers::base::Provider;
 use goose::providers::errors::ProviderError;
 use goose_acp::server::AcpProviderFactory;
-use goose_test_support::{EnforceSessionId, IgnoreSessionId};
-use std::sync::{Arc, Mutex};
+use goose_test_support::EnforceSessionId;
+use goose_test_support::IgnoreSessionId;
+use std::sync::Arc;
+use std::sync::Mutex;
 
 use common_tests::fixtures::OpenAiFixture;
 

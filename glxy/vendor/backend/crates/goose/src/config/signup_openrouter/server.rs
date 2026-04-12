@@ -1,13 +1,14 @@
 use anyhow::Result;
-use axum::{
-    extract::Query,
-    http::StatusCode,
-    response::{Html, IntoResponse},
-    routing::get,
-    Router,
-};
-use include_dir::{include_dir, Dir};
-use minijinja::{context, Environment};
+use axum::extract::Query;
+use axum::http::StatusCode;
+use axum::response::Html;
+use axum::response::IntoResponse;
+use axum::routing::get;
+use axum::Router;
+use include_dir::include_dir;
+use include_dir::Dir;
+use minijinja::context;
+use minijinja::Environment;
 use serde::Deserialize;
 use std::net::SocketAddr;
 use tokio::sync::oneshot;

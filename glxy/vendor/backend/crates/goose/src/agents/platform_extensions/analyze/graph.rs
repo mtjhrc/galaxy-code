@@ -1,7 +1,11 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use super::parser::{Call, FileAnalysis, Symbol};
+use super::parser::Call;
+use super::parser::FileAnalysis;
+use super::parser::Symbol;
 
 /// (file_path, symbol_name, definition_line) — line disambiguates same-name
 /// functions in the same file (e.g. two `process()` in different impl blocks).

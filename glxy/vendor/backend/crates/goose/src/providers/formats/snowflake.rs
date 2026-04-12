@@ -1,12 +1,18 @@
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::mcp_utils::extract_text_from_resource;
 use crate::model::ModelConfig;
 use crate::providers::base::Usage;
 use crate::providers::errors::ProviderError;
-use anyhow::{anyhow, Result};
-use rmcp::model::{object, CallToolRequestParams, Role, Tool};
+use anyhow::anyhow;
+use anyhow::Result;
+use rmcp::model::object;
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::Role;
+use rmcp::model::Tool;
 use rmcp::object;
-use serde_json::{json, Value};
+use serde_json::json;
+use serde_json::Value;
 use std::collections::HashSet;
 
 /// Convert internal Message format to Snowflake's API message specification

@@ -1,17 +1,31 @@
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::model::ModelConfig;
-use crate::providers::formats::anthropic::{thinking_effort, thinking_type, ThinkingType};
-use crate::providers::utils::{
-    convert_image, detect_image_path, is_valid_function_name, load_image_file, safely_parse_json,
-    sanitize_function_name, ImageFormat,
-};
-use anyhow::{anyhow, Error};
-use rmcp::model::{
-    object, AnnotateAble, CallToolRequestParams, Content, ErrorCode, ErrorData, RawContent,
-    ResourceContents, Role, Tool,
-};
+use crate::providers::formats::anthropic::thinking_effort;
+use crate::providers::formats::anthropic::thinking_type;
+use crate::providers::formats::anthropic::ThinkingType;
+use crate::providers::utils::convert_image;
+use crate::providers::utils::detect_image_path;
+use crate::providers::utils::is_valid_function_name;
+use crate::providers::utils::load_image_file;
+use crate::providers::utils::safely_parse_json;
+use crate::providers::utils::sanitize_function_name;
+use crate::providers::utils::ImageFormat;
+use anyhow::anyhow;
+use anyhow::Error;
+use rmcp::model::object;
+use rmcp::model::AnnotateAble;
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::RawContent;
+use rmcp::model::ResourceContents;
+use rmcp::model::Role;
+use rmcp::model::Tool;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::json;
+use serde_json::Value;
 use std::borrow::Cow;
 
 #[derive(Serialize)]

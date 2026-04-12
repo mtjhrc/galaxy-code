@@ -1,12 +1,19 @@
-use crate::conversation::message::{ActionRequiredData, MessageMetadata};
-use crate::conversation::message::{Message, MessageContent};
-use crate::conversation::{merge_consecutive_messages, Conversation};
+use crate::config::Config;
+use crate::conversation::merge_consecutive_messages;
+use crate::conversation::message::ActionRequiredData;
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::message::MessageMetadata;
+use crate::conversation::Conversation;
 use crate::prompt_template::render_template;
 #[cfg(test)]
-use crate::providers::base::{stream_from_single_message, MessageStream};
-use crate::providers::base::{Provider, ProviderUsage};
+use crate::providers::base::stream_from_single_message;
+#[cfg(test)]
+use crate::providers::base::MessageStream;
+use crate::providers::base::Provider;
+use crate::providers::base::ProviderUsage;
 use crate::providers::errors::ProviderError;
-use crate::{config::Config, token_counter::create_token_counter};
+use crate::token_counter::create_token_counter;
 use anyhow::Result;
 use indoc::indoc;
 use rmcp::model::Role;
@@ -557,12 +564,14 @@ pub fn maybe_summarize_tool_pairs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        model::ModelConfig,
-        providers::{base::Usage, errors::ProviderError},
-    };
+    use crate::model::ModelConfig;
+    use crate::providers::base::Usage;
+    use crate::providers::errors::ProviderError;
     use async_trait::async_trait;
-    use rmcp::model::{AnnotateAble, CallToolRequestParams, RawContent, Tool};
+    use rmcp::model::AnnotateAble;
+    use rmcp::model::CallToolRequestParams;
+    use rmcp::model::RawContent;
+    use rmcp::model::Tool;
 
     fn create_tool_pair(
         call_id: &str,

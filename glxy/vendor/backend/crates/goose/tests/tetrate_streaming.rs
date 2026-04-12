@@ -1,6 +1,7 @@
 use anyhow::Result;
 use futures::StreamExt;
-use goose::conversation::message::{Message, MessageContent};
+use goose::conversation::message::Message;
+use goose::conversation::message::MessageContent;
 use goose::model::ModelConfig;
 use goose::providers::base::Provider;
 use goose::providers::tetrate::TetrateProvider;

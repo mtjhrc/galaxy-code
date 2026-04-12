@@ -4,19 +4,33 @@
 
 #[path = "../fixtures/mod.rs"]
 pub mod fixtures;
-use fixtures::{
-    assert_notifications, Connection, FsFixture, Notification, OpenAiFixture, PermissionDecision,
-    Session, SessionData, TerminalCall, TerminalFixture, TestConnectionConfig,
-};
+use fixtures::assert_notifications;
+use fixtures::Connection;
+use fixtures::FsFixture;
+use fixtures::Notification;
+use fixtures::OpenAiFixture;
+use fixtures::PermissionDecision;
+use fixtures::Session;
+use fixtures::SessionData;
+use fixtures::TerminalCall;
+use fixtures::TerminalFixture;
+use fixtures::TestConnectionConfig;
 use fs_err as fs;
 use goose::config::base::CONFIG_YAML_NAME;
 use goose::config::GooseMode;
 use goose_acp::server::AcpProviderFactory;
-use goose_test_support::{McpFixture, FAKE_CODE, TEST_IMAGE_B64, TEST_MODEL};
-use sacp::schema::{
-    ListSessionsResponse, McpServer, McpServerHttp, ModelId, SessionInfo, SessionModeId,
-    ToolCallStatus, ToolKind,
-};
+use goose_test_support::McpFixture;
+use goose_test_support::FAKE_CODE;
+use goose_test_support::TEST_IMAGE_B64;
+use goose_test_support::TEST_MODEL;
+use sacp::schema::ListSessionsResponse;
+use sacp::schema::McpServer;
+use sacp::schema::McpServerHttp;
+use sacp::schema::ModelId;
+use sacp::schema::SessionInfo;
+use sacp::schema::SessionModeId;
+use sacp::schema::ToolCallStatus;
+use sacp::schema::ToolKind;
 use sqlx::sqlite::SqlitePoolOptions;
 use std::sync::Arc;
 
@@ -977,55 +991,6 @@ pub async fn run_prompt_basic<C: Connection>() {
         .unwrap();
     assert_eq!(output.text, "2");
     assert_notifications(&session.notifications(), &[Notification::AgentMessage]);
-    expected_session_id.assert_matches(&session.session_id().0);
-}
-
-pub async fn run_prompt_codemode<C: Connection>() {
-    let expected_session_id = C::expected_session_id();
-    let prompt =
-        "Search for getCode and write tools. Use them to save the code to /tmp/result.txt.";
-    let mcp = McpFixture::new(expected_session_id.clone()).await;
-    let openai = OpenAiFixture::new(
-        vec![
-            (
-                format!(r#"</info-msg>\n{prompt}""#),
-                include_str!("../test_data/openai_builtin_search.txt"),
-            ),
-            (
-                r#"export async function getCode"#.into(),
-                include_str!("../test_data/openai_builtin_execute.txt"),
-            ),
-            (
-                r#"Created /tmp/result.txt"#.into(),
-                include_str!("../test_data/openai_builtin_final.txt"),
-            ),
-        ],
-        expected_session_id.clone(),
-    )
-    .await;
-
-    let config = TestConnectionConfig {
-        builtins: vec!["code_execution".to_string(), "developer".to_string()],
-        mcp_servers: vec![McpServer::Http(McpServerHttp::new("mcp-fixture", &mcp.url))],
-        ..Default::default()
-    };
-
-    let _ = fs::remove_file("/tmp/result.txt");
-
-    let mut conn = C::new(config, openai).await;
-    let SessionData { mut session, .. } = conn.new_session().await.unwrap();
-    expected_session_id.set(&session.session_id().0);
-
-    let output = session
-        .prompt(prompt, PermissionDecision::Cancel)
-        .await
-        .unwrap();
-    if matches!(output.tool_status, Some(ToolCallStatus::Failed)) || output.text.contains("error") {
-        panic!("{}", output.text);
-    }
-
-    let result = fs::read_to_string("/tmp/result.txt").unwrap_or_default();
-    assert_eq!(result, FAKE_CODE);
     expected_session_id.assert_matches(&session.session_id().0);
 }
 

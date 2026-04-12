@@ -1,8 +1,12 @@
 use crate::agents::extension::PlatformExtensionContext;
-use crate::agents::mcp_client::{Error, McpClientTrait};
+use crate::agents::mcp_client::Error;
+use crate::agents::mcp_client::McpClientTrait;
 use crate::agents::tool_execution::ToolCallContext;
-use crate::agents::{AgentEvent, SessionConfig};
-use crate::config::{Config, ExtensionConfig, GooseMode};
+use crate::agents::AgentEvent;
+use crate::agents::SessionConfig;
+use crate::config::Config;
+use crate::config::ExtensionConfig;
+use crate::config::GooseMode;
 use crate::context_mgmt::format_message_for_compacting;
 use crate::conversation::message::Message;
 use crate::execution::manager::AgentManager;
@@ -13,12 +17,18 @@ use crate::session::session_manager::SessionType;
 use anyhow::Result;
 use async_trait::async_trait;
 use futures::StreamExt;
-use rmcp::model::{
-    CallToolResult, Content, Implementation, InitializeResult, JsonObject, ListToolsResult,
-    ServerCapabilities, Tool,
-};
-use schemars::{schema_for, JsonSchema};
-use serde::{Deserialize, Serialize};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::JsonObject;
+use rmcp::model::ListToolsResult;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::Tool;
+use schemars::schema_for;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;

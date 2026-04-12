@@ -1,5 +1,6 @@
 use once_cell::sync::Lazy;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use std::collections::HashMap;
 
 use super::canonical::CanonicalModelRegistry;

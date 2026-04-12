@@ -4,9 +4,15 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::anyhow;
+use anyhow::Context;
+use anyhow::Result;
+use futures::stream;
 use futures::stream::BoxStream;
-use futures::{stream, FutureExt, Stream, StreamExt, TryStreamExt};
+use futures::FutureExt;
+use futures::Stream;
+use futures::StreamExt;
+use futures::TryStreamExt;
 use tracing_futures::Instrument;
 use uuid::Uuid;
 
@@ -14,53 +20,84 @@ use super::container::Container;
 use super::final_output_tool::FinalOutputTool;
 use super::platform_tools;
 use super::tool_confirmation_router::ToolConfirmationRouter;
-use super::tool_execution::{ToolCallResult, CHAT_MODE_TOOL_SKIPPED_RESPONSE, DECLINED_RESPONSE};
+use super::tool_execution::ToolCallResult;
+use super::tool_execution::CHAT_MODE_TOOL_SKIPPED_RESPONSE;
+use super::tool_execution::DECLINED_RESPONSE;
 use crate::action_required_manager::ActionRequiredManager;
-use crate::agents::extension::{ExtensionConfig, ExtensionResult, ToolInfo};
-use crate::agents::extension_manager::{
-    get_parameter_names, ExtensionManager, ExtensionManagerCapabilities,
-};
-use crate::agents::final_output_tool::{FINAL_OUTPUT_CONTINUATION_MESSAGE, FINAL_OUTPUT_TOOL_NAME};
+use crate::agents::extension::ExtensionConfig;
+use crate::agents::extension::ExtensionResult;
+use crate::agents::extension::ToolInfo;
+use crate::agents::extension_manager::get_parameter_names;
+use crate::agents::extension_manager::ExtensionManager;
+use crate::agents::extension_manager::ExtensionManagerCapabilities;
+use crate::agents::final_output_tool::FINAL_OUTPUT_CONTINUATION_MESSAGE;
+use crate::agents::final_output_tool::FINAL_OUTPUT_TOOL_NAME;
 use crate::agents::platform_extensions::MANAGE_EXTENSIONS_TOOL_NAME_COMPLETE;
 use crate::agents::platform_tools::PLATFORM_MANAGE_SCHEDULE_TOOL_NAME;
 use crate::agents::prompt_manager::PromptManager;
-use crate::agents::retry::{RetryManager, RetryResult};
-use crate::agents::types::{FrontendTool, SessionConfig, SharedProvider, ToolResultReceiver};
+use crate::agents::retry::RetryManager;
+use crate::agents::retry::RetryResult;
+use crate::agents::types::FrontendTool;
+use crate::agents::types::SessionConfig;
+use crate::agents::types::SharedProvider;
+use crate::agents::types::ToolResultReceiver;
+use crate::config::get_enabled_extensions;
 use crate::config::permission::PermissionManager;
-use crate::config::{get_enabled_extensions, Config, GooseMode};
-use crate::context_mgmt::{
-    check_if_compaction_needed, compact_messages, DEFAULT_COMPACTION_THRESHOLD,
-};
-use crate::conversation::message::{
-    ActionRequiredData, Message, MessageContent, ProviderMetadata, SystemNotificationType,
-    ToolRequest,
-};
-use crate::conversation::{debug_conversation_fix, fix_conversation, Conversation};
+use crate::config::Config;
+use crate::config::GooseMode;
+use crate::context_mgmt::check_if_compaction_needed;
+use crate::context_mgmt::compact_messages;
+use crate::context_mgmt::DEFAULT_COMPACTION_THRESHOLD;
+use crate::conversation::debug_conversation_fix;
+use crate::conversation::fix_conversation;
+use crate::conversation::message::ActionRequiredData;
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::message::ProviderMetadata;
+use crate::conversation::message::SystemNotificationType;
+use crate::conversation::message::ToolRequest;
+use crate::conversation::Conversation;
 use crate::mcp_utils::ToolResult;
 use crate::permission::permission_inspector::PermissionInspector;
 use crate::permission::permission_judge::PermissionCheckResult;
 use crate::permission::PermissionConfirmation;
-use crate::providers::base::{PermissionRouting, Provider};
+use crate::providers::base::PermissionRouting;
+use crate::providers::base::Provider;
 use crate::providers::errors::ProviderError;
-use crate::recipe::{Author, Recipe, Response, Settings};
+use crate::recipe::Author;
+use crate::recipe::Recipe;
+use crate::recipe::Response;
+use crate::recipe::Settings;
 use crate::scheduler_trait::SchedulerTrait;
 use crate::security::adversary_inspector::AdversaryInspector;
 use crate::security::egress_inspector::EgressInspector;
 use crate::security::security_inspector::SecurityInspector;
-use crate::session::extension_data::{EnabledExtensionsState, ExtensionState};
-use crate::session::{Session, SessionManager};
+use crate::session::extension_data::EnabledExtensionsState;
+use crate::session::extension_data::ExtensionState;
+use crate::session::Session;
+use crate::session::SessionManager;
 use crate::tool_inspection::ToolInspectionManager;
 use crate::tool_monitor::RepetitionInspector;
 use crate::utils::is_token_cancelled;
 use regex::Regex;
-use rmcp::model::{
-    CallToolRequestParams, CallToolResult, Content, ErrorCode, ErrorData, GetPromptResult, Prompt,
-    ServerNotification, Tool,
-};
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::GetPromptResult;
+use rmcp::model::Prompt;
+use rmcp::model::ServerNotification;
+use rmcp::model::Tool;
 use serde_json::Value;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::mpsc;
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, error, info, instrument, warn};
+use tracing::debug;
+use tracing::error;
+use tracing::info;
+use tracing::instrument;
+use tracing::warn;
 
 const DEFAULT_MAX_TURNS: u32 = 1000;
 const COMPACTION_THINKING_TEXT: &str = "goose is compacting the conversation...";

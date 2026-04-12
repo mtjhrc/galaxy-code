@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use tokio::sync::RwLock;
 
 use crate::config::Config;
 
-use super::{PairingState, PlatformUser};
+use super::PairingState;
+use super::PlatformUser;
 
 const PAIRINGS_CONFIG_KEY: &str = "gateway_pairings";
 const PENDING_CODES_CONFIG_KEY: &str = "gateway_pending_codes";

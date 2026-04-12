@@ -1,17 +1,27 @@
 use crate::model::ModelConfig;
 use crate::providers::base::Usage;
 use crate::providers::errors::ProviderError;
-use crate::providers::utils::{is_valid_function_name, sanitize_function_name};
+use crate::providers::utils::is_valid_function_name;
+use crate::providers::utils::sanitize_function_name;
 use anyhow::Result;
-use rmcp::model::{
-    object, AnnotateAble, CallToolRequestParams, ErrorCode, ErrorData, RawContent, Role, Tool,
-};
+use rmcp::model::object;
+use rmcp::model::AnnotateAble;
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::RawContent;
+use rmcp::model::Role;
+use rmcp::model::Tool;
 use serde::Serialize;
 use std::borrow::Cow;
 use uuid::Uuid;
 
-use crate::conversation::message::{Message, MessageContent, ProviderMetadata};
-use serde_json::{json, Map, Value};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
+use crate::conversation::message::ProviderMetadata;
+use serde_json::json;
+use serde_json::Map;
+use serde_json::Value;
 use std::ops::Deref;
 
 pub const THOUGHT_SIGNATURE_KEY: &str = "thoughtSignature";
@@ -627,8 +637,10 @@ pub fn create_request(
 mod tests {
     use super::*;
     use crate::conversation::message::Message;
-    use rmcp::model::{CallToolRequestParams, CallToolResult};
-    use rmcp::{model::Content, object};
+    use rmcp::model::CallToolRequestParams;
+    use rmcp::model::CallToolResult;
+    use rmcp::model::Content;
+    use rmcp::object;
     use serde_json::json;
     use std::collections::HashMap;
 
@@ -699,7 +711,8 @@ mod tests {
 
     #[test]
     fn test_message_to_google_spec_image_message() {
-        use rmcp::model::{AnnotateAble, RawImageContent};
+        use rmcp::model::AnnotateAble;
+        use rmcp::model::RawImageContent;
 
         let image = RawImageContent {
             mime_type: "image/png".to_string(),

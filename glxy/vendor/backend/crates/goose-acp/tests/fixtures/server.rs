@@ -1,23 +1,57 @@
-use super::{
-    map_permission_response, spawn_acp_server_in_process, Connection, PermissionDecision, Session,
-    SessionData, TestConnectionConfig, TestOutput,
-};
+use super::map_permission_response;
+use super::spawn_acp_server_in_process;
+use super::Connection;
+use super::PermissionDecision;
+use super::Session;
+use super::SessionData;
+use super::TestConnectionConfig;
+use super::TestOutput;
 use async_trait::async_trait;
 use goose::config::PermissionManager;
-use goose_test_support::{ExpectedSessionId, IgnoreSessionId};
-use sacp::schema::{
-    ClientCapabilities, CloseSessionRequest, ContentBlock, CreateTerminalRequest,
-    FileSystemCapabilities, ImageContent, InitializeRequest, KillTerminalRequest,
-    ListSessionsRequest, ListSessionsResponse, LoadSessionRequest, McpServer, ModelId, ModelInfo,
-    NewSessionRequest, PromptRequest, ProtocolVersion, ReadTextFileRequest, ReleaseTerminalRequest,
-    RequestPermissionRequest, SessionConfigKind, SessionConfigOptionCategory,
-    SessionConfigOptionValue, SessionId, SessionModeId, SessionModelState, SessionNotification,
-    SessionUpdate, SetSessionConfigOptionRequest, SetSessionModeRequest, SetSessionModelRequest,
-    StopReason, TerminalOutputRequest, TextContent, ToolCallStatus, WaitForTerminalExitRequest,
-    WriteTextFileRequest,
-};
-use sacp::{Agent, Client, ConnectionTo};
-use std::sync::{Arc, Mutex};
+use goose_test_support::ExpectedSessionId;
+use goose_test_support::IgnoreSessionId;
+use sacp::schema::ClientCapabilities;
+use sacp::schema::CloseSessionRequest;
+use sacp::schema::ContentBlock;
+use sacp::schema::CreateTerminalRequest;
+use sacp::schema::FileSystemCapabilities;
+use sacp::schema::ImageContent;
+use sacp::schema::InitializeRequest;
+use sacp::schema::KillTerminalRequest;
+use sacp::schema::ListSessionsRequest;
+use sacp::schema::ListSessionsResponse;
+use sacp::schema::LoadSessionRequest;
+use sacp::schema::McpServer;
+use sacp::schema::ModelId;
+use sacp::schema::ModelInfo;
+use sacp::schema::NewSessionRequest;
+use sacp::schema::PromptRequest;
+use sacp::schema::ProtocolVersion;
+use sacp::schema::ReadTextFileRequest;
+use sacp::schema::ReleaseTerminalRequest;
+use sacp::schema::RequestPermissionRequest;
+use sacp::schema::SessionConfigKind;
+use sacp::schema::SessionConfigOptionCategory;
+use sacp::schema::SessionConfigOptionValue;
+use sacp::schema::SessionId;
+use sacp::schema::SessionModeId;
+use sacp::schema::SessionModelState;
+use sacp::schema::SessionNotification;
+use sacp::schema::SessionUpdate;
+use sacp::schema::SetSessionConfigOptionRequest;
+use sacp::schema::SetSessionModeRequest;
+use sacp::schema::SetSessionModelRequest;
+use sacp::schema::StopReason;
+use sacp::schema::TerminalOutputRequest;
+use sacp::schema::TextContent;
+use sacp::schema::ToolCallStatus;
+use sacp::schema::WaitForTerminalExitRequest;
+use sacp::schema::WriteTextFileRequest;
+use sacp::Agent;
+use sacp::Client;
+use sacp::ConnectionTo;
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::Notify;
 

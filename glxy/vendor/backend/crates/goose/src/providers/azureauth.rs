@@ -2,7 +2,8 @@ use crate::subprocess::SubprocessExt;
 use chrono;
 use serde::Deserialize;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use std::time::Instant;
 use tokio::sync::RwLock;
 
 /// Represents errors that can occur during Azure authentication.

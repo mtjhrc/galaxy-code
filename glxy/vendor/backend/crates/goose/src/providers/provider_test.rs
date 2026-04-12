@@ -1,8 +1,11 @@
-use crate::{conversation::message::Message, model::ModelConfig, providers::create};
+use crate::conversation::message::Message;
+use crate::model::ModelConfig;
+use crate::providers::create;
 use anyhow::Result;
 use futures::StreamExt;
+use rmcp::model::Tool;
 use rmcp::model::ToolAnnotations;
-use rmcp::{model::Tool, object};
+use rmcp::object;
 
 pub async fn test_provider_configuration(
     provider_name: &str,

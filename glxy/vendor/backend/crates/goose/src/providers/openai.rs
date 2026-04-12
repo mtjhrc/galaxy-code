@@ -1,15 +1,25 @@
-use super::api_client::{ApiClient, AuthMethod};
-use super::base::{ConfigKey, ModelInfo, Provider, ProviderDef, ProviderMetadata};
-use super::embedding::{EmbeddingCapable, EmbeddingRequest, EmbeddingResponse};
+use super::api_client::ApiClient;
+use super::api_client::AuthMethod;
+use super::base::ConfigKey;
+use super::base::ModelInfo;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::embedding::EmbeddingCapable;
+use super::embedding::EmbeddingRequest;
+use super::embedding::EmbeddingResponse;
 use super::errors::ProviderError;
-use super::formats::openai::{create_request, get_usage, response_to_message};
-use super::formats::openai_responses::{
-    create_responses_request, get_responses_usage, responses_api_to_message,
-    responses_api_to_streaming_message, ResponsesApiResponse,
-};
-use super::openai_compatible::{
-    handle_response_openai_compat, handle_status_openai_compat, stream_openai_compat,
-};
+use super::formats::openai::create_request;
+use super::formats::openai::get_usage;
+use super::formats::openai::response_to_message;
+use super::formats::openai_responses::create_responses_request;
+use super::formats::openai_responses::get_responses_usage;
+use super::formats::openai_responses::responses_api_to_message;
+use super::formats::openai_responses::responses_api_to_streaming_message;
+use super::formats::openai_responses::ResponsesApiResponse;
+use super::openai_compatible::handle_response_openai_compat;
+use super::openai_compatible::handle_status_openai_compat;
+use super::openai_compatible::stream_openai_compat;
 use super::retry::ProviderRetry;
 use super::utils::ImageFormat;
 use crate::config::declarative_providers::DeclarativeProviderConfig;
@@ -18,12 +28,14 @@ use anyhow::Result;
 use async_stream::try_stream;
 use async_trait::async_trait;
 use futures::future::BoxFuture;
-use futures::{StreamExt, TryStreamExt};
+use futures::StreamExt;
+use futures::TryStreamExt;
 use reqwest::StatusCode;
 use std::collections::HashMap;
 use std::io;
 use tokio::pin;
-use tokio_util::codec::{FramedRead, LinesCodec};
+use tokio_util::codec::FramedRead;
+use tokio_util::codec::LinesCodec;
 use tokio_util::io::StreamReader;
 
 use crate::model::ModelConfig;

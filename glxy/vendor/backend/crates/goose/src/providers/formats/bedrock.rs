@@ -3,19 +3,28 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::mcp_utils::ToolResult;
-use anyhow::{anyhow, bail, Result};
+use anyhow::anyhow;
+use anyhow::bail;
+use anyhow::Result;
 use aws_sdk_bedrockruntime::types as bedrock;
-use aws_smithy_types::{Document, Number};
+use aws_smithy_types::Document;
+use aws_smithy_types::Number;
 use base64::Engine;
 use chrono::Utc;
-use rmcp::model::{
-    object, CallToolRequestParams, Content, ErrorCode, ErrorData, RawContent, ResourceContents,
-    Role, Tool,
-};
+use rmcp::model::object;
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::RawContent;
+use rmcp::model::ResourceContents;
+use rmcp::model::Role;
+use rmcp::model::Tool;
 use serde_json::Value;
 
 use super::super::base::Usage;
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 
 pub fn to_bedrock_message_with_caching(
     message: &Message,
@@ -401,7 +410,8 @@ mod tests {
     use super::*;
     use anyhow::Result;
     use goose_test_support::TEST_IMAGE_B64;
-    use rmcp::model::{AnnotateAble, RawImageContent};
+    use rmcp::model::AnnotateAble;
+    use rmcp::model::RawImageContent;
 
     #[test]
     fn test_to_bedrock_image_supported_formats() -> Result<()> {
@@ -595,7 +605,8 @@ mod tests {
     #[test]
     fn test_cache_points_with_tool_request_messages() -> Result<()> {
         use chrono::Utc;
-        use rmcp::model::{CallToolRequestParams, Role};
+        use rmcp::model::CallToolRequestParams;
+        use rmcp::model::Role;
         use serde_json::json;
 
         let message = Message::new(
@@ -634,7 +645,8 @@ mod tests {
     #[test]
     fn test_cache_points_with_tool_response_messages() -> Result<()> {
         use chrono::Utc;
-        use rmcp::model::{CallToolResult, Role};
+        use rmcp::model::CallToolResult;
+        use rmcp::model::Role;
 
         let message = Message::new(
             Role::User,
@@ -666,7 +678,8 @@ mod tests {
     #[test]
     fn test_cache_points_with_mixed_tool_content() -> Result<()> {
         use chrono::Utc;
-        use rmcp::model::{CallToolRequestParams, Role};
+        use rmcp::model::CallToolRequestParams;
+        use rmcp::model::Role;
         use serde_json::json;
 
         let message = Message::new(

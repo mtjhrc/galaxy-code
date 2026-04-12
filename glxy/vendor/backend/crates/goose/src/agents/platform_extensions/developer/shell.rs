@@ -2,15 +2,20 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use rmcp::model::{CallToolResult, Content};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio_stream::{wrappers::SplitStream, StreamExt};
+use serde::Deserialize;
+use serde::Serialize;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::BufReader;
+use tokio_stream::wrappers::SplitStream;
+use tokio_stream::StreamExt;
 
 use crate::subprocess::SubprocessExt;
 

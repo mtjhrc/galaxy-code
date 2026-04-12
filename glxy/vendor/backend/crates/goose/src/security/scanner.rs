@@ -1,10 +1,12 @@
 use crate::config::Config;
 use crate::conversation::message::Message;
 use crate::security::classification_client::ClassificationClient;
-use crate::security::patterns::{PatternMatch, PatternMatcher};
+use crate::security::patterns::PatternMatch;
+use crate::security::patterns::PatternMatcher;
 use crate::utils::safe_truncate;
 use anyhow::Result;
-use futures::stream::{self, StreamExt};
+use futures::stream::StreamExt;
+use futures::stream::{self};
 use rmcp::model::CallToolRequestParams;
 
 const USER_SCAN_LIMIT: usize = 10;

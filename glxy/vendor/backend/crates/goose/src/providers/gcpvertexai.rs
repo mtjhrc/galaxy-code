@@ -8,7 +8,8 @@ use futures::future::BoxFuture;
 use futures::StreamExt;
 use futures::TryStreamExt;
 use once_cell::sync::Lazy;
-use reqwest::{Client, StatusCode};
+use reqwest::Client;
+use reqwest::StatusCode;
 use serde_json::Value;
 use tokio::time::sleep;
 use tokio_util::io::StreamReader;
@@ -16,13 +17,20 @@ use url::Url;
 
 use crate::conversation::message::Message;
 use crate::model::ModelConfig;
-use crate::providers::base::{ConfigKey, MessageStream, Provider, ProviderDef, ProviderMetadata};
+use crate::providers::base::ConfigKey;
+use crate::providers::base::MessageStream;
+use crate::providers::base::Provider;
+use crate::providers::base::ProviderDef;
+use crate::providers::base::ProviderMetadata;
 
 use crate::providers::errors::ProviderError;
-use crate::providers::formats::gcpvertexai::{
-    create_request, response_to_streaming_message, GcpLocation, ModelProvider, RequestContext,
-    DEFAULT_MODEL, KNOWN_MODELS,
-};
+use crate::providers::formats::gcpvertexai::create_request;
+use crate::providers::formats::gcpvertexai::response_to_streaming_message;
+use crate::providers::formats::gcpvertexai::GcpLocation;
+use crate::providers::formats::gcpvertexai::ModelProvider;
+use crate::providers::formats::gcpvertexai::RequestContext;
+use crate::providers::formats::gcpvertexai::DEFAULT_MODEL;
+use crate::providers::formats::gcpvertexai::KNOWN_MODELS;
 use crate::providers::gcpauth::GcpAuth;
 use crate::providers::openai_compatible::map_http_error_to_provider_error;
 use crate::providers::retry::RetryConfig;

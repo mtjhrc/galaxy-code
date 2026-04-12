@@ -4,59 +4,138 @@ use crate::tools::AcpAwareToolMeta;
 use anyhow::Result;
 use fs_err as fs;
 use futures::future::BoxFuture;
-use goose::acp::{PermissionDecision, ACP_CURRENT_MODEL};
-use goose::agents::extension::{Envs, PLATFORM_EXTENSIONS};
+use goose::acp::PermissionDecision;
+use goose::acp::ACP_CURRENT_MODEL;
+use goose::agents::extension::Envs;
+use goose::agents::extension::PLATFORM_EXTENSIONS;
 use goose::agents::mcp_client::McpClientTrait;
 use goose::agents::platform_extensions::developer::DeveloperClient;
-use goose::agents::{Agent, AgentConfig, ExtensionConfig, GoosePlatform, SessionConfig};
+use goose::agents::Agent;
+use goose::agents::AgentConfig;
+use goose::agents::ExtensionConfig;
+use goose::agents::GoosePlatform;
+use goose::agents::SessionConfig;
 use goose::builtin_extension::register_builtin_extensions;
 use goose::config::base::CONFIG_YAML_NAME;
 use goose::config::extensions::get_enabled_extensions_with_config;
 use goose::config::paths::Paths;
 use goose::config::permission::PermissionManager;
-use goose::config::{Config, GooseMode};
-use goose::conversation::message::{ActionRequiredData, Message, MessageContent};
+use goose::config::Config;
+use goose::config::GooseMode;
+use goose::conversation::message::ActionRequiredData;
+use goose::conversation::message::Message;
+use goose::conversation::message::MessageContent;
 use goose::mcp_utils::ToolResult;
 use goose::permission::permission_confirmation::PrincipalType;
-use goose::permission::{Permission, PermissionConfirmation};
+use goose::permission::Permission;
+use goose::permission::PermissionConfirmation;
 use goose::providers::base::Provider;
 use goose::session::session_manager::SessionType;
-use goose::session::{EnabledExtensionsState, Session, SessionManager};
+use goose::session::EnabledExtensionsState;
+use goose::session::Session;
+use goose::session::SessionManager;
 use goose_acp_macros::custom_methods;
-use rmcp::model::{CallToolResult, RawContent, ResourceContents, Role};
-use sacp::schema::{
-    AgentCapabilities, AuthMethod, AuthMethodAgent, AuthenticateRequest, AuthenticateResponse,
-    BlobResourceContents, CancelNotification, CloseSessionRequest, CloseSessionResponse,
-    ConfigOptionUpdate, Content, ContentBlock, ContentChunk, CurrentModeUpdate, EmbeddedResource,
-    EmbeddedResourceResource, FileSystemCapabilities, ForkSessionRequest, ForkSessionResponse,
-    ImageContent, InitializeRequest, InitializeResponse, ListSessionsRequest, ListSessionsResponse,
-    LoadSessionRequest, LoadSessionResponse, McpCapabilities, McpServer, Meta, ModelId, ModelInfo,
-    NewSessionRequest, NewSessionResponse, PermissionOption, PermissionOptionKind,
-    PromptCapabilities, PromptRequest, PromptResponse, RequestPermissionOutcome,
-    RequestPermissionRequest, ResourceLink, SessionCapabilities, SessionCloseCapabilities,
-    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption, SessionId,
-    SessionInfo, SessionListCapabilities, SessionMode, SessionModeId, SessionModeState,
-    SessionModelState, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
-    SetSessionConfigOptionResponse, SetSessionModeRequest, SetSessionModeResponse,
-    SetSessionModelRequest, SetSessionModelResponse, StopReason, TextContent, TextResourceContents,
-    ToolCall, ToolCallContent, ToolCallId, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
-    ToolCallUpdateFields, ToolKind,
-};
+use rmcp::model::CallToolResult;
+use rmcp::model::RawContent;
+use rmcp::model::ResourceContents;
+use rmcp::model::Role;
+use sacp::schema::AgentCapabilities;
+use sacp::schema::AuthMethod;
+use sacp::schema::AuthMethodAgent;
+use sacp::schema::AuthenticateRequest;
+use sacp::schema::AuthenticateResponse;
+use sacp::schema::BlobResourceContents;
+use sacp::schema::CancelNotification;
+use sacp::schema::CloseSessionRequest;
+use sacp::schema::CloseSessionResponse;
+use sacp::schema::ConfigOptionUpdate;
+use sacp::schema::Content;
+use sacp::schema::ContentBlock;
+use sacp::schema::ContentChunk;
+use sacp::schema::CurrentModeUpdate;
+use sacp::schema::EmbeddedResource;
+use sacp::schema::EmbeddedResourceResource;
+use sacp::schema::FileSystemCapabilities;
+use sacp::schema::ForkSessionRequest;
+use sacp::schema::ForkSessionResponse;
+use sacp::schema::ImageContent;
+use sacp::schema::InitializeRequest;
+use sacp::schema::InitializeResponse;
+use sacp::schema::ListSessionsRequest;
+use sacp::schema::ListSessionsResponse;
+use sacp::schema::LoadSessionRequest;
+use sacp::schema::LoadSessionResponse;
+use sacp::schema::McpCapabilities;
+use sacp::schema::McpServer;
+use sacp::schema::Meta;
+use sacp::schema::ModelId;
+use sacp::schema::ModelInfo;
+use sacp::schema::NewSessionRequest;
+use sacp::schema::NewSessionResponse;
+use sacp::schema::PermissionOption;
+use sacp::schema::PermissionOptionKind;
+use sacp::schema::PromptCapabilities;
+use sacp::schema::PromptRequest;
+use sacp::schema::PromptResponse;
+use sacp::schema::RequestPermissionOutcome;
+use sacp::schema::RequestPermissionRequest;
+use sacp::schema::ResourceLink;
+use sacp::schema::SessionCapabilities;
+use sacp::schema::SessionCloseCapabilities;
+use sacp::schema::SessionConfigOption;
+use sacp::schema::SessionConfigOptionCategory;
+use sacp::schema::SessionConfigSelectOption;
+use sacp::schema::SessionId;
+use sacp::schema::SessionInfo;
+use sacp::schema::SessionListCapabilities;
+use sacp::schema::SessionMode;
+use sacp::schema::SessionModeId;
+use sacp::schema::SessionModeState;
+use sacp::schema::SessionModelState;
+use sacp::schema::SessionNotification;
+use sacp::schema::SessionUpdate;
+use sacp::schema::SetSessionConfigOptionRequest;
+use sacp::schema::SetSessionConfigOptionResponse;
+use sacp::schema::SetSessionModeRequest;
+use sacp::schema::SetSessionModeResponse;
+use sacp::schema::SetSessionModelRequest;
+use sacp::schema::SetSessionModelResponse;
+use sacp::schema::StopReason;
+use sacp::schema::TextContent;
+use sacp::schema::TextResourceContents;
+use sacp::schema::ToolCall;
+use sacp::schema::ToolCallContent;
+use sacp::schema::ToolCallId;
+use sacp::schema::ToolCallLocation;
+use sacp::schema::ToolCallStatus;
+use sacp::schema::ToolCallUpdate;
+use sacp::schema::ToolCallUpdateFields;
+use sacp::schema::ToolKind;
 use sacp::util::MatchDispatchFrom;
-use sacp::{
-    Agent as SacpAgent, ByteStreams, Client, ConnectionTo, Dispatch, HandleDispatchFrom, Handled,
-    Responder,
-};
+use sacp::Agent as SacpAgent;
+use sacp::ByteStreams;
+use sacp::Client;
+use sacp::ConnectionTo;
+use sacp::Dispatch;
+use sacp::HandleDispatchFrom;
+use sacp::Handled;
+use sacp::Responder;
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::sync::Arc;
-use strum::{EnumMessage, VariantNames};
+use strum::EnumMessage;
+use strum::VariantNames;
 #[cfg(unix)]
 use tokio::net::UnixListener as TokioUnixListener;
-use tokio::sync::{Mutex, OnceCell};
-use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
+use tokio::sync::Mutex;
+use tokio::sync::OnceCell;
+use tokio_util::compat::TokioAsyncReadCompatExt as _;
+use tokio_util::compat::TokioAsyncWriteCompatExt as _;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, error, info, warn};
+use tracing::debug;
+use tracing::error;
+use tracing::info;
+use tracing::warn;
 use url::Url;
 
 pub type AcpProviderFactory = Arc<
@@ -2861,14 +2940,24 @@ pub async fn run_socket(socket_path: std::path::PathBuf, builtins: Vec<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use goose::conversation::message::{ToolRequest, ToolResponse};
+    use goose::conversation::message::ToolRequest;
+    use goose::conversation::message::ToolResponse;
     use goose::providers::errors::ProviderError;
-    use rmcp::model::{CallToolRequestParams, Content as RmcpContent};
-    use sacp::schema::{
-        EnvVariable, HttpHeader, McpServer, McpServerHttp, McpServerSse, McpServerStdio,
-        PermissionOptionId, ResourceLink, SelectedPermissionOutcome, SessionConfigSelectOption,
-        SessionMode, SessionModeId, SessionModeState,
-    };
+    use rmcp::model::CallToolRequestParams;
+    use rmcp::model::Content as RmcpContent;
+    use sacp::schema::EnvVariable;
+    use sacp::schema::HttpHeader;
+    use sacp::schema::McpServer;
+    use sacp::schema::McpServerHttp;
+    use sacp::schema::McpServerSse;
+    use sacp::schema::McpServerStdio;
+    use sacp::schema::PermissionOptionId;
+    use sacp::schema::ResourceLink;
+    use sacp::schema::SelectedPermissionOutcome;
+    use sacp::schema::SessionConfigSelectOption;
+    use sacp::schema::SessionMode;
+    use sacp::schema::SessionModeId;
+    use sacp::schema::SessionModeState;
     use std::io::Write;
     use std::path::PathBuf;
     use tempfile::NamedTempFile;

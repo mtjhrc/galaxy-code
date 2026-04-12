@@ -1,15 +1,19 @@
+use crate::config::get_enabled_extensions;
 use crate::config::paths::Paths;
-use crate::config::{get_enabled_extensions, Config};
+use crate::config::Config;
 use crate::session::session_manager::CURRENT_SCHEMA_VERSION;
 use crate::session::SessionManager;
 #[cfg(target_os = "windows")]
 use crate::subprocess::SubprocessExt;
-use chrono::{DateTime, Utc};
+use chrono::DateTime;
+use chrono::Utc;
 use once_cell::sync::Lazy;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use uuid::Uuid;
 

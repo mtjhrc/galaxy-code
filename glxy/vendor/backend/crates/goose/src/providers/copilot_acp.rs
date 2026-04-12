@@ -3,13 +3,16 @@ use futures::future::BoxFuture;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::acp::{
-    extension_configs_to_mcp_servers, AcpProvider, AcpProviderConfig, ACP_CURRENT_MODEL,
-};
+use crate::acp::extension_configs_to_mcp_servers;
+use crate::acp::AcpProvider;
+use crate::acp::AcpProviderConfig;
+use crate::acp::ACP_CURRENT_MODEL;
 use crate::config::search_path::SearchPaths;
-use crate::config::{Config, GooseMode};
+use crate::config::Config;
+use crate::config::GooseMode;
 use crate::model::ModelConfig;
-use crate::providers::base::{ProviderDef, ProviderMetadata};
+use crate::providers::base::ProviderDef;
+use crate::providers::base::ProviderMetadata;
 
 const COPILOT_ACP_PROVIDER_NAME: &str = "copilot-acp";
 const COPILOT_ACP_DOC_URL: &str = "https://github.com/github/copilot-cli";

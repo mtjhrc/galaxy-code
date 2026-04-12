@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 
-use anyhow::{anyhow, Result};
+use anyhow::anyhow;
+use anyhow::Result;
 
 use crate::context_mgmt::compact_messages;
-use crate::conversation::message::{Message, SystemNotificationType};
+use crate::conversation::message::Message;
+use crate::conversation::message::SystemNotificationType;
 use crate::recipe::build_recipe::build_recipe_from_template_with_positional_params;
 
 use super::Agent;

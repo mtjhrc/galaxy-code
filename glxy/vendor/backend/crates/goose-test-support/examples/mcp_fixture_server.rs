@@ -1,8 +1,8 @@
 use goose_test_support::mcp::McpFixtureServer;
 use rmcp::service::ServiceExt;
-use rmcp::transport::streamable_http_server::{
-    session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
-};
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::StreamableHttpServerConfig;
+use rmcp::transport::streamable_http_server::StreamableHttpService;
 
 #[tokio::main]
 async fn main() {

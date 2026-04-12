@@ -1,17 +1,31 @@
 use crate::agents::extension::PlatformExtensionContext;
-use crate::agents::mcp_client::{Error, McpClientTrait};
+use crate::agents::mcp_client::Error;
+use crate::agents::mcp_client::McpClientTrait;
 use crate::agents::tool_execution::ToolCallContext;
 use crate::config::get_extension_by_name;
 use anyhow::Result;
 use async_trait::async_trait;
 use indoc::indoc;
-use rmcp::model::{
-    CallToolResult, Content, ErrorCode, ErrorData, GetPromptResult, Implementation,
-    InitializeResult, JsonObject, ListPromptsResult, ListResourcesResult, ListToolsResult,
-    ReadResourceResult, ServerCapabilities, ServerNotification, Tool, ToolAnnotations,
-};
-use schemars::{schema_for, JsonSchema};
-use serde::{Deserialize, Serialize};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::GetPromptResult;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::JsonObject;
+use rmcp::model::ListPromptsResult;
+use rmcp::model::ListResourcesResult;
+use rmcp::model::ListToolsResult;
+use rmcp::model::ReadResourceResult;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::ServerNotification;
+use rmcp::model::Tool;
+use rmcp::model::ToolAnnotations;
+use schemars::schema_for;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::mpsc;

@@ -1,17 +1,27 @@
 use anyhow::Result;
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::json;
+use serde_json::Value;
 
-use super::api_client::{ApiClient, AuthMethod};
-use super::base::{
-    ConfigKey, MessageStream, Provider, ProviderDef, ProviderMetadata, ProviderUsage,
-};
+use super::api_client::ApiClient;
+use super::api_client::AuthMethod;
+use super::base::ConfigKey;
+use super::base::MessageStream;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::base::ProviderUsage;
 use super::errors::ProviderError;
-use super::formats::snowflake::{create_request, get_usage, response_to_message};
+use super::formats::snowflake::create_request;
+use super::formats::snowflake::get_usage;
+use super::formats::snowflake::response_to_message;
 use super::openai_compatible::map_http_error_to_provider_error;
 use super::retry::ProviderRetry;
-use super::utils::{get_model, ImageFormat, RequestLog};
+use super::utils::get_model;
+use super::utils::ImageFormat;
+use super::utils::RequestLog;
 use crate::config::ConfigError;
 use crate::conversation::message::Message;
 

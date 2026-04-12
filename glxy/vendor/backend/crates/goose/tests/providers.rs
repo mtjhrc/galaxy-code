@@ -2,11 +2,21 @@ use anyhow::Result;
 use dotenvy::dotenv;
 use futures::StreamExt;
 use goose::acp::ACP_CURRENT_MODEL;
-use goose::agents::{Agent, AgentConfig, AgentEvent, GoosePlatform, PromptManager, SessionConfig};
-use goose::config::{ExtensionConfig, GooseMode, PermissionManager};
-use goose::conversation::message::{ActionRequiredData, Message, MessageContent};
+use goose::agents::Agent;
+use goose::agents::AgentConfig;
+use goose::agents::AgentEvent;
+use goose::agents::GoosePlatform;
+use goose::agents::PromptManager;
+use goose::agents::SessionConfig;
+use goose::config::ExtensionConfig;
+use goose::config::GooseMode;
+use goose::config::PermissionManager;
+use goose::conversation::message::ActionRequiredData;
+use goose::conversation::message::Message;
+use goose::conversation::message::MessageContent;
 use goose::permission::permission_confirmation::PrincipalType;
-use goose::permission::{Permission, PermissionConfirmation};
+use goose::permission::Permission;
+use goose::permission::PermissionConfirmation;
 use goose::providers::anthropic::ANTHROPIC_DEFAULT_MODEL;
 use goose::providers::azure::AZURE_DEFAULT_MODEL;
 use goose::providers::base::Provider;
@@ -24,12 +34,16 @@ use goose::providers::openai::OPEN_AI_DEFAULT_MODEL;
 use goose::providers::sagemaker_tgi::SAGEMAKER_TGI_DEFAULT_MODEL;
 use goose::providers::snowflake::SNOWFLAKE_DEFAULT_MODEL;
 use goose::providers::xai::XAI_DEFAULT_MODEL;
-use goose::session::{SessionManager, SessionType};
-use goose_test_support::{
-    EnforceSessionId, ExpectedSessionId, IgnoreSessionId, McpFixture, FAKE_CODE,
-};
+use goose::session::SessionManager;
+use goose::session::SessionType;
+use goose_test_support::EnforceSessionId;
+use goose_test_support::ExpectedSessionId;
+use goose_test_support::IgnoreSessionId;
+use goose_test_support::McpFixture;
+use goose_test_support::FAKE_CODE;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Copy)]

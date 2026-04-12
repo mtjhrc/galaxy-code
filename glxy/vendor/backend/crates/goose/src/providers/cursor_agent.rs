@@ -1,21 +1,29 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use rmcp::model::Role;
-use serde_json::{json, Value};
+use serde_json::json;
+use serde_json::Value;
 use std::path::PathBuf;
 use std::process::Stdio;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::AsyncBufReadExt;
+use tokio::io::BufReader;
 use tokio::process::Command;
 
-use super::base::{
-    stream_from_single_message, ConfigKey, MessageStream, Provider, ProviderDef, ProviderMetadata,
-    ProviderUsage, Usage,
-};
+use super::base::stream_from_single_message;
+use super::base::ConfigKey;
+use super::base::MessageStream;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::base::ProviderUsage;
+use super::base::Usage;
 use super::errors::ProviderError;
-use super::utils::{filter_extensions_from_system_prompt, RequestLog};
+use super::utils::filter_extensions_from_system_prompt;
+use super::utils::RequestLog;
 use crate::config::base::CursorAgentCommand;
 use crate::config::search_path::SearchPaths;
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::model::ModelConfig;
 use crate::subprocess::configure_subprocess;
 use futures::future::BoxFuture;

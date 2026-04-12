@@ -1,10 +1,10 @@
-use std::{
-    env::{self},
-    ffi::{OsStr, OsString},
-    path::PathBuf,
-};
+use std::env::{self};
+use std::ffi::OsStr;
+use std::ffi::OsString;
+use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::Context;
+use anyhow::Result;
 
 use crate::config::Config;
 

@@ -2,21 +2,31 @@ use anyhow::Result;
 use async_trait::async_trait;
 use chrono::Utc;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::json;
+use serde_json::Value;
 
-use super::api_client::{ApiClient, AuthMethod};
-use super::base::{
-    ConfigKey, MessageStream, Provider, ProviderDef, ProviderMetadata, ProviderUsage, Usage,
-};
+use super::api_client::ApiClient;
+use super::api_client::AuthMethod;
+use super::base::ConfigKey;
+use super::base::MessageStream;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::base::ProviderUsage;
+use super::base::Usage;
 use super::errors::ProviderError;
 use super::openai_compatible::map_http_error_to_provider_error;
 use super::retry::ProviderRetry;
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 
 use crate::mcp_utils::ToolResult;
 use crate::model::ModelConfig;
 use futures::future::BoxFuture;
-use rmcp::model::{object, CallToolRequestParams, Role, Tool};
+use rmcp::model::object;
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::Role;
+use rmcp::model::Tool;
 
 // ---------- Capability Flags ----------
 #[derive(Debug)]

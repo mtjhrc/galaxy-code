@@ -20,14 +20,20 @@
 //! ```
 
 use goose_sdk::custom_requests::GetExtensionsRequest;
-use sacp::schema::{
-    ContentBlock, InitializeRequest, ProtocolVersion, RequestPermissionOutcome,
-    RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-    SessionNotification, SessionUpdate,
-};
-use sacp::{Client, ConnectionTo};
+use sacp::schema::ContentBlock;
+use sacp::schema::InitializeRequest;
+use sacp::schema::ProtocolVersion;
+use sacp::schema::RequestPermissionOutcome;
+use sacp::schema::RequestPermissionRequest;
+use sacp::schema::RequestPermissionResponse;
+use sacp::schema::SelectedPermissionOutcome;
+use sacp::schema::SessionNotification;
+use sacp::schema::SessionUpdate;
+use sacp::Client;
+use sacp::ConnectionTo;
 use std::path::PathBuf;
-use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+use tokio_util::compat::TokioAsyncReadCompatExt;
+use tokio_util::compat::TokioAsyncWriteCompatExt;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

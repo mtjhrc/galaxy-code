@@ -5,18 +5,28 @@ use std::time::Duration;
 use futures::StreamExt;
 use tokio_util::sync::CancellationToken;
 
-use crate::agents::{AgentEvent, ExtensionConfig, SessionConfig};
+use crate::agents::AgentEvent;
+use crate::agents::ExtensionConfig;
+use crate::agents::SessionConfig;
 use crate::config::extensions::get_enabled_extensions;
 use crate::config::paths::Paths;
 use crate::config::Config;
-use crate::conversation::message::{Message, MessageContent};
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::execution::manager::AgentManager;
 use crate::model::ModelConfig;
+use crate::session::EnabledExtensionsState;
+use crate::session::ExtensionState;
+use crate::session::Session;
 use crate::session::SessionType;
-use crate::session::{EnabledExtensionsState, ExtensionState, Session};
 
 use super::pairing::PairingStore;
-use super::{Gateway, GatewayConfig, IncomingMessage, OutgoingMessage, PairingState, PlatformUser};
+use super::Gateway;
+use super::GatewayConfig;
+use super::IncomingMessage;
+use super::OutgoingMessage;
+use super::PairingState;
+use super::PlatformUser;
 
 #[derive(Clone)]
 pub struct GatewayHandler {

@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use utoipa::ToSchema;
@@ -11,7 +12,10 @@ use crate::execution::manager::AgentManager;
 
 use super::handler::GatewayHandler;
 use super::pairing::PairingStore;
-use super::{Gateway, GatewayConfig, PairingState, PlatformUser};
+use super::Gateway;
+use super::GatewayConfig;
+use super::PairingState;
+use super::PlatformUser;
 
 const GATEWAY_CONFIGS_KEY: &str = "gateway_configs";
 

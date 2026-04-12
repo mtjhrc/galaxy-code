@@ -1,8 +1,10 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::DateTime;
+use chrono::Utc;
 use std::path::PathBuf;
 
-use crate::scheduler::{ScheduledJob, SchedulerError};
+use crate::scheduler::ScheduledJob;
+use crate::scheduler::SchedulerError;
 use crate::session::Session;
 
 #[async_trait]

@@ -1,6 +1,8 @@
 use async_stream::try_stream;
-use futures::stream::{self, BoxStream};
-use futures::{Stream, StreamExt};
+use futures::stream::BoxStream;
+use futures::stream::{self};
+use futures::Stream;
+use futures::StreamExt;
 use rmcp::model::CallToolResult;
 use std::collections::HashMap;
 use std::future::Future;
@@ -11,7 +13,8 @@ use std::path::PathBuf;
 use crate::config::permission::PermissionLevel;
 use crate::mcp_utils::ToolResult;
 use crate::permission::Permission;
-use rmcp::model::{Content, ServerNotification};
+use rmcp::model::Content;
+use rmcp::model::ServerNotification;
 
 /// Context passed through the tool call dispatch chain.
 pub struct ToolCallContext {
@@ -54,9 +57,11 @@ impl From<ToolResult<rmcp::model::CallToolResult>> for ToolCallResult {
     }
 }
 
-use super::agent::{tool_stream, ToolStream};
+use super::agent::tool_stream;
+use super::agent::ToolStream;
 use crate::agents::Agent;
-use crate::conversation::message::{Message, ToolRequest};
+use crate::conversation::message::Message;
+use crate::conversation::message::ToolRequest;
 use crate::session::Session;
 use crate::tool_inspection::get_security_finding_id_from_results;
 

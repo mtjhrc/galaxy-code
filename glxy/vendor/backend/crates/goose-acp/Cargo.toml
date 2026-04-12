@@ -13,7 +13,6 @@ path = "src/bin/generate_acp_schema.rs"
 
 [features]
 default = ["rustls-tls"]
-code-mode = ["goose/code-mode"]
 rustls-tls = ["goose/rustls-tls", "goose-mcp/rustls-tls"]
 native-tls = ["goose/native-tls", "goose-mcp/native-tls"]
 

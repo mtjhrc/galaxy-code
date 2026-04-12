@@ -1,51 +1,73 @@
 use anyhow::Result;
-use axum::http::{HeaderMap, HeaderName};
-use chrono::{DateTime, Utc};
-use futures::stream::{FuturesUnordered, StreamExt};
-use futures::{future, FutureExt};
+use axum::http::HeaderMap;
+use axum::http::HeaderName;
+use chrono::DateTime;
+use chrono::Utc;
+use futures::future;
+use futures::stream::FuturesUnordered;
+use futures::stream::StreamExt;
+use futures::FutureExt;
 use once_cell::sync::Lazy;
-use rmcp::service::{ClientInitializeError, ServiceError};
-use rmcp::transport::streamable_http_client::{
-    StreamableHttpClientTransportConfig, StreamableHttpError,
-};
-use rmcp::transport::{
-    ConfigureCommandExt, DynamicTransportError, StreamableHttpClientTransport, TokioChildProcess,
-};
+use rmcp::service::ClientInitializeError;
+use rmcp::service::ServiceError;
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use rmcp::transport::streamable_http_client::StreamableHttpError;
+use rmcp::transport::ConfigureCommandExt;
+use rmcp::transport::DynamicTransportError;
+use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::transport::TokioChildProcess;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
-use tempfile::{tempdir, TempDir};
+use tempfile::tempdir;
+use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
-use tracing::{error, warn};
+use tracing::error;
+use tracing::warn;
 
 use super::container::Container;
-use super::extension::{
-    ExtensionConfig, ExtensionError, ExtensionInfo, ExtensionResult, PlatformExtensionContext,
-    ToolInfo, PLATFORM_EXTENSIONS,
-};
-use super::tool_execution::{ToolCallContext, ToolCallResult};
+use super::extension::ExtensionConfig;
+use super::extension::ExtensionError;
+use super::extension::ExtensionInfo;
+use super::extension::ExtensionResult;
+use super::extension::PlatformExtensionContext;
+use super::extension::ToolInfo;
+use super::extension::PLATFORM_EXTENSIONS;
+use super::tool_execution::ToolCallContext;
+use super::tool_execution::ToolCallResult;
 use super::types::SharedProvider;
-use crate::agents::extension::{Envs, ProcessExit};
+use crate::agents::extension::Envs;
+use crate::agents::extension::ProcessExit;
 use crate::agents::extension_malware_check;
-use crate::agents::mcp_client::{GooseMcpClientCapabilities, McpClient, McpClientTrait};
+use crate::agents::mcp_client::GooseMcpClientCapabilities;
+use crate::agents::mcp_client::McpClient;
+use crate::agents::mcp_client::McpClientTrait;
 use crate::builtin_extension::get_builtin_extension;
 use crate::config::extensions::name_to_key;
+use crate::config::get_all_extensions;
 use crate::config::search_path::SearchPaths;
-use crate::config::{get_all_extensions, Config};
+use crate::config::Config;
 use crate::oauth::oauth_flow;
 use crate::prompt_template;
 use crate::subprocess::configure_subprocess;
-use rmcp::model::{
-    CallToolRequestParams, Content, ErrorCode, ErrorData, GetPromptResult, Prompt, Resource,
-    ResourceContents, ServerInfo, Tool,
-};
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::GetPromptResult;
+use rmcp::model::Prompt;
+use rmcp::model::Resource;
+use rmcp::model::ResourceContents;
+use rmcp::model::ServerInfo;
+use rmcp::model::Tool;
 use rmcp::transport::auth::AuthClient;
 use schemars::_private::NoSerialize;
 use serde_json::Value;
@@ -1716,8 +1738,10 @@ impl ExtensionManager {
 mod tests {
     use super::*;
     use rmcp::model::CallToolResult;
-    use rmcp::model::{InitializeResult, JsonObject};
-    use rmcp::{object, ServiceError as Error};
+    use rmcp::model::InitializeResult;
+    use rmcp::model::JsonObject;
+    use rmcp::object;
+    use rmcp::ServiceError as Error;
 
     use rmcp::model::ListPromptsResult;
     use rmcp::model::ListResourcesResult;

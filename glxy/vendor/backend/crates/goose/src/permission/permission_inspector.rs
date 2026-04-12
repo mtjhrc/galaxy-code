@@ -1,15 +1,21 @@
 use crate::agents::platform_extensions::MANAGE_EXTENSIONS_TOOL_NAME_COMPLETE;
 use crate::agents::types::SharedProvider;
 use crate::config::permission::PermissionLevel;
-use crate::config::{GooseMode, PermissionManager};
-use crate::conversation::message::{Message, ToolRequest};
-use crate::permission::permission_judge::{detect_read_only_tools, PermissionCheckResult};
-use crate::tool_inspection::{InspectionAction, InspectionResult, ToolInspector};
+use crate::config::GooseMode;
+use crate::config::PermissionManager;
+use crate::conversation::message::Message;
+use crate::conversation::message::ToolRequest;
+use crate::permission::permission_judge::detect_read_only_tools;
+use crate::permission::permission_judge::PermissionCheckResult;
+use crate::tool_inspection::InspectionAction;
+use crate::tool_inspection::InspectionResult;
+use crate::tool_inspection::ToolInspector;
 use anyhow::Result;
 use async_trait::async_trait;
 use rmcp::model::Tool;
 use std::collections::HashSet;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
+use std::sync::RwLock;
 
 /// Permission Inspector that handles tool permission checking
 pub struct PermissionInspector {

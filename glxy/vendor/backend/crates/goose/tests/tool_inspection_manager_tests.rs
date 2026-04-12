@@ -1,10 +1,13 @@
-use anyhow::{anyhow, Result};
+use anyhow::anyhow;
+use anyhow::Result;
 use async_trait::async_trait;
 use goose::config::GooseMode;
-use goose::conversation::message::{Message, ToolRequest};
-use goose::tool_inspection::{
-    InspectionAction, InspectionResult, ToolInspectionManager, ToolInspector,
-};
+use goose::conversation::message::Message;
+use goose::conversation::message::ToolRequest;
+use goose::tool_inspection::InspectionAction;
+use goose::tool_inspection::InspectionResult;
+use goose::tool_inspection::ToolInspectionManager;
+use goose::tool_inspection::ToolInspector;
 
 struct MockInspectorOk {
     name: &'static str,

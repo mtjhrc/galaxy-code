@@ -3,29 +3,52 @@ use crate::subprocess::merged_path;
 use crate::subprocess::SubprocessExt;
 #[cfg(target_os = "macos")]
 use base64::Engine;
-use etcetera::{choose_app_strategy, AppStrategy};
-use indoc::{formatdoc, indoc};
-use reqwest::{Client, Url};
-use rmcp::{
-    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{
-        AnnotateAble, CallToolResult, Content, ErrorCode, ErrorData, Implementation,
-        InitializeResult, ListResourcesResult, PaginatedRequestParams, RawResource,
-        ReadResourceRequestParams, ReadResourceResult, Resource, ResourceContents,
-        ServerCapabilities, ServerInfo,
-    },
-    schemars::JsonSchema,
-    service::RequestContext,
-    tool, tool_handler, tool_router, RoleServer, ServerHandler,
-};
-use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, fs, path::PathBuf, sync::Arc, sync::Mutex};
+use etcetera::choose_app_strategy;
+use etcetera::AppStrategy;
+use indoc::formatdoc;
+use indoc::indoc;
+use reqwest::Client;
+use reqwest::Url;
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::AnnotateAble;
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::ListResourcesResult;
+use rmcp::model::PaginatedRequestParams;
+use rmcp::model::RawResource;
+use rmcp::model::ReadResourceRequestParams;
+use rmcp::model::ReadResourceResult;
+use rmcp::model::Resource;
+use rmcp::model::ResourceContents;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::ServerInfo;
+use rmcp::schemars::JsonSchema;
+use rmcp::service::RequestContext;
+use rmcp::tool;
+use rmcp::tool_handler;
+use rmcp::tool_router;
+use rmcp::RoleServer;
+use rmcp::ServerHandler;
+use serde::Deserialize;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
 use tokio::process::Command;
 
 #[cfg(target_os = "macos")]
 use rmcp::model::Role;
 #[cfg(target_os = "macos")]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(target_os = "macos")]
+use std::sync::atomic::Ordering;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -35,7 +58,8 @@ mod pdf_tool;
 mod xlsx_tool;
 
 mod platform;
-use platform::{create_system_automation, SystemAutomation};
+use platform::create_system_automation;
+use platform::SystemAutomation;
 
 /// Enum for save_as parameter in web_scrape tool
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone, Default)]

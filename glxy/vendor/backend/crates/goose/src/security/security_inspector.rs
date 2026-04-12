@@ -2,9 +2,13 @@ use anyhow::Result;
 use async_trait::async_trait;
 
 use crate::config::GooseMode;
-use crate::conversation::message::{Message, ToolRequest};
-use crate::security::{SecurityManager, SecurityResult};
-use crate::tool_inspection::{InspectionAction, InspectionResult, ToolInspector};
+use crate::conversation::message::Message;
+use crate::conversation::message::ToolRequest;
+use crate::security::SecurityManager;
+use crate::security::SecurityResult;
+use crate::tool_inspection::InspectionAction;
+use crate::tool_inspection::InspectionResult;
+use crate::tool_inspection::ToolInspector;
 
 /// Security inspector that uses pattern matching to detect malicious tool calls
 pub struct SecurityInspector {

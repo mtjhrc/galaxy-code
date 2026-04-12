@@ -1,17 +1,34 @@
-use etcetera::{choose_app_strategy, AppStrategy};
+use etcetera::choose_app_strategy;
+use etcetera::AppStrategy;
 use indoc::formatdoc;
-use rmcp::{
-    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{
-        CallToolResult, Content, ErrorCode, ErrorData, Implementation, InitializeResult,
-        ListResourcesResult, Meta, PaginatedRequestParams, RawResource, ReadResourceRequestParams,
-        ReadResourceResult, Resource, ResourceContents, ServerCapabilities, ServerInfo,
-    },
-    service::RequestContext,
-    tool, tool_handler, tool_router, RoleServer, ServerHandler,
-};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::ErrorCode;
+use rmcp::model::ErrorData;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::ListResourcesResult;
+use rmcp::model::Meta;
+use rmcp::model::PaginatedRequestParams;
+use rmcp::model::RawResource;
+use rmcp::model::ReadResourceRequestParams;
+use rmcp::model::ReadResourceResult;
+use rmcp::model::Resource;
+use rmcp::model::ResourceContents;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::ServerInfo;
+use rmcp::service::RequestContext;
+use rmcp::tool;
+use rmcp::tool_handler;
+use rmcp::tool_router;
+use rmcp::RoleServer;
+use rmcp::ServerHandler;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::json;
+use serde_json::Value;
 use std::path::PathBuf;
 
 /// MIME type for MCP Apps (SEP-1865)

@@ -1,6 +1,9 @@
 use crate::config::GooseMode;
-use crate::conversation::message::{Message, ToolRequest};
-use crate::tool_inspection::{InspectionAction, InspectionResult, ToolInspector};
+use crate::conversation::message::Message;
+use crate::conversation::message::ToolRequest;
+use crate::tool_inspection::InspectionAction;
+use crate::tool_inspection::InspectionResult;
+use crate::tool_inspection::ToolInspector;
 use anyhow::Result;
 use async_trait::async_trait;
 use rmcp::model::CallToolRequestParams;

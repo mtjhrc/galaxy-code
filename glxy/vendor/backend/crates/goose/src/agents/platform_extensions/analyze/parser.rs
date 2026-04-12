@@ -1,7 +1,13 @@
-use std::path::{Path, PathBuf};
-use tree_sitter::{Language, Parser as TsParser, Query, QueryCursor, StreamingIterator};
+use std::path::Path;
+use std::path::PathBuf;
+use tree_sitter::Language;
+use tree_sitter::Parser as TsParser;
+use tree_sitter::Query;
+use tree_sitter::QueryCursor;
+use tree_sitter::StreamingIterator;
 
-use super::languages::{lang_for_ext, LangInfo};
+use super::languages::lang_for_ext;
+use super::languages::LangInfo;
 
 // ── Types ──────────────────────────────────────────────────────────────
 

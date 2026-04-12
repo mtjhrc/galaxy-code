@@ -3,22 +3,34 @@ pub mod shell;
 pub mod tree;
 
 use crate::agents::extension::PlatformExtensionContext;
-use crate::agents::mcp_client::{Error, McpClientTrait};
+use crate::agents::mcp_client::Error;
+use crate::agents::mcp_client::McpClientTrait;
 use crate::agents::ToolCallContext;
 use anyhow::Result;
 use async_trait::async_trait;
-use edit::{EditTools, FileEditParams, FileWriteParams};
+use edit::EditTools;
+use edit::FileEditParams;
+use edit::FileWriteParams;
 use indoc::indoc;
-use rmcp::model::{
-    CallToolResult, Content, Implementation, InitializeResult, JsonObject, ListToolsResult,
-    ServerCapabilities, Tool, ToolAnnotations,
-};
-use schemars::{schema_for, JsonSchema};
+use rmcp::model::CallToolResult;
+use rmcp::model::Content;
+use rmcp::model::Implementation;
+use rmcp::model::InitializeResult;
+use rmcp::model::JsonObject;
+use rmcp::model::ListToolsResult;
+use rmcp::model::ServerCapabilities;
+use rmcp::model::Tool;
+use rmcp::model::ToolAnnotations;
+use schemars::schema_for;
+use schemars::JsonSchema;
 use serde_json::Value;
-use shell::{ShellOutput, ShellParams, ShellTool};
+use shell::ShellOutput;
+use shell::ShellParams;
+use shell::ShellTool;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
-use tree::{TreeParams, TreeTool};
+use tree::TreeParams;
+use tree::TreeTool;
 
 pub static EXTENSION_NAME: &str = "developer";
 

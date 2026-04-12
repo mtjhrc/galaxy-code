@@ -1,5 +1,6 @@
 use opentelemetry::global;
-use opentelemetry::metrics::{Meter, MeterProvider};
+use opentelemetry::metrics::Meter;
+use opentelemetry::metrics::MeterProvider;
 use opentelemetry::InstrumentationScope;
 use std::env;
 use std::sync::Arc;

@@ -1,11 +1,14 @@
 use std::str::FromStr;
 
 use crate::permission::Permission;
-use sacp::schema::{
-    PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SelectedPermissionOutcome,
-};
-use strum::{Display, EnumString};
+use sacp::schema::PermissionOption;
+use sacp::schema::PermissionOptionKind;
+use sacp::schema::RequestPermissionOutcome;
+use sacp::schema::RequestPermissionRequest;
+use sacp::schema::RequestPermissionResponse;
+use sacp::schema::SelectedPermissionOutcome;
+use strum::Display;
+use strum::EnumString;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Display, EnumString)]
 #[strum(serialize_all = "snake_case")]
@@ -110,7 +113,10 @@ fn find_option(options: &[PermissionOption], kind: PermissionOptionKind) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sacp::schema::{PermissionOptionId, ToolCallId, ToolCallUpdate, ToolCallUpdateFields};
+    use sacp::schema::PermissionOptionId;
+    use sacp::schema::ToolCallId;
+    use sacp::schema::ToolCallUpdate;
+    use sacp::schema::ToolCallUpdateFields;
     use test_case::test_case;
 
     fn make_request(options: Vec<PermissionOption>) -> RequestPermissionRequest {

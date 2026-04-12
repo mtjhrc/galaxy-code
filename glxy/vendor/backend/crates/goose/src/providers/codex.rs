@@ -1,26 +1,39 @@
 use anyhow::Result;
 use async_trait::async_trait;
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use futures::future::BoxFuture;
 use serde_json::json;
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Stdio;
 use tempfile::NamedTempFile;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::AsyncBufReadExt;
+use tokio::io::BufReader;
 use tokio::process::Command;
 
-use super::base::{
-    ConfigKey, MessageStream, Provider, ProviderDef, ProviderMetadata, ProviderUsage, Usage,
-};
+use super::base::ConfigKey;
+use super::base::MessageStream;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
+use super::base::ProviderUsage;
+use super::base::Usage;
 use super::errors::ProviderError;
-use super::utils::{filter_extensions_from_system_prompt, RequestLog};
-use crate::config::base::{CodexCommand, CodexReasoningEffort, CodexSkipGitCheck};
+use super::utils::filter_extensions_from_system_prompt;
+use super::utils::RequestLog;
+use crate::config::base::CodexCommand;
+use crate::config::base::CodexReasoningEffort;
+use crate::config::base::CodexSkipGitCheck;
 use crate::config::paths::Paths;
 use crate::config::search_path::SearchPaths;
-use crate::config::{Config, ExtensionConfig, GooseMode};
-use crate::conversation::message::{Message, MessageContent};
+use crate::config::Config;
+use crate::config::ExtensionConfig;
+use crate::config::GooseMode;
+use crate::conversation::message::Message;
+use crate::conversation::message::MessageContent;
 use crate::model::ModelConfig;
 use crate::subprocess::configure_subprocess;
 use rmcp::model::Role;
@@ -904,7 +917,8 @@ mod tests {
 
     #[test]
     fn test_prepare_input_tool_response() {
-        use rmcp::model::{CallToolResult, Content};
+        use rmcp::model::CallToolResult;
+        use rmcp::model::Content;
         let dir = tempfile::tempdir().unwrap();
         let result = CallToolResult::success(vec![Content::text("file1.txt\nfile2.txt")]);
         let messages = vec![Message::new(

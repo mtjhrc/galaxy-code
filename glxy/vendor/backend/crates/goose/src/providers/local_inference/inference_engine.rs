@@ -3,11 +3,14 @@ use crate::providers::local_inference::local_model_registry::ModelSettings;
 use crate::providers::utils::RequestLog;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_batch::LlamaBatch;
-use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate, LlamaModel};
+use llama_cpp_2::model::LlamaChatMessage;
+use llama_cpp_2::model::LlamaChatTemplate;
+use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::sampling::LlamaSampler;
 use std::num::NonZeroU32;
 
-use super::{InferenceRuntime, StreamSender};
+use super::InferenceRuntime;
+use super::StreamSender;
 
 pub(super) struct GenerationContext<'a> {
     pub loaded: &'a LoadedModel,

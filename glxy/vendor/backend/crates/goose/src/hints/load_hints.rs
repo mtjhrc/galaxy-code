@@ -1,8 +1,8 @@
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-};
+use ignore::gitignore::Gitignore;
+use ignore::gitignore::GitignoreBuilder;
+use std::collections::HashSet;
+use std::path::Path;
+use std::path::PathBuf;
 
 use crate::config::paths::Paths;
 use crate::hints::import_files::read_referenced_files;

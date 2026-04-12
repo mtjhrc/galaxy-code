@@ -8,12 +8,19 @@ use std::io;
 use tokio::pin;
 use tokio_util::io::StreamReader;
 
-use super::api_client::{ApiClient, AuthMethod};
-use super::base::{ConfigKey, MessageStream, ModelInfo, Provider, ProviderDef, ProviderMetadata};
+use super::api_client::ApiClient;
+use super::api_client::AuthMethod;
+use super::base::ConfigKey;
+use super::base::MessageStream;
+use super::base::ModelInfo;
+use super::base::Provider;
+use super::base::ProviderDef;
+use super::base::ProviderMetadata;
 use super::errors::ProviderError;
-use super::formats::anthropic::{
-    create_request, response_to_streaming_message, thinking_type, ThinkingType,
-};
+use super::formats::anthropic::create_request;
+use super::formats::anthropic::response_to_streaming_message;
+use super::formats::anthropic::thinking_type;
+use super::formats::anthropic::ThinkingType;
 use super::openai_compatible::handle_status_openai_compat;
 use super::openai_compatible::map_http_error_to_provider_error;
 use super::retry::ProviderRetry;

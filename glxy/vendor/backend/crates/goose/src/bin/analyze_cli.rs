@@ -2,7 +2,9 @@
 //! Usage: cargo run -p goose --bin analyze_cli -- <path> [--focus <symbol>] [--depth <n>] [--follow <n>] [--force]
 
 use clap::Parser;
-use goose::agents::platform_extensions::analyze::{format, graph, AnalyzeClient};
+use goose::agents::platform_extensions::analyze::format;
+use goose::agents::platform_extensions::analyze::graph;
+use goose::agents::platform_extensions::analyze::AnalyzeClient;
 use rayon::prelude::*;
 use std::path::PathBuf;
 

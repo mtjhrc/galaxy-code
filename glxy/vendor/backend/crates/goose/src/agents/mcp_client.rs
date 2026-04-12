@@ -1,36 +1,109 @@
 use crate::action_required_manager::ActionRequiredManager;
 use crate::agents::tool_execution::ToolCallContext;
 use crate::agents::types::SharedProvider;
-use crate::session_context::{SESSION_ID_HEADER, WORKING_DIR_HEADER};
-use rmcp::model::{
-    CreateElicitationRequestParams, CreateElicitationResult, ElicitationAction, ErrorCode,
-    ExtensionCapabilities, Extensions, JsonObject, ListRootsResult, LoggingMessageNotification,
-    Meta, Root, SamplingMessageContent,
-};
+use crate::session_context::SESSION_ID_HEADER;
+use crate::session_context::WORKING_DIR_HEADER;
 /// MCP client implementation for Goose
-use rmcp::{
-    model::{
-        CallToolRequestParams, CallToolResult, CancelledNotificationParam, ClientCapabilities,
-        ClientInfo, ClientRequest, CreateMessageRequestParams, CreateMessageResult,
-        GetPromptRequestParams, GetPromptResult, Implementation, InitializeRequestParams,
-        InitializeResult, ListPromptsResult, ListResourcesResult, ListToolsResult, Notification,
-        PaginatedRequestParams, ProtocolVersion, ReadResourceRequestParams, ReadResourceResult,
-        Request, RequestId, RequestOptionalParam, Role, SamplingMessage, ServerNotification,
-        ServerResult,
-    },
-    service::{
-        ClientInitializeError, PeerRequestOptions, RequestContext, RequestHandle, RunningService,
-        ServiceRole,
-    },
-    transport::IntoTransport,
-    ClientHandler, ErrorData, Peer, RoleClient, ServiceError, ServiceExt,
-};
+use rmcp::model::CallToolRequestParams;
+/// MCP client implementation for Goose
+use rmcp::model::CallToolResult;
+/// MCP client implementation for Goose
+use rmcp::model::CancelledNotificationParam;
+/// MCP client implementation for Goose
+use rmcp::model::ClientCapabilities;
+/// MCP client implementation for Goose
+use rmcp::model::ClientInfo;
+/// MCP client implementation for Goose
+use rmcp::model::ClientRequest;
+use rmcp::model::CreateElicitationRequestParams;
+use rmcp::model::CreateElicitationResult;
+/// MCP client implementation for Goose
+use rmcp::model::CreateMessageRequestParams;
+/// MCP client implementation for Goose
+use rmcp::model::CreateMessageResult;
+use rmcp::model::ElicitationAction;
+use rmcp::model::ErrorCode;
+use rmcp::model::ExtensionCapabilities;
+use rmcp::model::Extensions;
+/// MCP client implementation for Goose
+use rmcp::model::GetPromptRequestParams;
+/// MCP client implementation for Goose
+use rmcp::model::GetPromptResult;
+/// MCP client implementation for Goose
+use rmcp::model::Implementation;
+/// MCP client implementation for Goose
+use rmcp::model::InitializeRequestParams;
+/// MCP client implementation for Goose
+use rmcp::model::InitializeResult;
+use rmcp::model::JsonObject;
+/// MCP client implementation for Goose
+use rmcp::model::ListPromptsResult;
+/// MCP client implementation for Goose
+use rmcp::model::ListResourcesResult;
+use rmcp::model::ListRootsResult;
+/// MCP client implementation for Goose
+use rmcp::model::ListToolsResult;
+use rmcp::model::LoggingMessageNotification;
+use rmcp::model::Meta;
+/// MCP client implementation for Goose
+use rmcp::model::Notification;
+/// MCP client implementation for Goose
+use rmcp::model::PaginatedRequestParams;
+/// MCP client implementation for Goose
+use rmcp::model::ProtocolVersion;
+/// MCP client implementation for Goose
+use rmcp::model::ReadResourceRequestParams;
+/// MCP client implementation for Goose
+use rmcp::model::ReadResourceResult;
+/// MCP client implementation for Goose
+use rmcp::model::Request;
+/// MCP client implementation for Goose
+use rmcp::model::RequestId;
+/// MCP client implementation for Goose
+use rmcp::model::RequestOptionalParam;
+/// MCP client implementation for Goose
+use rmcp::model::Role;
+use rmcp::model::Root;
+/// MCP client implementation for Goose
+use rmcp::model::SamplingMessage;
+use rmcp::model::SamplingMessageContent;
+/// MCP client implementation for Goose
+use rmcp::model::ServerNotification;
+/// MCP client implementation for Goose
+use rmcp::model::ServerResult;
+/// MCP client implementation for Goose
+use rmcp::service::ClientInitializeError;
+/// MCP client implementation for Goose
+use rmcp::service::PeerRequestOptions;
+/// MCP client implementation for Goose
+use rmcp::service::RequestContext;
+/// MCP client implementation for Goose
+use rmcp::service::RequestHandle;
+/// MCP client implementation for Goose
+use rmcp::service::RunningService;
+/// MCP client implementation for Goose
+use rmcp::service::ServiceRole;
+/// MCP client implementation for Goose
+use rmcp::transport::IntoTransport;
+/// MCP client implementation for Goose
+use rmcp::ClientHandler;
+/// MCP client implementation for Goose
+use rmcp::ErrorData;
+/// MCP client implementation for Goose
+use rmcp::Peer;
+/// MCP client implementation for Goose
+use rmcp::RoleClient;
+/// MCP client implementation for Goose
+use rmcp::ServiceError;
+/// MCP client implementation for Goose
+use rmcp::ServiceExt;
 use serde_json::Value;
-use std::{path::PathBuf, sync::Arc, time::Duration};
-use tokio::sync::{
-    mpsc::{self, Sender},
-    Mutex,
-};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::mpsc::Sender;
+use tokio::sync::mpsc::{self};
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 pub type BoxError = Box<dyn std::error::Error + Sync + Send>;

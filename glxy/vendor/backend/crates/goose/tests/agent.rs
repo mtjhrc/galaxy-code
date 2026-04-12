@@ -2,8 +2,11 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use futures::StreamExt;
-use goose::agents::{Agent, AgentEvent, GoosePlatform};
-use goose::config::extensions::{set_extension, ExtensionEntry};
+use goose::agents::Agent;
+use goose::agents::AgentEvent;
+use goose::agents::GoosePlatform;
+use goose::config::extensions::set_extension;
+use goose::config::extensions::ExtensionEntry;
 
 #[cfg(test)]
 mod tests {
@@ -13,14 +16,17 @@ mod tests {
     mod schedule_tool_tests {
         use super::*;
         use async_trait::async_trait;
-        use chrono::{DateTime, Utc};
+        use chrono::DateTime;
+        use chrono::Utc;
         use goose::agents::platform_tools::PLATFORM_MANAGE_SCHEDULE_TOOL_NAME;
         use goose::agents::AgentConfig;
         use goose::config::permission::PermissionManager;
         use goose::config::GooseMode;
-        use goose::scheduler::{ScheduledJob, SchedulerError};
+        use goose::scheduler::ScheduledJob;
+        use goose::scheduler::SchedulerError;
         use goose::scheduler_trait::SchedulerTrait;
-        use goose::session::{Session, SessionManager};
+        use goose::session::Session;
+        use goose::session::SessionManager;
         use std::path::PathBuf;
         use std::sync::Arc;
         use tempfile::TempDir;
@@ -261,7 +267,8 @@ mod tests {
     #[cfg(test)]
     mod retry_tests {
         use super::*;
-        use goose::agents::types::{RetryConfig, SuccessCheck};
+        use goose::agents::types::RetryConfig;
+        use goose::agents::types::SuccessCheck;
 
         #[tokio::test]
         async fn test_retry_success_check_execution() -> Result<()> {
@@ -341,15 +348,20 @@ mod tests {
         use async_trait::async_trait;
         use goose::agents::SessionConfig;
         use goose::config::GooseMode;
-        use goose::conversation::message::{Message, MessageContent};
+        use goose::conversation::message::Message;
+        use goose::conversation::message::MessageContent;
         use goose::model::ModelConfig;
-        use goose::providers::base::{
-            stream_from_single_message, MessageStream, Provider, ProviderDef, ProviderMetadata,
-            ProviderUsage, Usage,
-        };
+        use goose::providers::base::stream_from_single_message;
+        use goose::providers::base::MessageStream;
+        use goose::providers::base::Provider;
+        use goose::providers::base::ProviderDef;
+        use goose::providers::base::ProviderMetadata;
+        use goose::providers::base::ProviderUsage;
+        use goose::providers::base::Usage;
         use goose::providers::errors::ProviderError;
         use goose::session::session_manager::SessionType;
-        use rmcp::model::{CallToolRequestParams, Tool};
+        use rmcp::model::CallToolRequestParams;
+        use rmcp::model::Tool;
         use rmcp::object;
         use std::path::PathBuf;
 
@@ -503,15 +515,23 @@ mod tests {
         use goose::config::GooseMode;
         use goose::conversation::message::Message;
         use goose::model::ModelConfig;
-        use goose::providers::base::{
-            stream_from_single_message, MessageStream, Provider, ProviderDef, ProviderMetadata,
-            ProviderUsage, Usage,
-        };
+        use goose::providers::base::stream_from_single_message;
+        use goose::providers::base::MessageStream;
+        use goose::providers::base::Provider;
+        use goose::providers::base::ProviderDef;
+        use goose::providers::base::ProviderMetadata;
+        use goose::providers::base::ProviderUsage;
+        use goose::providers::base::Usage;
         use goose::providers::errors::ProviderError;
         use goose::session::session_manager::SessionType;
-        use rmcp::model::{AnnotateAble, CallToolRequestParams, CallToolResult, RawContent, Tool};
+        use rmcp::model::AnnotateAble;
+        use rmcp::model::CallToolRequestParams;
+        use rmcp::model::CallToolResult;
+        use rmcp::model::RawContent;
+        use rmcp::model::Tool;
         use std::path::PathBuf;
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
         use std::sync::Arc;
 
         /// Mock provider that returns text for the main reply and summaries for
@@ -726,9 +746,8 @@ mod tests {
     mod extension_manager_tests {
         use super::*;
         use goose::agents::extension::ExtensionConfig;
-        use goose::agents::platform_extensions::{
-            MANAGE_EXTENSIONS_TOOL_NAME, SEARCH_AVAILABLE_EXTENSIONS_TOOL_NAME,
-        };
+        use goose::agents::platform_extensions::MANAGE_EXTENSIONS_TOOL_NAME;
+        use goose::agents::platform_extensions::SEARCH_AVAILABLE_EXTENSIONS_TOOL_NAME;
         use goose::agents::AgentConfig;
         use goose::config::permission::PermissionManager;
         use goose::config::GooseMode;
@@ -823,21 +842,28 @@ mod tests {
     mod streaming_persistence_tests {
         use super::*;
         use async_trait::async_trait;
-        use goose::agents::{AgentConfig, SessionConfig};
+        use goose::agents::AgentConfig;
+        use goose::agents::SessionConfig;
         use goose::config::permission::PermissionManager;
         use goose::config::GooseMode;
         use goose::conversation::message::Message;
         use goose::model::ModelConfig;
-        use goose::providers::base::{
-            MessageStream, Provider, ProviderDef, ProviderMetadata, ProviderUsage, Usage,
-        };
+        use goose::providers::base::MessageStream;
+        use goose::providers::base::Provider;
+        use goose::providers::base::ProviderDef;
+        use goose::providers::base::ProviderMetadata;
+        use goose::providers::base::ProviderUsage;
+        use goose::providers::base::Usage;
         use goose::providers::errors::ProviderError;
         use goose::session::session_manager::SessionType;
         use goose::session::SessionManager;
-        use rmcp::model::{CallToolRequestParams, Role, Tool};
+        use rmcp::model::CallToolRequestParams;
+        use rmcp::model::Role;
+        use rmcp::model::Tool;
         use rmcp::object;
         use std::path::PathBuf;
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
         use tokio_util::sync::CancellationToken;
 
         struct MultiStepProvider {

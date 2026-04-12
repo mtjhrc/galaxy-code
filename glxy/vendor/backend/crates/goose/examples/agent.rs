@@ -1,7 +1,12 @@
 use dotenvy::dotenv;
 use futures::StreamExt;
-use goose::agents::{Agent, AgentEvent, ExtensionConfig, SessionConfig};
-use goose::config::{GooseMode, DEFAULT_EXTENSION_DESCRIPTION, DEFAULT_EXTENSION_TIMEOUT};
+use goose::agents::Agent;
+use goose::agents::AgentEvent;
+use goose::agents::ExtensionConfig;
+use goose::agents::SessionConfig;
+use goose::config::GooseMode;
+use goose::config::DEFAULT_EXTENSION_DESCRIPTION;
+use goose::config::DEFAULT_EXTENSION_TIMEOUT;
 use goose::conversation::message::Message;
 use goose::providers::create_with_named_model;
 use goose::providers::databricks::DATABRICKS_DEFAULT_MODEL;

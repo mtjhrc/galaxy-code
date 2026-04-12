@@ -1,17 +1,22 @@
 use serde::Deserialize;
 
 use std::collections::HashMap;
+use std::env;
+use std::fs;
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::{env, fs};
 
-use rmcp::model::{CallToolRequestParams, CallToolResult, Tool};
+use rmcp::model::CallToolRequestParams;
+use rmcp::model::CallToolResult;
+use rmcp::model::Tool;
 use rmcp::object;
 use tokio_util::sync::CancellationToken;
 
-use goose::agents::extension::{Envs, ExtensionConfig};
-use goose::agents::extension_manager::{ExtensionManager, ExtensionManagerCapabilities};
+use goose::agents::extension::Envs;
+use goose::agents::extension::ExtensionConfig;
+use goose::agents::extension_manager::ExtensionManager;
+use goose::agents::extension_manager::ExtensionManagerCapabilities;
 use goose::agents::GoosePlatform;
 use goose::model::ModelConfig;
 
@@ -19,10 +24,13 @@ use test_case::test_case;
 
 use async_trait::async_trait;
 use goose::conversation::message::Message;
-use goose::providers::base::{
-    stream_from_single_message, MessageStream, Provider, ProviderDef, ProviderMetadata,
-    ProviderUsage, Usage,
-};
+use goose::providers::base::stream_from_single_message;
+use goose::providers::base::MessageStream;
+use goose::providers::base::Provider;
+use goose::providers::base::ProviderDef;
+use goose::providers::base::ProviderMetadata;
+use goose::providers::base::ProviderUsage;
+use goose::providers::base::Usage;
 use goose::providers::errors::ProviderError;
 use once_cell::sync::Lazy;
 use std::process::Command;

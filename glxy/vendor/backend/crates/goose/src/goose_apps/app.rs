@@ -1,6 +1,7 @@
 use crate::agents::ExtensionManager;
 use rmcp::model::ErrorData;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 use utoipa::ToSchema;

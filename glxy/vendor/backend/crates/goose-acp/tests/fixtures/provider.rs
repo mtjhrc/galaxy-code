@@ -1,23 +1,42 @@
-use super::{
-    spawn_acp_server_in_process, Connection, DuplexTransport, OpenAiFixture, PermissionDecision,
-    Session, SessionData, TestConnectionConfig, TestOutput,
-};
+use super::spawn_acp_server_in_process;
+use super::Connection;
+use super::DuplexTransport;
+use super::OpenAiFixture;
+use super::PermissionDecision;
+use super::Session;
+use super::SessionData;
+use super::TestConnectionConfig;
+use super::TestOutput;
 use async_trait::async_trait;
 use futures::StreamExt;
-use goose::acp::{AcpProvider, AcpProviderConfig};
-use goose::config::{GooseMode, PermissionManager};
-use goose::conversation::message::{ActionRequiredData, Message, MessageContent};
+use goose::acp::AcpProvider;
+use goose::acp::AcpProviderConfig;
+use goose::config::GooseMode;
+use goose::config::PermissionManager;
+use goose::conversation::message::ActionRequiredData;
+use goose::conversation::message::Message;
+use goose::conversation::message::MessageContent;
 use goose::model::ModelConfig;
 use goose::permission::permission_confirmation::PrincipalType;
-use goose::permission::{Permission, PermissionConfirmation};
+use goose::permission::Permission;
+use goose::permission::PermissionConfirmation;
 use goose::providers::base::Provider;
-use goose_test_support::{ExpectedSessionId, IgnoreSessionId, TEST_MODEL};
-use sacp::schema::{
-    ListSessionsResponse, McpServer, ModelId, ModelInfo, SessionModelState, SessionUpdate,
-    ToolCallStatus,
-};
-use sacp::{Channel, Client, ConnectTo, DynConnectTo};
-use std::collections::{HashMap, HashSet};
+use goose_test_support::ExpectedSessionId;
+use goose_test_support::IgnoreSessionId;
+use goose_test_support::TEST_MODEL;
+use sacp::schema::ListSessionsResponse;
+use sacp::schema::McpServer;
+use sacp::schema::ModelId;
+use sacp::schema::ModelInfo;
+use sacp::schema::SessionModelState;
+use sacp::schema::SessionUpdate;
+use sacp::schema::ToolCallStatus;
+use sacp::Channel;
+use sacp::Client;
+use sacp::ConnectTo;
+use sacp::DynConnectTo;
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::str::FromStr;
 use std::sync::Arc;
 use strum::VariantNames;
