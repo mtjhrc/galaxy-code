@@ -102,7 +102,6 @@ async fn pro_account_with_no_api_key_uses_chatgpt_auth() {
 
     let auth = super::load_auth(
         galaxy_code_home.path(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     )
     .unwrap()
@@ -153,7 +152,6 @@ async fn loads_api_key_from_auth_json() {
 
     let auth = super::load_auth(
         dir.path(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     )
     .unwrap()
@@ -186,7 +184,6 @@ fn unauthorized_recovery_reports_mode_and_step_names() {
     let dir = tempdir().unwrap();
     let manager = AuthManager::shared(
         dir.path().to_path_buf(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     );
     let managed = UnauthorizedRecovery {
@@ -223,7 +220,6 @@ fn refresh_failure_is_scoped_to_the_matching_auth_snapshot() {
 
     let auth = super::load_auth(
         galaxy_code_home.path(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     )
     .expect("load auth")
@@ -546,37 +542,6 @@ async fn build_config(
     }
 }
 
-/// Use sparingly.
-/// TODO (gpeal): replace this with an injectable env var provider.
-#[cfg(test)]
-struct EnvVarGuard {
-    key: &'static str,
-    original: Option<std::ffi::OsString>,
-}
-
-#[cfg(test)]
-impl EnvVarGuard {
-    fn set(key: &'static str, value: &str) -> Self {
-        let original = env::var_os(key);
-        unsafe {
-            env::set_var(key, value);
-        }
-        Self { key, original }
-    }
-}
-
-#[cfg(test)]
-impl Drop for EnvVarGuard {
-    fn drop(&mut self) {
-        unsafe {
-            match &self.original {
-                Some(value) => env::set_var(self.key, value),
-                None => env::remove_var(self.key),
-            }
-        }
-    }
-}
-
 #[tokio::test]
 async fn enforce_login_restrictions_logs_out_for_method_mismatch() {
     let galaxy_code_home = tempdir().unwrap();
@@ -686,27 +651,6 @@ async fn enforce_login_restrictions_allows_api_key_if_login_method_not_set_but_f
     );
 }
 
-#[tokio::test]
-#[serial(galaxy_code_api_key)]
-async fn enforce_login_restrictions_blocks_env_api_key_when_chatgpt_required() {
-    let _guard = EnvVarGuard::set(CODEX_API_KEY_ENV_VAR, "sk-env");
-    let galaxy_code_home = tempdir().unwrap();
-
-    let config = build_config(
-        galaxy_code_home.path(),
-        Some(ForcedLoginMethod::Chatgpt),
-        /*forced_chatgpt_workspace_id*/ None,
-    )
-    .await;
-
-    let err = super::enforce_login_restrictions(&config)
-        .expect_err("environment API key should not satisfy forced ChatGPT login");
-    assert!(
-        err.to_string()
-            .contains("ChatGPT login is required, but an API key is currently being used.")
-    );
-}
-
 #[test]
 fn plan_type_maps_known_plan() {
     let galaxy_code_home = tempdir().unwrap();
@@ -722,7 +666,6 @@ fn plan_type_maps_known_plan() {
 
     let auth = super::load_auth(
         galaxy_code_home.path(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     )
     .expect("load auth")
@@ -746,7 +689,6 @@ fn plan_type_maps_self_serve_business_usage_based_plan() {
 
     let auth = super::load_auth(
         galaxy_code_home.path(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     )
     .expect("load auth")
@@ -773,7 +715,6 @@ fn plan_type_maps_enterprise_cbp_usage_based_plan() {
 
     let auth = super::load_auth(
         galaxy_code_home.path(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     )
     .expect("load auth")
@@ -800,7 +741,6 @@ fn plan_type_maps_unknown_to_unknown() {
 
     let auth = super::load_auth(
         galaxy_code_home.path(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     )
     .expect("load auth")
@@ -824,7 +764,6 @@ fn missing_plan_type_maps_to_unknown() {
 
     let auth = super::load_auth(
         galaxy_code_home.path(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     )
     .expect("load auth")

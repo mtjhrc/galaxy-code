@@ -703,7 +703,6 @@ async fn refresh_available_models_skips_network_without_chatgpt_auth() {
     let galaxy_code_home = tempdir().expect("temp dir");
     let auth_manager = Arc::new(AuthManager::new(
         galaxy_code_home.path().to_path_buf(),
-        /*enable_galaxy_code_api_key_env*/ false,
         AuthCredentialsStoreMode::File,
     ));
     let provider = provider_for(server.uri());
@@ -744,8 +743,6 @@ fn models_request_telemetry_emits_auth_env_feedback_tags_on_failure() {
         auth_header_name: Some("authorization"),
         auth_env: galaxy_code_login::AuthEnvTelemetry {
             openai_api_key_env_present: false,
-            galaxy_code_api_key_env_present: false,
-            galaxy_code_api_key_env_enabled: false,
             provider_env_key_name: Some("configured".to_string()),
             provider_env_key_present: Some(false),
             refresh_token_url_override_present: false,

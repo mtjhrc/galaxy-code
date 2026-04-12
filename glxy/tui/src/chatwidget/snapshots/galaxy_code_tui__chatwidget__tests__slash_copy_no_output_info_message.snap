@@ -1,5 +1,5 @@
 ---
-source: tui/src/chatwidget/tests/slash_commands.rs
+source: tui/src/chatwidget/tests.rs
 expression: rendered
 ---
-• `/copy` is unavailable before the first Galaxy Code output or right after a rollback.
+• `/copy` is unavailable before the first Codex output or right after a rollback.

@@ -1663,10 +1663,7 @@ impl Session {
         let originator = originator().value;
         let terminal_type = user_agent();
         let session_model = session_configuration.collaboration_mode.model().to_string();
-        let auth_env_telemetry = collect_auth_env_telemetry(
-            &session_configuration.provider,
-            auth_manager.galaxy_code_api_key_env_enabled(),
-        );
+        let auth_env_telemetry = collect_auth_env_telemetry(&session_configuration.provider);
         let mut session_telemetry = SessionTelemetry::new(
             conversation_id,
             session_model.as_str(),
@@ -4655,7 +4652,6 @@ mod handlers {
 
     use crate::SkillError;
     use crate::config::Config;
-    use crate::config_loader::CloudRequirementsLoader;
     use crate::config_loader::LoaderOverrides;
     use crate::config_loader::load_config_layers_state;
     use crate::galaxy_code::spawn_review_thread;
@@ -5101,7 +5097,6 @@ mod handlers {
                 Some(cwd_abs),
                 empty_cli_overrides,
                 LoaderOverrides::default(),
-                CloudRequirementsLoader::default(),
             )
             .await
             {

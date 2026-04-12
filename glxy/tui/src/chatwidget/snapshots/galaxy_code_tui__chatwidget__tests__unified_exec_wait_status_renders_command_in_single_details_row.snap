@@ -1,7 +1,6 @@
 ---
-source: tui/src/chatwidget/tests/exec_flow.rs
-assertion_line: 792
-expression: normalize_snapshot_paths(rendered)
+source: tui/src/chatwidget/tests.rs
+expression: rendered
 ---
 • Waiting for background terminal (0s • esc to …
   └ cargo test -p galaxy-code-core -- --exact…
@@ -9,4 +8,4 @@ expression: normalize_snapshot_paths(rendered)
 
 › Ask Galaxy Code to do anything
 
-  openai/gpt-5.3-codex (default) · 100% left · …
+  gpt-5.3-codex default · 100% left · /tmp/proj…

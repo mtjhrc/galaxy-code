@@ -12,15 +12,14 @@ members = [
     "backend/crates/goose",
     "ansi-escape",
     "async-utils",
-    "app-server-client",
-    "app-server-protocol",
+    "acp-client",
+    "acp-protocol",
     "debug-client",
     "apply-patch",
     "arg0",
     "feedback",
     "features",
     "galaxy-code-backend-openapi-models",
-    "cloud-requirements",
     "cloud-tasks",
     "cloud-tasks-client",
     "cloud-tasks-mock-client",
@@ -107,8 +106,8 @@ license = "Apache-2.0"
 # Internal
 galaxy-code-ansi-escape = { path = "ansi-escape" }
 galaxy-code-api = { path = "galaxy-code-api" }
-galaxy-code-acp-client = { path = "app-server-client" }
-galaxy-code-acp-protocol = { path = "app-server-protocol" }
+galaxy-code-acp-client = { path = "acp-client" }
+galaxy-code-acp-protocol = { path = "acp-protocol" }
 galaxy-code-apply-patch = { path = "apply-patch" }
 galaxy-code-arg0 = { path = "arg0" }
 galaxy-code-async-utils = { path = "async-utils" }
@@ -117,7 +116,6 @@ galaxy-code-chatgpt = { path = "chatgpt" }
 galaxy-code-cli = { path = "cli" }
 galaxy-code-client = { path = "galaxy-code-client" }
 galaxy-code-collaboration-mode-templates = { path = "collaboration-mode-templates" }
-galaxy-code-cloud-requirements = { path = "cloud-requirements" }
 galaxy-code-cloud-tasks-client = { path = "cloud-tasks-client" }
 galaxy-code-cloud-tasks-mock-client = { path = "cloud-tasks-mock-client" }
 galaxy-code-config = { path = "config" }

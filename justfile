@@ -29,10 +29,10 @@ tui-with-exec-server *args:
 file-search *args:
     cargo run --bin galaxy-code-file-search -- "$@"
 
-# Build the CLI and run the app-server test client
-app-server-test-client *args:
+# Build the CLI and run the ACP test client
+acp-test-client *args:
     cargo build -p galaxy-code-cli
-    cargo run -p galaxy-code-app-server-test-client -- --glxy-bin ./target/debug/glxy "$@"
+    cargo run -p galaxy-code-acp-test-client -- --glxy-bin ./target/debug/glxy "$@"
 
 # format code
 fmt:
@@ -65,9 +65,9 @@ mcp-server-run *args:
 write-config-schema:
     cargo run -p galaxy-code-core --bin galaxy-code-write-config-schema
 
-# Regenerate vendored app-server protocol schema artifacts.
-write-app-server-schema *args:
-    cargo run -p galaxy-code-app-server-protocol --bin write_schema_fixtures -- "$@"
+# Regenerate vendored ACP protocol schema artifacts.
+write-acp-schema *args:
+    cargo run -p galaxy-code-acp-protocol --bin write_schema_fixtures -- "$@"
 
 [no-cd]
 write-hooks-schema:

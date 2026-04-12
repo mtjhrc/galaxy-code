@@ -5,9 +5,7 @@ expression: render_lines(&view)
                                                 
   Select Approval Mode                          
                                                 
-› 1. Read Only (current)  Galaxy Code can read  
-                          files                 
-  2. Full Access          Galaxy Code can edit  
-                          files                 
+› 1. Read Only (current)  Codex can read files  
+  2. Full Access          Codex can edit files  
                                                 
   Press enter to confirm or esc to go back

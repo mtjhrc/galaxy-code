@@ -1,5 +1,5 @@
 ---
-source: tui/src/chatwidget/tests/helpers.rs
+source: tui/src/chatwidget/tests.rs
 expression: combined
 ---
 • Running PostToolUse hook: warming the shell

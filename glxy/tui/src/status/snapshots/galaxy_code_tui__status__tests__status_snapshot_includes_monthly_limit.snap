@@ -4,19 +4,18 @@ expression: sanitized
 ---
 /status
 
-╭─────────────────────────────────────────────────────────────────────────────╮
-│  >_ Galaxy Code (v0.0.0)                                                    │
-│                                                                             │
-│ Visit https://chatgpt.com/codex/settings/usage for up-to-date               │
-│ information on rate limits and credits                                      │
-│                                                                             │
-│  Model:            gpt-5.1-galaxy-code-max (reasoning none, summaries auto) │
-│  Model provider:   OpenAI Codex API                                         │
-│  Directory: [[workspace]]                                                   │
-│  Permissions:      Custom (read-only, on-request)                           │
-│  Agents.md:        <none>                                                   │
-│                                                                             │
-│  Token usage:      1.2K total  (800 input + 400 output)                     │
-│  Context window:   100% left (1.2K used / 272K)                             │
-│  Monthly limit:    [██████████████████░░] 88% left (resets 07:08 on 7 May)  │
-╰─────────────────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────╮
+│  >_ Galaxy Code (v0.0.0)                                                  │
+│                                                                            │
+│ Visit https://chatgpt.com/codex/settings/usage for up-to-date              │
+│ information on rate limits and credits                                     │
+│                                                                            │
+│  Model:            gpt-5.1-galaxy-code-max (reasoning none, summaries auto)      │
+│  Directory: [[workspace]]                                                  │
+│  Permissions:      Custom (read-only, on-request)                          │
+│  Agents.md:        <none>                                                  │
+│                                                                            │
+│  Token usage:      1.2K total  (800 input + 400 output)                    │
+│  Context window:   100% left (1.2K used / 272K)                            │
+│  Monthly limit:    [██████████████████░░] 88% left (resets 07:08 on 7 May) │
+╰────────────────────────────────────────────────────────────────────────────╯

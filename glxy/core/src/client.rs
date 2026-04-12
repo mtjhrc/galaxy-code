@@ -271,11 +271,7 @@ impl ModelClient {
         beta_features_header: Option<String>,
     ) -> Self {
         let auth_manager = auth_manager_for_provider(auth_manager, &provider);
-        let galaxy_code_api_key_env_enabled = auth_manager
-            .as_ref()
-            .is_some_and(|manager| manager.galaxy_code_api_key_env_enabled());
-        let auth_env_telemetry =
-            collect_auth_env_telemetry(&provider, galaxy_code_api_key_env_enabled);
+        let auth_env_telemetry = collect_auth_env_telemetry(&provider);
         Self {
             state: Arc::new(ModelClientState {
                 auth_manager,

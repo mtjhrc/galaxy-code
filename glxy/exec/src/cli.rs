@@ -59,6 +59,10 @@ pub struct Cli {
     )]
     pub dangerously_bypass_approvals_and_sandbox: bool,
 
+    /// Connect to the glxy backend via Unix socket.
+    #[arg(long = "glxy-socket", value_name = "PATH")]
+    pub glxy_socket: Option<PathBuf>,
+
     /// Tell the agent to use the specified directory as its working root.
     #[clap(long = "cd", short = 'C', value_name = "DIR")]
     pub cwd: Option<PathBuf>,

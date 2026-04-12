@@ -7,7 +7,7 @@ use core_test_support::test_galaxy_code_exec::test_galaxy_code_exec;
 use wiremock::matchers::header;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn exec_uses_galaxy_code_api_key_env_var() -> anyhow::Result<()> {
+async fn exec_uses_provider_api_key_env_var() -> anyhow::Result<()> {
     let test = test_galaxy_code_exec();
     let server = start_mock_server().await;
     let repo_root = galaxy_code_utils_cargo_bin::repo_root()?;

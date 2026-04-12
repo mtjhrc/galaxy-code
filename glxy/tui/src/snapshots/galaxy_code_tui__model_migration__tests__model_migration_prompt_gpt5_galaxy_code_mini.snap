@@ -3,7 +3,7 @@ source: tui/src/model_migration.rs
 expression: terminal.backend()
 ---
 
-> Galaxy Code just got an upgrade. Introducing gpt-5.1-galax
+> Codex just got an upgrade. Introducing gpt-5.1-galaxy-code-mini.
 
   We recommend switching from gpt-5-galaxy-code-mini to
   gpt-5.1-galaxy-code-mini.

@@ -26,7 +26,6 @@ clap = { workspace = true, features = ["derive"] }
 galaxy-code-arg0 = { workspace = true }
 galaxy-code-acp-client = { workspace = true }
 galaxy-code-acp-protocol = { workspace = true }
-galaxy-code-cloud-requirements = { workspace = true }
 galaxy-code-core = { workspace = true }
 galaxy-code-feedback = { workspace = true }
 galaxy-code-git-utils = { workspace = true }

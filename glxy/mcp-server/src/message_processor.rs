@@ -56,11 +56,8 @@ impl MessageProcessor {
         environment_manager: Arc<EnvironmentManager>,
     ) -> Self {
         let outgoing = Arc::new(outgoing);
-        let auth_manager = AuthManager::shared(
-            config.galaxy_code_home.clone(),
-            /*enable_galaxy_code_api_key_env*/ false,
-            config.cli_auth_credentials_store_mode,
-        );
+        let auth_manager =
+            AuthManager::shared(config.galaxy_code_home.clone(), config.cli_auth_credentials_store_mode);
         let thread_manager = Arc::new(ThreadManager::new(
             config.as_ref(),
             auth_manager,

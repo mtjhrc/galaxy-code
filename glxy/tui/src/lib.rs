@@ -20,7 +20,6 @@ use galaxy_code_acp_protocol::Thread as AcpThread;
 use galaxy_code_acp_protocol::ThreadListParams;
 use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSourceKind;
-use galaxy_code_cloud_requirements::cloud_requirements_loader_for_storage;
 use galaxy_code_core::check_execpolicy_for_warnings;
 use galaxy_code_core::config::Config;
 use galaxy_code_core::config::ConfigBuilder;
@@ -28,7 +27,6 @@ use galaxy_code_core::config::ConfigOverrides;
 use galaxy_code_core::config::find_galaxy_code_home;
 use galaxy_code_core::config::load_config_as_toml_with_cli_overrides;
 use galaxy_code_core::config::resolve_oss_provider;
-use galaxy_code_core::config_loader::CloudRequirementsLoader;
 use galaxy_code_core::config_loader::ConfigLoadError;
 use galaxy_code_core::config_loader::LoaderOverrides;
 use galaxy_code_core::config_loader::format_config_error_with_source;
@@ -503,17 +501,6 @@ pub async fn run_main(
         tracing::warn!(error = %err, "failed to run personality migration");
     }
 
-    let chatgpt_base_url = config_toml
-        .chatgpt_base_url
-        .clone()
-        .unwrap_or_else(|| "https://chatgpt.com/backend-api/".to_string());
-    let cloud_requirements = cloud_requirements_loader_for_storage(
-        galaxy_code_home.to_path_buf(),
-        /*enable_galaxy_code_api_key_env*/ false,
-        config_toml.cli_auth_credentials_store.unwrap_or_default(),
-        chatgpt_base_url,
-    );
-
     let model_provider_override = if cli.oss {
         let resolved = resolve_oss_provider(
             cli.oss_provider.as_deref(),
@@ -570,7 +557,6 @@ pub async fn run_main(
     let config = load_config_or_exit(
         cli_kv_overrides.clone(),
         overrides.clone(),
-        cloud_requirements.clone(),
     )
     .await;
 
@@ -709,7 +695,6 @@ pub async fn run_main(
         config,
         overrides,
         cli_kv_overrides,
-        cloud_requirements,
         feedback,
         Some(glxy_socket_path),
     )
@@ -726,7 +711,6 @@ async fn run_ratatui_app(
     initial_config: Config,
     overrides: ConfigOverrides,
     cli_kv_overrides: Vec<(String, toml::Value)>,
-    cloud_requirements: CloudRequirementsLoader,
     feedback: galaxy_code_feedback::GalaxyCodeFeedback,
     glxy_socket: Option<PathBuf>,
 ) -> color_eyre::Result<AppExitInfo> {
@@ -995,7 +979,6 @@ async fn run_ratatui_app(
             load_config_or_exit_with_fallback_cwd(
                 cli_kv_overrides.clone(),
                 overrides.clone(),
-                cloud_requirements.clone(),
                 fallback_cwd,
             )
             .await
@@ -1261,28 +1244,19 @@ fn determine_alt_screen_mode(no_alt_screen: bool, tui_alternate_screen: AltScree
 async fn load_config_or_exit(
     cli_kv_overrides: Vec<(String, toml::Value)>,
     overrides: ConfigOverrides,
-    cloud_requirements: CloudRequirementsLoader,
 ) -> Config {
-    load_config_or_exit_with_fallback_cwd(
-        cli_kv_overrides,
-        overrides,
-        cloud_requirements,
-        /*fallback_cwd*/ None,
-    )
-    .await
+    load_config_or_exit_with_fallback_cwd(cli_kv_overrides, overrides, /*fallback_cwd*/ None).await
 }
 
 async fn load_config_or_exit_with_fallback_cwd(
     cli_kv_overrides: Vec<(String, toml::Value)>,
     overrides: ConfigOverrides,
-    cloud_requirements: CloudRequirementsLoader,
     fallback_cwd: Option<PathBuf>,
 ) -> Config {
     #[allow(clippy::print_stderr)]
     match ConfigBuilder::default()
         .cli_overrides(cli_kv_overrides)
         .harness_overrides(overrides)
-        .cloud_requirements(cloud_requirements)
         .fallback_cwd(fallback_cwd)
         .build()
         .await

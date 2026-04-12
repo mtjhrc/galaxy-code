@@ -220,11 +220,7 @@ impl CodexAuth {
         galaxy_code_home: &Path,
         auth_credentials_store_mode: AuthCredentialsStoreMode,
     ) -> std::io::Result<Option<Self>> {
-        load_auth(
-            galaxy_code_home,
-            /*enable_galaxy_code_api_key_env*/ false,
-            auth_credentials_store_mode,
-        )
+        load_auth(galaxy_code_home, auth_credentials_store_mode)
     }
 
     pub fn auth_mode(&self) -> AuthMode {
@@ -401,17 +397,9 @@ impl ChatgptAuth {
 }
 
 pub const OPENAI_API_KEY_ENV_VAR: &str = "OPENAI_API_KEY";
-pub const CODEX_API_KEY_ENV_VAR: &str = "CODEX_API_KEY";
 
 pub fn read_openai_api_key_from_env() -> Option<String> {
     env::var(OPENAI_API_KEY_ENV_VAR)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-pub fn read_galaxy_code_api_key_from_env() -> Option<String> {
-    env::var(CODEX_API_KEY_ENV_VAR)
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
@@ -497,11 +485,7 @@ pub struct AuthConfig {
 }
 
 pub fn enforce_login_restrictions(config: &AuthConfig) -> std::io::Result<()> {
-    let Some(auth) = load_auth(
-        &config.galaxy_code_home,
-        /*enable_galaxy_code_api_key_env*/ true,
-        config.auth_credentials_store_mode,
-    )?
+    let Some(auth) = load_auth(&config.galaxy_code_home, config.auth_credentials_store_mode)?
     else {
         return Ok(());
     };
@@ -600,17 +584,11 @@ fn logout_all_stores(
 
 fn load_auth(
     galaxy_code_home: &Path,
-    enable_galaxy_code_api_key_env: bool,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
 ) -> std::io::Result<Option<CodexAuth>> {
     let build_auth = |auth_dot_json: AuthDotJson, storage_mode| {
         CodexAuth::from_auth_dot_json(galaxy_code_home, auth_dot_json, storage_mode)
     };
-
-    // API key via env var takes precedence over any other auth method.
-    if enable_galaxy_code_api_key_env && let Some(api_key) = read_galaxy_code_api_key_from_env() {
-        return Ok(Some(CodexAuth::from_api_key(api_key.as_str())));
-    }
 
     // External ChatGPT auth tokens live in the in-memory (ephemeral) store. Always check this
     // first so external auth takes precedence over any persisted credentials.
@@ -1105,7 +1083,6 @@ impl UnauthorizedRecovery {
 pub struct AuthManager {
     galaxy_code_home: PathBuf,
     inner: RwLock<CachedAuth>,
-    enable_galaxy_code_api_key_env: bool,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
     forced_chatgpt_workspace_id: RwLock<Option<String>>,
     refresh_lock: AsyncMutex<()>,
@@ -1117,10 +1094,6 @@ impl Debug for AuthManager {
         f.debug_struct("AuthManager")
             .field("galaxy_code_home", &self.galaxy_code_home)
             .field("inner", &self.inner)
-            .field(
-                "enable_galaxy_code_api_key_env",
-                &self.enable_galaxy_code_api_key_env,
-            )
             .field(
                 "auth_credentials_store_mode",
                 &self.auth_credentials_store_mode,
@@ -1141,23 +1114,17 @@ impl AuthManager {
     /// unauthenticated state.
     pub fn new(
         galaxy_code_home: PathBuf,
-        enable_galaxy_code_api_key_env: bool,
         auth_credentials_store_mode: AuthCredentialsStoreMode,
     ) -> Self {
-        let managed_auth = load_auth(
-            &galaxy_code_home,
-            enable_galaxy_code_api_key_env,
-            auth_credentials_store_mode,
-        )
-        .ok()
-        .flatten();
+        let managed_auth = load_auth(&galaxy_code_home, auth_credentials_store_mode)
+            .ok()
+            .flatten();
         Self {
             galaxy_code_home,
             inner: RwLock::new(CachedAuth {
                 auth: managed_auth,
                 permanent_refresh_failure: None,
             }),
-            enable_galaxy_code_api_key_env,
             auth_credentials_store_mode,
             forced_chatgpt_workspace_id: RwLock::new(None),
             refresh_lock: AsyncMutex::new(()),
@@ -1175,7 +1142,6 @@ impl AuthManager {
         Arc::new(Self {
             galaxy_code_home: PathBuf::from("non-existent"),
             inner: RwLock::new(cached),
-            enable_galaxy_code_api_key_env: false,
             auth_credentials_store_mode: AuthCredentialsStoreMode::File,
             forced_chatgpt_workspace_id: RwLock::new(None),
             refresh_lock: AsyncMutex::new(()),
@@ -1195,7 +1161,6 @@ impl AuthManager {
         Arc::new(Self {
             galaxy_code_home,
             inner: RwLock::new(cached),
-            enable_galaxy_code_api_key_env: false,
             auth_credentials_store_mode: AuthCredentialsStoreMode::File,
             forced_chatgpt_workspace_id: RwLock::new(None),
             refresh_lock: AsyncMutex::new(()),
@@ -1210,7 +1175,6 @@ impl AuthManager {
                 auth: None,
                 permanent_refresh_failure: None,
             }),
-            enable_galaxy_code_api_key_env: false,
             auth_credentials_store_mode: AuthCredentialsStoreMode::File,
             forced_chatgpt_workspace_id: RwLock::new(None),
             refresh_lock: AsyncMutex::new(()),
@@ -1336,13 +1300,9 @@ impl AuthManager {
     }
 
     fn load_auth_from_storage(&self) -> Option<CodexAuth> {
-        load_auth(
-            &self.galaxy_code_home,
-            self.enable_galaxy_code_api_key_env,
-            self.auth_credentials_store_mode,
-        )
-        .ok()
-        .flatten()
+        load_auth(&self.galaxy_code_home, self.auth_credentials_store_mode)
+            .ok()
+            .flatten()
     }
 
     fn set_cached_auth(&self, new_auth: Option<CodexAuth>) -> bool {
@@ -1397,34 +1357,20 @@ impl AuthManager {
             .is_some_and(CodexAuth::is_external_chatgpt_tokens)
     }
 
-    pub fn galaxy_code_api_key_env_enabled(&self) -> bool {
-        self.enable_galaxy_code_api_key_env
-    }
-
     /// Convenience constructor returning an `Arc` wrapper.
     pub fn shared(
         galaxy_code_home: PathBuf,
-        enable_galaxy_code_api_key_env: bool,
         auth_credentials_store_mode: AuthCredentialsStoreMode,
     ) -> Arc<Self> {
-        Arc::new(Self::new(
-            galaxy_code_home,
-            enable_galaxy_code_api_key_env,
-            auth_credentials_store_mode,
-        ))
+        Arc::new(Self::new(galaxy_code_home, auth_credentials_store_mode))
     }
 
     pub fn shared_with_external_auth(
         galaxy_code_home: PathBuf,
-        enable_galaxy_code_api_key_env: bool,
         auth_credentials_store_mode: AuthCredentialsStoreMode,
         external_auth: Arc<dyn ExternalAuth>,
     ) -> Arc<Self> {
-        let manager = Self::shared(
-            galaxy_code_home,
-            enable_galaxy_code_api_key_env,
-            auth_credentials_store_mode,
-        );
+        let manager = Self::shared(galaxy_code_home, auth_credentials_store_mode);
         manager.set_external_auth(external_auth);
         manager
     }

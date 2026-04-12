@@ -27,11 +27,8 @@ use galaxy_code_core::plugins::PluginsManager;
 const DIRECTORY_CONNECTORS_TIMEOUT: Duration = Duration::from_secs(60);
 
 async fn apps_enabled(config: &Config) -> bool {
-    let auth_manager = AuthManager::shared(
-        config.galaxy_code_home.clone(),
-        /*enable_galaxy_code_api_key_env*/ false,
-        config.cli_auth_credentials_store_mode,
-    );
+    let auth_manager =
+        AuthManager::shared(config.galaxy_code_home.clone(), config.cli_auth_credentials_store_mode);
     config.features.apps_enabled(Some(&auth_manager)).await
 }
 pub async fn list_connectors(config: &Config) -> anyhow::Result<Vec<AppInfo>> {

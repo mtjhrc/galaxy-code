@@ -15,12 +15,13 @@ pub use cli::Command;
 pub use cli::ReviewArgs;
 use event_processor_with_human_output::EventProcessorWithHumanOutput;
 use event_processor_with_jsonl_output::EventProcessorWithJsonOutput;
+use galaxy_code_acp_client::AcpClient;
+use galaxy_code_acp_client::AcpEvent;
+use galaxy_code_acp_client::GooseAcpClient;
+use galaxy_code_acp_client::GooseAcpConnectArgs;
+use galaxy_code_acp_client::GooseAcpPermissionDecision;
 use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
-use galaxy_code_acp_client::InProcessAppServerClient;
-use galaxy_code_acp_client::InProcessClientStartArgs;
-use galaxy_code_acp_client::InProcessServerEvent;
 use galaxy_code_acp_protocol::ClientRequest;
-use galaxy_code_acp_protocol::ConfigWarningNotification;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::McpServerElicitationAction;
 use galaxy_code_acp_protocol::McpServerElicitationRequestResponse;
@@ -30,8 +31,8 @@ use galaxy_code_acp_protocol::ReviewStartResponse;
 use galaxy_code_acp_protocol::ReviewTarget as ApiReviewTarget;
 use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::ServerRequest;
-use galaxy_code_acp_protocol::Thread as AppServerThread;
-use galaxy_code_acp_protocol::ThreadItem as AppServerThreadItem;
+use galaxy_code_acp_protocol::Thread as AcpThread;
+use galaxy_code_acp_protocol::ThreadItem as AcpThreadItem;
 use galaxy_code_acp_protocol::ThreadListParams;
 use galaxy_code_acp_protocol::ThreadListResponse;
 use galaxy_code_acp_protocol::ThreadReadParams;
@@ -50,7 +51,6 @@ use galaxy_code_acp_protocol::TurnStartParams;
 use galaxy_code_acp_protocol::TurnStartResponse;
 use galaxy_code_acp_protocol::TurnStartedNotification;
 use galaxy_code_arg0::Arg0DispatchPaths;
-use galaxy_code_cloud_requirements::cloud_requirements_loader_for_storage;
 use galaxy_code_core::check_execpolicy_for_warnings;
 use galaxy_code_core::config::Config;
 use galaxy_code_core::config::ConfigBuilder;
@@ -59,11 +59,9 @@ use galaxy_code_core::config::find_galaxy_code_home;
 use galaxy_code_core::config::load_config_as_toml_with_cli_overrides;
 use galaxy_code_core::config::resolve_oss_provider;
 use galaxy_code_core::config_loader::ConfigLoadError;
-use galaxy_code_core::config_loader::LoaderOverrides;
 use galaxy_code_core::config_loader::format_config_error_with_source;
 use galaxy_code_core::format_exec_policy_error_with_source;
 use galaxy_code_core::path_utils;
-use galaxy_code_feedback::GalaxyCodeFeedback;
 use galaxy_code_git_utils::get_git_repo_root;
 use galaxy_code_login::AuthConfig;
 use galaxy_code_login::default_client::set_default_client_residency_requirement;
@@ -81,7 +79,6 @@ use galaxy_code_protocol::protocol::RolloutItem;
 use galaxy_code_protocol::protocol::RolloutLine;
 use galaxy_code_protocol::protocol::SandboxPolicy;
 use galaxy_code_protocol::protocol::SessionConfiguredEvent;
-use galaxy_code_protocol::protocol::SessionSource;
 use galaxy_code_protocol::user_input::UserInput;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use galaxy_code_utils_oss::ensure_oss_provider_ready;
@@ -147,10 +144,10 @@ impl RequestIdSequencer {
 }
 
 struct ExecRunArgs {
-    in_process_start_args: InProcessClientStartArgs,
     command: Option<ExecCommand>,
     config: Config,
     dangerously_bypass_approvals_and_sandbox: bool,
+    glxy_socket: PathBuf,
     exec_span: tracing::Span,
     images: Vec<PathBuf>,
     json_mode: bool,
@@ -190,6 +187,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         skip_git_repo_check,
         add_dir,
         ephemeral,
+        glxy_socket,
         color,
         last_message_file,
         json: json_mode,
@@ -280,21 +278,6 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         }
     };
 
-    let chatgpt_base_url = config_toml
-        .chatgpt_base_url
-        .clone()
-        .unwrap_or_else(|| "https://chatgpt.com/backend-api/".to_string());
-    // TODO(gt): Make cloud requirements failures blocking once we can fail-closed.
-    let cloud_requirements = cloud_requirements_loader_for_storage(
-        galaxy_code_home.clone(),
-        /*enable_galaxy_code_api_key_env*/ false,
-        config_toml.cli_auth_credentials_store.unwrap_or_default(),
-        chatgpt_base_url,
-    );
-    let run_cli_overrides = cli_kv_overrides.clone();
-    let run_loader_overrides = LoaderOverrides::default();
-    let run_cloud_requirements = cloud_requirements.clone();
-
     let model_provider = if oss {
         let resolved = resolve_oss_provider(
             oss_provider.as_deref(),
@@ -336,7 +319,6 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         sandbox_mode,
         cwd: resolved_cwd,
         model_provider: model_provider.clone(),
-        service_tier: None,
         galaxy_code_self_exe: arg0_paths.galaxy_code_self_exe.clone(),
         galaxy_code_linux_sandbox_exe: arg0_paths.galaxy_code_linux_sandbox_exe.clone(),
         main_execve_wrapper_exe: arg0_paths.main_execve_wrapper_exe.clone(),
@@ -355,7 +337,6 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     let config = ConfigBuilder::default()
         .cli_overrides(cli_kv_overrides)
         .harness_overrides(overrides)
-        .cloud_requirements(cloud_requirements)
         .build()
         .await?;
 
@@ -415,37 +396,14 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     if let Some(context) = traceparent_context_from_env() {
         set_parent_from_context(&exec_span, context);
     }
-    let config_warnings: Vec<ConfigWarningNotification> = config
-        .startup_warnings
-        .iter()
-        .map(|warning| ConfigWarningNotification {
-            summary: warning.clone(),
-            details: None,
-            path: None,
-            range: None,
-        })
-        .collect();
-    let in_process_start_args = InProcessClientStartArgs {
-        arg0_paths,
-        config: std::sync::Arc::new(config.clone()),
-        cli_overrides: run_cli_overrides,
-        loader_overrides: run_loader_overrides,
-        cloud_requirements: run_cloud_requirements,
-        feedback: GalaxyCodeFeedback::new(),
-        config_warnings,
-        session_source: SessionSource::Exec,
-        enable_galaxy_code_api_key_env: true,
-        client_name: "galaxy_code_exec".to_string(),
-        client_version: env!("CARGO_PKG_VERSION").to_string(),
-        experimental_api: true,
-        opt_out_notification_methods: Vec::new(),
-        channel_capacity: DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
-    };
+    let glxy_socket = glxy_socket.ok_or_else(|| {
+        anyhow::anyhow!("glxy exec requires --glxy-socket to connect to the backend")
+    })?;
     run_exec_session(ExecRunArgs {
-        in_process_start_args,
         command,
         config,
         dangerously_bypass_approvals_and_sandbox,
+        glxy_socket,
         exec_span: exec_span.clone(),
         images,
         json_mode,
@@ -461,12 +419,24 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     .await
 }
 
+async fn connect_glxy_backend(socket_path: PathBuf) -> anyhow::Result<AcpClient> {
+    let backend_client = GooseAcpClient::connect(GooseAcpConnectArgs {
+        socket_path,
+        client_name: "galaxy-code-exec".to_string(),
+        client_version: env!("CARGO_PKG_VERSION").to_string(),
+        channel_capacity: DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
+    })
+    .await
+    .map_err(|err| anyhow::anyhow!("failed to connect to glxy backend: {err}"))?;
+    Ok(AcpClient::Goose(backend_client))
+}
+
 async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
     let ExecRunArgs {
-        in_process_start_args,
         command,
         config,
         dangerously_bypass_approvals_and_sandbox,
+        glxy_socket,
         exec_span,
         images,
         json_mode,
@@ -520,13 +490,9 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
     }
 
     let mut request_ids = RequestIdSequencer::new();
-    let mut client = InProcessAppServerClient::start(in_process_start_args)
-        .await
-        .map_err(|err| {
-            anyhow::anyhow!("failed to initialize in-process app-server client: {err}")
-        })?;
+    let mut client = connect_glxy_backend(glxy_socket).await?;
 
-    // Handle resume subcommand through existing `thread/list` + `thread/resume`
+    // Handle resume subcommand through the ACP `thread/list` + `thread/resume`
     // APIs so exec no longer reaches into rollout storage directly.
     let (primary_thread_id, fallback_session_configured) =
         if let Some(ExecCommand::Resume(args)) = command.as_ref() {
@@ -578,7 +544,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
     let primary_thread_id_for_span = primary_thread_id.to_string();
     // Use the start/resume response as the authoritative bootstrap payload.
     // Waiting for a later streamed `SessionConfigured` event adds up to 10s of
-    // avoidable startup latency on the in-process path.
+    // avoidable startup latency on the direct backend path.
     let session_configured = fallback_session_configured;
 
     exec_span.record("thread.id", primary_thread_id_for_span.as_str());
@@ -763,10 +729,10 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
         };
 
         match server_event {
-            InProcessServerEvent::ServerRequest(request) => {
+            AcpEvent::ServerRequest(request) => {
                 handle_server_request(&client, request, &mut error_seen).await;
             }
-            InProcessServerEvent::ServerNotification(mut notification) => {
+            AcpEvent::ServerNotification(mut notification) => {
                 if let ServerNotification::Error(payload) = &notification {
                     if payload.thread_id == primary_thread_id_for_requests
                         && payload.turn_id == task_id
@@ -811,16 +777,29 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
                     }
                 }
             }
-            InProcessServerEvent::Lagged { skipped } => {
+            AcpEvent::PermissionRequest(request) => {
+                if let Err(err) = client
+                    .resolve_permission_request(request.request_id, GooseAcpPermissionDecision::Cancel)
+                    .await
+                {
+                    warn!("failed to cancel permission request in exec mode: {err}");
+                }
+            }
+            AcpEvent::Lagged { skipped } => {
                 let message = lagged_event_warning_message(skipped);
                 warn!("{message}");
                 event_processor.process_warning(message);
+            }
+            AcpEvent::Disconnected { message } => {
+                error_seen = true;
+                warn!("{message}");
+                break;
             }
         }
     }
 
     if let Err(err) = client.shutdown().await {
-        warn!("in-process app-server shutdown failed: {err}");
+        warn!("glxy backend shutdown failed: {err}");
     }
     event_processor.print_final_output();
     if error_seen {
@@ -889,7 +868,7 @@ fn approvals_reviewer_override_from_config(
 }
 
 async fn send_request_with_response<T>(
-    client: &InProcessAppServerClient,
+    client: &AcpClient,
     request: ClientRequest,
     method: &str,
 ) -> Result<T, String>
@@ -991,7 +970,7 @@ fn session_configured_from_thread_response(
 }
 
 fn lagged_event_warning_message(skipped: usize) -> String {
-    format!("in-process app-server event stream lagged; dropped {skipped} events")
+    format!("backend event stream lagged; dropped {skipped} events")
 }
 
 fn should_process_notification(
@@ -1047,12 +1026,12 @@ fn should_process_notification(
 }
 
 async fn maybe_backfill_turn_completed_items(
-    client: &InProcessAppServerClient,
+    client: &AcpClient,
     request_ids: &mut RequestIdSequencer,
     notification: &mut ServerNotification,
 ) {
-    // In-process delivery may drop non-terminal item notifications under backpressure while still
-    // guaranteeing `turn/completed`. Because app-server currently emits that completion with an
+    // Backpressure may drop non-terminal item notifications while still
+    // guaranteeing `turn/completed`. Because the backend currently emits that completion with an
     // empty `turn.items`, exec does one last `thread/read` here so human/json output can recover
     // the final message and reconcile any still-running items before shutdown.
     let ServerNotification::TurnCompleted(payload) = notification else {
@@ -1087,10 +1066,7 @@ async fn maybe_backfill_turn_completed_items(
     }
 }
 
-fn turn_items_for_thread(
-    thread: &AppServerThread,
-    turn_id: &str,
-) -> Option<Vec<AppServerThreadItem>> {
+fn turn_items_for_thread(thread: &AcpThread, turn_id: &str) -> Option<Vec<AcpThreadItem>> {
     thread
         .turns
         .iter()
@@ -1113,7 +1089,7 @@ fn all_thread_source_kinds() -> Vec<ThreadSourceKind> {
     ]
 }
 
-async fn latest_thread_cwd(thread: &AppServerThread) -> PathBuf {
+async fn latest_thread_cwd(thread: &AcpThread) -> PathBuf {
     if let Some(path) = thread.path.as_deref()
         && let Some(cwd) = parse_latest_turn_context_cwd(path).await
     {
@@ -1150,7 +1126,7 @@ fn cwds_match(current_cwd: &Path, session_cwd: &Path) -> bool {
 }
 
 async fn resolve_resume_thread_id(
-    client: &InProcessAppServerClient,
+    client: &AcpClient,
     config: &Config,
     args: &crate::cli::ResumeArgs,
 ) -> anyhow::Result<Option<String>> {
@@ -1257,7 +1233,7 @@ fn canceled_mcp_server_elicitation_response() -> Result<Value, String> {
 }
 
 async fn request_shutdown(
-    client: &InProcessAppServerClient,
+    client: &AcpClient,
     request_ids: &mut RequestIdSequencer,
     thread_id: &str,
 ) -> Result<(), String> {
@@ -1273,7 +1249,7 @@ async fn request_shutdown(
 }
 
 async fn resolve_server_request(
-    client: &InProcessAppServerClient,
+    client: &AcpClient,
     request_id: RequestId,
     value: serde_json::Value,
     method: &str,
@@ -1285,7 +1261,7 @@ async fn resolve_server_request(
 }
 
 async fn reject_server_request(
-    client: &InProcessAppServerClient,
+    client: &AcpClient,
     request_id: RequestId,
     method: &str,
     reason: String,
@@ -1316,7 +1292,7 @@ fn server_request_method_name(request: &ServerRequest) -> String {
 }
 
 async fn handle_server_request(
-    client: &InProcessAppServerClient,
+    client: &AcpClient,
     request: ServerRequest,
     error_seen: &mut bool,
 ) {

@@ -26,9 +26,6 @@ use toml::Value as TomlValue;
 
 pub use galaxy_code_config::AppRequirementToml;
 pub use galaxy_code_config::AppsRequirementsToml;
-pub use galaxy_code_config::CloudRequirementsLoadError;
-pub use galaxy_code_config::CloudRequirementsLoadErrorCode;
-pub use galaxy_code_config::CloudRequirementsLoader;
 pub use galaxy_code_config::ConfigError;
 pub use galaxy_code_config::ConfigLayerEntry;
 pub use galaxy_code_config::ConfigLayerStack;
@@ -91,7 +88,6 @@ pub(crate) async fn first_layer_config_error_from_entries(
 /// configuration layers in the following order, but a constraint defined in an
 /// earlier layer cannot be overridden by a later layer:
 ///
-/// - cloud:    managed cloud requirements
 /// - admin:    managed preferences (*)
 /// - system    `/etc/codex/requirements.toml` (Unix) or
 ///   `%ProgramData%\OpenAI\GalaxyCode\requirements.toml` (Windows)
@@ -123,14 +119,8 @@ pub async fn load_config_layers_state(
     cwd: Option<AbsolutePathBuf>,
     cli_overrides: &[(String, TomlValue)],
     overrides: LoaderOverrides,
-    cloud_requirements: CloudRequirementsLoader,
 ) -> io::Result<ConfigLayerStack> {
     let mut config_requirements_toml = ConfigRequirementsWithSources::default();
-
-    if let Some(requirements) = cloud_requirements.get().await.map_err(io::Error::other)? {
-        config_requirements_toml
-            .merge_unset_fields(RequirementSource::CloudRequirements, requirements);
-    }
 
     #[cfg(target_os = "macos")]
     macos::load_managed_admin_requirements_toml(

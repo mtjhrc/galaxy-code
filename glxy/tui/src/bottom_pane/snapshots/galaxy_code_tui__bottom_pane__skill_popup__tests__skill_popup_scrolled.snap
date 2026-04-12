@@ -1,6 +1,7 @@
 ---
 source: tui/src/bottom_pane/skill_popup.rs
-expression: "render_popup(&popup, 72)"
+assertion_line: 289
+expression: "render_popup(&popup, /*width*/ 72)"
 ---
 Buffer {
     area: Rect { x: 0, y: 0, width: 72, height: 10 },

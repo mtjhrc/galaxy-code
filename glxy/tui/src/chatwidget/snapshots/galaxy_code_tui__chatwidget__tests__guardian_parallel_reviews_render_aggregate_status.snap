@@ -1,7 +1,6 @@
 ---
-source: tui/src/chatwidget/tests/guardian.rs
-assertion_line: 257
-expression: normalize_snapshot_paths(rendered)
+source: tui/src/chatwidget/tests.rs
+expression: rendered
 ---
 • Reviewing 2 approval requests (0s • esc to interrupt)
   └ • rm -rf '/tmp/guardian target 1'
@@ -10,4 +9,4 @@ expression: normalize_snapshot_paths(rendered)
 
 › Ask Galaxy Code to do anything
 
-  openai/gpt-5.3-codex (default) · 100% left · /tmp/project
+  gpt-5.3-codex default · 100% left · /tmp/project

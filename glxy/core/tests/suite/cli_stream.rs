@@ -3,7 +3,6 @@ use core_test_support::fs_wait;
 use core_test_support::responses;
 use core_test_support::skip_if_no_network;
 use galaxy_code_git_utils::collect_git_info;
-use galaxy_code_login::CODEX_API_KEY_ENV_VAR;
 use galaxy_code_protocol::protocol::GitInfo;
 use galaxy_code_utils_cargo_bin::find_resource;
 use std::time::Duration;
@@ -323,7 +322,7 @@ async fn integration_creates_and_checks_session_file() -> anyhow::Result<()> {
         .arg(&repo_root)
         .arg(&prompt);
     cmd.env("CODEX_HOME", home.path())
-        .env(CODEX_API_KEY_ENV_VAR, "dummy")
+        .env("OPENAI_API_KEY", "dummy")
         .env("CODEX_RS_SSE_FIXTURE", &fixture);
 
     let output = cmd.output().unwrap();

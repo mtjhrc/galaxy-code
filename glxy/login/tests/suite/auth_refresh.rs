@@ -960,7 +960,6 @@ impl RefreshTokenTestContext {
 
         let auth_manager = AuthManager::shared(
             galaxy_code_home.path().to_path_buf(),
-            /*enable_galaxy_code_api_key_env*/ false,
             AuthCredentialsStoreMode::File,
         );
 

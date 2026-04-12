@@ -4616,30 +4616,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-cloud-requirements"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "galaxy-code-backend-client",
- "galaxy-code-core",
- "galaxy-code-login",
- "galaxy-code-otel",
- "galaxy-code-protocol",
- "hmac",
- "pretty_assertions",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "toml 0.9.12+spec-1.1.0",
- "tracing",
-]
-
-[[package]]
 name = "galaxy-code-cloud-tasks"
 version = "0.0.0"
 dependencies = [
@@ -4907,7 +4883,6 @@ dependencies = [
  "galaxy-code-acp-protocol",
  "galaxy-code-apply-patch",
  "galaxy-code-arg0",
- "galaxy-code-cloud-requirements",
  "galaxy-code-core",
  "galaxy-code-feedback",
  "galaxy-code-git-utils",
@@ -5689,7 +5664,6 @@ dependencies = [
  "galaxy-code-arg0",
  "galaxy-code-chatgpt",
  "galaxy-code-cli",
- "galaxy-code-cloud-requirements",
  "galaxy-code-config",
  "galaxy-code-core",
  "galaxy-code-features",
