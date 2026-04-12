@@ -222,8 +222,8 @@ pub struct Config {
     /// Warnings collected during config load that should be shown on startup.
     pub startup_warnings: Vec<String>,
 
-    /// Model - comes from Goose ACP when using Goose backend
-    /// For non-Goose backends, can be set via config/profile
+    /// Model - comes from GLXY ACP when using the glxy backend
+    /// For non-glxy backends, can be set via config/profile
     pub model: Option<String>,
 
     /// Model used specifically for review sessions.
@@ -238,10 +238,10 @@ pub struct Config {
     /// Token usage threshold triggering auto-compaction of conversation history.
     pub model_auto_compact_token_limit: Option<i64>,
 
-    /// Model provider ID - comes from Goose ACP when using Goose backend
+    /// Model provider ID - comes from GLXY ACP when using the glxy backend
     pub model_provider_id: String,
 
-    /// Model provider info - comes from Goose ACP when using Goose backend
+    /// Model provider info - comes from GLXY ACP when using the glxy backend
     pub model_provider: ModelProviderInfo,
 
     /// Optionally specify the personality of the model
@@ -1120,15 +1120,15 @@ pub fn set_default_oss_provider(galaxy_code_home: &Path, provider: &str) -> std:
         .map_err(|err| std::io::Error::other(format!("failed to persist config.toml: {err}")))
 }
 
-/// Base config deserialized from ~/.codex/config.toml.
+/// Base config deserialized from ~/.glxy/config.toml.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ConfigToml {
-    /// Model selection (for non-Goose backends)
+    /// Model selection (for non-glxy backends)
     pub model: Option<String>,
-    /// Model provider selection (for non-Goose backends)
+    /// Model provider selection (for non-glxy backends)
     pub model_provider: Option<String>,
-    /// Review model selection (for non-Goose backends)
+    /// Review model selection (for non-glxy backends)
     pub review_model: Option<String>,
 
     /// Size of the context window for the model, in tokens.

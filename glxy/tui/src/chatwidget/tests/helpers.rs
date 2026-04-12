@@ -179,8 +179,7 @@ pub(super) async fn make_chatwidget_manual(
         model_catalog,
         session_header: SessionHeader::new(format!(
             "{}/{}",
-            session_model_provider_id.clone(),
-            resolved_model
+            session_model_provider_id, resolved_model
         )),
         initial_user_message: None,
         status_account_display: None,

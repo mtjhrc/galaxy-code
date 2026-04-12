@@ -1117,7 +1117,7 @@ async fn handle_goose_request(
         .map_err(|err| request_error(err.to_string()))?)),
         "thread/rollback" => Ok(Err(JSONRPCErrorError {
             code: -32601,
-            message: "thread/rollback is not supported on goose backend yet".to_string(),
+            message: "thread/rollback is not supported on glxy backend yet".to_string(),
             data: None,
         })),
         "skills/list" => Ok(Ok(serde_json::to_value(SkillsListResponse {
@@ -1126,7 +1126,7 @@ async fn handle_goose_request(
         .map_err(|err| request_error(err.to_string()))?)),
         "config/batchWrite" => Ok(Err(JSONRPCErrorError {
             code: -32601,
-            message: "config/batchWrite is not supported on goose backend yet".to_string(),
+            message: "config/batchWrite is not supported on glxy backend yet".to_string(),
             data: None,
         })),
         "thread/realtime/start" => Ok(Ok(serde_json::to_value(ThreadRealtimeStartResponse {})
@@ -1145,7 +1145,7 @@ async fn handle_goose_request(
             "thread/requestPermission is handled asynchronously by permission callbacks",
         )),
         _ => Err(request_error(format!(
-            "goose backend does not yet support `{method}`"
+            "glxy backend does not yet support `{method}`"
         ))),
     }
 }
@@ -1159,14 +1159,14 @@ impl GooseAcpClient {
                 IoError::new(
                     ErrorKind::TimedOut,
                     format!(
-                        "timed out connecting to goose backend at `{}`",
+                        "timed out connecting to glxy backend at `{}`",
                         args.socket_path.display()
                     ),
                 )
             })?
             .map_err(|err| {
                 IoError::other(format!(
-                    "failed to connect to goose backend at `{}`: {err}",
+                    "failed to connect to glxy backend at `{}`: {err}",
                     args.socket_path.display()
                 ))
             })?;
@@ -1324,7 +1324,7 @@ impl GooseAcpClient {
             if let Err(err) = result {
                 let _ = event_tx
                     .send(AcpEvent::Disconnected {
-                        message: format!("goose backend connection failed: {err}"),
+                        message: format!("glxy backend connection failed: {err}"),
                     })
                     .await;
             }

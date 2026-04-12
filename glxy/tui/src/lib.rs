@@ -216,7 +216,7 @@ pub use public_widgets::composer_input::ComposerAction;
 pub use public_widgets::composer_input::ComposerInput;
 // (tests access modules directly within the crate)
 
-async fn connect_goose_backend(socket_path: PathBuf) -> color_eyre::Result<AcpClient> {
+async fn connect_glxy_backend(socket_path: PathBuf) -> color_eyre::Result<AcpClient> {
     let app_server = GooseAcpClient::connect(GooseAcpConnectArgs {
         socket_path,
         client_name: "galaxy-code-tui".to_string(),
@@ -224,7 +224,7 @@ async fn connect_goose_backend(socket_path: PathBuf) -> color_eyre::Result<AcpCl
         channel_capacity: DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
     })
     .await
-    .wrap_err("failed to connect to goose backend")?;
+    .wrap_err("failed to connect to glxy backend")?;
     Ok(AcpClient::Goose(app_server))
 }
 
@@ -233,7 +233,7 @@ pub(crate) async fn start_acp_backend_for_picker(
     socket_path: PathBuf,
 ) -> color_eyre::Result<AcpSession> {
     let _ = config;
-    let app_server = connect_goose_backend(socket_path).await?;
+    let app_server = connect_glxy_backend(socket_path).await?;
     Ok(AcpSession::new(app_server))
 }
 
@@ -407,12 +407,12 @@ pub async fn run_main(
     mut cli: Cli,
     arg0_paths: Arg0DispatchPaths,
     loader_overrides: LoaderOverrides,
-    goose_socket: Option<String>,
+    glxy_socket: Option<String>,
 ) -> std::io::Result<AppExitInfo> {
-    let goose_socket_path = goose_socket.as_ref().map(PathBuf::from).ok_or_else(|| {
+    let glxy_socket_path = glxy_socket.as_ref().map(PathBuf::from).ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "glxy requires --goose-socket to connect to the Goose backend",
+            "glxy requires --glxy-socket to connect to the backend",
         )
     })?;
     let remote_cwd_override = cli.cwd.clone();
@@ -711,7 +711,7 @@ pub async fn run_main(
         cli_kv_overrides,
         cloud_requirements,
         feedback,
-        Some(goose_socket_path),
+        Some(glxy_socket_path),
     )
     .await
     .map_err(|err| std::io::Error::other(err.to_string()))
@@ -726,9 +726,9 @@ async fn run_ratatui_app(
     initial_config: Config,
     overrides: ConfigOverrides,
     cli_kv_overrides: Vec<(String, toml::Value)>,
-    mut cloud_requirements: CloudRequirementsLoader,
+    cloud_requirements: CloudRequirementsLoader,
     feedback: galaxy_code_feedback::GalaxyCodeFeedback,
-    goose_socket: Option<PathBuf>,
+    glxy_socket: Option<PathBuf>,
 ) -> color_eyre::Result<AppExitInfo> {
     let _ = arg0_paths;
     let _ = loader_overrides;
@@ -801,15 +801,15 @@ async fn run_ratatui_app(
         || cli.fork_session_id.is_some()
         || cli.resume_picker
         || cli.fork_picker;
-    let goose_socket_path = goose_socket.clone().ok_or_else(|| {
+    let glxy_socket_path = glxy_socket.clone().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "glxy requires --goose-socket to connect to the Goose backend",
+            "glxy requires --glxy-socket to connect to the backend",
         )
     })?;
     let mut session_lookup_session = if needs_session_lookup {
         Some(
-            AcpSession::new(connect_goose_backend(goose_socket_path.clone()).await?)
+            AcpSession::new(connect_glxy_backend(glxy_socket_path.clone()).await?)
                 .with_remote_cwd_override(remote_cwd_override.clone()),
         )
     } else {
@@ -1027,7 +1027,7 @@ async fn run_ratatui_app(
 
     let use_alt_screen = determine_alt_screen_mode(no_alt_screen, config.tui_alternate_screen);
     tui.set_alt_screen_enabled(use_alt_screen);
-    let app_server = match connect_goose_backend(goose_socket_path).await {
+    let app_server = match connect_glxy_backend(glxy_socket_path).await {
         Ok(app_server) => app_server,
         Err(err) => {
             terminal_restore_guard.restore_silently();
@@ -1049,7 +1049,7 @@ async fn run_ratatui_app(
         feedback,
         should_show_trust_screen, // Proxy to: is it a first run in this directory?
         should_prompt_windows_sandbox_nux_at_startup,
-        goose_socket,
+        glxy_socket,
     )
     .await;
 

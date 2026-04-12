@@ -67,9 +67,9 @@ pub struct Cli {
     #[arg(long = "local-provider")]
     pub oss_provider: Option<String>,
 
-    /// Connect to Goose backend via Unix socket instead of embedded app-server.
-    #[arg(long = "goose-socket")]
-    pub goose_socket: Option<PathBuf>,
+    /// Connect to the glxy backend via Unix socket instead of embedded app-server.
+    #[arg(long = "glxy-socket")]
+    pub glxy_socket: Option<PathBuf>,
 
     /// Configuration profile from config.toml to specify default options.
     #[arg(long = "profile", short = 'p')]

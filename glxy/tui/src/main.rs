@@ -22,12 +22,12 @@ fn main() -> anyhow::Result<()> {
             .config_overrides
             .raw_overrides
             .splice(0..0, top_cli.config_overrides.raw_overrides);
-        let goose_socket = inner.goose_socket.take();
+        let glxy_socket = inner.glxy_socket.take();
         let exit_info = run_main(
             inner,
             arg0_paths,
             galaxy_code_core::config_loader::LoaderOverrides::default(),
-            goose_socket,
+            glxy_socket,
         )
         .await?;
         let token_usage = exit_info.token_usage;

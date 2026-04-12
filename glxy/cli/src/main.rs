@@ -99,8 +99,8 @@ fn main() -> anyhow::Result<()> {
                     .raw_overrides
                     .splice(0..0, top_cli.config_overrides.raw_overrides);
 
-                let goose_socket = inner
-                    .goose_socket
+                let glxy_socket = inner
+                    .glxy_socket
                     .take()
                     .map(|path| path.to_string_lossy().into_owned());
 
@@ -108,7 +108,7 @@ fn main() -> anyhow::Result<()> {
                     inner,
                     arg0_paths,
                     galaxy_code_core::config_loader::LoaderOverrides::default(),
-                    goose_socket,
+                    glxy_socket,
                 )
                 .await?;
                 let token_usage = exit_info.token_usage;

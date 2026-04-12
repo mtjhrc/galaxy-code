@@ -4,6 +4,6 @@ pub mod debug_sandbox {
         _command: impl std::fmt::Debug,
         _sandbox_exe: Option<std::path::PathBuf>,
     ) -> anyhow::Result<()> {
-        anyhow::bail!("landlock sandbox unimplemented - use Goose backend")
+        anyhow::bail!("landlock sandbox unimplemented - use glxy backend")
     }
 }

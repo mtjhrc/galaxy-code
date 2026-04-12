@@ -65,7 +65,7 @@ Then connect the TUI from another terminal:
 cd /var/home/mtjhrc/Dev/galaxy-code/t/main
 export GLXY_HOME="$PWD/glxy/.glxy"
 export GALAXY_PATH_ROOT="$PWD/glxy/backend"
-./glxy/target/debug/glxy --goose-socket /tmp/glxy.socket
+./glxy/target/debug/glxy --glxy-socket /tmp/glxy.socket
 ```
 
 ## Quick checks

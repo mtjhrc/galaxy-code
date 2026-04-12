@@ -82,8 +82,7 @@ mod tests {
             .to_str()
             .expect("missing glxy home path should be valid utf-8");
 
-        let err =
-            find_galaxy_code_home_from_env(Some(missing_str)).expect_err("missing GLXY_HOME");
+        let err = find_galaxy_code_home_from_env(Some(missing_str)).expect_err("missing GLXY_HOME");
         assert_eq!(err.kind(), ErrorKind::NotFound);
         assert!(
             err.to_string().contains("GLXY_HOME"),

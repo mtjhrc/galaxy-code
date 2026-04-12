@@ -4570,7 +4570,7 @@ impl ChatWidget {
             status_line_invalid_items_warned,
             terminal_title_invalid_items_warned,
         } = common;
-        let mut config = config;
+        let config = config;
         let prevent_idle_sleep = config.features.enabled(Feature::PreventIdleSleep);
         let mut rng = rand::rng();
         let placeholder = PLACEHOLDERS[rng.random_range(0..PLACEHOLDERS.len())].to_string();
@@ -4588,7 +4588,7 @@ impl ChatWidget {
         let session_model_provider_id = config.model_provider_id.clone();
         let header_model_display = format!("{}/{}", config.model_provider_id, header_model);
         let fallback_default = Settings {
-            model: header_model.clone(),
+            model: header_model,
             reasoning_effort: None,
             developer_instructions: None,
         };

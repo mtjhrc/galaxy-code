@@ -51,4 +51,4 @@ if [ ! -S "$socket_path" ]; then
 fi
 
 echo "backend log: $backend_log"
-exec "$glxy_root/target/debug/glxy" --goose-socket "$socket_path" "$@"
+exec "$glxy_root/target/debug/glxy" --glxy-socket "$socket_path" "$@"

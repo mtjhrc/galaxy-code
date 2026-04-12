@@ -3644,7 +3644,7 @@ impl App {
             },
         ));
         let feedback_audience = bootstrap.feedback_audience;
-        let auth_mode = bootstrap.auth_mode;
+        let _auth_mode = bootstrap.auth_mode;
         let has_chatgpt_account = bootstrap.has_chatgpt_account;
         let status_account_display = bootstrap.status_account_display.clone();
         let initial_plan_type = bootstrap.plan_type;
@@ -4528,7 +4528,7 @@ impl App {
             }
             AppEvent::OpenWindowsSandboxFallbackPrompt { preset } => {
                 self.chat_widget.clear_windows_sandbox_setup_status();
-                if let Some(started_at) = self.windows_sandbox.setup_started_at.take() {
+                if let Some(_started_at) = self.windows_sandbox.setup_started_at.take() {
                     // telemetry disabled
                 }
                 self.chat_widget
@@ -6211,7 +6211,7 @@ mod tests {
     use galaxy_code_config::types::ModelAvailabilityNuxConfig;
     use galaxy_code_core::config::ConfigBuilder;
     use galaxy_code_core::config::ConfigOverrides;
-    use galaxy_code_otel::SessionTelemetry;
+
     use galaxy_code_protocol::ThreadId;
     use galaxy_code_protocol::config_types::CollaborationMode;
     use galaxy_code_protocol::config_types::CollaborationModeMask;
