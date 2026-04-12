@@ -16,7 +16,7 @@ Custom providers live in `glxy/backend/config/custom_providers/`.
 
 **Keys must be UPPERCASE.**
 
-> **Note:** Do not use `~/.config/goose` for testing. Set `GALAXY_PATH_ROOT` as shown below to use this local config.
+> **Note:** Do not use the default per-user config for testing. Set `GLXY_HOME` and `GALAXY_PATH_ROOT` as shown below to use this local config.
 
 ### Lemoande (local server at localhost:13305)
 
@@ -45,7 +45,7 @@ Always launch `glxy` with the backend root exported first:
 
 ```bash
 cd /var/home/mtjhrc/Dev/galaxy-code/t/main
-export CODEX_HOME="$PWD/glxy/.codex"
+export GLXY_HOME="$PWD/glxy/.glxy"
 export GALAXY_PATH_ROOT="$PWD/glxy/backend"
 ```
 
@@ -63,7 +63,7 @@ Then connect the TUI from another terminal:
 
 ```bash
 cd /var/home/mtjhrc/Dev/galaxy-code/t/main
-export CODEX_HOME="$PWD/glxy/.codex"
+export GLXY_HOME="$PWD/glxy/.glxy"
 export GALAXY_PATH_ROOT="$PWD/glxy/backend"
 ./glxy/target/debug/glxy --goose-socket /tmp/glxy.socket
 ```

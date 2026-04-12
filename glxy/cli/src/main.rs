@@ -60,7 +60,7 @@ enum DebugCommand {
 
 async fn clear_memories() -> anyhow::Result<()> {
     let galaxy_code_home = find_galaxy_code_home()
-        .map_err(|err| anyhow::anyhow!("failed to resolve CODEX_HOME: {err}"))?;
+        .map_err(|err| anyhow::anyhow!("failed to resolve GLXY_HOME: {err}"))?;
     let runtime = StateRuntime::init(galaxy_code_home.clone(), "glxy".to_string()).await?;
     runtime.reset_memory_data_for_fresh_start().await?;
 

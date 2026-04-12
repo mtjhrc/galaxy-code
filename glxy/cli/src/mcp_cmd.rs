@@ -30,7 +30,7 @@ use galaxy_code_utils_cli::format_env_display::format_env_display;
 /// Subcommands:
 /// - `list`   — list configured servers (with `--json`)
 /// - `get`    — show a single server (with `--json`)
-/// - `add`    — add a server launcher entry to `~/.codex/config.toml`
+/// - `add`    — add a server launcher entry to `~/.glxy/config.toml`
 /// - `remove` — delete a server entry
 /// - `login`  — authenticate with MCP server using OAuth
 /// - `logout` — remove OAuth credentials for MCP server
@@ -251,7 +251,7 @@ async fn run_add(config_overrides: &CliConfigOverrides, add_args: AddArgs) -> Re
 
     validate_server_name(&name)?;
 
-    let galaxy_code_home = find_galaxy_code_home().context("failed to resolve CODEX_HOME")?;
+    let galaxy_code_home = find_galaxy_code_home().context("failed to resolve GLXY_HOME")?;
     let mut servers = load_global_mcp_servers(&galaxy_code_home)
         .await
         .with_context(|| {
@@ -369,7 +369,7 @@ async fn run_remove(config_overrides: &CliConfigOverrides, remove_args: RemoveAr
 
     validate_server_name(&name)?;
 
-    let galaxy_code_home = find_galaxy_code_home().context("failed to resolve CODEX_HOME")?;
+    let galaxy_code_home = find_galaxy_code_home().context("failed to resolve GLXY_HOME")?;
     let mut servers = load_global_mcp_servers(&galaxy_code_home)
         .await
         .with_context(|| {

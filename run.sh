@@ -15,9 +15,9 @@ if [ -z "$socket_path" ]; then
 fi
 
 cd "$glxy_root"
-export CODEX_HOME="${CODEX_HOME:-$glxy_root/.codex}"
+export GLXY_HOME="${GLXY_HOME:-$glxy_root/.glxy}"
 export GALAXY_PATH_ROOT="$glxy_root/backend"
-mkdir -p "$CODEX_HOME"
+mkdir -p "$GLXY_HOME"
 mkdir -p "$(dirname "$socket_path")"
 
 cargo build -q -p galaxy-code-cli 2>"$log_dir/build.log"
