@@ -1,10 +1,10 @@
 ---
-source: tui/src/app.rs
+source: tui_frontend/tui/src/app.rs
 expression: rendered
 ---
-╭────────────────────────────────────────────────────╮
-│ >_ Galaxy Code (v<VERSION>)                       │
-│                                                    │
-│ model:     gpt-5.4 xhigh   fast   /model to change │
-│ directory: /tmp/project                            │
-╰────────────────────────────────────────────────────╯
+╭───────────────────────────────────────────────────────────╮
+│ >_ Galaxy Code (v<VERSION>)                               │
+│                                                           │
+│ model:     gpt-5.4 (Extra high)   fast   /model to change │
+│ directory: /tmp/project                                   │
+╰───────────────────────────────────────────────────────────╯

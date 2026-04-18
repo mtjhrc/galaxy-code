@@ -1,8 +1,8 @@
 ---
-source: tui/src/history_cell.rs
+source: tui_frontend/tui/src/history_cell.rs
 expression: rendered
 ---
 • Ran set -o pipefail
-  │ cargo test -p galaxy-code-tui
-  │ --quiet
+  │ cargo test -p
+  │ galaxy-code-tui --quiet
   └ (no output)

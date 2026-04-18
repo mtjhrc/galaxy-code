@@ -88,15 +88,6 @@ impl PendingAcpRequests {
                 message: "Dynamic tool calls are not available in TUI yet.".to_string(),
             }),
             ServerRequest::ChatgptAuthTokensRefresh { .. } => None,
-            ServerRequest::ApplyPatchApproval { request_id, .. } => Some(UnsupportedAcpRequest {
-                request_id: request_id.clone(),
-                message: "Legacy patch approval requests are not available in TUI yet.".to_string(),
-            }),
-            ServerRequest::ExecCommandApproval { request_id, .. } => Some(UnsupportedAcpRequest {
-                request_id: request_id.clone(),
-                message: "Legacy command approval requests are not available in TUI yet."
-                    .to_string(),
-            }),
         }
     }
 

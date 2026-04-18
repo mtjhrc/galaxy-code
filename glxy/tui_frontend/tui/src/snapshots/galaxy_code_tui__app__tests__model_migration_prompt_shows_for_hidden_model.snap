@@ -1,8 +1,8 @@
 ---
-source: tui/src/app.rs
+source: tui_frontend/tui/src/app.rs
 expression: model_migration_copy_to_plain_text(&copy)
 ---
-**Codex just got an upgrade. Introducing gpt-5.3-codex.**
+**Galaxy Code just got an upgrade. Introducing gpt-5.3-codex.**
 
 Codex is now powered by gpt-5.3-codex, our most capable agentic coding model yet. It's built for long-running, project-scale work, with mid-turn steering + frequent progress updates so you can collaborate while it runs (and it's faster too).
 

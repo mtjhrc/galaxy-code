@@ -74,13 +74,13 @@ impl TerminalTitleItem {
     /// session.
     pub(crate) fn preview_example(self) -> &'static str {
         match self {
-            TerminalTitleItem::AppName => "codex",
+            TerminalTitleItem::AppName => "glxy",
             TerminalTitleItem::Project => "my-project",
             TerminalTitleItem::Spinner => "⠋",
             TerminalTitleItem::Status => "Working",
             TerminalTitleItem::Thread => "Investigate flaky test",
             TerminalTitleItem::GitBranch => "feat/awesome-feature",
-            TerminalTitleItem::Model => "gpt-5.2-codex",
+            TerminalTitleItem::Model => "model-name",
             TerminalTitleItem::TaskProgress => "Tasks 2/5",
         }
     }

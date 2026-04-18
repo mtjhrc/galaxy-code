@@ -37,9 +37,7 @@ galaxy-code-model-provider-info = { workspace = true }
 galaxy-code-models-manager = { workspace = true }
 galaxy-code-otel = { workspace = true }
 galaxy-code-protocol = { workspace = true }
-galaxy-code-rollout = { workspace = true }
 galaxy-code-shell-command = { workspace = true }
-galaxy-code-state = { workspace = true }
 galaxy-code-terminal-detection = { workspace = true }
 galaxy-code-utils-approval-presets = { workspace = true }
 galaxy-code-utils-absolute-path = { workspace = true }

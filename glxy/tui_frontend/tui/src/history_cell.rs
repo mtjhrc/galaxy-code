@@ -50,8 +50,7 @@ use galaxy_code_core::web_search::web_search_detail;
 #[cfg(test)]
 use galaxy_code_mcp::mcp::qualified_mcp_tool_name_prefix;
 use galaxy_code_otel::RuntimeMetricsSummary;
-use galaxy_code_protocol::account::PlanType;
-use galaxy_code_protocol::config_types::ServiceTier;
+
 #[cfg(test)]
 use galaxy_code_protocol::mcp::Resource;
 #[cfg(test)]
@@ -1131,7 +1130,6 @@ pub(crate) fn new_session_info(
     event: SessionConfiguredEvent,
     is_first_event: bool,
     tooltip_override: Option<String>,
-    auth_plan: Option<PlanType>,
     show_fast_status: bool,
 ) -> SessionInfoCell {
     let SessionConfiguredEvent {
@@ -1195,12 +1193,7 @@ pub(crate) fn new_session_info(
     } else {
         if config.show_tooltips
             && let Some(tooltips) = tooltip_override
-                .or_else(|| {
-                    tooltips::get_tooltip(
-                        auth_plan,
-                        matches!(config.service_tier, Some(ServiceTier::Fast)),
-                    )
-                })
+                .or_else(tooltips::get_tooltip)
                 .map(|tip| TooltipHistoryCell::new(tip, &config.cwd))
         {
             parts.push(Box::new(tooltips));
@@ -1801,8 +1794,7 @@ pub(crate) fn empty_mcp_output() -> PlainHistoryCell {
         "  • No MCP servers configured.".italic().into(),
         Line::from(vec![
             "    See the ".into(),
-            "\u{1b}]8;;https://developers.openai.com/codex/mcp\u{7}MCP docs\u{1b}]8;;\u{7}"
-                .underlined(),
+            "MCP docs".underlined(),
             " to configure them.".into(),
         ])
         .style(Style::default().add_modifier(Modifier::DIM)),
@@ -2786,7 +2778,6 @@ mod tests {
     use galaxy_code_otel::RuntimeMetricTotals;
     use galaxy_code_otel::RuntimeMetricsSummary;
     use galaxy_code_protocol::ThreadId;
-    use galaxy_code_protocol::account::PlanType;
     use galaxy_code_protocol::models::WebSearchAction;
     use galaxy_code_protocol::parse_command::ParsedCommand;
     use galaxy_code_protocol::protocol::AskForApproval;
@@ -3080,7 +3071,6 @@ mod tests {
             session_configured_event("gpt-5"),
             /*is_first_event*/ false,
             Some("Model just became available".to_string()),
-            Some(PlanType::Free),
             /*show_fast_status*/ false,
         );
 
@@ -3102,7 +3092,6 @@ mod tests {
             session_configured_event("gpt-5"),
             /*is_first_event*/ false,
             Some("Model just became available".to_string()),
-            Some(PlanType::Free),
             /*show_fast_status*/ false,
         );
 
@@ -3119,7 +3108,6 @@ mod tests {
             session_configured_event("gpt-5"),
             /*is_first_event*/ true,
             Some("Model just became available".to_string()),
-            Some(PlanType::Free),
             /*show_fast_status*/ false,
         );
 
@@ -3138,7 +3126,6 @@ mod tests {
             session_configured_event("gpt-5"),
             /*is_first_event*/ false,
             Some("Model just became available".to_string()),
-            Some(PlanType::Free),
             /*show_fast_status*/ false,
         );
 

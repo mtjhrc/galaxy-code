@@ -1,0 +1,9 @@
+# Default dev config for glxy.
+# Edit this file or override with GLXY_HOME pointing at your own config dir.
+#
+# The backend (goose) provider is configured via:
+#   - Custom provider JSON in $GALAXY_PATH_ROOT/config/custom_providers/lemonade.json
+#   - Env vars GOOSE_PROVIDER and GOOSE_MODEL in run.sh
+
+model_provider = "lemonade"
+model = "Qwen3-4B-Instruct-2507-GGUF"

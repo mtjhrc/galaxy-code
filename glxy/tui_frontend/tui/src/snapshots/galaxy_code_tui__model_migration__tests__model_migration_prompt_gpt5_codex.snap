@@ -1,6 +1,5 @@
 ---
 source: tui_frontend/tui/src/model_migration.rs
-assertion_line: 507
 expression: terminal.backend()
 ---
 

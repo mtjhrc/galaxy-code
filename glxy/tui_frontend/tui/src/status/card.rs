@@ -6,7 +6,7 @@ use crate::version::CODEX_CLI_VERSION;
 use chrono::DateTime;
 use chrono::Local;
 use galaxy_code_core::config::Config;
-use galaxy_code_model_provider_info::WireApi;
+
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::account::PlanType;
 use galaxy_code_protocol::openai_models::ReasoningEffort;
@@ -254,7 +254,7 @@ impl StatusHistoryCell {
                 summarize_sandbox_policy(config.permissions.sandbox_policy.get()),
             ),
         ];
-        if config.model_provider.wire_api == WireApi::Responses {
+        {
             let effort_value = reasoning_effort_override
                 .unwrap_or(None)
                 .map(|effort| effort.to_string())
@@ -670,23 +670,12 @@ impl HistoryCell for StatusHistoryCell {
 }
 
 fn format_model_provider(config: &Config) -> Option<String> {
-    let provider = &config.model_provider;
-    let name = provider.name.trim();
-    let provider_name = if name.is_empty() {
-        config.model_provider_id.as_str()
+    let id = config.model_provider_id.trim();
+    if id.is_empty() {
+        None
     } else {
-        name
-    };
-    let base_url = provider.base_url.as_deref().and_then(sanitize_base_url);
-    let is_default_openai = provider.is_openai() && base_url.is_none();
-    if is_default_openai {
-        return Some("OpenAI Codex API".to_string());
+        Some(id.to_string())
     }
-
-    Some(match base_url {
-        Some(base_url) => format!("{provider_name} - {base_url}"),
-        None => provider_name.to_string(),
-    })
 }
 
 fn sanitize_base_url(raw: &str) -> Option<String> {

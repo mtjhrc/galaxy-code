@@ -315,6 +315,27 @@ Key files to change:
 
 ---
 
+## Legacy Protocol Elimination (`galaxy_code_protocol`)
+
+The `galaxy_code_protocol` crate defines the old Codex-era internal protocol
+(`Op`/`EventMsg` submission/event queue). It is **not** the ACP wire protocol.
+
+Currently the `acp-client` crate translates between ACP wire messages and
+`galaxy_code_protocol` types, and the TUI consumes those translated types.
+This double-translation layer must be eliminated:
+
+1. **Short term:** Stop adding new uses of `galaxy_code_protocol` types in
+   the TUI. All new TUI code should use ACP-native types from
+   `galaxy_code_acp_protocol` directly.
+2. **Medium term:** Replace existing `galaxy_code_protocol` usage in the TUI
+   with ACP-native types. Remove the translation layer in `acp-client`.
+3. **Long term:** Delete `galaxy_code_protocol` entirely. The backend may
+   keep its own internal types but they should not leak to the TUI.
+
+The only protocol between TUI and Session Server is ACP. Period.
+
+---
+
 ## Non-Goals (for now)
 
 - Built-in sandboxing (user responsibility in PoC).

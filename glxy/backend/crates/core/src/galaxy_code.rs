@@ -590,7 +590,9 @@ impl GalaxyCode {
             },
         };
         let session_configuration = SessionConfiguration {
-            provider: config.model_provider.clone(),
+            provider: config.model_provider.clone().unwrap_or_else(|| {
+                panic!("model_provider must be set on the backend Config")
+            }),
             collaboration_mode,
             model_reasoning_summary: config.model_reasoning_summary,
             service_tier: config.service_tier,
@@ -1706,7 +1708,7 @@ impl Session {
         );
 
         session_telemetry.conversation_starts(
-            config.model_provider.name.as_str(),
+            config.model_provider_id.as_str(),
             session_configuration.collaboration_mode.reasoning_effort(),
             config
                 .model_reasoning_summary

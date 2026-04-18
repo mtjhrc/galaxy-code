@@ -1,6 +1,0 @@
----
-source: tui_frontend/tui/src/chatwidget/tests/slash_commands.rs
-assertion_line: 145
-expression: rendered
----
-• `/copy` is unavailable before the first Galaxy Code output or right after a rollback.

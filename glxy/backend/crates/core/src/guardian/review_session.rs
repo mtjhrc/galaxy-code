@@ -103,7 +103,7 @@ struct GuardianReviewSessionReuseKey {
     // bookkeeping.
     model: Option<String>,
     model_provider_id: String,
-    model_provider: ModelProviderInfo,
+    model_provider: Option<ModelProviderInfo>,
     model_context_window: Option<i64>,
     model_auto_compact_token_limit: Option<i64>,
     model_reasoning_effort: Option<ReasoningEffortConfig>,

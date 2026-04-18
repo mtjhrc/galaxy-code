@@ -42,7 +42,7 @@ use crate::multi_agents::format_agent_picker_item_name;
 use crate::multi_agents::next_agent_shortcut_matches;
 use crate::multi_agents::previous_agent_shortcut_matches;
 use crate::pager_overlay::Overlay;
-use crate::read_session_model;
+
 use crate::render::highlight::highlight_bash_to_lines;
 use crate::render::renderable::Renderable;
 use crate::resume_picker::SessionSelection;
@@ -96,7 +96,7 @@ use galaxy_code_core::config::ConfigOverrides;
 use galaxy_code_core::config::edit::ConfigEdit;
 use galaxy_code_core::config::edit::ConfigEditsBuilder;
 use galaxy_code_core::config_loader::ConfigLayerStackOrdering;
-use galaxy_code_core::message_history;
+
 #[cfg(target_os = "windows")]
 use galaxy_code_core::windows_sandbox::WindowsSandboxLevelExt;
 use galaxy_code_features::Feature;
@@ -118,6 +118,7 @@ use galaxy_code_protocol::protocol::GetHistoryEntryResponseEvent;
 use galaxy_code_protocol::protocol::ListSkillsResponseEvent;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::McpAuthStatus;
+#[cfg(test)]
 use galaxy_code_protocol::protocol::Op;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
 use galaxy_code_protocol::protocol::SandboxPolicy;
@@ -1868,10 +1869,6 @@ impl App {
     ) -> Result<()> {
         crate::session_log::log_outbound_op(&op);
 
-        if self.try_handle_local_history_op(thread_id, &op).await? {
-            return Ok(());
-        }
-
         if self
             .try_resolve_app_server_request(app_server, thread_id, &op)
             .await?
@@ -2165,66 +2162,6 @@ impl App {
         self.transcript_cells.remove(index);
         if let Some(Overlay::Transcript(overlay)) = &mut self.overlay {
             overlay.replace_cells(self.transcript_cells.clone());
-        }
-    }
-
-    /// Intercept composer-history operations and handle them locally against
-    /// `$CODEX_HOME/history.jsonl`, bypassing the app-server RPC layer.
-    async fn try_handle_local_history_op(
-        &mut self,
-        thread_id: ThreadId,
-        op: &AppCommand,
-    ) -> Result<bool> {
-        match op.view() {
-            AppCommandView::Other(Op::AddToHistory { text }) => {
-                let text = text.clone();
-                let config = self.chat_widget.config_ref().clone();
-                tokio::spawn(async move {
-                    if let Err(err) =
-                        message_history::append_entry(&text, &thread_id, &config).await
-                    {
-                        tracing::warn!(
-                            thread_id = %thread_id,
-                            error = %err,
-                            "failed to append to message history"
-                        );
-                    }
-                });
-                Ok(true)
-            }
-            AppCommandView::Other(Op::GetHistoryEntryRequest { offset, log_id }) => {
-                let offset = *offset;
-                let log_id = *log_id;
-                let config = self.chat_widget.config_ref().clone();
-                let app_event_tx = self.app_event_tx.clone();
-                tokio::spawn(async move {
-                    let entry_opt = tokio::task::spawn_blocking(move || {
-                        message_history::lookup(log_id, offset, &config)
-                    })
-                    .await
-                    .unwrap_or_else(|err| {
-                        tracing::warn!(error = %err, "history lookup task failed");
-                        None
-                    });
-
-                    app_event_tx.send(AppEvent::ThreadHistoryEntryResponse {
-                        thread_id,
-                        event: GetHistoryEntryResponseEvent {
-                            offset,
-                            log_id,
-                            entry: entry_opt.map(|entry| {
-                                galaxy_code_protocol::message_history::HistoryEntry {
-                                    conversation_id: entry.session_id,
-                                    ts: entry.ts,
-                                    text: entry.text,
-                                }
-                            }),
-                        },
-                    });
-                });
-                Ok(true)
-            }
-            _ => Ok(false),
         }
     }
 
@@ -2629,15 +2566,6 @@ impl App {
         session.model_provider_id = notification.thread.model_provider.clone();
         session.cwd = notification.thread.cwd.clone();
         let rollout_path = notification.thread.path.clone();
-        if let Some(model) =
-            read_session_model(&self.config, thread_id, rollout_path.as_deref()).await
-        {
-            session.model = model;
-        } else if rollout_path.is_some() {
-            session.model.clear();
-        }
-        session.history_log_id = 0;
-        session.history_entry_count = 0;
         session.rollout_path = rollout_path;
         self.upsert_agent_picker_thread(
             thread_id,
@@ -3083,15 +3011,6 @@ impl App {
         session.model_provider_id = thread.model_provider.clone();
         session.cwd = thread.cwd.clone();
         session.rollout_path = thread.path.clone();
-        if let Some(model) =
-            read_session_model(&self.config, thread_id, thread.path.as_deref()).await
-        {
-            session.model = model;
-        } else if thread.path.is_some() {
-            session.model.clear();
-        }
-        session.history_log_id = 0;
-        session.history_entry_count = 0;
         session
     }
 
@@ -6602,44 +6521,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn history_lookup_response_is_routed_to_requesting_thread() -> Result<()> {
-        let (mut app, mut app_event_rx, _op_rx) = make_test_app_with_channels().await;
-        let thread_id = ThreadId::new();
-
-        let handled = app
-            .try_handle_local_history_op(
-                thread_id,
-                &Op::GetHistoryEntryRequest {
-                    offset: 0,
-                    log_id: 1,
-                }
-                .into(),
-            )
-            .await?;
-
-        assert!(handled);
-
-        let app_event = tokio::time::timeout(Duration::from_secs(1), app_event_rx.recv())
-            .await
-            .expect("history lookup should emit an app event")
-            .expect("app event channel should stay open");
-
-        let AppEvent::ThreadHistoryEntryResponse {
-            thread_id: routed_thread_id,
-            event,
-        } = app_event
-        else {
-            panic!("expected thread-routed history response");
-        };
-        assert_eq!(routed_thread_id, thread_id);
-        assert_eq!(event.offset, 0);
-        assert_eq!(event.log_id, 1);
-        assert!(event.entry.is_none());
-
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn enqueue_thread_event_does_not_block_when_channel_full() -> Result<()> {
         let mut app = make_test_app().await;
         let thread_id = ThreadId::new();
@@ -8913,7 +8794,6 @@ guardian_approval = true
                 event,
                 is_first,
                 /*tooltip_override*/ None,
-                /*auth_plan*/ None,
                 /*show_fast_status*/ false,
             )) as Arc<dyn HistoryCell>
         };
@@ -10139,7 +10019,6 @@ guardian_approval = true
                 event,
                 is_first,
                 /*tooltip_override*/ None,
-                /*auth_plan*/ None,
                 /*show_fast_status*/ false,
             )) as Arc<dyn HistoryCell>
         };

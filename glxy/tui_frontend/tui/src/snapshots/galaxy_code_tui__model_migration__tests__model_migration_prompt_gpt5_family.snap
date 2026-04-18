@@ -1,9 +1,9 @@
 ---
-source: tui/src/model_migration.rs
+source: tui_frontend/tui/src/model_migration.rs
 expression: terminal.backend()
 ---
 
-> Codex just got an upgrade. Introducing gpt-5.1.
+> Galaxy Code just got an upgrade. Introducing gpt-5.1.
 
   We recommend switching from gpt-5 to gpt-5.1.
 

@@ -7,10 +7,7 @@ use galaxy_code_protocol::config_types::ReasoningSummary;
 use galaxy_code_protocol::config_types::SandboxMode;
 use galaxy_code_protocol::config_types::Verbosity;
 use galaxy_code_protocol::openai_models::ReasoningEffort;
-use galaxy_code_protocol::parse_command::ParsedCommand;
 use galaxy_code_protocol::protocol::AskForApproval;
-use galaxy_code_protocol::protocol::FileChange;
-use galaxy_code_protocol::protocol::ReviewDecision;
 use galaxy_code_protocol::protocol::SandboxPolicy;
 use galaxy_code_protocol::protocol::SessionSource;
 use galaxy_code_protocol::protocol::TurnAbortReason;
@@ -47,47 +44,6 @@ pub struct ConversationGitInfo {
 #[serde(rename_all = "camelCase")]
 pub struct LoginApiKeyParams {
     pub api_key: String,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct ApplyPatchApprovalParams {
-    pub conversation_id: ThreadId,
-    /// Use to correlate this with [galaxy_code_protocol::protocol::PatchApplyBeginEvent]
-    /// and [galaxy_code_protocol::protocol::PatchApplyEndEvent].
-    pub call_id: String,
-    pub file_changes: HashMap<PathBuf, FileChange>,
-    /// Optional explanatory reason (e.g. request for extra write access).
-    pub reason: Option<String>,
-    /// When set, the agent is asking the user to allow writes under this root
-    /// for the remainder of the session (unclear if this is honored today).
-    pub grant_root: Option<PathBuf>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct ApplyPatchApprovalResponse {
-    pub decision: ReviewDecision,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct ExecCommandApprovalParams {
-    pub conversation_id: ThreadId,
-    /// Use to correlate this with [galaxy_code_protocol::protocol::ExecCommandBeginEvent]
-    /// and [galaxy_code_protocol::protocol::ExecCommandEndEvent].
-    pub call_id: String,
-    /// Identifier for this specific approval callback.
-    pub approval_id: Option<String>,
-    pub command: Vec<String>,
-    pub cwd: PathBuf,
-    pub reason: Option<String>,
-    pub parsed_cmd: Vec<ParsedCommand>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-pub struct ExecCommandApprovalResponse {
-    pub decision: ReviewDecision,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]

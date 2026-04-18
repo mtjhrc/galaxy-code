@@ -41,10 +41,7 @@ pub async fn maybe_migrate_personality(
         return Ok(PersonalityMigrationStatus::SkippedExplicitPersonality);
     }
 
-    let model_provider_id = config_profile
-        .model_provider
-        .or_else(|| config_toml.model_providers.keys().next().cloned())
-        .unwrap_or_else(|| "goose".to_string());
+    let model_provider_id = "goose".to_string();
 
     if !has_recorded_sessions(galaxy_code_home, model_provider_id.as_str()).await? {
         create_marker(&marker_path).await?;

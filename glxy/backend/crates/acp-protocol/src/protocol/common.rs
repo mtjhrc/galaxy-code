@@ -6,7 +6,6 @@ use crate::RequestId;
 use crate::export::GeneratedSchema;
 use crate::export::write_json_schema;
 use crate::protocol::handshake;
-use crate::protocol::v1;
 use crate::protocol::v2;
 use galaxy_code_experimental_api_macros::ExperimentalApi;
 use schemars::JsonSchema;
@@ -778,20 +777,6 @@ server_request_definitions! {
         params: v2::ChatgptAuthTokensRefreshParams,
         response: v2::ChatgptAuthTokensRefreshResponse,
     },
-
-    /// DEPRECATED APIs below
-    /// Request to approve a patch.
-    /// This request is used for Turns started via the legacy APIs (i.e. SendUserTurn, SendUserMessage).
-    ApplyPatchApproval {
-        params: v1::ApplyPatchApprovalParams,
-        response: v1::ApplyPatchApprovalResponse,
-    },
-    /// Request to exec a command.
-    /// This request is used for Turns started via the legacy APIs (i.e. SendUserTurn, SendUserMessage).
-    ExecCommandApproval {
-        params: v1::ExecCommandApprovalParams,
-        response: v1::ExecCommandApprovalResponse,
-    },
 }
 
 server_notification_definitions! {
@@ -875,7 +860,7 @@ mod tests {
     use anyhow::Result;
     use galaxy_code_protocol::ThreadId;
     use galaxy_code_protocol::account::PlanType;
-    use galaxy_code_protocol::parse_command::ParsedCommand;
+
     use galaxy_code_protocol::protocol::RealtimeConversationVersion;
     use galaxy_code_utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
@@ -1015,53 +1000,6 @@ mod tests {
             }),
             serde_json::to_value(&notification)?,
         );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_server_request() -> Result<()> {
-        let conversation_id = ThreadId::from_string("67e55044-10b1-426f-9247-bb680e5fe0c8")?;
-        let params = v1::ExecCommandApprovalParams {
-            conversation_id,
-            call_id: "call-42".to_string(),
-            approval_id: Some("approval-42".to_string()),
-            command: vec!["echo".to_string(), "hello".to_string()],
-            cwd: PathBuf::from("/tmp"),
-            reason: Some("because tests".to_string()),
-            parsed_cmd: vec![ParsedCommand::Unknown {
-                cmd: "echo hello".to_string(),
-            }],
-        };
-        let request = ServerRequest::ExecCommandApproval {
-            request_id: RequestId::Integer(7),
-            params: params.clone(),
-        };
-
-        assert_eq!(
-            json!({
-                "method": "execCommandApproval",
-                "id": 7,
-                "params": {
-                    "conversationId": "67e55044-10b1-426f-9247-bb680e5fe0c8",
-                    "callId": "call-42",
-                    "approvalId": "approval-42",
-                    "command": ["echo", "hello"],
-                    "cwd": "/tmp",
-                    "reason": "because tests",
-                    "parsedCmd": [
-                        {
-                            "type": "unknown",
-                            "cmd": "echo hello"
-                        }
-                    ]
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-
-        let payload = ServerRequestPayload::ExecCommandApproval(params);
-        assert_eq!(request.id(), &RequestId::Integer(7));
-        assert_eq!(payload.request_with_id(RequestId::Integer(7)), request);
         Ok(())
     }
 

@@ -52,8 +52,8 @@ use crate::bottom_pane::StatusLinePreviewData;
 use crate::bottom_pane::StatusLineSetupView;
 use crate::bottom_pane::TerminalTitleItem;
 use crate::bottom_pane::TerminalTitleSetupView;
-use crate::mention_codec::LinkedMention;
-use crate::mention_codec::encode_history_mentions;
+
+
 use crate::model_catalog::ModelCatalog;
 use crate::multi_agents;
 use crate::status::RateLimitWindowDisplay;
@@ -2000,7 +2000,6 @@ impl ChatWidget {
             event,
             self.show_welcome_banner,
             startup_tooltip_override,
-            self.plan_type,
             show_fast_status,
         );
         self.apply_session_info_cell(session_info_cell);
@@ -5248,18 +5247,9 @@ impl ChatWidget {
                 self.open_skills_menu();
             }
             SlashCommand::Status => {
-                if self.should_prefetch_rate_limits() {
-                    let request_id = self.next_status_refresh_request_id;
-                    self.next_status_refresh_request_id =
-                        self.next_status_refresh_request_id.wrapping_add(1);
-                    self.add_status_output(/*refreshing_rate_limits*/ true, Some(request_id));
-                    self.app_event_tx
-                        .send(AppEvent::RefreshRateLimits { request_id });
-                } else {
-                    self.add_status_output(
-                        /*refreshing_rate_limits*/ false, /*request_id*/ None,
-                    );
-                }
+                self.add_status_output(
+                    /*refreshing_rate_limits*/ false, /*request_id*/ None,
+                );
             }
             SlashCommand::DebugConfig => {
                 self.add_debug_config_output();
@@ -5782,21 +5772,6 @@ impl ChatWidget {
             return;
         }
 
-        // Persist the text to cross-session message history. Mentions are
-        // encoded into placeholder syntax so recall can reconstruct the
-        // mention bindings in a future session.
-        if !text.is_empty() {
-            let encoded_mentions = mention_bindings
-                .iter()
-                .map(|binding| LinkedMention {
-                    mention: binding.mention.clone(),
-                    path: binding.path.clone(),
-                })
-                .collect::<Vec<_>>();
-            let history_text = encode_history_mentions(&text, &encoded_mentions);
-            self.submit_op(Op::AddToHistory { text: history_text });
-        }
-
         if let Some(pending_steer) = pending_steer {
             self.pending_steers.push_back(pending_steer);
             self.saw_plan_item_this_turn = false;
@@ -6261,9 +6236,7 @@ impl ChatWidget {
                 self.on_request_user_input(request_user_input_from_params(params));
             }
             ServerRequest::DynamicToolCall { .. }
-            | ServerRequest::ChatgptAuthTokensRefresh { .. }
-            | ServerRequest::ApplyPatchApproval { .. }
-            | ServerRequest::ExecCommandApproval { .. } => {
+            | ServerRequest::ChatgptAuthTokensRefresh { .. } => {
                 if replay_kind.is_none() {
                     self.add_error_message(TUI_STUB_MESSAGE.to_string());
                 }
@@ -7543,16 +7516,6 @@ impl ChatWidget {
         });
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    fn prefetch_rate_limits(&mut self) {
-        self.stop_rate_limit_poller();
-    }
-
-    #[cfg_attr(not(test), allow(dead_code))]
-    fn should_prefetch_rate_limits(&self) -> bool {
-        self.config.model_provider.requires_openai_auth && self.has_chatgpt_account
-    }
-
     fn lower_cost_preset(&self) -> Option<ModelPreset> {
         let models = self.model_catalog.try_list_models().ok()?;
         models
@@ -7924,37 +7887,7 @@ impl ChatWidget {
         let mut header = ColumnRenderable::new();
         header.push(Line::from(title.bold()));
         header.push(Line::from(subtitle.dim()));
-        if let Some(warning) = self.model_menu_warning_line() {
-            header.push(warning);
-        }
         Box::new(header)
-    }
-
-    fn model_menu_warning_line(&self) -> Option<Line<'static>> {
-        let base_url = self.custom_openai_base_url()?;
-        let warning = format!(
-            "Warning: OpenAI base URL is overridden to {base_url}. Selecting models may not be supported or work properly."
-        );
-        Some(Line::from(warning.red()))
-    }
-
-    fn custom_openai_base_url(&self) -> Option<String> {
-        if !self.config.model_provider.is_openai() {
-            return None;
-        }
-
-        let base_url = self.config.model_provider.base_url.as_ref()?;
-        let trimmed = base_url.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-
-        let normalized = trimmed.trim_end_matches('/');
-        if normalized == DEFAULT_OPENAI_BASE_URL {
-            return None;
-        }
-
-        Some(trimmed.to_string())
     }
 
     pub(crate) fn open_model_popup_with_presets(&mut self, presets: Vec<ModelPreset>) {
@@ -8310,10 +8243,6 @@ impl ChatWidget {
             let effort_label = Self::reasoning_effort_label(effort);
             format!("⚠ {effort_label} reasoning effort can quickly consume Plus plan rate limits.")
         });
-        let warn_for_model = preset.model.starts_with("gpt-5.1-codex")
-            || preset.model.starts_with("gpt-5.1-galaxy-code-max")
-            || preset.model.starts_with("gpt-5.2");
-
         struct EffortChoice {
             stored: Option<ReasoningEffortConfig>,
             display: ReasoningEffortConfig,
@@ -8396,7 +8325,7 @@ impl ChatWidget {
                 })
                 .filter(|text| !text.is_empty());
 
-            let show_warning = warn_for_model && warn_effort == Some(effort);
+            let show_warning = warn_effort == Some(effort);
             let selected_description = if show_warning {
                 warning_text.as_ref().map(|warning_message| {
                     description.as_ref().map_or_else(

@@ -22,8 +22,6 @@ use galaxy_code_acp_protocol::ThreadListParams;
 use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSourceKind;
 use galaxy_code_core::Cursor;
-use galaxy_code_core::INTERACTIVE_SESSION_SOURCES;
-use galaxy_code_core::RolloutRecorder;
 use galaxy_code_core::ThreadItem;
 use galaxy_code_core::ThreadSortKey;
 use galaxy_code_core::ThreadsPage;
@@ -154,15 +152,6 @@ struct PickerPage {
 /// 1. Provider and source filtering at the backend (only interactive CLI sessions
 ///    for the current model provider).
 /// 2. Working-directory filtering at the picker (unless `--all` is passed).
-#[allow(dead_code)]
-pub async fn run_resume_picker(
-    tui: &mut Tui,
-    config: &Config,
-    show_all: bool,
-) -> Result<SessionSelection> {
-    run_session_picker(tui, config, show_all, SessionPickerAction::Resume).await
-}
-
 pub async fn run_resume_picker_with_acp(
     tui: &mut Tui,
     config: &Config,
@@ -214,26 +203,6 @@ pub async fn run_fork_picker_with_acp(
             /*include_non_interactive*/ false,
             bg_tx,
         ),
-        bg_rx,
-    )
-    .await
-}
-
-#[allow(dead_code)]
-async fn run_session_picker(
-    tui: &mut Tui,
-    config: &Config,
-    show_all: bool,
-    action: SessionPickerAction,
-) -> Result<SessionSelection> {
-    let (bg_tx, bg_rx) = mpsc::unbounded_channel();
-    run_session_picker_with_loader(
-        tui,
-        config,
-        show_all,
-        action,
-        /*is_remote*/ false,
-        spawn_rollout_page_loader(config, bg_tx),
         bg_rx,
     )
     .await
@@ -311,47 +280,6 @@ async fn run_session_picker_with_loader(
 
     // Fallback – treat as cancel/new
     Ok(SessionSelection::StartFresh)
-}
-
-#[allow(dead_code)]
-fn spawn_rollout_page_loader(
-    config: &Config,
-    bg_tx: mpsc::UnboundedSender<BackgroundEvent>,
-) -> PageLoader {
-    let config = config.clone();
-    let loader_tx = bg_tx;
-    Arc::new(move |request: PageLoadRequest| {
-        let tx = loader_tx.clone();
-        let config = config.clone();
-        tokio::spawn(async move {
-            let default_provider = match request.provider_filter {
-                ProviderFilter::Any => None,
-                ProviderFilter::MatchDefault(default_provider) => Some(default_provider),
-            };
-            let cursor = match request.cursor.as_ref() {
-                Some(PageCursor::Rollout(cursor)) => Some(cursor),
-                Some(PageCursor::Acp(_)) => None,
-                None => None,
-            };
-            let page = RolloutRecorder::list_threads(
-                &config,
-                PAGE_SIZE,
-                cursor,
-                request.sort_key,
-                INTERACTIVE_SESSION_SOURCES.as_slice(),
-                default_provider.as_ref().map(std::slice::from_ref),
-                default_provider.as_deref().unwrap_or_default(),
-                /*search_term*/ None,
-            )
-            .await
-            .map(picker_page_from_rollout_page);
-            let _ = tx.send(BackgroundEvent::PageLoaded {
-                request_token: request.request_token,
-                search_token: request.search_token,
-                page,
-            });
-        });
-    })
 }
 
 fn spawn_acp_page_loader(
