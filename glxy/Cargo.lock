@@ -1587,20 +1587,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bm25"
-version = "2.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1cbd8ffdfb7b4c2ff038726178a780a94f90525ed0ad264c0afaa75dd8c18a64"
-dependencies = [
- "cached",
- "deunicode",
- "fxhash",
- "rust-stemmers",
- "stop-words",
- "unicode-segmentation",
-]
-
-[[package]]
 name = "borrow-or-share"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1747,39 +1733,6 @@ dependencies = [
  "cc",
  "pkg-config",
 ]
-
-[[package]]
-name = "cached"
-version = "0.56.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "801927ee168e17809ab8901d9f01f700cd7d8d6a6527997fee44e4b0327a253c"
-dependencies = [
- "ahash",
- "cached_proc_macro",
- "cached_proc_macro_types",
- "hashbrown 0.15.5",
- "once_cell",
- "thiserror 2.0.18",
- "web-time",
-]
-
-[[package]]
-name = "cached_proc_macro"
-version = "0.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9225bdcf4e4a9a4c08bf16607908eb2fbf746828d5e0b5e019726dbf6571f201"
-dependencies = [
- "darling 0.20.11",
- "proc-macro2",
- "quote",
- "syn 2.0.117",
-]
-
-[[package]]
-name = "cached_proc_macro_types"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ade8366b8bd5ba243f0a58f036cc0ca8a2f069cff1a2351ef1cac6b083e16fc0"
 
 [[package]]
 name = "candle-core"
@@ -2781,22 +2734,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ctor"
-version = "0.6.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "424e0138278faeb2b401f174ad17e715c829512d74f3d1e81eb43365c2e0590e"
-dependencies = [
- "ctor-proc-macro",
- "dtor",
-]
-
-[[package]]
-name = "ctor-proc-macro"
-version = "0.0.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52560adf09603e58c9a7ee1fe1dcb95a16927b17c127f0ac02d6e768a0e25bc1"
-
-[[package]]
 name = "cudarc"
 version = "0.17.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3179,12 +3116,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "deunicode"
-version = "1.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abd57806937c9cc163efc8ea3910e00a62e2aeb0b8119f1793a978088f8f6b04"
-
-[[package]]
 name = "diff"
 version = "0.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3367,21 +3298,6 @@ name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
-
-[[package]]
-name = "dtor"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "404d02eeb088a82cfd873006cb713fe411306c7d182c344905e101fb1167d301"
-dependencies = [
- "dtor-proc-macro",
-]
-
-[[package]]
-name = "dtor-proc-macro"
-version = "0.0.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f678cf4a922c215c63e0de95eb1ff08a958a81d47e485cf9da1e27bf6305cfa5"
 
 [[package]]
 name = "dunce"
@@ -3593,39 +3509,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "env-flags"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dbfd0e7fc632dec5e6c9396a27bc9f9975b4e039720e1fd3e34021d3ce28c415"
-
-[[package]]
 name = "env-lock"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bcb71a32ab9582e2756554e84b24aee90d7187034049c35921ec3296b70c13ad"
-
-[[package]]
-name = "env_filter"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32e90c2accc4b07a8456ea0debdc2e7587bdd890680d71173a15d4ae604f6eef"
-dependencies = [
- "log",
- "regex",
-]
-
-[[package]]
-name = "env_logger"
-version = "0.11.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0621c04f2196ac3f488dd583365b9c09be011a4ab8b9f37248ffcc8f6198b56a"
-dependencies = [
- "anstream 1.0.0",
- "anstyle",
- "env_filter",
- "jiff",
- "log",
-]
 
 [[package]]
 name = "equivalent"
@@ -3954,15 +3841,6 @@ dependencies = [
  "libz-sys",
  "miniz_oxide",
  "zlib-rs",
-]
-
-[[package]]
-name = "float-cmp"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b09cf3155332e944990140d967ff5eceb70df778b34f77d8075db46e4704e6d8"
-dependencies = [
- "num-traits",
 ]
 
 [[package]]
@@ -4436,30 +4314,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-backend-client"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "galaxy-code-backend-openapi-models",
- "galaxy-code-client",
- "galaxy-code-login",
- "galaxy-code-protocol",
- "pretty_assertions",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "galaxy-code-backend-openapi-models"
-version = "0.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "serde_with",
-]
-
-[[package]]
 name = "galaxy-code-chatgpt"
 version = "0.0.0"
 dependencies = [
@@ -4483,46 +4337,17 @@ name = "galaxy-code-cli"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "assert_cmd",
- "assert_matches",
  "clap",
- "clap_complete",
  "galaxy-code-arg0",
- "galaxy-code-chatgpt",
- "galaxy-code-config",
  "galaxy-code-core",
- "galaxy-code-execpolicy",
- "galaxy-code-features",
- "galaxy-code-login",
- "galaxy-code-mcp",
  "galaxy-code-protocol",
- "galaxy-code-responses-api-proxy",
- "galaxy-code-rmcp-client",
- "galaxy-code-sandboxing",
  "galaxy-code-state",
- "galaxy-code-stdio-to-uds",
- "galaxy-code-terminal-detection",
  "galaxy-code-tui",
- "galaxy-code-utils-cargo-bin",
  "galaxy-code-utils-cli",
- "galaxy-code-utils-path",
- "galaxy-code-windows-sandbox",
  "goose-acp",
  "goose-cli",
- "libc",
- "owo-colors",
- "predicates",
  "pretty_assertions",
- "regex-lite",
- "serde_json",
- "sqlx",
- "supports-color",
- "tempfile",
  "tokio",
- "toml 0.9.12+spec-1.1.0",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -4554,10 +4379,6 @@ dependencies = [
  "tracing-subscriber",
  "zstd",
 ]
-
-[[package]]
-name = "galaxy-code-collaboration-mode-templates"
-version = "0.0.0"
 
 [[package]]
 name = "galaxy-code-config"
@@ -4601,143 +4422,16 @@ dependencies = [
 name = "galaxy-code-core"
 version = "0.0.0"
 dependencies = [
- "anyhow",
- "arc-swap",
- "assert_cmd",
- "assert_matches",
- "async-channel",
- "async-trait",
- "base64 0.22.1",
- "bm25",
- "chrono",
- "clap",
- "core-foundation 0.9.4",
- "csv",
- "ctor 0.6.3",
- "dirs 6.0.0",
- "dunce",
- "env-flags",
- "eventsource-stream",
- "futures",
  "galaxy-code-acp-protocol",
- "galaxy-code-api",
- "galaxy-code-arg0",
- "galaxy-code-async-utils",
- "galaxy-code-config",
- "galaxy-code-connectors",
- "galaxy-code-core-skills",
- "galaxy-code-exec-server",
- "galaxy-code-execpolicy",
- "galaxy-code-features",
- "galaxy-code-feedback",
- "galaxy-code-git-utils",
- "galaxy-code-hooks",
- "galaxy-code-instructions",
- "galaxy-code-login",
- "galaxy-code-mcp",
- "galaxy-code-model-provider-info",
- "galaxy-code-models-manager",
- "galaxy-code-network-proxy",
- "galaxy-code-otel",
- "galaxy-code-plugin",
- "galaxy-code-protocol",
- "galaxy-code-response-debug-context",
- "galaxy-code-rmcp-client",
- "galaxy-code-rollout",
- "galaxy-code-sandboxing",
- "galaxy-code-secrets",
- "galaxy-code-shell-command",
- "galaxy-code-state",
- "galaxy-code-terminal-detection",
- "galaxy-code-tools",
- "galaxy-code-utils-absolute-path",
- "galaxy-code-utils-cache",
- "galaxy-code-utils-cargo-bin",
  "galaxy-code-utils-home-dir",
- "galaxy-code-utils-image",
- "galaxy-code-utils-output-truncation",
- "galaxy-code-utils-path",
- "galaxy-code-utils-plugins",
- "galaxy-code-utils-pty",
- "galaxy-code-utils-readiness",
- "galaxy-code-utils-stream-parser",
- "galaxy-code-utils-string",
- "galaxy-code-utils-template",
- "galaxy-code-windows-sandbox",
- "http 1.4.0",
- "iana-time-zone",
- "image 0.25.10",
- "indexmap 2.14.0",
- "insta",
- "libc",
- "maplit",
  "notify",
- "once_cell",
- "openssl-sys",
- "opentelemetry",
- "opentelemetry_sdk",
- "predicates",
- "pretty_assertions",
- "rand 0.9.2",
- "regex-lite",
- "reqwest 0.12.28",
- "rmcp 0.15.0",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "serial_test",
- "sha1",
- "shlex",
- "similar",
- "tempfile",
- "test-case",
- "test-log",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite",
- "tokio-util",
- "toml 0.9.12+spec-1.1.0",
- "toml_edit 0.24.1+spec-1.1.0",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "tracing-test",
- "url",
- "uuid",
- "walkdir",
- "which",
- "windows-sys 0.52.0",
- "wiremock",
- "zip 2.4.2",
- "zstd",
-]
-
-[[package]]
-name = "galaxy-code-core-skills"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "dirs 6.0.0",
- "dunce",
- "galaxy-code-acp-protocol",
- "galaxy-code-config",
- "galaxy-code-instructions",
- "galaxy-code-login",
- "galaxy-code-otel",
- "galaxy-code-protocol",
- "galaxy-code-skills",
- "galaxy-code-utils-absolute-path",
- "galaxy-code-utils-plugins",
  "pretty_assertions",
  "serde",
  "serde_json",
- "serde_yaml",
- "shlex",
  "tempfile",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
  "tracing",
- "zip 2.4.2",
 ]
 
 [[package]]
@@ -4780,26 +4474,6 @@ dependencies = [
  "starlark",
  "tempfile",
  "thiserror 2.0.18",
-]
-
-[[package]]
-name = "galaxy-code-execpolicy-legacy"
-version = "0.0.0"
-dependencies = [
- "allocative",
- "anyhow",
- "clap",
- "derive_more 2.1.1",
- "env_logger",
- "log",
- "multimap",
- "path-absolutize",
- "regex-lite",
- "serde",
- "serde_json",
- "serde_with",
- "starlark",
- "tempfile",
 ]
 
 [[package]]
@@ -4909,20 +4583,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-lmstudio"
-version = "0.0.0"
-dependencies = [
- "galaxy-code-core",
- "galaxy-code-model-provider-info",
- "reqwest 0.12.28",
- "serde_json",
- "tokio",
- "tracing",
- "which",
- "wiremock",
-]
-
-[[package]]
 name = "galaxy-code-login"
 version = "0.0.0"
 dependencies = [
@@ -5010,35 +4670,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-models-manager"
-version = "0.0.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "galaxy-code-acp-protocol",
- "galaxy-code-api",
- "galaxy-code-collaboration-mode-templates",
- "galaxy-code-feedback",
- "galaxy-code-login",
- "galaxy-code-model-provider-info",
- "galaxy-code-otel",
- "galaxy-code-protocol",
- "galaxy-code-response-debug-context",
- "galaxy-code-utils-absolute-path",
- "galaxy-code-utils-output-truncation",
- "galaxy-code-utils-template",
- "http 1.4.0",
- "pretty_assertions",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "wiremock",
-]
-
-[[package]]
 name = "galaxy-code-network-proxy"
 version = "0.0.0"
 dependencies = [
@@ -5067,25 +4698,6 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
-]
-
-[[package]]
-name = "galaxy-code-ollama"
-version = "0.0.0"
-dependencies = [
- "assert_matches",
- "async-stream",
- "bytes",
- "futures",
- "galaxy-code-core",
- "galaxy-code-model-provider-info",
- "pretty_assertions",
- "reqwest 0.12.28",
- "semver",
- "serde_json",
- "tokio",
- "tracing",
- "wiremock",
 ]
 
 [[package]]
@@ -5127,14 +4739,6 @@ dependencies = [
  "galaxy-code-utils-absolute-path",
  "galaxy-code-utils-plugins",
  "thiserror 2.0.18",
-]
-
-[[package]]
-name = "galaxy-code-process-hardening"
-version = "0.0.0"
-dependencies = [
- "libc",
- "pretty_assertions",
 ]
 
 [[package]]
@@ -5186,23 +4790,6 @@ dependencies = [
  "http 1.4.0",
  "pretty_assertions",
  "serde_json",
-]
-
-[[package]]
-name = "galaxy-code-responses-api-proxy"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "ctor 0.6.3",
- "galaxy-code-process-hardening",
- "libc",
- "pretty_assertions",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tiny_http",
- "zeroize",
 ]
 
 [[package]]
@@ -5323,15 +4910,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-skills"
-version = "0.0.0"
-dependencies = [
- "galaxy-code-utils-absolute-path",
- "include_dir",
- "thiserror 2.0.18",
-]
-
-[[package]]
 name = "galaxy-code-state"
 version = "0.0.0"
 dependencies = [
@@ -5410,34 +4988,15 @@ dependencies = [
  "galaxy-code-acp-protocol",
  "galaxy-code-ansi-escape",
  "galaxy-code-arg0",
- "galaxy-code-chatgpt",
  "galaxy-code-cli",
- "galaxy-code-config",
  "galaxy-code-core",
- "galaxy-code-features",
- "galaxy-code-feedback",
- "galaxy-code-file-search",
- "galaxy-code-git-utils",
- "galaxy-code-login",
  "galaxy-code-mcp",
- "galaxy-code-model-provider-info",
- "galaxy-code-models-manager",
- "galaxy-code-otel",
  "galaxy-code-protocol",
- "galaxy-code-shell-command",
- "galaxy-code-terminal-detection",
- "galaxy-code-utils-absolute-path",
- "galaxy-code-utils-approval-presets",
  "galaxy-code-utils-cargo-bin",
  "galaxy-code-utils-cli",
- "galaxy-code-utils-elapsed",
  "galaxy-code-utils-fuzzy-match",
- "galaxy-code-utils-oss",
  "galaxy-code-utils-pty",
- "galaxy-code-utils-sandbox-summary",
- "galaxy-code-utils-sleep-inhibitor",
  "galaxy-code-utils-string",
- "galaxy-code-windows-sandbox",
  "image 0.25.10",
  "insta",
  "itertools 0.14.0",
@@ -5571,16 +5130,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-utils-oss"
-version = "0.0.0"
-dependencies = [
- "galaxy-code-core",
- "galaxy-code-lmstudio",
- "galaxy-code-model-provider-info",
- "galaxy-code-ollama",
-]
-
-[[package]]
 name = "galaxy-code-utils-output-truncation"
 version = "0.0.0"
 dependencies = [
@@ -5644,17 +5193,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-utils-sandbox-summary"
-version = "0.0.0"
-dependencies = [
- "galaxy-code-core",
- "galaxy-code-model-provider-info",
- "galaxy-code-protocol",
- "galaxy-code-utils-absolute-path",
- "pretty_assertions",
-]
-
-[[package]]
 name = "galaxy-code-utils-sleep-inhibitor"
 version = "0.0.0"
 dependencies = [
@@ -5684,30 +5222,6 @@ name = "galaxy-code-utils-template"
 version = "0.0.0"
 dependencies = [
  "pretty_assertions",
-]
-
-[[package]]
-name = "galaxy-code-windows-sandbox"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "dirs-next",
- "dunce",
- "galaxy-code-protocol",
- "galaxy-code-utils-absolute-path",
- "galaxy-code-utils-pty",
- "galaxy-code-utils-string",
- "pretty_assertions",
- "rand 0.8.5",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "windows 0.58.0",
- "windows-sys 0.52.0",
- "winres",
 ]
 
 [[package]]
@@ -8473,12 +7987,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "normalize-line-endings"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61807f77802ff30975e01f4f071c8ba10c022052f98b3294119f3e615d13e5be"
-
-[[package]]
 name = "notify"
 version = "8.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9031,15 +8539,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe"
 
 [[package]]
-name = "openssl-src"
-version = "300.6.0+3.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8e8cbfd3a4a8c8f089147fd7aaa33cf8c7450c4d09f8f80698a0cf093abeff4"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "openssl-sys"
 version = "0.9.112"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9047,7 +8546,6 @@ checksum = "57d55af3b3e226502be1526dfdba67ab0e9c96fc293004e79576b2b9edb0dbdb"
 dependencies = [
  "cc",
  "libc",
- "openssl-src",
  "pkg-config",
  "vcpkg",
 ]
@@ -9651,10 +9149,7 @@ checksum = "ada8f2932f28a27ee7b70dd6c1c39ea0675c55a36879ab92f3a715eaa1e63cfe"
 dependencies = [
  "anstyle",
  "difflib",
- "float-cmp",
- "normalize-line-endings",
  "predicates-core",
- "regex",
 ]
 
 [[package]]
@@ -11059,16 +10554,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rust-stemmers"
-version = "1.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e46a2036019fdb888131db7a4c847a1063a7493f971ed94ea82c67eada63ca54"
-dependencies = [
- "serde",
- "serde_derive",
-]
-
-[[package]]
 name = "rustc-demangle"
 version = "0.1.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12011,12 +11496,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sha1_smol"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
-
-[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12721,15 +12200,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8207e78455ffdf55661170876f88daf85356e4edd54e0a3dbc79586ca1e50cbe"
 
 [[package]]
-name = "stop-words"
-version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "645a3d441ccf4bf47f2e4b7681461986681a6eeea9937d4c3bc9febd61d17c71"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
 name = "streaming-iterator"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13290,28 +12760,6 @@ dependencies = [
  "quote",
  "syn 2.0.117",
  "test-case-core",
-]
-
-[[package]]
-name = "test-log"
-version = "0.2.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37d53ac171c92a39e4769491c4b4dde7022c60042254b5fc044ae409d34a24d4"
-dependencies = [
- "env_logger",
- "test-log-macros",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "test-log-macros"
-version = "0.2.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be35209fd0781c5401458ab66e4f98accf63553e8fae7425503e92fdd319783b"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.117",
 ]
 
 [[package]]
@@ -14028,27 +13476,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tracing-test"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "557b891436fe0d5e0e363427fc7f217abf9ccd510d5136549847bdcbcd011d68"
-dependencies = [
- "tracing-core",
- "tracing-subscriber",
- "tracing-test-macro",
-]
-
-[[package]]
-name = "tracing-test-macro"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04659ddb06c87d233c566112c1c9c5b9e98256d9af50ec3bc9c8327f873a7568"
-dependencies = [
- "quote",
- "syn 2.0.117",
-]
-
-[[package]]
 name = "transpose"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14635,7 +14062,6 @@ dependencies = [
  "getrandom 0.4.2",
  "js-sys",
  "serde_core",
- "sha1_smol",
  "wasm-bindgen",
 ]
 
@@ -15110,16 +14536,6 @@ dependencies = [
 
 [[package]]
 name = "windows"
-version = "0.58.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd04d41d93c4992d421894c18c8b43496aa748dd4c081bac0dc93eb0489272b6"
-dependencies = [
- "windows-core 0.58.0",
- "windows-targets 0.52.6",
-]
-
-[[package]]
-name = "windows"
 version = "0.62.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580"
@@ -15163,19 +14579,6 @@ dependencies = [
 
 [[package]]
 name = "windows-core"
-version = "0.58.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba6d44ec8c2591c134257ce647b7ea6b20335bf6379a27dac5f1641fcf59f99"
-dependencies = [
- "windows-implement 0.58.0",
- "windows-interface 0.58.0",
- "windows-result 0.2.0",
- "windows-strings 0.1.0",
- "windows-targets 0.52.6",
-]
-
-[[package]]
-name = "windows-core"
 version = "0.62.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb"
@@ -15184,7 +14587,7 @@ dependencies = [
  "windows-interface 0.59.3",
  "windows-link",
  "windows-result 0.4.1",
- "windows-strings 0.5.1",
+ "windows-strings",
 ]
 
 [[package]]
@@ -15211,17 +14614,6 @@ dependencies = [
 
 [[package]]
 name = "windows-implement"
-version = "0.58.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bbd5b46c938e506ecbce286b6628a02171d56153ba733b6c741fc627ec9579b"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.117",
-]
-
-[[package]]
-name = "windows-implement"
 version = "0.60.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "053e2e040ab57b9dc951b72c264860db7eb3b0200ba345b4e4c3b14f67855ddf"
@@ -15236,17 +14628,6 @@ name = "windows-interface"
 version = "0.56.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08990546bf4edef8f431fa6326e032865f27138718c587dc21bc0265bbcb57cc"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.117",
-]
-
-[[package]]
-name = "windows-interface"
-version = "0.58.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "053c4c462dc91d3b1504c6fe5a726dd15e216ba718e84a0e46a88fbe5ded3515"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -15288,7 +14669,7 @@ checksum = "02752bf7fbdcce7f2a27a742f798510f3e5ad88dbe84871e5168e2120c3d5720"
 dependencies = [
  "windows-link",
  "windows-result 0.4.1",
- "windows-strings 0.5.1",
+ "windows-strings",
 ]
 
 [[package]]
@@ -15302,30 +14683,11 @@ dependencies = [
 
 [[package]]
 name = "windows-result"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d1043d8214f791817bab27572aaa8af63732e11bf84aa21a45a78d6c317ae0e"
-dependencies = [
- "windows-targets 0.52.6",
-]
-
-[[package]]
-name = "windows-result"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
 dependencies = [
  "windows-link",
-]
-
-[[package]]
-name = "windows-strings"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cd9b125c486025df0eabcb585e62173c6c9eddcec5d117d3b6e8c30e2ee4d10"
-dependencies = [
- "windows-result 0.2.0",
- "windows-targets 0.52.6",
 ]
 
 [[package]]
@@ -15688,15 +15050,6 @@ checksum = "cb5a765337c50e9ec252c2069be9bf91c7df47afb103b642ba3a53bf8101be97"
 dependencies = [
  "cfg-if",
  "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "winres"
-version = "0.1.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b68db261ef59e9e52806f688020631e987592bd83619edccda9c47d42cde4f6c"
-dependencies = [
- "toml 0.5.11",
 ]
 
 [[package]]

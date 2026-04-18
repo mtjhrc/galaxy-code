@@ -27,7 +27,7 @@ members = [
     "backend/crates/config",
     "backend/crates/connectors",
     "backend/crates/core",
-    "backend/crates/core-skills",
+
     "backend/crates/exec-server",
     "backend/crates/execpolicy",
     "backend/crates/features",
@@ -40,15 +40,14 @@ members = [
     "backend/crates/git-utils",
     "backend/crates/hooks",
     "backend/crates/instructions",
+    "backend/crates/keyring-store",
     "backend/crates/login",
     "backend/crates/model-provider-info",
-    "backend/crates/models-manager",
     "backend/crates/network-proxy",
     "backend/crates/otel",
     "backend/crates/plugin",
     "backend/crates/protocol",
     "backend/crates/response-debug-context",
-    "backend/crates/responses-api-proxy",
     "backend/crates/rmcp-client",
     "backend/crates/rollout",
     "backend/crates/sandboxing",
@@ -104,7 +103,7 @@ galaxy-code-cli = { path = "entrypoint/glxy" }
 galaxy-code-config = { path = "backend/crates/config" }
 galaxy-code-connectors = { path = "backend/crates/connectors" }
 galaxy-code-core = { path = "backend/crates/core" }
-galaxy-code-core-skills = { path = "backend/crates/core-skills" }
+
 galaxy-code-exec-server = { path = "backend/crates/exec-server" }
 galaxy-code-execpolicy = { path = "backend/crates/execpolicy" }
 galaxy-code-api = { path = "backend/crates/galaxy-code-api" }
@@ -116,15 +115,14 @@ galaxy-code-file-search = { path = "backend/crates/file-search" }
 galaxy-code-git-utils = { path = "backend/crates/git-utils" }
 galaxy-code-hooks = { path = "backend/crates/hooks" }
 galaxy-code-instructions = { path = "backend/crates/instructions" }
+galaxy-code-keyring-store = { path = "backend/crates/keyring-store" }
 galaxy-code-login = { path = "backend/crates/login" }
 galaxy-code-mcp = { path = "backend/crates/galaxy-code-mcp" }
 galaxy-code-model-provider-info = { path = "backend/crates/model-provider-info" }
-galaxy-code-models-manager = { path = "backend/crates/models-manager" }
 galaxy-code-network-proxy = { path = "backend/crates/network-proxy" }
 galaxy-code-otel = { path = "backend/crates/otel" }
 galaxy-code-plugin = { path = "backend/crates/plugin" }
 galaxy-code-protocol = { path = "backend/crates/protocol" }
-galaxy-code-responses-api-proxy = { path = "backend/crates/responses-api-proxy" }
 galaxy-code-response-debug-context = { path = "backend/crates/response-debug-context" }
 galaxy-code-rmcp-client = { path = "backend/crates/rmcp-client" }
 galaxy-code-rollout = { path = "backend/crates/rollout" }
