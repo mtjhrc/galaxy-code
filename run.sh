@@ -4,7 +4,8 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 glxy_root="$repo_root/glxy"
 socket_path="${GLXY_SOCKET_PATH:-}"
-log_dir="${GLXY_LOG_DIR:-$glxy_root/.logs}"
+runtime_root="${GLXY_LOCAL_RUNTIME_ROOT:-$repo_root/.local/glxy-dev}"
+log_dir="${GLXY_LOG_DIR:-$runtime_root/logs}"
 backend_log="$log_dir/backend.log"
 
 mkdir -p "$log_dir"
@@ -15,9 +16,10 @@ if [ -z "$socket_path" ]; then
 fi
 
 cd "$glxy_root"
-export GLXY_HOME="${GLXY_HOME:-$glxy_root/.glxy}"
-export GALAXY_PATH_ROOT="$glxy_root/backend"
+export GLXY_HOME="${GLXY_HOME:-$runtime_root/home}"
+export GALAXY_PATH_ROOT="${GALAXY_PATH_ROOT:-$runtime_root/path-root}"
 mkdir -p "$GLXY_HOME"
+mkdir -p "$GALAXY_PATH_ROOT"
 mkdir -p "$(dirname "$socket_path")"
 
 cargo build -q -p galaxy-code-cli 2>"$log_dir/build.log"

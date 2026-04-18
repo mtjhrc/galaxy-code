@@ -1,0 +1,10 @@
+---
+source: tui_frontend/tui/src/chatwidget/tests/status_and_layout.rs
+assertion_line: 930
+expression: normalized_backend_snapshot(terminal.backend())
+---
+"                                                                                "
+"                                                                                "
+"› Ask Galaxy Code to do anything                                                "
+"                                                                                "
+"  Fast on                                                                       "

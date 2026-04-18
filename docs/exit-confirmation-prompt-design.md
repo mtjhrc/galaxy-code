@@ -1,6 +1,6 @@
 # Exit and shutdown flow (tui)
 
-This document describes how exit, shutdown, and interruption work in the Rust TUI (`glxy/tui`).
+This document describes how exit, shutdown, and interruption work in the Rust TUI (`glxy/tui_frontend/tui`).
 It is intended for Galaxy Code developers and Galaxy Code itself when reasoning about future exit/shutdown
 changes.
 

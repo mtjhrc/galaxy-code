@@ -1,0 +1,9 @@
+---
+source: tui_frontend/tui/src/history_cell.rs
+assertion_line: 4089
+expression: rendered
+---
+• Ran set -o pipefail
+  │ cargo test -p
+  │ galaxy-code-tui --quiet
+  └ (no output)

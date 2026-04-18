@@ -10,6 +10,11 @@ out/
 # Workspace scratch files
 apply_patch/
 personal/
+.local/
+.logs/
+glxy/.glxy/
+glxy/.galaxy_code/
+glxy/.logs/
 *.log
 *.tgz
 
@@ -17,6 +22,9 @@ personal/
 glxy/vendor/backend/data/sessions/sessions.db
 glxy/vendor/backend/data/sessions/sessions.db-shm
 glxy/vendor/backend/data/sessions/sessions.db-wal
+glxy/backend/data/sessions/sessions.db
+glxy/backend/data/sessions/sessions.db-shm
+glxy/backend/data/sessions/sessions.db-wal
 
 # Environment files
 .env*

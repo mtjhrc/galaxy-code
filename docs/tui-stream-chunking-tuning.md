@@ -6,8 +6,8 @@ changing the underlying policy shape.
 ## Scope
 
 Use this guide when adjusting queue-pressure thresholds and hysteresis windows in
-`glxy/tui/src/streaming/chunking.rs`, and baseline commit cadence in
-`glxy/tui/src/app.rs`.
+`glxy/tui_frontend/tui/src/streaming/chunking.rs`, and baseline commit cadence in
+`glxy/tui_frontend/tui/src/app.rs`.
 
 This guide is about tuning behavior, not redesigning the policy.
 

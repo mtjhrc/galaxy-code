@@ -1,0 +1,11 @@
+---
+source: tui_frontend/tui/src/app.rs
+assertion_line: 9006
+expression: rendered
+---
+╭───────────────────────────────────────────────────────────╮
+│ >_ Galaxy Code (v<VERSION>)                               │
+│                                                           │
+│ model:     gpt-5.4 (Extra high)   fast   /model to change │
+│ directory: /tmp/project                                   │
+╰───────────────────────────────────────────────────────────╯

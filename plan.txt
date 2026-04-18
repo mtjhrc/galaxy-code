@@ -66,7 +66,7 @@
 
   ### 2. TUI bootstrap: keep remote model catalog instead of discarding it
 
-  In glxy/tui/src/acp_session.rs:
+  In glxy/tui_frontend/tui/src/acp_session.rs:
 
   - Remove the special remote bootstrap behavior that converts model/list into a single default_model string and drops available_models.
   - For remote ACP sessions, map ModelListResponse.data into ModelPresets exactly like the non-Goose path already does.

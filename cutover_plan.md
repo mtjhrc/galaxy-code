@@ -1,68 +1,55 @@
+# GLXY Cutover Plan (Implemented Baseline)
 
-  # Hard GLXY/ACP Cutover Without Compatibility
+## Goals
 
-  ## Summary
+- Enforce a hard split between frontend and backend surfaces.
+- Keep a single multiplexed `glxy` binary.
+- Make TUI the only frontend runtime.
+- Aggressively delete legacy cloud-task/frontend-adjacent crates.
 
-  - Treat this as an unreleased fork cleanup, not a migration. No compatibility, fallback, alias, or import path survives.
-  - ACP is the only backend protocol. Remove every remaining Codex app-server/config/CLI/protocol surface.
-  - codex is allowed only as backend implementation content for real upstream subscription/provider integrations. It is not allowed in frontend
-    code, shared protocol/config/runtime code, non-backend docs, or any checked-in file/directory path anywhere in the product.
+## New Topology
 
-  ## Public Interfaces / Type Changes
+Under `glxy/`:
 
-  - Runtime/config surface becomes only GLXY_HOME, GLXY_SQLITE_HOME, ~/.glxy, .glxy, /etc/glxy, and .glxypolicy.
-  - CLI/backend surface becomes only glxy backend --socket ...; remove app-server naming and startup aliases entirely.
-  - ACP removes getConversationSummary, getAuthStatus, gitDiffToRemote, and the full fuzzyFileSearch* flow.
-  - Surviving handshake types (Initialize*, ClientInfo, capabilities) move out of the v1 namespace into neutral ACP modules.
-  - Frontend consumes only ACP-neutral backend metadata. It must not hardcode or directly reference Codex-specific provider/model/config/runtime
-    names.
+- `entrypoint/`:
+  - `entrypoint/glxy` contains the single `glxy` binary crate.
+- `tui_frontend/`:
+  - `tui_frontend/tui` contains the TUI crate.
+- `backend/`:
+  - backend/server/vendor-goose crates and backend docs.
+- `utils/`:
+  - shared utility crates.
 
-  ## Implementation Changes
+## Hard Deletions
 
-  - Rename all first-party checked-in paths that contain old names:
-      - glxy/app-server-client -> glxy/acp-client
-      - glxy/app-server-protocol -> glxy/acp-protocol
-      - glxy/backend/crates/goose/src/providers/codex.rs -> glxy/backend/crates/goose/src/providers/openai_cli.rs
-      - glxy/backend/crates/goose/src/providers/chatgpt_codex.rs -> glxy/backend/crates/goose/src/providers/chatgpt_subscription.rs
-      - glxy/backend/crates/goose/src/providers/codex_acp.rs -> glxy/backend/crates/goose/src/providers/chatgpt_acp.rs
-      - glxy/core/tests/common/test_codex.rs -> glxy/core/tests/common/test_glxy.rs
-      - glxy/tui/frames/codex -> glxy/tui/frames/glxy
-      - *.codexpolicy -> *.glxypolicy
-      - codex-windows-sandbox-setup.manifest -> glxy-windows-sandbox-setup.manifest
-      - codex-responses-api-proxy.js -> glxy-responses-api-proxy.js
-      - snapshot basenames codex_* -> galaxy_code_*
-      - prompt/template/reference filenames containing codex -> neutral or glxy names
-  - Remove legacy product/runtime naming everywhere outside backend provider integrations:
-      - delete CODEX_HOME support
-      - delete .codex and /etc/codex
-      - delete appserver|app-server|app_server aliases
-      - delete docs that describe Codex config locations, app-server behavior, or compatibility RPCs
-  - Remove app-server compatibility logic instead of translating it:
-      - replace ACP-to-legacy replay/event adapters in core/tui with ACP-native state/rendering
-      - rewrite debug-client around glxy backend --socket
-      - fix exec against the real ACP client surface
-  - Keep any required codex strings only inside backend provider code/docs where they are the actual upstream identifiers or endpoints. Do not
-    export those names through ACP, CLI arg aliases, config path handling, or frontend UI text.
+Removed crates/directories:
 
-  ## Test Plan
+- `glxy/cloud-tasks`
+- `glxy/cloud-tasks-client`
+- `glxy/cloud-tasks-mock-client`
+- `glxy/cloud-requirements`
+- `glxy/debug-client`
 
-  - Regenerate ACP schema fixtures and TypeScript/JSON outputs under the renamed ACP paths.
-  - Regenerate and accept snapshot renames for TUI/core after switching snapshot prefixes and frame paths.
-  - Run targeted tests for touched crates, at minimum: ACP client/protocol, core, tui, cli, exec, debug-client, and any touched backend/login/
-    state/sandbox/rollout crates.
-  - Run just fmt, then scoped just fix -p ... for touched Rust crates.
-  - Ask before the final full-workspace cargo test.
-  - Acceptance searches:
-      - no checked-in path anywhere under glxy/ contains codex, app-server-client, or app-server-protocol
-      - outside glxy/backend/, no file content contains codex
-      - outside backend provider docs/code, no file content contains app-server, CODEX_HOME, ~/.codex, .codex, /etc/codex, or the removed
-        compatibility RPC names
+No compatibility layer, shim, or fallback behavior was added.
 
-  ## Assumptions
+## Command Surface
 
-  - The product has not shipped, so there is no migration work and no preserved legacy behavior.
-  - “Backend-only Codex mentions” means backend implementation/doc content only, never file paths and never frontend/shared/runtime/config/
-    protocol surfaces.
-  - If a current frontend/test/doc string mentions a Codex model/provider directly, remove or neutralize it rather than preserving it.
+Single binary remains:
 
+- `glxy` (interactive TUI)
+- `glxy backend --socket <PATH>`
+- `glxy setup` (temporary; slated for rename/removal in a later pass)
 
+## Workspace/Build Changes
+
+- Workspace members updated to new paths:
+  - `entrypoint/glxy`
+  - `tui_frontend/tui`
+- Removed cloud-task crate members and workspace dependency entries.
+- Updated internal path dependencies for moved entrypoint crate.
+
+## Next Pass (Intentional Follow-up)
+
+- Continue removing legacy `app-server` naming from comments/docs/help text where not protocol-critical.
+- Decide final replacement for temporary `glxy setup` naming.
+- Consider further backend-side crate consolidation under `backend/` for non-frontend, non-utils crates still at root.

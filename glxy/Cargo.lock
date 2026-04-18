@@ -4453,31 +4453,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-apply-patch"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "assert_cmd",
- "assert_matches",
- "galaxy-code-utils-cargo-bin",
- "pretty_assertions",
- "similar",
- "tempfile",
- "thiserror 2.0.18",
- "tree-sitter",
- "tree-sitter-bash",
-]
-
-[[package]]
 name = "galaxy-code-arg0"
 version = "0.0.0"
 dependencies = [
  "anyhow",
  "dotenvy",
- "galaxy-code-apply-patch",
- "galaxy-code-linux-sandbox",
- "galaxy-code-sandboxing",
- "galaxy-code-shell-escalation",
  "galaxy-code-utils-home-dir",
  "tempfile",
  "tokio",
@@ -4547,7 +4527,6 @@ dependencies = [
  "clap_complete",
  "galaxy-code-arg0",
  "galaxy-code-chatgpt",
- "galaxy-code-cloud-tasks",
  "galaxy-code-config",
  "galaxy-code-core",
  "galaxy-code-execpolicy",
@@ -4576,7 +4555,7 @@ dependencies = [
  "regex-lite",
  "serde_json",
  "sqlx",
- "supports-color 3.0.2",
+ "supports-color",
  "tempfile",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
@@ -4613,62 +4592,6 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "zstd",
-]
-
-[[package]]
-name = "galaxy-code-cloud-tasks"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "clap",
- "crossterm 0.28.1",
- "galaxy-code-client",
- "galaxy-code-cloud-tasks-client",
- "galaxy-code-cloud-tasks-mock-client",
- "galaxy-code-core",
- "galaxy-code-git-utils",
- "galaxy-code-login",
- "galaxy-code-tui",
- "galaxy-code-utils-cli",
- "owo-colors",
- "pretty_assertions",
- "ratatui",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "supports-color 3.0.2",
- "tokio",
- "tokio-stream",
- "tracing",
- "tracing-subscriber",
- "unicode-width 0.2.1",
-]
-
-[[package]]
-name = "galaxy-code-cloud-tasks-client"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "galaxy-code-backend-client",
- "galaxy-code-git-utils",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "galaxy-code-cloud-tasks-mock-client"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "chrono",
- "diffy",
- "galaxy-code-cloud-tasks-client",
 ]
 
 [[package]]
@@ -4738,7 +4661,6 @@ dependencies = [
  "futures",
  "galaxy-code-acp-protocol",
  "galaxy-code-api",
- "galaxy-code-apply-patch",
  "galaxy-code-arg0",
  "galaxy-code-async-utils",
  "galaxy-code-config",
@@ -4765,7 +4687,6 @@ dependencies = [
  "galaxy-code-sandboxing",
  "galaxy-code-secrets",
  "galaxy-code-shell-command",
- "galaxy-code-shell-escalation",
  "galaxy-code-state",
  "galaxy-code-terminal-detection",
  "galaxy-code-tools",
@@ -4860,18 +4781,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-debug-client"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "galaxy-code-acp-protocol",
- "pretty_assertions",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "galaxy-code-exec"
 version = "0.0.0"
 dependencies = [
@@ -4881,7 +4790,6 @@ dependencies = [
  "core_test_support",
  "galaxy-code-acp-client",
  "galaxy-code-acp-protocol",
- "galaxy-code-apply-patch",
  "galaxy-code-arg0",
  "galaxy-code-core",
  "galaxy-code-feedback",
@@ -4902,7 +4810,7 @@ dependencies = [
  "pretty_assertions",
  "serde",
  "serde_json",
- "supports-color 3.0.2",
+ "supports-color",
  "tempfile",
  "tokio",
  "tracing",
@@ -5080,29 +4988,6 @@ version = "0.0.0"
 dependencies = [
  "keyring",
  "tracing",
-]
-
-[[package]]
-name = "galaxy-code-linux-sandbox"
-version = "0.0.0"
-dependencies = [
- "cc",
- "clap",
- "galaxy-code-config",
- "galaxy-code-core",
- "galaxy-code-protocol",
- "galaxy-code-sandboxing",
- "galaxy-code-utils-absolute-path",
- "landlock",
- "libc",
- "pkg-config",
- "pretty_assertions",
- "seccompiler",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "url",
 ]
 
 [[package]]
@@ -5554,27 +5439,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-shell-escalation"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "clap",
- "galaxy-code-protocol",
- "galaxy-code-utils-absolute-path",
- "libc",
- "pretty_assertions",
- "serde",
- "serde_json",
- "socket2 0.6.3",
- "tempfile",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "galaxy-code-skills"
 version = "0.0.0"
 dependencies = [
@@ -5712,7 +5576,7 @@ dependencies = [
  "shlex",
  "strum 0.27.2",
  "strum_macros 0.28.0",
- "supports-color 3.0.2",
+ "supports-color",
  "syntect",
  "tempfile",
  "textwrap 0.16.2",
@@ -9499,10 +9363,6 @@ name = "owo-colors"
 version = "4.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d211803b9b6b570f68772237e415a029d5a50c65d382910b879fb19d3271f94d"
-dependencies = [
- "supports-color 2.1.0",
- "supports-color 3.0.2",
-]
 
 [[package]]
 name = "p256"
@@ -13123,16 +12983,6 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
-
-[[package]]
-name = "supports-color"
-version = "2.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6398cde53adc3c4557306a96ce67b302968513830a77a95b2b17305d9719a89"
-dependencies = [
- "is-terminal",
- "is_ci",
-]
 
 [[package]]
 name = "supports-color"

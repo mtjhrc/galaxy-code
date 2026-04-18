@@ -1,6 +1,6 @@
 [workspace]
 members = [
-    "backend-client",
+    "backend/crates/backend-client",
     "backend/crates/goose-acp-macros",
     "backend/crates/goose-acp",
     "backend/crates/goose-cli",
@@ -10,60 +10,53 @@ members = [
     "backend/crates/goose-test-support",
     "backend/crates/goose-test",
     "backend/crates/goose",
-    "ansi-escape",
-    "async-utils",
-    "acp-client",
-    "acp-protocol",
-    "debug-client",
-    "apply-patch",
-    "arg0",
-    "feedback",
-    "features",
-    "galaxy-code-backend-openapi-models",
-    "cloud-tasks",
-    "cloud-tasks-client",
-    "cloud-tasks-mock-client",
-    "cli",
-    "collaboration-mode-templates",
-    "connectors",
-    "config",
-    "shell-command",
-    "shell-escalation",
-    "skills",
-    "core",
-    "core-skills",
-    "hooks",
-    "instructions",
-    "secrets",
-    "exec",
-    "exec-server",
-    "execpolicy",
-    "execpolicy-legacy",
-    "keyring-store",
-    "file-search",
-    "linux-sandbox",
-    "lmstudio",
-    "login",
-    "galaxy-code-mcp",
-    "mcp-server",
-    "model-provider-info",
-    "models-manager",
-    "network-proxy",
-    "ollama",
-    "process-hardening",
-    "protocol",
-    "rollout",
-    "rmcp-client",
-    "responses-api-proxy",
-    "response-debug-context",
-    "sandboxing",
-    "stdio-to-uds",
-    "otel",
-    "tui",
-    "tools",
+    "backend/crates/ansi-escape",
+    "backend/crates/async-utils",
+    "backend/crates/acp-client",
+    "backend/crates/acp-protocol",
+    "backend/crates/arg0",
+    "backend/crates/feedback",
+    "backend/crates/features",
+    "backend/crates/galaxy-code-backend-openapi-models",
+    "entrypoint/glxy",
+    "backend/crates/collaboration-mode-templates",
+    "backend/crates/connectors",
+    "backend/crates/config",
+    "backend/crates/shell-command",
+    "backend/crates/skills",
+    "backend/crates/core",
+    "backend/crates/core-skills",
+    "backend/crates/hooks",
+    "backend/crates/instructions",
+    "backend/crates/secrets",
+    "backend/crates/exec",
+    "backend/crates/exec-server",
+    "backend/crates/execpolicy",
+    "backend/crates/execpolicy-legacy",
+    "backend/crates/keyring-store",
+    "backend/crates/file-search",
+    "backend/crates/lmstudio",
+    "backend/crates/login",
+    "backend/crates/galaxy-code-mcp",
+    "backend/crates/mcp-server",
+    "backend/crates/model-provider-info",
+    "backend/crates/models-manager",
+    "backend/crates/network-proxy",
+    "backend/crates/ollama",
+    "backend/crates/process-hardening",
+    "backend/crates/protocol",
+    "backend/crates/rollout",
+    "backend/crates/rmcp-client",
+    "backend/crates/responses-api-proxy",
+    "backend/crates/response-debug-context",
+    "backend/crates/sandboxing",
+    "backend/crates/stdio-to-uds",
+    "backend/crates/otel",
+    "tui_frontend/tui",
+    "backend/crates/tools",
     "utils/absolute-path",
     "utils/cargo-bin",
-    "git-utils",
+    "backend/crates/git-utils",
     "utils/cache",
     "utils/image",
     "utils/json-to-toml",
@@ -84,12 +77,12 @@ members = [
     "utils/fuzzy-match",
     "utils/stream-parser",
     "utils/template",
-    "galaxy-code-client",
-    "galaxy-code-api",
-    "state",
-    "terminal-detection",
-    "galaxy-code-experimental-api-macros",
-    "plugin",
+    "backend/crates/galaxy-code-client",
+    "backend/crates/galaxy-code-api",
+    "backend/crates/state",
+    "backend/crates/terminal-detection",
+    "backend/crates/galaxy-code-experimental-api-macros",
+    "backend/crates/plugin",
 ]
 resolver = "2"
 
@@ -104,62 +97,58 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 # Internal
-galaxy-code-ansi-escape = { path = "ansi-escape" }
-galaxy-code-api = { path = "galaxy-code-api" }
-galaxy-code-acp-client = { path = "acp-client" }
-galaxy-code-acp-protocol = { path = "acp-protocol" }
-galaxy-code-apply-patch = { path = "apply-patch" }
-galaxy-code-arg0 = { path = "arg0" }
-galaxy-code-async-utils = { path = "async-utils" }
-galaxy-code-backend-client = { path = "backend-client" }
-galaxy-code-chatgpt = { path = "chatgpt" }
-galaxy-code-cli = { path = "cli" }
-galaxy-code-client = { path = "galaxy-code-client" }
-galaxy-code-collaboration-mode-templates = { path = "collaboration-mode-templates" }
-galaxy-code-cloud-tasks-client = { path = "cloud-tasks-client" }
-galaxy-code-cloud-tasks-mock-client = { path = "cloud-tasks-mock-client" }
-galaxy-code-config = { path = "config" }
-galaxy-code-connectors = { path = "connectors" }
-galaxy-code-core = { path = "core" }
-galaxy-code-core-skills = { path = "core-skills" }
-galaxy-code-exec = { path = "exec" }
-galaxy-code-exec-server = { path = "exec-server" }
-galaxy-code-execpolicy = { path = "execpolicy" }
-galaxy-code-experimental-api-macros = { path = "galaxy-code-experimental-api-macros" }
-galaxy-code-features = { path = "features" }
-galaxy-code-feedback = { path = "feedback" }
-galaxy-code-file-search = { path = "file-search" }
-galaxy-code-git-utils = { path = "git-utils" }
-galaxy-code-hooks = { path = "hooks" }
-galaxy-code-instructions = { path = "instructions" }
-galaxy-code-keyring-store = { path = "keyring-store" }
-galaxy-code-linux-sandbox = { path = "linux-sandbox" }
-galaxy-code-lmstudio = { path = "lmstudio" }
-galaxy-code-login = { path = "login" }
-galaxy-code-mcp = { path = "galaxy-code-mcp" }
-galaxy-code-mcp-server = { path = "mcp-server" }
-galaxy-code-model-provider-info = { path = "model-provider-info" }
-galaxy-code-models-manager = { path = "models-manager" }
-galaxy-code-network-proxy = { path = "network-proxy" }
-galaxy-code-ollama = { path = "ollama" }
-galaxy-code-otel = { path = "otel" }
-galaxy-code-plugin = { path = "plugin" }
-galaxy-code-process-hardening = { path = "process-hardening" }
-galaxy-code-protocol = { path = "protocol" }
-galaxy-code-responses-api-proxy = { path = "responses-api-proxy" }
-galaxy-code-response-debug-context = { path = "response-debug-context" }
-galaxy-code-rmcp-client = { path = "rmcp-client" }
-galaxy-code-rollout = { path = "rollout" }
-galaxy-code-sandboxing = { path = "sandboxing" }
-galaxy-code-secrets = { path = "secrets" }
-galaxy-code-shell-command = { path = "shell-command" }
-galaxy-code-shell-escalation = { path = "shell-escalation" }
-galaxy-code-skills = { path = "skills" }
-galaxy-code-state = { path = "state" }
-galaxy-code-stdio-to-uds = { path = "stdio-to-uds" }
-galaxy-code-terminal-detection = { path = "terminal-detection" }
-galaxy-code-tools = { path = "tools" }
-galaxy-code-tui = { path = "tui" }
+galaxy-code-ansi-escape = { path = "backend/crates/ansi-escape" }
+galaxy-code-api = { path = "backend/crates/galaxy-code-api" }
+galaxy-code-acp-client = { path = "backend/crates/acp-client" }
+galaxy-code-acp-protocol = { path = "backend/crates/acp-protocol" }
+galaxy-code-arg0 = { path = "backend/crates/arg0" }
+galaxy-code-async-utils = { path = "backend/crates/async-utils" }
+galaxy-code-backend-client = { path = "backend/crates/backend-client" }
+galaxy-code-backend-openapi-models = { path = "backend/crates/galaxy-code-backend-openapi-models" }
+galaxy-code-chatgpt = { path = "backend/crates/chatgpt" }
+galaxy-code-cli = { path = "entrypoint/glxy" }
+galaxy-code-client = { path = "backend/crates/galaxy-code-client" }
+galaxy-code-collaboration-mode-templates = { path = "backend/crates/collaboration-mode-templates" }
+galaxy-code-config = { path = "backend/crates/config" }
+galaxy-code-connectors = { path = "backend/crates/connectors" }
+galaxy-code-core = { path = "backend/crates/core" }
+galaxy-code-core-skills = { path = "backend/crates/core-skills" }
+galaxy-code-exec = { path = "backend/crates/exec" }
+galaxy-code-exec-server = { path = "backend/crates/exec-server" }
+galaxy-code-execpolicy = { path = "backend/crates/execpolicy" }
+galaxy-code-experimental-api-macros = { path = "backend/crates/galaxy-code-experimental-api-macros" }
+galaxy-code-features = { path = "backend/crates/features" }
+galaxy-code-feedback = { path = "backend/crates/feedback" }
+galaxy-code-file-search = { path = "backend/crates/file-search" }
+galaxy-code-git-utils = { path = "backend/crates/git-utils" }
+galaxy-code-hooks = { path = "backend/crates/hooks" }
+galaxy-code-instructions = { path = "backend/crates/instructions" }
+galaxy-code-keyring-store = { path = "backend/crates/keyring-store" }
+galaxy-code-lmstudio = { path = "backend/crates/lmstudio" }
+galaxy-code-login = { path = "backend/crates/login" }
+galaxy-code-mcp = { path = "backend/crates/galaxy-code-mcp" }
+galaxy-code-mcp-server = { path = "backend/crates/mcp-server" }
+galaxy-code-model-provider-info = { path = "backend/crates/model-provider-info" }
+galaxy-code-models-manager = { path = "backend/crates/models-manager" }
+galaxy-code-network-proxy = { path = "backend/crates/network-proxy" }
+galaxy-code-ollama = { path = "backend/crates/ollama" }
+galaxy-code-otel = { path = "backend/crates/otel" }
+galaxy-code-plugin = { path = "backend/crates/plugin" }
+galaxy-code-process-hardening = { path = "backend/crates/process-hardening" }
+galaxy-code-protocol = { path = "backend/crates/protocol" }
+galaxy-code-responses-api-proxy = { path = "backend/crates/responses-api-proxy" }
+galaxy-code-response-debug-context = { path = "backend/crates/response-debug-context" }
+galaxy-code-rmcp-client = { path = "backend/crates/rmcp-client" }
+galaxy-code-rollout = { path = "backend/crates/rollout" }
+galaxy-code-sandboxing = { path = "backend/crates/sandboxing" }
+galaxy-code-secrets = { path = "backend/crates/secrets" }
+galaxy-code-shell-command = { path = "backend/crates/shell-command" }
+galaxy-code-skills = { path = "backend/crates/skills" }
+galaxy-code-state = { path = "backend/crates/state" }
+galaxy-code-stdio-to-uds = { path = "backend/crates/stdio-to-uds" }
+galaxy-code-terminal-detection = { path = "backend/crates/terminal-detection" }
+galaxy-code-tools = { path = "backend/crates/tools" }
+galaxy-code-tui = { path = "tui_frontend/tui" }
 galaxy-code-utils-absolute-path = { path = "utils/absolute-path" }
 galaxy-code-utils-approval-presets = { path = "utils/approval-presets" }
 galaxy-code-utils-cache = { path = "utils/cache" }
@@ -182,9 +171,9 @@ galaxy-code-utils-sleep-inhibitor = { path = "utils/sleep-inhibitor" }
 galaxy-code-utils-stream-parser = { path = "utils/stream-parser" }
 galaxy-code-utils-string = { path = "utils/string" }
 galaxy-code-utils-template = { path = "utils/template" }
-galaxy-code-windows-sandbox = { path = "windows-sandbox-rs" }
-core_test_support = { path = "core/tests/common" }
-mcp_test_support = { path = "mcp-server/tests/common" }
+galaxy-code-windows-sandbox = { path = "backend/crates/windows-sandbox-rs" }
+core_test_support = { path = "backend/crates/core/tests/common" }
+mcp_test_support = { path = "backend/crates/mcp-server/tests/common" }
 
 # External
 age = "0.11.1"

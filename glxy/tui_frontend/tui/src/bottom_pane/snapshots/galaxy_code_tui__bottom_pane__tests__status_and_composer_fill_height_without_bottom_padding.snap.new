@@ -1,0 +1,11 @@
+---
+source: tui_frontend/tui/src/bottom_pane/mod.rs
+assertion_line: 1456
+expression: "render_snapshot(&pane, area)"
+---
+• Working (0s • esc to interr…
+                              
+                              
+› Ask Galaxy Code to do anyth 
+                              
+           100% context left

@@ -25,13 +25,13 @@ and visible output lags behind received output.
 
 ## Where the logic lives
 
-- `glxy/tui/src/streaming/chunking.rs`
+- `glxy/tui_frontend/tui/src/streaming/chunking.rs`
   - Adaptive policy, mode transitions, and drain-plan selection.
-- `glxy/tui/src/streaming/commit_tick.rs`
+- `glxy/tui_frontend/tui/src/streaming/commit_tick.rs`
   - Orchestration for each commit tick: snapshot, decide, drain, trace.
-- `glxy/tui/src/streaming/controller.rs`
+- `glxy/tui_frontend/tui/src/streaming/controller.rs`
   - Queue/drain primitives used by commit-tick orchestration.
-- `glxy/tui/src/chatwidget.rs`
+- `glxy/tui_frontend/tui/src/chatwidget.rs`
   - Integration point that invokes commit-tick orchestration and handles UI
     lifecycle events.
 

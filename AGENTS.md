@@ -34,23 +34,23 @@ In the glxy folder where the rust code lives:
   - If a file exceeds roughly 800 LoC, add new functionality in a new module instead of extending
     the existing file unless there is a strong documented reason not to.
   - This rule applies especially to high-touch files that already attract unrelated changes, such
-    as `glxy/tui/src/app.rs`, `glxy/tui/src/bottom_pane/chat_composer.rs`,
-    `glxy/tui/src/bottom_pane/footer.rs`, `glxy/tui/src/chatwidget.rs`,
-    `glxy/tui/src/bottom_pane/mod.rs`, and similarly central orchestration modules.
+    as `glxy/tui_frontend/tui/src/app.rs`, `glxy/tui_frontend/tui/src/bottom_pane/chat_composer.rs`,
+    `glxy/tui_frontend/tui/src/bottom_pane/footer.rs`, `glxy/tui_frontend/tui/src/chatwidget.rs`,
+    `glxy/tui_frontend/tui/src/bottom_pane/mod.rs`, and similarly central orchestration modules.
   - When extracting code from a large module, move the related tests and module/type docs toward
     the new implementation so the invariants stay close to the code that owns them.
 - When running Rust commands (e.g. `just fix` or `cargo test`) be patient with the command and never try to kill them using the PID. Rust lock can make the execution slow, this is expected.
 
 Run `just fmt` (in `glxy` directory) automatically after you have finished making Rust code changes; do not ask for approval to run it. Additionally, run the tests:
 
-1. Run the test for the specific project that was changed. For example, if changes were made in `glxy/tui`, run `cargo test -p galaxy-code-tui`.
+1. Run the test for the specific project that was changed. For example, if changes were made in `glxy/tui_frontend/tui`, run `cargo test -p galaxy-code-tui`.
 2. Once those pass, if any changes were made in common, core, or protocol, run the complete test suite with `cargo test` (or `just test` if `cargo-nextest` is installed). Avoid `--all-features` for routine local runs because it expands the build matrix and can significantly increase `target/` disk usage; use it only when you specifically need full feature coverage. project-specific or individual tests can be run without asking the user, but do ask the user before running the complete test suite.
 
 Before finalizing a large change to `glxy`, run `just fix -p <project>` (in `glxy` directory) to fix any linter issues in the code. Prefer scoping with `-p` to avoid slow workspace‑wide Clippy builds; only run `just fix` without `-p` if you changed shared crates. Do not re-run tests after running `fix` or `fmt`.
 
 ## TUI style conventions
 
-See `glxy/tui/styles.md`.
+See `glxy/tui_frontend/tui/styles.md`.
 
 ## TUI code conventions
 
@@ -84,7 +84,7 @@ See `glxy/tui/styles.md`.
 
 ### Snapshot tests
 
-This repo uses snapshot tests (via `insta`), especially in `glxy/tui`, to validate rendered output.
+This repo uses snapshot tests (via `insta`), especially in `glxy/tui_frontend/tui`, to validate rendered output.
 
 **Requirement:** any change that affects user-visible UI (including adding new UI) must include
 corresponding `insta` snapshot coverage (add a new snapshot test if one doesn't exist yet, or

@@ -75,7 +75,7 @@ let terminal_info = galaxy_code_core::terminal::terminal_info();
 !matches!(terminal_info.multiplexer, Some(Multiplexer::Zellij { .. }))
 ```
 
-This detection happens in the helper function `determine_alt_screen_mode()` in `glxy/tui/src/lib.rs`.
+This detection happens in the helper function `determine_alt_screen_mode()` in `glxy/tui_frontend/tui/src/lib.rs`.
 
 ### Configuration Schema
 
