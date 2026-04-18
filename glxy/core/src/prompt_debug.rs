@@ -26,8 +26,10 @@ pub async fn build_prompt_input(
 ) -> CodexResult<Vec<ResponseItem>> {
     config.ephemeral = true;
 
-    let auth_manager =
-        AuthManager::shared(config.galaxy_code_home.clone(), config.cli_auth_credentials_store_mode);
+    let auth_manager = AuthManager::shared(
+        config.galaxy_code_home.clone(),
+        config.cli_auth_credentials_store_mode,
+    );
     auth_manager.set_forced_chatgpt_workspace_id(config.forced_chatgpt_workspace_id.clone());
 
     let thread_manager = ThreadManager::new(

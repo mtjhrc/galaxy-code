@@ -195,7 +195,7 @@ fn prompt_with_stdin_context_preserves_trailing_newline() {
 fn lagged_event_warning_message_is_explicit() {
     assert_eq!(
         lagged_event_warning_message(/*skipped*/ 7),
-        "in-process app-server event stream lagged; dropped 7 events".to_string()
+        "backend event stream lagged; dropped 7 events".to_string()
     );
 }
 
@@ -235,7 +235,7 @@ async fn resume_lookup_model_providers_filters_only_last_lookup() {
 
 #[test]
 fn turn_items_for_thread_returns_matching_turn_items() {
-    let thread = AppServerThread {
+    let thread = AcpThread {
         id: "thread-1".to_string(),
         forked_from_id: None,
         preview: String::new(),
@@ -255,7 +255,7 @@ fn turn_items_for_thread_returns_matching_turn_items() {
         turns: vec![
             galaxy_code_acp_protocol::Turn {
                 id: "turn-1".to_string(),
-                items: vec![AppServerThreadItem::AgentMessage {
+                items: vec![AcpThreadItem::AgentMessage {
                     id: "msg-1".to_string(),
                     text: "hello".to_string(),
                     phase: None,
@@ -266,7 +266,7 @@ fn turn_items_for_thread_returns_matching_turn_items() {
             },
             galaxy_code_acp_protocol::Turn {
                 id: "turn-2".to_string(),
-                items: vec![AppServerThreadItem::Plan {
+                items: vec![AcpThreadItem::Plan {
                     id: "plan-1".to_string(),
                     text: "ship it".to_string(),
                 }],
@@ -278,7 +278,7 @@ fn turn_items_for_thread_returns_matching_turn_items() {
 
     assert_eq!(
         turn_items_for_thread(&thread, "turn-1"),
-        Some(vec![AppServerThreadItem::AgentMessage {
+        Some(vec![AcpThreadItem::AgentMessage {
             id: "msg-1".to_string(),
             text: "hello".to_string(),
             phase: None,

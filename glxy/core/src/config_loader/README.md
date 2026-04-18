@@ -10,7 +10,7 @@ This module is the canonical place to **load and describe Galaxy Code configurat
 
 Exported from `galaxy_code_core::config_loader`:
 
-- `load_config_layers_state(galaxy_code_home, cwd_opt, cli_overrides, overrides, cloud_requirements) -> ConfigLayerStack`
+- `load_config_layers_state(galaxy_code_home, cwd_opt, cli_overrides, overrides) -> ConfigLayerStack`
 - `ConfigLayerStack`
   - `effective_config() -> toml::Value`
   - `origins() -> HashMap<String, ConfigLayerMetadata>`

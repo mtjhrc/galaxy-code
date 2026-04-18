@@ -5,8 +5,6 @@ use crate::config::ConfigOverrides;
 use crate::config::ConfigToml;
 use crate::config::ConstraintError;
 use crate::config::ProjectConfig;
-use crate::config_loader::CloudRequirementsLoadError;
-use crate::config_loader::CloudRequirementsLoader;
 use crate::config_loader::ConfigLayerEntry;
 use crate::config_loader::ConfigLoadError;
 use crate::config_loader::ConfigRequirements;
@@ -96,7 +94,6 @@ async fn returns_config_error_for_invalid_user_config_toml() {
         Some(cwd),
         &[] as &[(String, TomlValue)],
         LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
     )
     .await
     .expect_err("expected error");
@@ -126,7 +123,6 @@ async fn returns_config_error_for_invalid_managed_config_toml() {
         Some(cwd),
         &[] as &[(String, TomlValue)],
         overrides,
-        CloudRequirementsLoader::default(),
     )
     .await
     .expect_err("expected error");
@@ -216,7 +212,6 @@ extra = true
         Some(cwd),
         &[] as &[(String, TomlValue)],
         overrides,
-        CloudRequirementsLoader::default(),
     )
     .await
     .expect("load config");
@@ -255,7 +250,6 @@ async fn returns_empty_when_all_layers_missing() {
         Some(cwd),
         &[] as &[(String, TomlValue)],
         overrides,
-        CloudRequirementsLoader::default(),
     )
     .await
     .expect("load layers");
@@ -352,7 +346,6 @@ flag = false
         Some(cwd),
         &[] as &[(String, TomlValue)],
         overrides,
-        CloudRequirementsLoader::default(),
     )
     .await
     .expect("load config");
@@ -453,7 +446,6 @@ allowed_sandbox_modes = ["read-only"]
                 ),
             ),
         },
-        CloudRequirementsLoader::default(),
     )
     .await?;
 
@@ -515,7 +507,6 @@ allowed_approval_policies = ["never"]
                 ),
             ),
         },
-        CloudRequirementsLoader::default(),
     )
     .await?;
 
@@ -626,192 +617,6 @@ personality = true
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-#[tokio::test]
-async fn cloud_requirements_take_precedence_over_mdm_requirements() -> anyhow::Result<()> {
-    use base64::Engine;
-
-    let tmp = tempdir()?;
-    let state = load_config_layers_state(
-        tmp.path(),
-        Some(AbsolutePathBuf::try_from(tmp.path())?),
-        &[] as &[(String, TomlValue)],
-        LoaderOverrides {
-            macos_managed_config_requirements_base64: Some(
-                base64::prelude::BASE64_STANDARD.encode(
-                    r#"
-allowed_approval_policies = ["on-request"]
-"#
-                    .as_bytes(),
-                ),
-            ),
-            ..LoaderOverrides::default()
-        },
-        CloudRequirementsLoader::new(async {
-            Ok(Some(ConfigRequirementsToml {
-                allowed_approval_policies: Some(vec![AskForApproval::Never]),
-                allowed_sandbox_modes: None,
-                allowed_web_search_modes: None,
-                feature_requirements: None,
-                mcp_servers: None,
-                apps: None,
-                rules: None,
-                enforce_residency: None,
-                network: None,
-                guardian_developer_instructions: None,
-            }))
-        }),
-    )
-    .await?;
-
-    assert_eq!(
-        state.requirements().approval_policy.value(),
-        AskForApproval::Never
-    );
-    assert_eq!(
-        state
-            .requirements()
-            .approval_policy
-            .can_set(&AskForApproval::OnRequest),
-        Err(ConstraintError::InvalidValue {
-            field_name: "approval_policy",
-            candidate: "OnRequest".into(),
-            allowed: "[Never]".into(),
-            requirement_source: RequirementSource::CloudRequirements,
-        })
-    );
-
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn cloud_requirements_are_not_overwritten_by_system_requirements() -> anyhow::Result<()> {
-    let tmp = tempdir()?;
-    let requirements_file = tmp.path().join("requirements.toml");
-    tokio::fs::write(
-        &requirements_file,
-        r#"
-allowed_approval_policies = ["on-request"]
-"#,
-    )
-    .await?;
-
-    let mut config_requirements_toml = ConfigRequirementsWithSources::default();
-    config_requirements_toml.merge_unset_fields(
-        RequirementSource::CloudRequirements,
-        ConfigRequirementsToml {
-            allowed_approval_policies: Some(vec![AskForApproval::Never]),
-            allowed_sandbox_modes: None,
-            allowed_web_search_modes: None,
-            feature_requirements: None,
-            mcp_servers: None,
-            apps: None,
-            rules: None,
-            enforce_residency: None,
-            network: None,
-            guardian_developer_instructions: None,
-        },
-    );
-    load_requirements_toml(&mut config_requirements_toml, &requirements_file).await?;
-
-    assert_eq!(
-        config_requirements_toml
-            .allowed_approval_policies
-            .as_ref()
-            .map(|sourced| sourced.value.clone()),
-        Some(vec![AskForApproval::Never])
-    );
-    assert_eq!(
-        config_requirements_toml
-            .allowed_approval_policies
-            .as_ref()
-            .map(|sourced| sourced.source.clone()),
-        Some(RequirementSource::CloudRequirements)
-    );
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn load_config_layers_includes_cloud_requirements() -> anyhow::Result<()> {
-    let tmp = tempdir()?;
-    let galaxy_code_home = tmp.path().join("home");
-    tokio::fs::create_dir_all(&galaxy_code_home).await?;
-    let cwd = AbsolutePathBuf::from_absolute_path(tmp.path())?;
-
-    let requirements = ConfigRequirementsToml {
-        allowed_approval_policies: Some(vec![AskForApproval::Never]),
-        allowed_sandbox_modes: None,
-        allowed_web_search_modes: None,
-        feature_requirements: None,
-        mcp_servers: None,
-        apps: None,
-        rules: None,
-        enforce_residency: None,
-        network: None,
-        guardian_developer_instructions: None,
-    };
-    let expected = requirements.clone();
-    let cloud_requirements = CloudRequirementsLoader::new(async move { Ok(Some(requirements)) });
-
-    let layers = load_config_layers_state(
-        &galaxy_code_home,
-        Some(cwd),
-        &[] as &[(String, TomlValue)],
-        LoaderOverrides::default(),
-        cloud_requirements,
-    )
-    .await?;
-
-    assert_eq!(
-        layers.requirements_toml().allowed_approval_policies,
-        expected.allowed_approval_policies
-    );
-    assert_eq!(
-        layers
-            .requirements()
-            .approval_policy
-            .can_set(&AskForApproval::OnRequest),
-        Err(ConstraintError::InvalidValue {
-            field_name: "approval_policy",
-            candidate: "OnRequest".into(),
-            allowed: "[Never]".into(),
-            requirement_source: RequirementSource::CloudRequirements,
-        })
-    );
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn load_config_layers_fails_when_cloud_requirements_loader_fails() -> anyhow::Result<()> {
-    let tmp = tempdir()?;
-    let galaxy_code_home = tmp.path().join("home");
-    tokio::fs::create_dir_all(&galaxy_code_home).await?;
-    let cwd = AbsolutePathBuf::from_absolute_path(tmp.path())?;
-
-    let err = load_config_layers_state(
-        &galaxy_code_home,
-        Some(cwd),
-        &[] as &[(String, TomlValue)],
-        LoaderOverrides::default(),
-        CloudRequirementsLoader::new(async {
-            Err(CloudRequirementsLoadError::new(
-                galaxy_code_config::CloudRequirementsLoadErrorCode::RequestFailed,
-                /*status_code*/ None,
-                "cloud requirements failed",
-            ))
-        }),
-    )
-    .await
-    .expect_err("cloud requirements failure should fail closed");
-
-    assert_eq!(err.kind(), std::io::ErrorKind::Other);
-    assert!(err.to_string().contains("cloud requirements failed"));
-
-    Ok(())
-}
-
 #[tokio::test]
 async fn project_layers_prefer_closest_cwd() -> std::io::Result<()> {
     let tmp = tempdir()?;
@@ -847,7 +652,6 @@ async fn project_layers_prefer_closest_cwd() -> std::io::Result<()> {
         Some(cwd),
         &[] as &[(String, TomlValue)],
         LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
     )
     .await?;
 
@@ -994,7 +798,6 @@ async fn project_layer_is_added_when_dot_galaxy_code_exists_without_config_toml(
         Some(cwd),
         &[] as &[(String, TomlValue)],
         LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
     )
     .await?;
 
@@ -1035,7 +838,6 @@ async fn galaxy_code_home_is_not_loaded_as_project_layer_from_home_dir() -> std:
         Some(cwd),
         &[] as &[(String, TomlValue)],
         LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
     )
     .await?;
 
@@ -1091,7 +893,6 @@ async fn galaxy_code_home_within_project_tree_is_not_double_loaded() -> std::io:
         Some(cwd),
         &[] as &[(String, TomlValue)],
         LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
     )
     .await?;
 
@@ -1161,7 +962,6 @@ async fn project_layers_disabled_when_untrusted_or_unknown() -> std::io::Result<
         Some(cwd.clone()),
         &[] as &[(String, TomlValue)],
         LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
     )
     .await?;
     let project_layers_untrusted: Vec<_> = layers_untrusted
@@ -1199,7 +999,6 @@ async fn project_layers_disabled_when_untrusted_or_unknown() -> std::io::Result<
         Some(cwd),
         &[] as &[(String, TomlValue)],
         LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
     )
     .await?;
     let project_layers_unknown: Vec<_> = layers_unknown
@@ -1357,7 +1156,6 @@ async fn invalid_project_config_ignored_when_untrusted_or_unknown() -> std::io::
             Some(cwd.clone()),
             &[] as &[(String, TomlValue)],
             LoaderOverrides::default(),
-            CloudRequirementsLoader::default(),
         )
         .await?;
         let project_layers: Vec<_> = layers
@@ -1419,7 +1217,6 @@ async fn cli_overrides_with_relative_paths_do_not_break_trust_check() -> std::io
         Some(cwd),
         &cli_overrides,
         LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
     )
     .await?;
 
@@ -1461,7 +1258,6 @@ async fn project_root_markers_supports_alternate_markers() -> std::io::Result<()
         Some(cwd),
         &[] as &[(String, TomlValue)],
         LoaderOverrides::default(),
-        CloudRequirementsLoader::default(),
     )
     .await?;
 

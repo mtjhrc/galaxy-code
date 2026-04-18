@@ -467,8 +467,6 @@ fn server_notification_thread_target(
         | ServerNotification::AppListUpdated(_)
         | ServerNotification::DeprecationNotice(_)
         | ServerNotification::ConfigWarning(_)
-        | ServerNotification::FuzzyFileSearchSessionUpdated(_)
-        | ServerNotification::FuzzyFileSearchSessionCompleted(_)
         | ServerNotification::CommandExecOutputDelta(_)
         | ServerNotification::FsChanged(_)
         | ServerNotification::WindowsWorldWritableWarning(_)

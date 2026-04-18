@@ -2920,6 +2920,16 @@ pub async fn run(builtins: Vec<String>) -> Result<()> {
 #[cfg(unix)]
 pub async fn run_socket(socket_path: std::path::PathBuf, builtins: Vec<String>) -> Result<()> {
     register_builtin_extensions(goose_mcp::BUILTIN_EXTENSIONS.clone());
+    let server =
+        crate::server_factory::AcpServer::new(crate::server_factory::AcpServerFactoryConfig {
+            builtins,
+            data_dir: Paths::data_dir(),
+            config_dir: Paths::config_dir(),
+        });
+    // Do not expose the socket until ACP agent initialization (including
+    // backend/session state setup) has completed.
+    let agent = server.create_agent().await?;
+
     if socket_path.exists() {
         fs::remove_file(&socket_path)?;
     }
@@ -2927,13 +2937,6 @@ pub async fn run_socket(socket_path: std::path::PathBuf, builtins: Vec<String>) 
     info!(path = %socket_path.display(), "listening on unix socket");
     let (stream, _) = listener.accept().await?;
     let (read_stream, write_stream) = tokio::io::split(stream);
-    let server =
-        crate::server_factory::AcpServer::new(crate::server_factory::AcpServerFactoryConfig {
-            builtins,
-            data_dir: Paths::data_dir(),
-            config_dir: Paths::config_dir(),
-        });
-    let agent = server.create_agent().await?;
     serve(agent, read_stream.compat(), write_stream.compat_write()).await
 }
 

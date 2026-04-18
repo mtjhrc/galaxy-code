@@ -17,10 +17,10 @@ use event_processor_with_human_output::EventProcessorWithHumanOutput;
 use event_processor_with_jsonl_output::EventProcessorWithJsonOutput;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpEvent;
+use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
 use galaxy_code_acp_client::GooseAcpClient;
 use galaxy_code_acp_client::GooseAcpConnectArgs;
 use galaxy_code_acp_client::GooseAcpPermissionDecision;
-use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
 use galaxy_code_acp_protocol::ClientRequest;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::McpServerElicitationAction;
@@ -779,7 +779,10 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
             }
             AcpEvent::PermissionRequest(request) => {
                 if let Err(err) = client
-                    .resolve_permission_request(request.request_id, GooseAcpPermissionDecision::Cancel)
+                    .resolve_permission_request(
+                        request.request_id,
+                        GooseAcpPermissionDecision::Cancel,
+                    )
                     .await
                 {
                     warn!("failed to cancel permission request in exec mode: {err}");
@@ -1291,11 +1294,7 @@ fn server_request_method_name(request: &ServerRequest) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-async fn handle_server_request(
-    client: &AcpClient,
-    request: ServerRequest,
-    error_seen: &mut bool,
-) {
+async fn handle_server_request(client: &AcpClient, request: ServerRequest, error_seen: &mut bool) {
     let method = server_request_method_name(&request);
     let handle_result = match request {
         ServerRequest::McpServerElicitationRequest { request_id, .. } => {

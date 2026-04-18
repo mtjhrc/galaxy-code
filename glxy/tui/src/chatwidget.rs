@@ -6511,8 +6511,6 @@ impl ChatWidget {
             | ServerNotification::AppListUpdated(_)
             | ServerNotification::FsChanged(_)
             | ServerNotification::ContextCompacted(_)
-            | ServerNotification::FuzzyFileSearchSessionUpdated(_)
-            | ServerNotification::FuzzyFileSearchSessionCompleted(_)
             | ServerNotification::ThreadRealtimeTranscriptUpdated(_)
             | ServerNotification::WindowsWorldWritableWarning(_)
             | ServerNotification::WindowsSandboxSetupCompleted(_)

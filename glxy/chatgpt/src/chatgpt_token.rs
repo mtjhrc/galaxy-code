@@ -22,10 +22,8 @@ pub async fn init_chatgpt_token_from_auth(
     galaxy_code_home: &Path,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
 ) -> std::io::Result<()> {
-    let auth_manager = AuthManager::new(
-        galaxy_code_home.to_path_buf(),
-        auth_credentials_store_mode,
-    );
+    let auth_manager =
+        AuthManager::new(galaxy_code_home.to_path_buf(), auth_credentials_store_mode);
     if let Some(auth) = auth_manager.auth().await {
         let token_data = auth.get_token_data()?;
         set_chatgpt_token_data(token_data);

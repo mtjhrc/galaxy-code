@@ -554,11 +554,7 @@ pub async fn run_main(
         ..Default::default()
     };
 
-    let config = load_config_or_exit(
-        cli_kv_overrides.clone(),
-        overrides.clone(),
-    )
-    .await;
+    let config = load_config_or_exit(cli_kv_overrides.clone(), overrides.clone()).await;
 
     #[allow(clippy::print_stderr)]
     match check_execpolicy_for_warnings(&config.config_layer_stack).await {

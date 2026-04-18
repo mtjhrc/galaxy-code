@@ -100,12 +100,9 @@ async fn pro_account_with_no_api_key_uses_chatgpt_auth() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(
-        galaxy_code_home.path(),
-        AuthCredentialsStoreMode::File,
-    )
-    .unwrap()
-    .unwrap();
+    let auth = super::load_auth(galaxy_code_home.path(), AuthCredentialsStoreMode::File)
+        .unwrap()
+        .unwrap();
     assert_eq!(None, auth.api_key());
     assert_eq!(AuthMode::Chatgpt, auth.auth_mode());
     assert_eq!(auth.get_chatgpt_user_id().as_deref(), Some("user-12345"));
@@ -150,12 +147,9 @@ async fn loads_api_key_from_auth_json() {
     )
     .unwrap();
 
-    let auth = super::load_auth(
-        dir.path(),
-        AuthCredentialsStoreMode::File,
-    )
-    .unwrap()
-    .unwrap();
+    let auth = super::load_auth(dir.path(), AuthCredentialsStoreMode::File)
+        .unwrap()
+        .unwrap();
     assert_eq!(auth.auth_mode(), AuthMode::ApiKey);
     assert_eq!(auth.api_key(), Some("sk-test-key"));
 
@@ -182,10 +176,7 @@ fn logout_removes_auth_file() -> Result<(), std::io::Error> {
 #[test]
 fn unauthorized_recovery_reports_mode_and_step_names() {
     let dir = tempdir().unwrap();
-    let manager = AuthManager::shared(
-        dir.path().to_path_buf(),
-        AuthCredentialsStoreMode::File,
-    );
+    let manager = AuthManager::shared(dir.path().to_path_buf(), AuthCredentialsStoreMode::File);
     let managed = UnauthorizedRecovery {
         manager: Arc::clone(&manager),
         step: UnauthorizedRecoveryStep::Reload,
@@ -218,12 +209,9 @@ fn refresh_failure_is_scoped_to_the_matching_auth_snapshot() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(
-        galaxy_code_home.path(),
-        AuthCredentialsStoreMode::File,
-    )
-    .expect("load auth")
-    .expect("auth available");
+    let auth = super::load_auth(galaxy_code_home.path(), AuthCredentialsStoreMode::File)
+        .expect("load auth")
+        .expect("auth available");
     let mut updated_auth_dot_json = auth
         .get_current_auth_json()
         .expect("AuthDotJson should exist");
@@ -664,12 +652,9 @@ fn plan_type_maps_known_plan() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(
-        galaxy_code_home.path(),
-        AuthCredentialsStoreMode::File,
-    )
-    .expect("load auth")
-    .expect("auth available");
+    let auth = super::load_auth(galaxy_code_home.path(), AuthCredentialsStoreMode::File)
+        .expect("load auth")
+        .expect("auth available");
 
     pretty_assertions::assert_eq!(auth.account_plan_type(), Some(AccountPlanType::Pro));
 }
@@ -687,12 +672,9 @@ fn plan_type_maps_self_serve_business_usage_based_plan() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(
-        galaxy_code_home.path(),
-        AuthCredentialsStoreMode::File,
-    )
-    .expect("load auth")
-    .expect("auth available");
+    let auth = super::load_auth(galaxy_code_home.path(), AuthCredentialsStoreMode::File)
+        .expect("load auth")
+        .expect("auth available");
 
     pretty_assertions::assert_eq!(
         auth.account_plan_type(),
@@ -713,12 +695,9 @@ fn plan_type_maps_enterprise_cbp_usage_based_plan() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(
-        galaxy_code_home.path(),
-        AuthCredentialsStoreMode::File,
-    )
-    .expect("load auth")
-    .expect("auth available");
+    let auth = super::load_auth(galaxy_code_home.path(), AuthCredentialsStoreMode::File)
+        .expect("load auth")
+        .expect("auth available");
 
     pretty_assertions::assert_eq!(
         auth.account_plan_type(),
@@ -739,12 +718,9 @@ fn plan_type_maps_unknown_to_unknown() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(
-        galaxy_code_home.path(),
-        AuthCredentialsStoreMode::File,
-    )
-    .expect("load auth")
-    .expect("auth available");
+    let auth = super::load_auth(galaxy_code_home.path(), AuthCredentialsStoreMode::File)
+        .expect("load auth")
+        .expect("auth available");
 
     pretty_assertions::assert_eq!(auth.account_plan_type(), Some(AccountPlanType::Unknown));
 }
@@ -762,12 +738,9 @@ fn missing_plan_type_maps_to_unknown() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(
-        galaxy_code_home.path(),
-        AuthCredentialsStoreMode::File,
-    )
-    .expect("load auth")
-    .expect("auth available");
+    let auth = super::load_auth(galaxy_code_home.path(), AuthCredentialsStoreMode::File)
+        .expect("load auth")
+        .expect("auth available");
 
     pretty_assertions::assert_eq!(auth.account_plan_type(), Some(AccountPlanType::Unknown));
 }

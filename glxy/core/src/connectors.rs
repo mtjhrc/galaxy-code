@@ -493,7 +493,10 @@ async fn chatgpt_get_request_with_token<T: DeserializeOwned>(
 }
 
 fn auth_manager_from_config(config: &Config) -> std::sync::Arc<AuthManager> {
-    AuthManager::shared(config.galaxy_code_home.clone(), config.cli_auth_credentials_store_mode)
+    AuthManager::shared(
+        config.galaxy_code_home.clone(),
+        config.cli_auth_credentials_store_mode,
+    )
 }
 
 pub fn connector_display_label(connector: &AppInfo) -> String {

@@ -23,8 +23,8 @@ pub mod context_snapshot;
 pub mod process;
 pub mod responses;
 pub mod streaming_sse;
-pub mod test_codex;
 pub mod test_galaxy_code_exec;
+pub mod test_glxy;
 pub mod tracing;
 pub mod zsh_fork;
 

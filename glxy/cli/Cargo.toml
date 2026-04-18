@@ -20,7 +20,10 @@ anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 clap_complete = { workspace = true }
 goose-acp = { path = "../backend/crates/goose-acp", default-features = false, features = ["rustls-tls"] }
-goose-cli = { path = "../backend/crates/goose-cli" }
+# Intentionally avoid goose-cli default features here.
+# Defaults pull local-inference -> llama-cpp-sys (libclang/bindgen dependency),
+# which is not required for glxy CLI/backend ACP startup.
+goose-cli = { path = "../backend/crates/goose-cli", default-features = false, features = ["rustls-tls"] }
 # galaxy-code-app-server = { workspace = true }  # old codex
 # galaxy-code-acp-protocol = { workspace = true }
 # galaxy-code-app-server-test-client = { workspace = true }  # old codex

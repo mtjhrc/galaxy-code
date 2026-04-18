@@ -602,9 +602,9 @@ mod tests {
         .expect("config layer stack");
 
         let rendered = render_to_text(&render_debug_config_lines(&stack));
-        assert!(
-            rendered.contains("allowed_approval_policies: on-request (source: cloud requirements)")
-        );
+        assert!(rendered.contains(
+            "allowed_approval_policies: on-request (source: MDM managed_config.toml (legacy))"
+        ));
         assert!(
             rendered.contains(
                 format!(
@@ -614,15 +614,15 @@ mod tests {
                 .as_str(),
             )
         );
-        assert!(
-            rendered.contains(
-                "allowed_web_search_modes: cached, disabled (source: cloud requirements)"
-            )
-        );
-        assert!(rendered.contains("mcp_servers: docs (source: MDM managed_config.toml (legacy))"));
-        assert!(rendered.contains("enforce_residency: us (source: cloud requirements)"));
         assert!(rendered.contains(
-            "experimental_network: enabled=true, domains={example.com=allow} (source: cloud requirements)"
+            "allowed_web_search_modes: cached, disabled (source: MDM managed_config.toml (legacy))"
+        ));
+        assert!(rendered.contains("mcp_servers: docs (source: MDM managed_config.toml (legacy))"));
+        assert!(
+            rendered.contains("enforce_residency: us (source: MDM managed_config.toml (legacy))")
+        );
+        assert!(rendered.contains(
+            "experimental_network: enabled=true, domains={example.com=allow} (source: MDM managed_config.toml (legacy))"
         ));
         assert!(!rendered.contains("  - rules:"));
     }
@@ -657,7 +657,7 @@ mod tests {
 
         let rendered = render_to_text(&render_debug_config_lines(&stack));
         assert!(rendered.contains(
-            "experimental_network: unix_sockets={/tmp/blocked.sock=none, /tmp/codex.sock=allow} (source: cloud requirements)"
+            "experimental_network: unix_sockets={/tmp/blocked.sock=none, /tmp/codex.sock=allow} (source: MDM managed_config.toml (legacy))"
         ));
     }
 
@@ -746,9 +746,9 @@ approval_policy = "never"
             .expect("config layer stack");
 
         let rendered = render_to_text(&render_debug_config_lines(&stack));
-        assert!(
-            rendered.contains("allowed_web_search_modes: disabled (source: cloud requirements)")
-        );
+        assert!(rendered.contains(
+            "allowed_web_search_modes: disabled (source: MDM managed_config.toml (legacy))"
+        ));
     }
 
     #[test]

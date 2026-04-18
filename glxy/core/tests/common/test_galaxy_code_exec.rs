@@ -92,7 +92,10 @@ impl TestCodexExecBuilder {
                 return;
             }
             if std::time::Instant::now() >= deadline {
-                panic!("timed out waiting for backend socket {}", socket_path.display());
+                panic!(
+                    "timed out waiting for backend socket {}",
+                    socket_path.display()
+                );
             }
             std::thread::sleep(Duration::from_millis(25));
         }

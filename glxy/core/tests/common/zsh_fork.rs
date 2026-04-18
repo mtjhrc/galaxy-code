@@ -8,8 +8,8 @@ use galaxy_code_features::Feature;
 use galaxy_code_protocol::protocol::AskForApproval;
 use galaxy_code_protocol::protocol::SandboxPolicy;
 
-use crate::test_codex::TestCodex;
-use crate::test_codex::test_codex;
+use crate::test_glxy::TestCodex;
+use crate::test_glxy::test_codex;
 
 #[derive(Clone)]
 pub struct ZshForkRuntime {
