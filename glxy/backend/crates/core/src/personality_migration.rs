@@ -1,11 +1,11 @@
 use crate::config::ConfigToml;
 use crate::config::edit::ConfigEditsBuilder;
-use crate::rollout::ARCHIVED_SESSIONS_SUBDIR;
-use crate::rollout::SESSIONS_SUBDIR;
-use crate::rollout::list::ThreadListConfig;
-use crate::rollout::list::ThreadListLayout;
-use crate::rollout::list::ThreadSortKey;
-use crate::rollout::list::get_threads_in_root;
+use galaxy_code_rollout::ARCHIVED_SESSIONS_SUBDIR;
+use galaxy_code_rollout::SESSIONS_SUBDIR;
+use galaxy_code_rollout::list::ThreadListConfig;
+use galaxy_code_rollout::list::ThreadListLayout;
+use galaxy_code_rollout::list::ThreadSortKey;
+use galaxy_code_rollout::list::get_threads_in_root;
 use galaxy_code_protocol::config_types::Personality;
 use galaxy_code_protocol::protocol::SessionSource;
 use galaxy_code_rollout::state_db;

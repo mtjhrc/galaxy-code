@@ -18,7 +18,7 @@ use galaxy_code_acp_protocol::Thread as AcpThread;
 use galaxy_code_acp_protocol::ThreadListParams;
 use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSourceKind;
-use galaxy_code_core::check_execpolicy_for_warnings;
+
 use galaxy_code_core::config::Config;
 use galaxy_code_core::config::ConfigBuilder;
 use galaxy_code_core::config::ConfigOverrides;
@@ -28,7 +28,7 @@ use galaxy_code_core::config::resolve_oss_provider;
 use galaxy_code_core::config_loader::ConfigLoadError;
 use galaxy_code_core::config_loader::LoaderOverrides;
 use galaxy_code_core::config_loader::format_config_error_with_source;
-use galaxy_code_core::format_exec_policy_error_with_source;
+
 use galaxy_code_core::path_utils;
 use galaxy_code_core::read_session_meta_line;
 #[cfg(target_os = "windows")]
@@ -547,18 +547,6 @@ pub async fn run_main(
     };
 
     let config = load_config_or_exit(cli_kv_overrides.clone(), overrides.clone()).await;
-
-    #[allow(clippy::print_stderr)]
-    match check_execpolicy_for_warnings(&config.config_layer_stack).await {
-        Ok(None) => {}
-        Ok(Some(err)) | Err(err) => {
-            eprintln!(
-                "Error loading rules:\n{}",
-                format_exec_policy_error_with_source(&err)
-            );
-            std::process::exit(1);
-        }
-    }
 
     set_default_client_residency_requirement(config.enforce_residency.value());
 

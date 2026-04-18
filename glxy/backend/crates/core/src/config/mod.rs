@@ -12,12 +12,9 @@ use crate::config_loader::ResidencyRequirement;
 use crate::config_loader::Sourced;
 use crate::config_loader::load_config_layers_state;
 use crate::config_loader::project_trust_key;
-use crate::memories::memory_root;
 use crate::path_utils::normalize_for_native_workdir;
 use crate::project_doc::DEFAULT_PROJECT_DOC_FILENAME;
 use crate::project_doc::LOCAL_PROJECT_DOC_FILENAME;
-use crate::unified_exec::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
-use crate::unified_exec::MIN_EMPTY_YIELD_TIME_MS;
 use crate::windows_sandbox::WindowsSandboxLevelExt;
 use crate::windows_sandbox::resolve_windows_sandbox_mode;
 use crate::windows_sandbox::resolve_windows_sandbox_private_desktop;
@@ -148,6 +145,11 @@ pub(crate) const DEFAULT_AGENT_JOB_MAX_RUNTIME_SECONDS: Option<u64> = None;
 
 pub const CONFIG_TOML_FILE: &str = "config.toml";
 
+/// Default maximum poll window for background terminal output, in milliseconds (5 minutes).
+pub(crate) const DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS: u64 = 300_000;
+/// Minimum yield time for empty background terminal output, in milliseconds.
+pub(crate) const MIN_EMPTY_YIELD_TIME_MS: u64 = 500;
+
 fn resolve_sqlite_home_env(resolved_cwd: &Path) -> Option<PathBuf> {
     let raw = std::env::var(galaxy_code_state::SQLITE_HOME_ENV).ok()?;
     let trimmed = raw.trim();
@@ -235,11 +237,6 @@ pub struct Config {
     /// Model provider ID — opaque string passed through to the session server
     /// via ACP. The TUI does not interpret or validate this value.
     pub model_provider_id: String,
-
-    /// Resolved provider metadata. Only populated by the backend; the TUI
-    /// leaves this as `None` because provider details are the session
-    /// server's responsibility.
-    pub model_provider: Option<ModelProviderInfo>,
 
     /// Optionally specify the personality of the model
     pub personality: Option<Personality>,
@@ -682,31 +679,6 @@ impl Config {
         }
     }
 
-    pub fn to_mcp_config(&self, plugins_manager: &crate::plugins::PluginsManager) -> McpConfig {
-        let loaded_plugins = plugins_manager.plugins_for_config(self);
-        let mut configured_mcp_servers = self.mcp_servers.get().clone();
-        for (name, plugin_server) in loaded_plugins.effective_mcp_servers() {
-            configured_mcp_servers.entry(name).or_insert(plugin_server);
-        }
-
-        McpConfig {
-            chatgpt_base_url: self.chatgpt_base_url.clone(),
-            galaxy_code_home: self.galaxy_code_home.clone(),
-            mcp_oauth_credentials_store_mode: self.mcp_oauth_credentials_store_mode,
-            mcp_oauth_callback_port: self.mcp_oauth_callback_port,
-            mcp_oauth_callback_url: self.mcp_oauth_callback_url.clone(),
-            skill_mcp_dependency_install_enabled: self
-                .features
-                .enabled(Feature::SkillMcpDependencyInstall),
-            approval_policy: self.permissions.approval_policy.clone(),
-            galaxy_code_linux_sandbox_exe: self.galaxy_code_linux_sandbox_exe.clone(),
-            use_legacy_landlock: self.features.use_legacy_landlock(),
-            apps_enabled: self.features.enabled(Feature::Apps),
-            configured_mcp_servers,
-            plugin_capability_summaries: loaded_plugins.capability_summaries().to_vec(),
-        }
-    }
-
     /// This is the preferred way to create an instance of [Config].
     pub async fn load_with_cli_overrides(
         cli_overrides: Vec<(String, TomlValue)>,
@@ -1110,8 +1082,6 @@ pub fn set_default_oss_provider(galaxy_code_home: &Path, provider: &str) -> std:
 pub struct ConfigToml {
     /// Model selection (for non-glxy backends)
     pub model: Option<String>,
-    /// Model provider selection
-    pub model_provider: Option<String>,
     /// Review model selection (for non-glxy backends)
     pub review_model: Option<String>,
 
@@ -1228,11 +1198,6 @@ pub struct ConfigToml {
     /// of the local listener address. The local callback listener still binds
     /// to 127.0.0.1 (using `mcp_oauth_callback_port` when provided).
     pub mcp_oauth_callback_url: Option<String>,
-
-    /// User-defined provider entries. The TUI ignores these; they are only
-    /// meaningful when the config is loaded by the backend.
-    #[serde(default)]
-    pub model_providers: HashMap<String, ModelProviderInfo>,
 
     /// Maximum number of bytes to include from an AGENTS.md project doc file.
     pub project_doc_max_bytes: Option<usize>,
@@ -2111,7 +2076,7 @@ impl Config {
             Some(WindowsSandboxModeToml::Unelevated) => WindowsSandboxLevel::RestrictedToken,
             None => WindowsSandboxLevel::from_features(&features),
         };
-        let memories_root = memory_root(&galaxy_code_home);
+        let memories_root = galaxy_code_home.join("memories");
         std::fs::create_dir_all(&memories_root)?;
         let memories_root = AbsolutePathBuf::from_absolute_path(&memories_root)?;
         if !additional_writable_roots
@@ -2496,7 +2461,6 @@ impl Config {
             model_context_window: cfg.model_context_window,
             model_auto_compact_token_limit: cfg.model_auto_compact_token_limit,
             model_provider_id,
-            model_provider: None,
             cwd: resolved_cwd,
             startup_warnings,
             permissions: Permissions {
@@ -2749,9 +2713,6 @@ impl Config {
             .is_some()
     }
 
-    pub fn bundled_skills_enabled(&self) -> bool {
-        crate::manager::bundled_skills_enabled_from_stack(&self.config_layer_stack)
-    }
 }
 
 pub(crate) fn uses_deprecated_instructions_file(config_layer_stack: &ConfigLayerStack) -> bool {

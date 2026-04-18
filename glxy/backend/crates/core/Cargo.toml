@@ -140,7 +140,6 @@ assert_matches = { workspace = true }
 galaxy-code-arg0 = { workspace = true }
 galaxy-code-otel = { workspace = true }
 galaxy-code-utils-cargo-bin = { workspace = true }
-core_test_support = { workspace = true }
 ctor = { workspace = true }
 insta = { workspace = true }
 maplit = { workspace = true }

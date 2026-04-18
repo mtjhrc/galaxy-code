@@ -18,40 +18,14 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
-clap_complete = { workspace = true }
 goose-acp = { path = "../../backend/crates/goose-acp", default-features = false, features = ["rustls-tls"] }
-# Intentionally avoid goose-cli default features here.
-# Defaults pull local-inference -> llama-cpp-sys (libclang/bindgen dependency),
-# which is not required for glxy CLI/backend ACP startup.
 goose-cli = { path = "../../backend/crates/goose-cli", default-features = false, features = ["rustls-tls"] }
-# galaxy-code-app-server = { workspace = true }  # old codex
-# galaxy-code-acp-protocol = { workspace = true }
-# galaxy-code-app-server-test-client = { workspace = true }  # old codex
 galaxy-code-arg0 = { workspace = true }
-galaxy-code-chatgpt = { workspace = true }
-galaxy-code-utils-cli = { workspace = true }
-galaxy-code-config = { workspace = true }
 galaxy-code-core = { workspace = true }
-galaxy-code-execpolicy = { workspace = true }
-galaxy-code-features = { workspace = true }
-galaxy-code-login = { workspace = true }
-galaxy-code-mcp = { workspace = true }
-galaxy-code-mcp-server = { workspace = true }
 galaxy-code-protocol = { workspace = true }
-galaxy-code-responses-api-proxy = { workspace = true }
-galaxy-code-rmcp-client = { workspace = true }
-galaxy-code-sandboxing = { workspace = true }
 galaxy-code-state = { workspace = true }
-galaxy-code-stdio-to-uds = { workspace = true }
-galaxy-code-terminal-detection = { workspace = true }
 galaxy-code-tui = { workspace = true }
-galaxy-code-utils-path = { workspace = true }
-libc = { workspace = true }
-owo-colors = { workspace = true }
-regex-lite = { workspace = true }
-serde_json = { workspace = true }
-supports-color = { workspace = true }
-tempfile = { workspace = true }
+galaxy-code-utils-cli = { workspace = true }
 tokio = { workspace = true, features = [
     "io-std",
     "macros",
@@ -59,18 +33,6 @@ tokio = { workspace = true, features = [
     "rt-multi-thread",
     "signal",
 ] }
-toml = { workspace = true }
-tracing = { workspace = true }
-tracing-appender = { workspace = true }
-tracing-subscriber = { workspace = true }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-galaxy_code_windows_sandbox = { package = "galaxy-code-windows-sandbox", path = "../../backend/crates/windows-sandbox-rs" }
 
 [dev-dependencies]
-assert_cmd = { workspace = true }
-assert_matches = { workspace = true }
-galaxy-code-utils-cargo-bin = { workspace = true }
-predicates = { workspace = true }
 pretty_assertions = { workspace = true }
-sqlx = { workspace = true }
