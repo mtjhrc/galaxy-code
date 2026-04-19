@@ -8,7 +8,8 @@
 use std::path::PathBuf;
 
 use galaxy_code_utils_home_dir::find_galaxy_code_home;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 
 // Re-export for TUI code that imports from `galaxy_code_core::config::*`.
 pub use galaxy_code_utils_home_dir::find_galaxy_code_home as resolve_galaxy_code_home;
@@ -230,8 +231,7 @@ impl Config {
             mcp_servers: std::collections::HashMap::new(),
             active_profile: None,
             feedback_enabled: false,
-            cli_auth_credentials_store_mode:
-                galaxy_code_login::AuthCredentialsStoreMode::default(),
+            cli_auth_credentials_store_mode: galaxy_code_login::AuthCredentialsStoreMode::default(),
             startup_warnings: Vec::new(),
             windows_sandbox_mode: None,
             model_reasoning_effort: None,

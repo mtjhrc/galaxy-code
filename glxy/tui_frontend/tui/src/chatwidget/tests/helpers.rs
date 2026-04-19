@@ -150,7 +150,6 @@ pub(super) async fn make_chatwidget_manual(
         placeholder_text: "Ask Galaxy Code to do anything".to_string(),
         disable_paste_burst: false,
         animations_enabled: cfg.animations,
-        skills: None,
     });
     bottom.set_collaboration_modes_enabled(/*enabled*/ true);
     let model_catalog = test_model_catalog(&cfg);
@@ -198,8 +197,6 @@ pub(super) async fn make_chatwidget_manual(
         collab_agent_metadata: HashMap::new(),
         pending_collab_spawn_requests: HashMap::new(),
         suppressed_exec_calls: HashSet::new(),
-        skills_all: Vec::new(),
-        skills_initial_state: None,
         last_unified_wait: None,
         unified_exec_wait_streak: None,
         turn_sleep_inhibitor: SleepInhibitor::new(prevent_idle_sleep),
@@ -255,7 +252,6 @@ pub(super) async fn make_chatwidget_manual(
         last_separator_elapsed_secs: None,
         turn_runtime_metrics: RuntimeMetricsSummary::default(),
         last_rendered_width: std::cell::Cell::new(None),
-        feedback: galaxy_code_feedback::GalaxyCodeFeedback::new(),
         current_rollout_path: None,
         current_cwd: None,
         session_network_proxy: None,

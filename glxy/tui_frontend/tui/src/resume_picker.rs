@@ -21,7 +21,7 @@ use galaxy_code_acp_protocol::Thread;
 use galaxy_code_acp_protocol::ThreadListParams;
 use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSourceKind;
-use galaxy_code_acp_protocol::Cursor;
+
 use galaxy_code_acp_protocol::Thread as ThreadItem;
 use galaxy_code_acp_protocol::ThreadSortKey;
 
@@ -125,7 +125,7 @@ enum BackgroundEvent {
 #[derive(Clone)]
 enum PageCursor {
     #[allow(dead_code)]
-    Rollout(Cursor),
+    Rollout(String),
     Acp(String),
 }
 
@@ -1588,14 +1588,13 @@ mod tests {
         }
     }
 
-    fn cursor_from_str(repr: &str) -> Cursor {
-        serde_json::from_str::<Cursor>(&format!("\"{repr}\""))
-            .expect("cursor format should deserialize")
+    fn cursor_from_str(repr: &str) -> String {
+        repr.to_string()
     }
 
     fn page(
         items: Vec<ThreadItem>,
-        next_cursor: Option<Cursor>,
+        next_cursor: Option<String>,
         num_scanned_files: usize,
         reached_scan_cap: bool,
     ) -> PickerPage {

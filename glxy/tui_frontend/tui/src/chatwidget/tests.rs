@@ -83,8 +83,6 @@ pub(super) use galaxy_code_acp_protocol::TurnStatus as AppServerTurnStatus;
 pub(super) use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
 pub(super) use galaxy_code_config::types::ApprovalsReviewer;
 pub(super) use galaxy_code_config::types::Notifications;
-#[cfg(target_os = "windows")]
-pub(super) use galaxy_code_config::types::WindowsSandboxModeToml;
 pub(super) use galaxy_code_core::config::Config;
 pub(super) use galaxy_code_core::config::Constrained;
 pub(super) use galaxy_code_core::config::ConstraintError;
@@ -159,7 +157,7 @@ pub(super) use galaxy_code_protocol::protocol::RealtimeEvent;
 pub(super) use galaxy_code_protocol::protocol::ReviewRequest;
 pub(super) use galaxy_code_protocol::protocol::ReviewTarget;
 pub(super) use galaxy_code_protocol::protocol::SessionConfiguredEvent;
-pub(super) use galaxy_code_protocol::protocol::SkillScope;
+
 pub(super) use galaxy_code_protocol::protocol::StreamErrorEvent;
 pub(super) use galaxy_code_protocol::protocol::TerminalInteractionEvent;
 pub(super) use galaxy_code_protocol::protocol::ThreadRolledBackEvent;

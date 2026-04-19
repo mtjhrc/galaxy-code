@@ -1,4 +1,3 @@
-use crate::bottom_pane::FeedbackAudience;
 use crate::status::StatusAccountDisplay;
 use crate::status::plan_type_display_name;
 use color_eyre::eyre::ContextCompat;
@@ -25,8 +24,7 @@ use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::ReviewDelivery;
 use galaxy_code_acp_protocol::ReviewStartParams;
 use galaxy_code_acp_protocol::ReviewStartResponse;
-use galaxy_code_acp_protocol::SkillsListParams;
-use galaxy_code_acp_protocol::SkillsListResponse;
+
 use galaxy_code_acp_protocol::Thread;
 use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanParams;
 use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanResponse;
@@ -95,7 +93,6 @@ pub(crate) struct AcpBootstrap {
     pub(crate) status_account_display: Option<StatusAccountDisplay>,
     pub(crate) plan_type: Option<galaxy_code_protocol::account::PlanType>,
     pub(crate) default_model: String,
-    pub(crate) feedback_audience: FeedbackAudience,
     pub(crate) has_chatgpt_account: bool,
     pub(crate) available_models: Vec<ModelPreset>,
     pub(crate) rate_limit_snapshots: Vec<RateLimitSnapshot>,
@@ -213,7 +210,6 @@ impl AcpSession {
                 status_account_display: None,
                 plan_type: None,
                 default_model,
-                feedback_audience: FeedbackAudience::External,
                 has_chatgpt_account: false,
                 available_models,
                 rate_limit_snapshots: Vec::new(),
@@ -267,7 +263,6 @@ impl AcpSession {
             auth_mode,
             status_account_display,
             plan_type,
-            feedback_audience,
             has_chatgpt_account,
         ) = match account.account {
             Some(Account::ApiKey {}) => (
@@ -276,37 +271,20 @@ impl AcpSession {
                 Some(TelemetryAuthMode::ApiKey),
                 Some(StatusAccountDisplay::ApiKey),
                 None,
-                FeedbackAudience::External,
                 false,
             ),
-            Some(Account::Chatgpt { email, plan_type }) => {
-                let feedback_audience = if email.ends_with("@openai.com") {
-                    FeedbackAudience::OpenAiEmployee
-                } else {
-                    FeedbackAudience::External
-                };
-                (
-                    Some(AuthMode::Chatgpt),
-                    Some(email.clone()),
-                    Some(TelemetryAuthMode::Chatgpt),
-                    Some(StatusAccountDisplay::ChatGpt {
-                        email: Some(email),
-                        plan: Some(plan_type_display_name(plan_type)),
-                    }),
-                    Some(plan_type),
-                    feedback_audience,
-                    true,
-                )
-            }
-            None => (
-                None,
-                None,
-                None,
-                None,
-                None,
-                FeedbackAudience::External,
-                false,
+            Some(Account::Chatgpt { email, plan_type }) => (
+                Some(AuthMode::Chatgpt),
+                Some(email.clone()),
+                Some(TelemetryAuthMode::Chatgpt),
+                Some(StatusAccountDisplay::ChatGpt {
+                    email: Some(email),
+                    plan: Some(plan_type_display_name(plan_type)),
+                }),
+                Some(plan_type),
+                true,
             ),
+            None => (None, None, None, None, None, false),
         };
         let rate_limit_snapshots = if account.requires_openai_auth && has_chatgpt_account {
             let rate_limit_request_id = self.next_request_id();
@@ -335,7 +313,6 @@ impl AcpSession {
             status_account_display,
             plan_type,
             default_model,
-            feedback_audience,
             has_chatgpt_account,
             available_models,
             rate_limit_snapshots,
@@ -663,17 +640,6 @@ impl AcpSession {
             .wrap_err("review/start failed in TUI")
     }
 
-    pub(crate) async fn skills_list(
-        &mut self,
-        params: SkillsListParams,
-    ) -> Result<SkillsListResponse> {
-        let request_id = self.next_request_id();
-        self.client
-            .request_typed(ClientRequest::SkillsList { request_id, params })
-            .await
-            .wrap_err("skills/list failed in TUI")
-    }
-
     pub(crate) async fn reload_user_config(&mut self) -> Result<()> {
         let request_id = self.next_request_id();
         let _: ConfigWriteResponse = self
@@ -822,16 +788,6 @@ pub(crate) fn status_account_display_from_auth_mode(
             })
         }
         None => None,
-    }
-}
-
-#[allow(dead_code)]
-pub(crate) fn feedback_audience_from_account_email(
-    account_email: Option<&str>,
-) -> FeedbackAudience {
-    match account_email {
-        Some(email) if email.ends_with("@openai.com") => FeedbackAudience::OpenAiEmployee,
-        Some(_) | None => FeedbackAudience::External,
     }
 }
 

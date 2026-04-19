@@ -104,12 +104,7 @@ fn main() -> anyhow::Result<()> {
                     .take()
                     .map(|path| path.to_string_lossy().into_owned());
 
-                let exit_info = run_main(
-                    inner,
-                    arg0_paths,
-                    glxy_socket,
-                )
-                .await?;
+                let exit_info = run_main(inner, arg0_paths, glxy_socket).await?;
                 let token_usage = exit_info.token_usage;
                 if !token_usage.is_zero() {
                     println!(

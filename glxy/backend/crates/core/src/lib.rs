@@ -19,7 +19,9 @@ pub mod connectors;
 /// Stub — plugins are managed by the backend.
 pub mod plugins {
     #[derive(Debug, Clone, Default)]
-    pub struct PluginCapabilitySummary { pub name: String }
+    pub struct PluginCapabilitySummary {
+        pub name: String,
+    }
     #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
     pub struct AppConnectorId(pub String);
     #[derive(Debug, Clone, Default)]
@@ -28,8 +30,8 @@ pub mod plugins {
 
 /// Stub — utility functions.
 pub mod util {
-    use std::path::Path;
     use galaxy_code_protocol::ThreadId;
+    use std::path::Path;
 
     pub fn normalize_thread_name(name: &str) -> String {
         name.trim().to_string()
@@ -58,7 +60,9 @@ pub mod windows_sandbox {
 pub async fn find_thread_name_by_id(
     _home: &std::path::Path,
     _id: &galaxy_code_protocol::ThreadId,
-) -> Result<Option<String>, std::io::Error> { Ok(None) }
+) -> Result<Option<String>, std::io::Error> {
+    Ok(None)
+}
 
 pub async fn find_thread_names_by_ids(
     _home: &std::path::Path,
@@ -67,7 +71,6 @@ pub async fn find_thread_names_by_ids(
     std::collections::HashMap::new()
 }
 
-pub use galaxy_code_acp_protocol::Cursor;
 pub type ThreadItem = galaxy_code_acp_protocol::Thread;
 pub use galaxy_code_acp_protocol::ThreadSortKey;
 
@@ -75,10 +78,15 @@ pub use galaxy_code_acp_protocol::ThreadSortKey;
 pub struct ThreadsPage {
     pub items: Vec<ThreadItem>,
     pub next_cursor: Option<String>,
+    pub num_scanned_files: usize,
+    pub reached_scan_cap: bool,
 }
 
 pub fn read_session_meta_line(_path: &std::path::Path) -> Result<SessionMetaLine, std::io::Error> {
-    Err(std::io::Error::new(std::io::ErrorKind::NotFound, "not implemented"))
+    Err(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "not implemented",
+    ))
 }
 
 #[derive(Debug, Clone, Default)]
@@ -101,15 +109,14 @@ pub mod mention_syntax {
 }
 
 pub mod message_history {
-    pub fn history_metadata(
-        _config: &crate::config::Config,
-    ) -> (u64, u64) {
+    pub fn history_metadata(_config: &crate::config::Config) -> (u64, u64) {
         (0, 0)
     }
 }
 
 pub mod project_doc {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
+    use std::path::PathBuf;
     pub const DEFAULT_PROJECT_DOC_FILENAME: &str = "AGENTS.md";
 
     pub fn discover_project_doc_paths(cwd: &Path) -> Vec<PathBuf> {
@@ -119,10 +126,7 @@ pub mod project_doc {
 }
 
 pub mod web_search {
-    pub fn web_search_detail(
-        query: &Option<String>,
-        queries: &Option<Vec<String>>,
-    ) -> String {
+    pub fn web_search_detail(query: &Option<String>, queries: &Option<Vec<String>>) -> String {
         query.clone().unwrap_or_else(|| {
             queries
                 .as_ref()
@@ -130,12 +134,6 @@ pub mod web_search {
                 .cloned()
                 .unwrap_or_default()
         })
-    }
-}
-
-pub mod skills {
-    pub mod model {
-        pub use galaxy_code_core_skills::model::*;
     }
 }
 
@@ -149,20 +147,10 @@ pub mod otel_init {
     }
 
     pub struct OtelProvider;
-    impl OtelProvider {
-        pub fn logger_layer<S>(&self) -> Option<Box<dyn tracing_subscriber::Layer<S> + Send + Sync>>
-        where S: tracing::Subscriber {
-            None
-        }
-        pub fn tracing_layer<S>(&self) -> Option<Box<dyn tracing_subscriber::Layer<S> + Send + Sync>>
-        where S: tracing::Subscriber {
-            None
-        }
-    }
 }
 
-pub use galaxy_code_features::Feature;
 pub use galaxy_code_features::FEATURES;
+pub use galaxy_code_features::Feature;
 pub mod file_watcher {
     pub struct FileWatcherEvent;
 }
@@ -170,10 +158,7 @@ pub use file_watcher::FileWatcherEvent;
 
 pub mod personality_migration {
     use std::path::Path;
-    pub async fn maybe_migrate_personality(
-        _home: &Path,
-        _toml: &galaxy_code_config::ConfigToml,
-    ) -> Result<(), String> {
+    pub async fn maybe_migrate_personality(_home: &Path) -> Result<(), String> {
         Ok(())
     }
 }

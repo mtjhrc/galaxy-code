@@ -142,7 +142,6 @@ use super::chat_composer_history::HistoryEntry;
 use super::command_popup::CommandItem;
 use super::command_popup::CommandPopup;
 use super::command_popup::CommandPopupFlags;
-use super::file_search_popup::FileSearchPopup;
 use super::footer::CollaborationModeIndicator;
 use super::footer::FooterMode;
 use super::footer::FooterProps;
@@ -283,8 +282,6 @@ pub(crate) struct ChatComposer {
     quit_shortcut_key: KeyBinding,
     esc_backtrack_hint: bool,
     use_shift_enter_hint: bool,
-    dismissed_file_popup_token: Option<String>,
-    current_file_query: Option<String>,
     pending_pastes: Vec<(String, String)>,
     large_paste_counters: HashMap<usize, usize>,
     has_focus: bool,
@@ -313,7 +310,6 @@ pub(crate) struct ChatComposer {
     #[cfg(not(target_os = "linux"))]
     next_element_id: u64,
     context_window_used_tokens: Option<i64>,
-    skills: Option<Vec<SkillMetadata>>,
     plugins: Option<Vec<PluginCapabilitySummary>>,
     connectors_snapshot: Option<ConnectorsSnapshot>,
     dismissed_mention_popup_token: Option<String>,
@@ -352,7 +348,6 @@ struct ComposerMentionBinding {
 enum ActivePopup {
     None,
     Command(CommandPopup),
-    File(FileSearchPopup),
     Skill(SkillPopup),
 }
 
@@ -413,8 +408,6 @@ impl ChatComposer {
             quit_shortcut_key: key_hint::ctrl(KeyCode::Char('c')),
             esc_backtrack_hint: false,
             use_shift_enter_hint,
-            dismissed_file_popup_token: None,
-            current_file_query: None,
             pending_pastes: Vec::new(),
             large_paste_counters: HashMap::new(),
             has_focus: has_input_focus,
@@ -435,7 +428,6 @@ impl ChatComposer {
             #[cfg(not(target_os = "linux"))]
             next_element_id: 0,
             context_window_used_tokens: None,
-            skills: None,
             plugins: None,
             connectors_snapshot: None,
             dismissed_mention_popup_token: None,
@@ -470,10 +462,6 @@ impl ChatComposer {
 
     pub(crate) fn set_frame_requester(&mut self, frame_requester: FrameRequester) {
         self.frame_requester = Some(frame_requester);
-    }
-
-    pub fn set_skill_mentions(&mut self, skills: Option<Vec<SkillMetadata>>) {
-        self.skills = skills;
     }
 
     pub fn set_plugin_mentions(&mut self, plugins: Option<Vec<PluginCapabilitySummary>>) {
@@ -576,7 +564,6 @@ impl ChatComposer {
             ActivePopup::Command(popup) => {
                 Constraint::Max(popup.calculate_required_height(area.width))
             }
-            ActivePopup::File(popup) => Constraint::Max(popup.calculate_required_height()),
             ActivePopup::Skill(popup) => {
                 Constraint::Max(popup.calculate_required_height(area.width))
             }
@@ -1125,23 +1112,6 @@ impl ChatComposer {
         PasteBurst::recommended_flush_delay()
     }
 
-    /// Integrate results from an asynchronous file search.
-    pub(crate) fn on_file_search_result(&mut self, query: String, matches: Vec<FileMatch>) {
-        // Only apply if user is still editing a token starting with `query`.
-        let current_opt = Self::current_at_token(&self.textarea);
-        let Some(current_token) = current_opt else {
-            return;
-        };
-
-        if !current_token.starts_with(&query) {
-            return;
-        }
-
-        if let ActivePopup::File(popup) = &mut self.active_popup {
-            popup.set_matches(&query, matches);
-        }
-    }
-
     /// Show the transient "press again to quit" hint for `key`.
     ///
     /// The owner (`BottomPane`/`ChatWidget`) is responsible for scheduling a
@@ -1201,7 +1171,6 @@ impl ChatComposer {
 
         let result = match &mut self.active_popup {
             ActivePopup::Command(_) => self.handle_key_event_with_slash_popup(key_event),
-            ActivePopup::File(_) => self.handle_key_event_with_file_popup(key_event),
             ActivePopup::Skill(_) => self.handle_key_event_with_skill_popup(key_event),
             ActivePopup::None => self.handle_key_event_without_popup(key_event),
         };
@@ -1273,10 +1242,6 @@ impl ChatComposer {
                 popup.on_composer_text_change(first_line.to_string());
                 if let Some(sel) = popup.selected_item() {
                     let CommandItem::Builtin(cmd) = sel;
-                    if cmd == SlashCommand::Skills {
-                        self.textarea.set_text_clearing_elements("");
-                        return (InputResult::Command(cmd), true);
-                    }
 
                     let starts_with_cmd = first_line
                         .trim_start()
@@ -1404,130 +1369,6 @@ impl ChatComposer {
         self.pending_pastes
             .retain(|(placeholder, _)| text_after.contains(placeholder));
         (InputResult::None, true)
-    }
-
-    /// Handle key events when file search popup is visible.
-    fn handle_key_event_with_file_popup(&mut self, key_event: KeyEvent) -> (InputResult, bool) {
-        if self.handle_shortcut_overlay_key(&key_event) {
-            return (InputResult::None, true);
-        }
-        if key_event.code == KeyCode::Esc {
-            let next_mode = esc_hint_mode(self.footer_mode, self.is_task_running);
-            if next_mode != self.footer_mode {
-                self.footer_mode = next_mode;
-                return (InputResult::None, true);
-            }
-        } else {
-            self.footer_mode = reset_mode_after_activity(self.footer_mode);
-        }
-        let ActivePopup::File(popup) = &mut self.active_popup else {
-            unreachable!();
-        };
-
-        match key_event {
-            KeyEvent {
-                code: KeyCode::Up, ..
-            }
-            | KeyEvent {
-                code: KeyCode::Char('p'),
-                modifiers: KeyModifiers::CONTROL,
-                ..
-            } => {
-                popup.move_up();
-                (InputResult::None, true)
-            }
-            KeyEvent {
-                code: KeyCode::Down,
-                ..
-            }
-            | KeyEvent {
-                code: KeyCode::Char('n'),
-                modifiers: KeyModifiers::CONTROL,
-                ..
-            } => {
-                popup.move_down();
-                (InputResult::None, true)
-            }
-            KeyEvent {
-                code: KeyCode::Esc, ..
-            } => {
-                // Hide popup without modifying text, remember token to avoid immediate reopen.
-                if let Some(tok) = Self::current_at_token(&self.textarea) {
-                    self.dismissed_file_popup_token = Some(tok);
-                }
-                self.active_popup = ActivePopup::None;
-                (InputResult::None, true)
-            }
-            KeyEvent {
-                code: KeyCode::Tab, ..
-            }
-            | KeyEvent {
-                code: KeyCode::Enter,
-                modifiers: KeyModifiers::NONE,
-                ..
-            } => {
-                let Some(sel) = popup.selected_match() else {
-                    self.active_popup = ActivePopup::None;
-                    return if key_event.code == KeyCode::Enter {
-                        self.handle_key_event_without_popup(key_event)
-                    } else {
-                        (InputResult::None, true)
-                    };
-                };
-
-                let sel_path = sel.to_string_lossy().to_string();
-                // If selected path looks like an image (png/jpeg), attach as image instead of inserting text.
-                let is_image = Self::is_image_path(&sel_path);
-                if is_image {
-                    // Determine dimensions; if that fails fall back to normal path insertion.
-                    let path_buf = PathBuf::from(&sel_path);
-                    match image::image_dimensions(&path_buf) {
-                        Ok((width, height)) => {
-                            tracing::debug!("selected image dimensions={}x{}", width, height);
-                            // Remove the current @token (mirror logic from insert_selected_path without inserting text)
-                            // using the flat text and byte-offset cursor API.
-                            let cursor_offset = self.textarea.cursor();
-                            let text = self.textarea.text();
-                            // Clamp to a valid char boundary to avoid panics when slicing.
-                            let safe_cursor = Self::clamp_to_char_boundary(text, cursor_offset);
-                            let before_cursor = &text[..safe_cursor];
-                            let after_cursor = &text[safe_cursor..];
-
-                            // Determine token boundaries in the full text.
-                            let start_idx = before_cursor
-                                .char_indices()
-                                .rfind(|(_, c)| c.is_whitespace())
-                                .map(|(idx, c)| idx + c.len_utf8())
-                                .unwrap_or(0);
-                            let end_rel_idx = after_cursor
-                                .char_indices()
-                                .find(|(_, c)| c.is_whitespace())
-                                .map(|(idx, _)| idx)
-                                .unwrap_or(after_cursor.len());
-                            let end_idx = safe_cursor + end_rel_idx;
-
-                            self.textarea.replace_range(start_idx..end_idx, "");
-                            self.textarea.set_cursor(start_idx);
-
-                            self.attach_image(path_buf);
-                            // Add a trailing space to keep typing fluid.
-                            self.textarea.insert_str(" ");
-                        }
-                        Err(err) => {
-                            tracing::trace!("image dimensions lookup failed: {err}");
-                            // Fallback to plain path insertion if metadata read fails.
-                            self.insert_selected_path(&sel_path);
-                        }
-                    }
-                } else {
-                    // Non-image: inserting file path.
-                    self.insert_selected_path(&sel_path);
-                }
-                self.active_popup = ActivePopup::None;
-                (InputResult::None, true)
-            }
-            input => self.handle_input_basic(input),
-        }
     }
 
     fn handle_key_event_with_skill_popup(&mut self, key_event: KeyEvent) -> (InputResult, bool) {
@@ -1717,19 +1558,11 @@ impl ChatComposer {
         (rebuilt, rebuilt_elements)
     }
 
-    pub fn skills(&self) -> Option<&Vec<SkillMetadata>> {
-        self.skills.as_ref()
-    }
-
     pub fn plugins(&self) -> Option<&Vec<PluginCapabilitySummary>> {
         self.plugins.as_ref()
     }
 
     fn mentions_enabled(&self) -> bool {
-        let skills_ready = self
-            .skills
-            .as_ref()
-            .is_some_and(|skills| !skills.is_empty());
         let plugins_ready = self
             .plugins
             .as_ref()
@@ -1739,7 +1572,7 @@ impl ChatComposer {
                 .connectors_snapshot
                 .as_ref()
                 .is_some_and(|snapshot| !snapshot.connectors.is_empty());
-        skills_ready || plugins_ready || connectors_ready
+        plugins_ready || connectors_ready
     }
 
     /// Extract a token prefixed with `prefix` under the cursor, if any.
@@ -2851,64 +2684,33 @@ impl ChatComposer {
             self.active_popup = ActivePopup::None;
             return;
         }
-        let file_token = Self::current_at_token(&self.textarea);
         let browsing_history = self
             .history
             .should_handle_navigation(self.textarea.text(), self.textarea.cursor());
         // When browsing input history (shell-style Up/Down recall), skip all popup
         // synchronization so nothing steals focus from continued history navigation.
         if browsing_history {
-            if self.current_file_query.is_some() {
-                self.app_event_tx
-                    .send(AppEvent::StartFileSearch(String::new()));
-                self.current_file_query = None;
-            }
             self.active_popup = ActivePopup::None;
             return;
         }
         let mention_token = self.current_mention_token();
 
         let allow_command_popup =
-            self.slash_commands_enabled() && file_token.is_none() && mention_token.is_none();
+            self.slash_commands_enabled() && mention_token.is_none();
         self.sync_command_popup(allow_command_popup);
 
         if matches!(self.active_popup, ActivePopup::Command(_)) {
-            if self.current_file_query.is_some() {
-                self.app_event_tx
-                    .send(AppEvent::StartFileSearch(String::new()));
-                self.current_file_query = None;
-            }
-            self.dismissed_file_popup_token = None;
             self.dismissed_mention_popup_token = None;
             return;
         }
 
         if let Some(token) = mention_token {
-            if self.current_file_query.is_some() {
-                self.app_event_tx
-                    .send(AppEvent::StartFileSearch(String::new()));
-                self.current_file_query = None;
-            }
             self.sync_mention_popup(token);
             return;
         }
         self.dismissed_mention_popup_token = None;
 
-        if let Some(token) = file_token {
-            self.sync_file_search_popup(token);
-            return;
-        }
-
-        if self.current_file_query.is_some() {
-            self.app_event_tx
-                .send(AppEvent::StartFileSearch(String::new()));
-            self.current_file_query = None;
-        }
-        self.dismissed_file_popup_token = None;
-        if matches!(
-            self.active_popup,
-            ActivePopup::File(_) | ActivePopup::Skill(_)
-        ) {
+        if matches!(self.active_popup, ActivePopup::Skill(_)) {
             self.active_popup = ActivePopup::None;
         }
     }
@@ -3082,49 +2884,6 @@ impl ChatComposer {
         }
     }
 
-    /// Synchronize `self.file_search_popup` with the current text in the textarea.
-    /// Note this is only called when self.active_popup is NOT Command.
-    fn sync_file_search_popup(&mut self, query: String) {
-        // If user dismissed popup for this exact query, don't reopen until text changes.
-        if self.dismissed_file_popup_token.as_ref() == Some(&query) {
-            return;
-        }
-
-        if query.is_empty() {
-            self.app_event_tx
-                .send(AppEvent::StartFileSearch(String::new()));
-        } else {
-            self.app_event_tx
-                .send(AppEvent::StartFileSearch(query.clone()));
-        }
-
-        match &mut self.active_popup {
-            ActivePopup::File(popup) => {
-                if query.is_empty() {
-                    popup.set_empty_prompt();
-                } else {
-                    popup.set_query(&query);
-                }
-            }
-            _ => {
-                let mut popup = FileSearchPopup::new();
-                if query.is_empty() {
-                    popup.set_empty_prompt();
-                } else {
-                    popup.set_query(&query);
-                }
-                self.active_popup = ActivePopup::File(popup);
-            }
-        }
-
-        if query.is_empty() {
-            self.current_file_query = None;
-        } else {
-            self.current_file_query = Some(query);
-        }
-        self.dismissed_file_popup_token = None;
-    }
-
     fn sync_mention_popup(&mut self, query: String) {
         if self.dismissed_mention_popup_token.as_ref() == Some(&query) {
             return;
@@ -3151,27 +2910,6 @@ impl ChatComposer {
 
     fn mention_items(&self) -> Vec<MentionItem> {
         let mut mentions = Vec::new();
-        if let Some(skills) = self.skills.as_ref() {
-            for skill in skills {
-                let display_name = skill_display_name(skill).to_string();
-                let description = skill_description(skill);
-                let skill_name = skill.name.clone();
-                let search_terms = if display_name == skill.name {
-                    vec![skill_name.clone()]
-                } else {
-                    vec![skill_name.clone(), display_name.clone()]
-                };
-                mentions.push(MentionItem {
-                    display_name,
-                    description,
-                    insert_text: format!("${skill_name}"),
-                    search_terms,
-                    path: Some(skill.path_to_skills_md.to_string_lossy().into_owned()),
-                    category_tag: Some("[Skill]".to_string()),
-                    sort_rank: 1,
-                });
-            }
-        }
 
         if let Some(plugins) = self.plugins.as_ref() {
             for plugin in plugins {
@@ -3349,25 +3087,6 @@ impl ChatComposer {
     }
 }
 
-fn skill_display_name(skill: &SkillMetadata) -> &str {
-    skill
-        .interface
-        .as_ref()
-        .and_then(|interface| interface.display_name.as_deref())
-        .unwrap_or(&skill.name)
-}
-
-fn skill_description(skill: &SkillMetadata) -> Option<String> {
-    let description = skill
-        .interface
-        .as_ref()
-        .and_then(|interface| interface.short_description.as_deref())
-        .or(skill.short_description.as_deref())
-        .unwrap_or(&skill.description);
-    let trimmed = description.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
-}
-
 fn is_mention_name_char(byte: u8) -> bool {
     matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'-')
 }
@@ -3438,10 +3157,9 @@ impl Renderable for ChatComposer {
             + remote_images_height
             + remote_images_separator
             + 2
-            + match &self.active_popup {
+                + match &self.active_popup {
                 ActivePopup::None => footer_total_height,
                 ActivePopup::Command(c) => c.calculate_required_height(width),
-                ActivePopup::File(c) => c.calculate_required_height(),
                 ActivePopup::Skill(c) => c.calculate_required_height(width),
             }
     }
@@ -3457,9 +3175,6 @@ impl ChatComposer {
             self.layout_areas(area);
         match &self.active_popup {
             ActivePopup::Command(popup) => {
-                popup.render_ref(popup_rect, buf);
-            }
-            ActivePopup::File(popup) => {
                 popup.render_ref(popup_rect, buf);
             }
             ActivePopup::Skill(popup) => {
@@ -4819,23 +4534,6 @@ mod tests {
         );
         composer.set_connectors_enabled(/*enabled*/ true);
         composer.set_text_content("$goog".to_string(), Vec::new(), Vec::new());
-        composer.set_skill_mentions(Some(vec![SkillMetadata {
-            name: "google-calendar:availability".to_string(),
-            description: "Find availability and plan event changes".to_string(),
-            short_description: None,
-            interface: Some(galaxy_code_core::skills::model::SkillInterface {
-                display_name: Some("Google Calendar".to_string()),
-                short_description: None,
-                icon_small: None,
-                icon_large: None,
-                brand_color: None,
-                default_prompt: None,
-            }),
-            dependencies: None,
-            policy: None,
-            path_to_skills_md: PathBuf::from("/tmp/repo/google-calendar/SKILL.md"),
-            scope: galaxy_code_protocol::protocol::SkillScope::Repo,
-        }]));
         composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
             config_name: "google-calendar@debug".to_string(),
             display_name: "Google Calendar".to_string(),
@@ -4868,20 +4566,14 @@ mod tests {
         }));
 
         let mentions = composer.mention_items();
-        assert_eq!(mentions.len(), 3);
-        assert_eq!(mentions[0].category_tag, Some("[Skill]".to_string()));
+        assert_eq!(mentions.len(), 2);
+        assert_eq!(mentions[0].category_tag, Some("[Plugin]".to_string()));
         assert_eq!(
             mentions[0].path,
-            Some("/tmp/repo/google-calendar/SKILL.md".to_string())
-        );
-        assert_eq!(mentions[0].display_name, "Google Calendar".to_string());
-        assert_eq!(mentions[1].category_tag, Some("[Plugin]".to_string()));
-        assert_eq!(
-            mentions[1].path,
             Some("plugin://google-calendar@debug".to_string())
         );
-        assert_eq!(mentions[2].category_tag, Some("[App]".to_string()));
-        assert_eq!(mentions[2].path, Some("app://google_calendar".to_string()));
+        assert_eq!(mentions[1].category_tag, Some("[App]".to_string()));
+        assert_eq!(mentions[1].path, Some("app://google_calendar".to_string()));
     }
 
     #[test]
@@ -4917,34 +4609,17 @@ mod tests {
             |composer| {
                 composer.set_connectors_enabled(/*enabled*/ true);
                 composer.set_text_content("$goog".to_string(), Vec::new(), Vec::new());
-                composer.set_skill_mentions(Some(vec![SkillMetadata {
-                    name: "google-calendar-skill".to_string(),
-                    description: "Find availability and plan event changes".to_string(),
-                    short_description: None,
-                    interface: Some(galaxy_code_core::skills::model::SkillInterface {
-                        display_name: Some("Google Calendar".to_string()),
-                        short_description: None,
-                        icon_small: None,
-                        icon_large: None,
-                        brand_color: None,
-                        default_prompt: None,
-                    }),
-                    dependencies: None,
-                    policy: None,
-                    path_to_skills_md: PathBuf::from("/tmp/repo/google-calendar/SKILL.md"),
-                    scope: galaxy_code_protocol::protocol::SkillScope::Repo,
-                }]));
                 composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
-                config_name: "google-calendar@debug".to_string(),
-                display_name: "Google Calendar".to_string(),
-                description: Some(
-                    "Connect Google Calendar for scheduling, availability, and event management."
-                        .to_string(),
-                ),
-                has_skills: false,
-                mcp_server_names: vec!["google-calendar".to_string()],
-                app_connector_ids: Vec::new(),
-            }]));
+                    config_name: "google-calendar@debug".to_string(),
+                    display_name: "Google Calendar".to_string(),
+                    description: Some(
+                        "Connect Google Calendar for scheduling, availability, and event management."
+                            .to_string(),
+                    ),
+                    has_skills: false,
+                    mcp_server_names: vec!["google-calendar".to_string()],
+                    app_connector_ids: Vec::new(),
+                }]));
                 composer.set_connector_mentions(Some(ConnectorsSnapshot {
                     connectors: vec![AppInfo {
                         id: "google_calendar".to_string(),
@@ -5250,37 +4925,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn enter_submits_when_file_popup_has_no_selection() {
-        use crossterm::event::KeyCode;
-        use crossterm::event::KeyEvent;
-        use crossterm::event::KeyModifiers;
 
-        let (tx, _rx) = unbounded_channel::<AppEvent>();
-        let sender = AppEventSender::new(tx);
-        let mut composer = ChatComposer::new(
-            /*has_input_focus*/ true,
-            sender,
-            /*enhanced_keys_supported*/ false,
-            "Ask Galaxy Code to do anything".to_string(),
-            /*disable_paste_burst*/ false,
-        );
-
-        let input = "npx -y @kaeawc/auto-mobile@latest";
-        composer.textarea.insert_str(input);
-        composer.textarea.set_cursor(input.len());
-        composer.sync_popups();
-
-        assert!(matches!(composer.active_popup, ActivePopup::File(_)));
-
-        let (result, consumed) =
-            composer.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        assert!(consumed);
-        match result {
-            InputResult::Submitted { text, .. } => assert_eq!(text, input),
-            _ => panic!("expected Submitted"),
-        }
-    }
 
     /// Behavior: if the ASCII path has a pending first char (flicker suppression) and a non-ASCII
     /// char arrives next, the pending ASCII char should still be preserved and the overall input
@@ -6529,62 +6174,6 @@ mod tests {
                 );
             }
             _ => panic!("expected CommandWithArgs for /plan with args"),
-        }
-    }
-
-    #[test]
-    fn file_completion_preserves_large_paste_placeholder_elements() {
-        use crossterm::event::KeyCode;
-        use crossterm::event::KeyEvent;
-        use crossterm::event::KeyModifiers;
-
-        let (tx, _rx) = unbounded_channel::<AppEvent>();
-        let sender = AppEventSender::new(tx);
-        let mut composer = ChatComposer::new(
-            /*has_input_focus*/ true,
-            sender,
-            /*enhanced_keys_supported*/ false,
-            "Ask Galaxy Code to do anything".to_string(),
-            /*disable_paste_burst*/ false,
-        );
-
-        let large = "x".repeat(LARGE_PASTE_CHAR_THRESHOLD + 5);
-        let placeholder = format!("[Pasted Content {} chars]", large.chars().count());
-
-        composer.handle_paste(large.clone());
-        composer.insert_str(" @ma");
-        composer.on_file_search_result(
-            "ma".to_string(),
-            vec![FileMatch {
-                score: 1,
-                path: PathBuf::from("src/main.rs"),
-                match_type: galaxy_code_file_search::MatchType::File,
-                root: PathBuf::from("/tmp"),
-                indices: None,
-            }],
-        );
-
-        let (_result, _needs_redraw) =
-            composer.handle_key_event(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
-
-        let text = composer.textarea.text().to_string();
-        assert_eq!(text, format!("{placeholder} src/main.rs "));
-        let elements = composer.textarea.text_elements();
-        assert_eq!(elements.len(), 1);
-        assert_eq!(elements[0].placeholder(&text), Some(placeholder.as_str()));
-
-        let (result, _needs_redraw) =
-            composer.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-
-        match result {
-            InputResult::Submitted {
-                text,
-                text_elements,
-            } => {
-                assert_eq!(text, format!("{large} src/main.rs"));
-                assert!(text_elements.is_empty());
-            }
-            _ => panic!("expected Submitted"),
         }
     }
 
@@ -7839,7 +7428,7 @@ mod tests {
             "'/re' should activate slash popup via prefix match"
         );
 
-        // Case 3: fuzzy match "/ac" (subsequence of /compact and /feedback)
+        // Case 3: fuzzy match "/ac" (subsequence of /compact)
         composer.set_text_content("/ac".to_string(), Vec::new(), Vec::new());
         assert!(
             matches!(composer.active_popup, ActivePopup::Command(_)),

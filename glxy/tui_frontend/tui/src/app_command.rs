@@ -6,7 +6,6 @@ use galaxy_code_protocol::config_types::CollaborationMode;
 use galaxy_code_protocol::config_types::Personality;
 use galaxy_code_protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;
 use galaxy_code_protocol::config_types::ServiceTier;
-use galaxy_code_protocol::config_types::WindowsSandboxLevel;
 use galaxy_code_protocol::mcp::RequestId as McpRequestId;
 use galaxy_code_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use galaxy_code_protocol::protocol::AskForApproval;
@@ -57,7 +56,6 @@ pub(crate) enum AppCommandView<'a> {
         approval_policy: &'a Option<AskForApproval>,
         approvals_reviewer: &'a Option<ApprovalsReviewer>,
         sandbox_policy: &'a Option<SandboxPolicy>,
-        windows_sandbox_level: &'a Option<WindowsSandboxLevel>,
         model: &'a Option<String>,
         effort: &'a Option<Option<ReasoningEffortConfig>>,
         summary: &'a Option<ReasoningSummaryConfig>,
@@ -90,10 +88,6 @@ pub(crate) enum AppCommandView<'a> {
         response: &'a RequestPermissionsResponse,
     },
     ReloadUserConfig,
-    ListSkills {
-        cwds: &'a [PathBuf],
-        force_reload: bool,
-    },
     Compact,
     SetThreadName {
         name: &'a str,
@@ -175,7 +169,6 @@ impl AppCommand {
         approval_policy: Option<AskForApproval>,
         approvals_reviewer: Option<ApprovalsReviewer>,
         sandbox_policy: Option<SandboxPolicy>,
-        windows_sandbox_level: Option<WindowsSandboxLevel>,
         model: Option<String>,
         effort: Option<Option<ReasoningEffortConfig>>,
         summary: Option<ReasoningSummaryConfig>,
@@ -188,7 +181,7 @@ impl AppCommand {
             approval_policy,
             approvals_reviewer,
             sandbox_policy,
-            windows_sandbox_level,
+            windows_sandbox_level: None,
             model,
             effort,
             summary,
@@ -243,10 +236,6 @@ impl AppCommand {
 
     pub(crate) fn reload_user_config() -> Self {
         Self(Op::ReloadUserConfig)
-    }
-
-    pub(crate) fn list_skills(cwds: Vec<PathBuf>, force_reload: bool) -> Self {
-        Self(Op::ListSkills { cwds, force_reload })
     }
 
     pub(crate) fn compact() -> Self {
@@ -330,19 +319,18 @@ impl AppCommand {
                 approval_policy,
                 approvals_reviewer,
                 sandbox_policy,
-                windows_sandbox_level,
                 model,
                 effort,
                 summary,
                 service_tier,
                 collaboration_mode,
                 personality,
+                ..
             } => AppCommandView::OverrideTurnContext {
                 cwd,
                 approval_policy,
                 approvals_reviewer,
                 sandbox_policy,
-                windows_sandbox_level,
                 model,
                 effort,
                 summary,
@@ -380,10 +368,6 @@ impl AppCommand {
                 AppCommandView::RequestPermissionsResponse { id, response }
             }
             Op::ReloadUserConfig => AppCommandView::ReloadUserConfig,
-            Op::ListSkills { cwds, force_reload } => AppCommandView::ListSkills {
-                cwds,
-                force_reload: *force_reload,
-            },
             Op::Compact => AppCommandView::Compact,
             Op::SetThreadName { name } => AppCommandView::SetThreadName { name },
             Op::Shutdown => AppCommandView::Shutdown,

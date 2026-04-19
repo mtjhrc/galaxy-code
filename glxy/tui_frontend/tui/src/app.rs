@@ -8,13 +8,9 @@ use crate::app_command::AppCommand;
 use crate::app_command::AppCommandView;
 use crate::app_event::AppEvent;
 use crate::app_event::ExitMode;
-use crate::app_event::FeedbackCategory;
 use crate::app_event::RealtimeAudioDeviceKind;
-#[cfg(target_os = "windows")]
-use crate::app_event::WindowsSandboxEnableMode;
 use crate::app_event_sender::AppEventSender;
 use crate::bottom_pane::ApprovalRequest;
-use crate::bottom_pane::FeedbackAudience;
 use crate::bottom_pane::McpServerElicitationFormRequest;
 use crate::bottom_pane::SelectionItem;
 use crate::bottom_pane::SelectionViewParams;
@@ -61,8 +57,6 @@ use galaxy_code_acp_client::TypedRequestError;
 use galaxy_code_acp_protocol::ClientRequest;
 use galaxy_code_acp_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
 use galaxy_code_acp_protocol::ConfigLayerSource;
-use galaxy_code_acp_protocol::FeedbackUploadParams;
-use galaxy_code_acp_protocol::FeedbackUploadResponse;
 use galaxy_code_acp_protocol::GetAccountRateLimitsResponse;
 use galaxy_code_acp_protocol::ListMcpServerStatusParams;
 use galaxy_code_acp_protocol::ListMcpServerStatusResponse;
@@ -78,7 +72,7 @@ use galaxy_code_acp_protocol::PluginUninstallResponse;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::ServerRequest;
-use galaxy_code_acp_protocol::SkillsListResponse;
+
 use galaxy_code_acp_protocol::ThreadItem;
 use galaxy_code_acp_protocol::ThreadLoadedListParams;
 use galaxy_code_acp_protocol::ThreadRollbackResponse;
@@ -90,13 +84,10 @@ use galaxy_code_config::types::ApprovalsReviewer;
 use galaxy_code_config::types::ModelAvailabilityNuxConfig;
 use galaxy_code_core::config::Config;
 
-#[cfg(target_os = "windows")]
 use galaxy_code_features::Feature;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::approvals::ExecApprovalRequestEvent;
 use galaxy_code_protocol::config_types::Personality;
-#[cfg(target_os = "windows")]
-use galaxy_code_protocol::config_types::WindowsSandboxLevel;
 use galaxy_code_protocol::openai_models::ModelAvailabilityNux;
 use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::openai_models::ModelUpgrade;
@@ -104,14 +95,14 @@ use galaxy_code_protocol::openai_models::ReasoningEffort as ReasoningEffortConfi
 use galaxy_code_protocol::protocol::AskForApproval;
 use galaxy_code_protocol::protocol::FinalOutput;
 use galaxy_code_protocol::protocol::GetHistoryEntryResponseEvent;
-use galaxy_code_protocol::protocol::ListSkillsResponseEvent;
+
 #[cfg(test)]
 use galaxy_code_protocol::protocol::McpAuthStatus;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::Op;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
 use galaxy_code_protocol::protocol::SandboxPolicy;
-use galaxy_code_protocol::protocol::SkillErrorInfo;
+
 use galaxy_code_protocol::protocol::TokenUsage;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use ratatui::style::Stylize;
@@ -337,109 +328,6 @@ fn session_summary(
     })
 }
 
-fn errors_for_cwd(cwd: &Path, response: &ListSkillsResponseEvent) -> Vec<SkillErrorInfo> {
-    response
-        .skills
-        .iter()
-        .find(|entry| entry.cwd.as_path() == cwd)
-        .map(|entry| entry.errors.clone())
-        .unwrap_or_default()
-}
-
-fn list_skills_response_to_core(response: SkillsListResponse) -> ListSkillsResponseEvent {
-    ListSkillsResponseEvent {
-        skills: response
-            .data
-            .into_iter()
-            .map(|entry| galaxy_code_protocol::protocol::SkillsListEntry {
-                cwd: entry.cwd,
-                skills: entry
-                    .skills
-                    .into_iter()
-                    .map(|skill| galaxy_code_protocol::protocol::SkillMetadata {
-                        name: skill.name,
-                        description: skill.description,
-                        short_description: skill.short_description,
-                        interface: skill.interface.map(|interface| {
-                            galaxy_code_protocol::protocol::SkillInterface {
-                                display_name: interface.display_name,
-                                short_description: interface.short_description,
-                                icon_small: interface.icon_small,
-                                icon_large: interface.icon_large,
-                                brand_color: interface.brand_color,
-                                default_prompt: interface.default_prompt,
-                            }
-                        }),
-                        dependencies: skill.dependencies.map(|dependencies| {
-                            galaxy_code_protocol::protocol::SkillDependencies {
-                                tools: dependencies
-                                    .tools
-                                    .into_iter()
-                                    .map(|tool| {
-                                        galaxy_code_protocol::protocol::SkillToolDependency {
-                                            r#type: tool.r#type,
-                                            value: tool.value,
-                                            description: tool.description,
-                                            transport: tool.transport,
-                                            command: tool.command,
-                                            url: tool.url,
-                                        }
-                                    })
-                                    .collect(),
-                            }
-                        }),
-                        path: skill.path,
-                        scope: match skill.scope {
-                            galaxy_code_acp_protocol::SkillScope::User => {
-                                galaxy_code_protocol::protocol::SkillScope::User
-                            }
-                            galaxy_code_acp_protocol::SkillScope::Repo => {
-                                galaxy_code_protocol::protocol::SkillScope::Repo
-                            }
-                            galaxy_code_acp_protocol::SkillScope::System => {
-                                galaxy_code_protocol::protocol::SkillScope::System
-                            }
-                            galaxy_code_acp_protocol::SkillScope::Admin => {
-                                galaxy_code_protocol::protocol::SkillScope::Admin
-                            }
-                        },
-                        enabled: skill.enabled,
-                    })
-                    .collect(),
-                errors: entry
-                    .errors
-                    .into_iter()
-                    .map(|error| galaxy_code_protocol::protocol::SkillErrorInfo {
-                        path: error.path,
-                        message: error.message,
-                    })
-                    .collect(),
-            })
-            .collect(),
-    }
-}
-
-fn emit_skill_load_warnings(app_event_tx: &AppEventSender, errors: &[SkillErrorInfo]) {
-    if errors.is_empty() {
-        return;
-    }
-
-    let error_count = errors.len();
-    app_event_tx.send(AppEvent::InsertHistoryCell(Box::new(
-        crate::history_cell::new_warning_event(format!(
-            "Skipped loading {error_count} skill(s) due to invalid SKILL.md files."
-        )),
-    )));
-
-    for error in errors {
-        let path = error.path.display();
-        let message = error.message.as_str();
-        app_event_tx.send(AppEvent::InsertHistoryCell(Box::new(
-            crate::history_cell::new_warning_event(format!("{path}: {message}")),
-        )));
-    }
-}
-
 fn emit_project_config_warnings(app_event_tx: &AppEventSender, config: &Config) {
     let mut disabled_folders = Vec::new();
 
@@ -517,15 +405,6 @@ enum ThreadBufferedEvent {
     Notification(ServerNotification),
     Request(ServerRequest),
     HistoryEntryResponse(GetHistoryEntryResponseEvent),
-    FeedbackSubmission(FeedbackThreadEvent),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct FeedbackThreadEvent {
-    category: FeedbackCategory,
-    include_logs: bool,
-    feedback_audience: FeedbackAudience,
-    result: Result<String, String>,
 }
 
 #[derive(Debug)]
@@ -547,7 +426,6 @@ impl ThreadEventStore {
             ThreadBufferedEvent::Request(_)
                 | ThreadBufferedEvent::Notification(ServerNotification::HookStarted(_))
                 | ThreadBufferedEvent::Notification(ServerNotification::HookCompleted(_))
-                | ThreadBufferedEvent::FeedbackSubmission(_)
         )
     }
 
@@ -652,8 +530,7 @@ impl ThreadEventStore {
                         .pending_interactive_replay
                         .should_replay_snapshot_request(request),
                     ThreadBufferedEvent::Notification(_)
-                    | ThreadBufferedEvent::HistoryEntryResponse(_)
-                    | ThreadBufferedEvent::FeedbackSubmission(_) => true,
+                    | ThreadBufferedEvent::HistoryEntryResponse(_) => true,
                 })
                 .cloned()
                 .collect(),
@@ -963,8 +840,6 @@ pub(crate) struct App {
     runtime_approval_policy_override: Option<AskForApproval>,
     runtime_sandbox_policy_override: Option<SandboxPolicy>,
 
-    pub(crate) file_search: FileSearchManager,
-
     pub(crate) transcript_cells: Vec<Arc<dyn HistoryCell>>,
 
     // Pager overlay state (Transcript or Static like Diff)
@@ -988,8 +863,6 @@ pub(crate) struct App {
     /// This is used after a confirmed thread rollback to ensure scrollback reflects the trimmed
     /// transcript cells.
     pub(crate) backtrack_render_pending: bool,
-    pub(crate) feedback: galaxy_code_feedback::GalaxyCodeFeedback,
-    feedback_audience: FeedbackAudience,
     /// When set, the TUI uses a Goose ACP backend on this Unix domain socket path.
     goose_socket: Option<PathBuf>,
     /// Set when the user confirms an update; propagated on exit.
@@ -1005,8 +878,6 @@ pub(crate) struct App {
     /// so shutdown events from other threads still take the normal failover path.
     pending_shutdown_exit_thread_id: Option<ThreadId>,
 
-    windows_sandbox: WindowsSandboxState,
-
     thread_event_channels: HashMap<ThreadId, ThreadEventChannel>,
     thread_event_listener_tasks: HashMap<ThreadId, JoinHandle<()>>,
     agent_navigation: AgentNavigationState,
@@ -1017,13 +888,6 @@ pub(crate) struct App {
     primary_session_configured: Option<ThreadSessionState>,
     pending_primary_events: VecDeque<ThreadBufferedEvent>,
     pending_acp_requests: PendingAcpRequests,
-}
-
-#[derive(Default)]
-struct WindowsSandboxState {
-    setup_started_at: Option<Instant>,
-    // One-shot suppression of the next world-writable scan after user confirmation.
-    skip_world_writable_scan_once: bool,
 }
 
 fn normalize_harness_overrides_for_cwd(
@@ -1101,7 +965,6 @@ impl App {
             enhanced_keys_supported: self.enhanced_keys_supported,
             has_chatgpt_account: self.chat_widget.has_chatgpt_account(),
             model_catalog: self.model_catalog.clone(),
-            feedback: self.feedback.clone(),
             is_first_run: false,
             status_account_display: self.chat_widget.status_account_display().cloned(),
             initial_plan_type: self.chat_widget.current_plan_type(),
@@ -1241,12 +1104,6 @@ impl App {
                 vec![key.to_string()]
             }
         };
-        let windows_sandbox_changed = updates.iter().any(|(feature, _)| {
-            matches!(
-                feature,
-                Feature::WindowsSandbox | Feature::WindowsSandboxElevated
-            )
-        });
         let mut approval_policy_override = None;
         let mut approvals_reviewer_override = None;
         let mut sandbox_policy_override = None;
@@ -1422,7 +1279,6 @@ impl App {
                 approval_policy_override,
                 approvals_reviewer_override,
                 sandbox_policy_override,
-                /*windows_sandbox_level*/ None,
                 /*model*/ None,
                 /*effort*/ None,
                 /*summary*/ None,
@@ -1436,30 +1292,6 @@ impl App {
             if submitted && let Some(op) = replay_state_op.as_ref() {
                 self.note_active_thread_outbound_op(op).await;
                 self.refresh_pending_thread_approvals().await;
-            }
-        }
-
-        if windows_sandbox_changed {
-            #[cfg(target_os = "windows")]
-            {
-                let windows_sandbox_level = WindowsSandboxLevel::from_config(&self.config);
-                self.app_event_tx.send(AppEvent::GalaxyCodeOp(
-                    AppCommand::override_turn_context(
-                        /*cwd*/ None,
-                        /*approval_policy*/ None,
-                        /*approvals_reviewer*/ None,
-                        /*sandbox_policy*/ None,
-                        #[cfg(target_os = "windows")]
-                        Some(windows_sandbox_level),
-                        /*model*/ None,
-                        /*effort*/ None,
-                        /*summary*/ None,
-                        /*service_tier*/ None,
-                        /*collaboration_mode*/ None,
-                        /*personality*/ None,
-                    )
-                    .into_core(),
-                ));
             }
         }
 
@@ -1990,124 +1822,6 @@ impl App {
         });
     }
 
-    fn submit_feedback(
-        &mut self,
-        app_server: &AcpSession,
-        category: FeedbackCategory,
-        reason: Option<String>,
-        include_logs: bool,
-    ) {
-        let request_handle = app_server.request_handle();
-        let app_event_tx = self.app_event_tx.clone();
-        let origin_thread_id = self.chat_widget.thread_id();
-        let rollout_path = if include_logs {
-            self.chat_widget.rollout_path()
-        } else {
-            None
-        };
-        let params = build_feedback_upload_params(
-            origin_thread_id,
-            rollout_path,
-            category,
-            reason,
-            include_logs,
-        );
-        tokio::spawn(async move {
-            let result = fetch_feedback_upload(request_handle, params)
-                .await
-                .map(|response| response.thread_id)
-                .map_err(|err| err.to_string());
-            app_event_tx.send(AppEvent::FeedbackSubmitted {
-                origin_thread_id,
-                category,
-                include_logs,
-                result,
-            });
-        });
-    }
-
-    fn handle_feedback_thread_event(&mut self, event: FeedbackThreadEvent) {
-        match event.result {
-            Ok(thread_id) => {
-                self.chat_widget
-                    .add_to_history(crate::bottom_pane::feedback_success_cell(
-                        event.category,
-                        event.include_logs,
-                        &thread_id,
-                        event.feedback_audience,
-                    ))
-            }
-            Err(err) => self
-                .chat_widget
-                .add_to_history(history_cell::new_error_event(format!(
-                    "Failed to upload feedback: {err}"
-                ))),
-        }
-    }
-
-    async fn enqueue_thread_feedback_event(
-        &mut self,
-        thread_id: ThreadId,
-        event: FeedbackThreadEvent,
-    ) {
-        let (sender, store) = {
-            let channel = self.ensure_thread_channel(thread_id);
-            (channel.sender.clone(), Arc::clone(&channel.store))
-        };
-
-        let should_send = {
-            let mut guard = store.lock().await;
-            guard
-                .buffer
-                .push_back(ThreadBufferedEvent::FeedbackSubmission(event.clone()));
-            if guard.buffer.len() > guard.capacity
-                && let Some(removed) = guard.buffer.pop_front()
-                && let ThreadBufferedEvent::Request(request) = &removed
-            {
-                guard
-                    .pending_interactive_replay
-                    .note_evicted_server_request(request);
-            }
-            guard.active
-        };
-
-        if should_send {
-            match sender.try_send(ThreadBufferedEvent::FeedbackSubmission(event)) {
-                Ok(()) => {}
-                Err(TrySendError::Full(event)) => {
-                    tokio::spawn(async move {
-                        if let Err(err) = sender.send(event).await {
-                            tracing::warn!("thread {thread_id} event channel closed: {err}");
-                        }
-                    });
-                }
-                Err(TrySendError::Closed(_)) => {
-                    tracing::warn!("thread {thread_id} event channel closed");
-                }
-            }
-        }
-    }
-
-    async fn handle_feedback_submitted(
-        &mut self,
-        origin_thread_id: Option<ThreadId>,
-        category: FeedbackCategory,
-        include_logs: bool,
-        result: Result<String, String>,
-    ) {
-        let event = FeedbackThreadEvent {
-            category,
-            include_logs,
-            feedback_audience: self.feedback_audience,
-            result,
-        };
-        if let Some(thread_id) = origin_thread_id {
-            self.enqueue_thread_feedback_event(thread_id, event).await;
-        } else {
-            self.handle_feedback_thread_event(event);
-        }
-    }
-
     /// Process the completed MCP inventory fetch: clear the loading spinner, then
     /// render either the full tool/resource listing or an error into chat history.
     ///
@@ -2267,17 +1981,6 @@ impl App {
                         )
                         .await?;
                 }
-                Ok(true)
-            }
-            AppCommandView::ListSkills { cwds, force_reload } => {
-                let response = app_server
-                    .skills_list(galaxy_code_acp_protocol::SkillsListParams {
-                        cwds: cwds.to_vec(),
-                        force_reload,
-                        per_cwd_extra_user_roots: None,
-                    })
-                    .await?;
-                self.handle_skills_list_response(response);
                 Ok(true)
             }
             AppCommandView::Compact => {
@@ -2696,9 +2399,6 @@ impl App {
                 ThreadBufferedEvent::HistoryEntryResponse(event) => {
                     self.enqueue_thread_history_entry_response(thread_id, event)
                         .await?;
-                }
-                ThreadBufferedEvent::FeedbackSubmission(event) => {
-                    self.enqueue_thread_feedback_event(thread_id, event).await;
                 }
             }
         }
@@ -3509,9 +3209,7 @@ impl App {
         initial_prompt: Option<String>,
         initial_images: Vec<PathBuf>,
         session_selection: SessionSelection,
-        feedback: galaxy_code_feedback::GalaxyCodeFeedback,
         is_first_run: bool,
-        should_prompt_windows_sandbox_nux_at_startup: bool,
         goose_socket: Option<PathBuf>,
     ) -> Result<AppExitInfo> {
         use tokio_stream::StreamExt;
@@ -3551,7 +3249,6 @@ impl App {
                     .enabled(Feature::DefaultModeRequestUserInput),
             },
         ));
-        let feedback_audience = bootstrap.feedback_audience;
         let _auth_mode = bootstrap.auth_mode;
         let has_chatgpt_account = bootstrap.has_chatgpt_account;
         let status_account_display = bootstrap.status_account_display.clone();
@@ -3582,7 +3279,6 @@ impl App {
                     enhanced_keys_supported,
                     has_chatgpt_account,
                     model_catalog: model_catalog.clone(),
-                    feedback: feedback.clone(),
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
@@ -3614,7 +3310,6 @@ impl App {
                     enhanced_keys_supported,
                     has_chatgpt_account,
                     model_catalog: model_catalog.clone(),
-                    feedback: feedback.clone(),
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
@@ -3646,7 +3341,6 @@ impl App {
                     enhanced_keys_supported,
                     has_chatgpt_account,
                     model_catalog: model_catalog.clone(),
-                    feedback: feedback.clone(),
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
@@ -3663,10 +3357,7 @@ impl App {
         for snapshot in startup_rate_limit_snapshots {
             chat_widget.on_rate_limit_snapshot(Some(snapshot));
         }
-        chat_widget
-            .maybe_prompt_windows_sandbox_enable(should_prompt_windows_sandbox_nux_at_startup);
 
-        let file_search = FileSearchManager::new(config.cwd.to_path_buf(), app_event_tx.clone());
         #[cfg(not(debug_assertions))]
         let upgrade_version = crate::updates::get_upgrade_version(&config);
 
@@ -3680,7 +3371,6 @@ impl App {
             harness_overrides,
             runtime_approval_policy_override: None,
             runtime_sandbox_policy_override: None,
-            file_search,
             enhanced_keys_supported,
             transcript_cells: Vec::new(),
             overlay: None,
@@ -3691,12 +3381,9 @@ impl App {
             terminal_title_invalid_items_warned: terminal_title_invalid_items_warned.clone(),
             backtrack: BacktrackState::default(),
             backtrack_render_pending: false,
-            feedback: feedback.clone(),
-            feedback_audience,
             goose_socket,
             pending_update_action: None,
             pending_shutdown_exit_thread_id: None,
-            windows_sandbox: WindowsSandboxState::default(),
             thread_event_channels: HashMap::new(),
             thread_event_listener_tasks: HashMap::new(),
             agent_navigation: AgentNavigationState::default(),
@@ -3711,37 +3398,6 @@ impl App {
         if let Some(started) = initial_started_thread {
             app.enqueue_primary_thread_session(started.session, started.turns)
                 .await?;
-        }
-
-        // On startup, if Agent mode (workspace-write) or ReadOnly is active, warn about world-writable dirs on Windows.
-        #[cfg(target_os = "windows")]
-        {
-            let should_check = WindowsSandboxLevel::from_config(&app.config)
-                != WindowsSandboxLevel::Disabled
-                && matches!(
-                    app.config.permissions.sandbox_policy.get(),
-                    galaxy_code_protocol::protocol::SandboxPolicy::WorkspaceWrite { .. }
-                        | galaxy_code_protocol::protocol::SandboxPolicy::ReadOnly { .. }
-                )
-                && !app
-                    .config
-                    .notices
-                    .hide_world_writable_warning
-                    .unwrap_or(false);
-            if should_check {
-                let cwd = app.config.cwd.clone();
-                let env_map: std::collections::HashMap<String, String> = std::env::vars().collect();
-                let tx = app.app_event_tx.clone();
-                let logs_base_dir = app.config.galaxy_code_home.clone();
-                let sandbox_policy = app.config.permissions.sandbox_policy.get().clone();
-                Self::spawn_world_writable_scan(
-                    cwd.to_path_buf(),
-                    env_map,
-                    logs_base_dir,
-                    sandbox_policy,
-                    tx,
-                );
-            }
         }
 
         let tui_events = tui.event_stream();
@@ -4013,8 +3669,6 @@ impl App {
                                 self.shutdown_current_thread(app_server).await;
                                 self.config = resume_config;
                                 tui.set_notification_method(self.config.tui_notification_method);
-                                self.file_search
-                                    .update_search_dir(self.config.cwd.to_path_buf());
                                 match self
                                     .replace_chat_widget_with_app_server_thread(
                                         tui, app_server, resumed,
@@ -4330,12 +3984,6 @@ impl App {
             AppEvent::McpInventoryLoaded { result } => {
                 self.handle_mcp_inventory_result(result);
             }
-            AppEvent::StartFileSearch(query) => {
-                self.file_search.on_user_query(query);
-            }
-            AppEvent::FileSearchResult { query, matches } => {
-                self.chat_widget.apply_file_search_result(query, matches);
-            }
             AppEvent::RefreshRateLimits { request_id } => {
                 self.refresh_rate_limits(app_server, request_id);
             }
@@ -4401,304 +4049,9 @@ impl App {
                     failed_scan,
                 );
             }
-            AppEvent::OpenFeedbackNote {
-                category,
-                include_logs,
-            } => {
-                self.chat_widget.open_feedback_note(category, include_logs);
-            }
-            AppEvent::OpenFeedbackConsent { category } => {
-                self.chat_widget.open_feedback_consent(category);
-            }
-            AppEvent::SubmitFeedback {
-                category,
-                reason,
-                include_logs,
-            } => {
-                self.submit_feedback(app_server, category, reason, include_logs);
-            }
-            AppEvent::FeedbackSubmitted {
-                origin_thread_id,
-                category,
-                include_logs,
-                result,
-            } => {
-                self.handle_feedback_submitted(origin_thread_id, category, include_logs, result)
-                    .await;
-            }
             AppEvent::LaunchExternalEditor => {
                 if self.chat_widget.external_editor_state() == ExternalEditorState::Active {
                     self.launch_external_editor(tui).await;
-                }
-            }
-            AppEvent::OpenWindowsSandboxEnablePrompt { preset } => {
-                self.chat_widget.open_windows_sandbox_enable_prompt(preset);
-            }
-            AppEvent::OpenWindowsSandboxFallbackPrompt { preset } => {
-                self.chat_widget.clear_windows_sandbox_setup_status();
-                if let Some(_started_at) = self.windows_sandbox.setup_started_at.take() {
-                    // telemetry disabled
-                }
-                self.chat_widget
-                    .open_windows_sandbox_fallback_prompt(preset);
-            }
-            AppEvent::BeginWindowsSandboxElevatedSetup { preset } => {
-                #[cfg(target_os = "windows")]
-                {
-                    let policy = preset.sandbox.clone();
-                    let policy_cwd = self.config.cwd.clone();
-                    let command_cwd = policy_cwd.clone();
-                    let env_map: std::collections::HashMap<String, String> =
-                        std::env::vars().collect();
-                    let galaxy_code_home = self.config.galaxy_code_home.clone();
-                    let tx = self.app_event_tx.clone();
-
-                    // If the elevated setup already ran on this machine, don't prompt for
-                    // elevation again - just flip the config to use the elevated path.
-                    if galaxy_code_core::windows_sandbox::sandbox_setup_is_complete(
-                        galaxy_code_home.as_path(),
-                    ) {
-                        tx.send(AppEvent::EnableWindowsSandboxForAgentMode {
-                            preset,
-                            mode: WindowsSandboxEnableMode::Elevated,
-                        });
-                        return Ok(AppRunControl::Continue);
-                    }
-
-                    self.chat_widget.show_windows_sandbox_setup_status();
-                    self.windows_sandbox.setup_started_at = Some(Instant::now());
-                    tokio::task::spawn_blocking(move || {
-                        let result = galaxy_code_core::windows_sandbox::run_elevated_setup(
-                            &policy,
-                            policy_cwd.as_path(),
-                            command_cwd.as_path(),
-                            &env_map,
-                            galaxy_code_home.as_path(),
-                        );
-                        let event = match result {
-                            Ok(()) => AppEvent::EnableWindowsSandboxForAgentMode {
-                                preset: preset.clone(),
-                                mode: WindowsSandboxEnableMode::Elevated,
-                            },
-                            Err(err) => {
-                                tracing::error!(
-                                    error = %err,
-                                    "failed to run elevated Windows sandbox setup"
-                                );
-                                AppEvent::OpenWindowsSandboxFallbackPrompt { preset }
-                            }
-                        };
-                        tx.send(event);
-                    });
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    let _ = preset;
-                }
-            }
-            AppEvent::BeginWindowsSandboxLegacySetup { preset } => {
-                #[cfg(target_os = "windows")]
-                {
-                    let policy = preset.sandbox.clone();
-                    let policy_cwd = self.config.cwd.clone();
-                    let command_cwd = policy_cwd.clone();
-                    let env_map: std::collections::HashMap<String, String> =
-                        std::env::vars().collect();
-                    let galaxy_code_home = self.config.galaxy_code_home.clone();
-                    let tx = self.app_event_tx.clone();
-
-                    self.chat_widget.show_windows_sandbox_setup_status();
-                    tokio::task::spawn_blocking(move || {
-                        if let Err(err) =
-                            galaxy_code_core::windows_sandbox::run_legacy_setup_preflight(
-                                &policy,
-                                policy_cwd.as_path(),
-                                command_cwd.as_path(),
-                                &env_map,
-                                galaxy_code_home.as_path(),
-                            )
-                        {
-                            tracing::warn!(
-                                error = %err,
-                                "failed to preflight non-admin Windows sandbox setup"
-                            );
-                        }
-                        tx.send(AppEvent::EnableWindowsSandboxForAgentMode {
-                            preset,
-                            mode: WindowsSandboxEnableMode::Legacy,
-                        });
-                    });
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    let _ = preset;
-                }
-            }
-            AppEvent::BeginWindowsSandboxGrantReadRoot { path } => {
-                #[cfg(target_os = "windows")]
-                {
-                    self.chat_widget
-                        .add_to_history(history_cell::new_info_event(
-                            format!("Granting sandbox read access to {path} ..."),
-                            /*hint*/ None,
-                        ));
-
-                    let policy = self.config.permissions.sandbox_policy.get().clone();
-                    let policy_cwd = self.config.cwd.clone();
-                    let command_cwd = self.config.cwd.clone();
-                    let env_map: std::collections::HashMap<String, String> =
-                        std::env::vars().collect();
-                    let galaxy_code_home = self.config.galaxy_code_home.clone();
-                    let tx = self.app_event_tx.clone();
-
-                    tokio::task::spawn_blocking(move || {
-                        let requested_path = PathBuf::from(path);
-                        let event = match galaxy_code_core::windows_sandbox_read_grants::grant_read_root_non_elevated(
-                            &policy,
-                            policy_cwd.as_path(),
-                            command_cwd.as_path(),
-                            &env_map,
-                            galaxy_code_home.as_path(),
-                            requested_path.as_path(),
-                        ) {
-                            Ok(canonical_path) => AppEvent::WindowsSandboxGrantReadRootCompleted {
-                                path: canonical_path,
-                                error: None,
-                            },
-                            Err(err) => AppEvent::WindowsSandboxGrantReadRootCompleted {
-                                path: requested_path,
-                                error: Some(err.to_string()),
-                            },
-                        };
-                        tx.send(event);
-                    });
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    let _ = path;
-                }
-            }
-            AppEvent::WindowsSandboxGrantReadRootCompleted { path, error } => match error {
-                Some(err) => {
-                    self.chat_widget
-                        .add_to_history(history_cell::new_error_event(format!("Error: {err}")));
-                }
-                None => {
-                    self.chat_widget
-                        .add_to_history(history_cell::new_info_event(
-                            format!("Sandbox read access granted for {}", path.display()),
-                            /*hint*/ None,
-                        ));
-                }
-            },
-            AppEvent::EnableWindowsSandboxForAgentMode { preset, mode } => {
-                #[cfg(target_os = "windows")]
-                {
-                    self.chat_widget.clear_windows_sandbox_setup_status();
-                    if let Some(started_at) = self.windows_sandbox.setup_started_at.take() {
-                        // telemetry disabled
-                    }
-                    let profile = self.active_profile.as_deref();
-                    let elevated_enabled = matches!(mode, WindowsSandboxEnableMode::Elevated);
-                    let builder = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                        .with_profile(profile)
-                        .set_windows_sandbox_mode(if elevated_enabled {
-                            "elevated"
-                        } else {
-                            "unelevated"
-                        })
-                        .clear_legacy_windows_sandbox_keys();
-                    match builder.apply().await {
-                        Ok(()) => {
-                            if elevated_enabled {
-                                self.config.set_windows_sandbox_enabled(/*value*/ false);
-                                self.config
-                                    .set_windows_elevated_sandbox_enabled(/*value*/ true);
-                            } else {
-                                self.config.set_windows_sandbox_enabled(/*value*/ true);
-                                self.config
-                                    .set_windows_elevated_sandbox_enabled(/*value*/ false);
-                            }
-                            self.chat_widget.set_windows_sandbox_mode(
-                                self.config.permissions.windows_sandbox_mode,
-                            );
-                            let windows_sandbox_level =
-                                WindowsSandboxLevel::from_config(&self.config);
-                            if let Some((sample_paths, extra_count, failed_scan)) =
-                                self.chat_widget.world_writable_warning_details()
-                            {
-                                self.app_event_tx.send(AppEvent::GalaxyCodeOp(
-                                    AppCommand::override_turn_context(
-                                        /*cwd*/ None,
-                                        /*approval_policy*/ None,
-                                        /*approvals_reviewer*/ None,
-                                        /*sandbox_policy*/ None,
-                                        #[cfg(target_os = "windows")]
-                                        Some(windows_sandbox_level),
-                                        /*model*/ None,
-                                        /*effort*/ None,
-                                        /*summary*/ None,
-                                        /*service_tier*/ None,
-                                        /*collaboration_mode*/ None,
-                                        /*personality*/ None,
-                                    )
-                                    .into(),
-                                ));
-                                self.app_event_tx.send(
-                                    AppEvent::OpenWorldWritableWarningConfirmation {
-                                        preset: Some(preset.clone()),
-                                        sample_paths,
-                                        extra_count,
-                                        failed_scan,
-                                    },
-                                );
-                            } else {
-                                self.app_event_tx.send(AppEvent::GalaxyCodeOp(
-                                    AppCommand::override_turn_context(
-                                        /*cwd*/ None,
-                                        Some(preset.approval),
-                                        Some(self.config.approvals_reviewer),
-                                        Some(preset.sandbox.clone()),
-                                        #[cfg(target_os = "windows")]
-                                        Some(windows_sandbox_level),
-                                        /*model*/ None,
-                                        /*effort*/ None,
-                                        /*summary*/ None,
-                                        /*service_tier*/ None,
-                                        /*collaboration_mode*/ None,
-                                        /*personality*/ None,
-                                    )
-                                    .into(),
-                                ));
-                                self.app_event_tx
-                                    .send(AppEvent::UpdateAskForApprovalPolicy(preset.approval));
-                                self.app_event_tx
-                                    .send(AppEvent::UpdateSandboxPolicy(preset.sandbox.clone()));
-                                let _ = mode;
-                                self.chat_widget.add_plain_history_lines(vec![
-                                    Line::from(vec!["• ".dim(), "Sandbox ready".into()]),
-                                    Line::from(vec![
-                                        "  ".into(),
-                                        "Galaxy Code can now safely edit files and execute commands in your computer"
-                                            .dark_gray(),
-                                    ]),
-                                ]);
-                            }
-                        }
-                        Err(err) => {
-                            tracing::error!(
-                                error = %err,
-                                "failed to enable Windows sandbox feature"
-                            );
-                            self.chat_widget.add_error_message(format!(
-                                "Failed to enable the Windows sandbox feature: {err}"
-                            ));
-                        }
-                    }
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    let _ = (preset, mode);
                 }
             }
             AppEvent::PersistModelSelection { model, effort } => {
@@ -4905,12 +4258,6 @@ impl App {
                     .set_approval_policy(self.config.permissions.approval_policy.value());
             }
             AppEvent::UpdateSandboxPolicy(policy) => {
-                #[cfg(target_os = "windows")]
-                let policy_is_workspace_write_or_ro = matches!(
-                    &policy,
-                    galaxy_code_protocol::protocol::SandboxPolicy::WorkspaceWrite { .. }
-                        | galaxy_code_protocol::protocol::SandboxPolicy::ReadOnly { .. }
-                );
                 let policy_for_chat = policy.clone();
 
                 let mut config = self.config.clone();
@@ -4931,36 +4278,6 @@ impl App {
                 }
                 self.runtime_sandbox_policy_override =
                     Some(self.config.permissions.sandbox_policy.get().clone());
-
-                // If sandbox policy becomes workspace-write or read-only, run the Windows world-writable scan.
-                #[cfg(target_os = "windows")]
-                {
-                    // One-shot suppression if the user just confirmed continue.
-                    if self.windows_sandbox.skip_world_writable_scan_once {
-                        self.windows_sandbox.skip_world_writable_scan_once = false;
-                        return Ok(AppRunControl::Continue);
-                    }
-
-                    let should_check = WindowsSandboxLevel::from_config(&self.config)
-                        != WindowsSandboxLevel::Disabled
-                        && policy_is_workspace_write_or_ro
-                        && !self.chat_widget.world_writable_warning_hidden();
-                    if should_check {
-                        let cwd = self.config.cwd.clone();
-                        let env_map: std::collections::HashMap<String, String> =
-                            std::env::vars().collect();
-                        let tx = self.app_event_tx.clone();
-                        let logs_base_dir = self.config.galaxy_code_home.clone();
-                        let sandbox_policy = self.config.permissions.sandbox_policy.get().clone();
-                        Self::spawn_world_writable_scan(
-                            cwd.to_path_buf(),
-                            env_map,
-                            logs_base_dir,
-                            sandbox_policy,
-                            tx,
-                        );
-                    }
-                }
             }
             AppEvent::UpdateApprovalsReviewer(policy) => {
                 self.config.approvals_reviewer = policy;
@@ -4994,9 +4311,6 @@ impl App {
             }
             AppEvent::UpdateFeatureFlags { updates } => {
                 self.update_feature_flags(updates).await;
-            }
-            AppEvent::SkipNextWorldWritableScan => {
-                self.windows_sandbox.skip_world_writable_scan_once = true;
             }
             AppEvent::UpdateFullAccessWarningAcknowledged(ack) => {
                 self.chat_widget.set_full_access_warning_acknowledged(ack);
@@ -5123,39 +4437,6 @@ impl App {
             AppEvent::SelectAgentThread(thread_id) => {
                 self.select_agent_thread(tui, app_server, thread_id).await?;
             }
-            AppEvent::OpenSkillsList => {
-                self.chat_widget.open_skills_list();
-            }
-            AppEvent::OpenManageSkillsPopup => {
-                self.chat_widget.open_manage_skills_popup();
-            }
-            AppEvent::SetSkillEnabled { path, enabled } => {
-                let edits = [ConfigEdit::SetSkillConfig {
-                    path: path.clone(),
-                    enabled,
-                }];
-                match ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_edits(edits)
-                    .apply()
-                    .await
-                {
-                    Ok(()) => {
-                        self.chat_widget.update_skill_enabled(path.clone(), enabled);
-                        if let Err(err) = self.refresh_in_memory_config_from_disk().await {
-                            tracing::warn!(
-                                error = %err,
-                                "failed to refresh config after skill toggle"
-                            );
-                        }
-                    }
-                    Err(err) => {
-                        let path_display = path.display();
-                        self.chat_widget.add_error_message(format!(
-                            "Failed to update skill config for {path_display}: {err}"
-                        ));
-                    }
-                }
-            }
             AppEvent::SetAppEnabled { id, enabled } => {
                 let edits = if enabled {
                     vec![
@@ -5223,9 +4504,6 @@ impl App {
             } => {
                 self.chat_widget
                     .submit_user_message_with_mode(text, collaboration_mode);
-            }
-            AppEvent::ManageSkillsClosed => {
-                self.chat_widget.handle_manage_skills_closed();
             }
             AppEvent::FullScreenApprovalRequest(request) => match request {
                 ApprovalRequest::ApplyPatch { cwd, changes, .. } => {
@@ -5408,14 +4686,6 @@ impl App {
         }
     }
 
-    fn handle_skills_list_response(&mut self, response: SkillsListResponse) {
-        let response = list_skills_response_to_core(response);
-        let cwd = self.chat_widget.config_ref().cwd.clone();
-        let errors = errors_for_cwd(&cwd, &response);
-        emit_skill_load_warnings(&self.app_event_tx, &errors);
-        self.chat_widget.handle_skills_list_response(response);
-    }
-
     async fn handle_thread_rollback_response(
         &mut self,
         thread_id: ThreadId,
@@ -5469,9 +4739,6 @@ impl App {
             ThreadBufferedEvent::HistoryEntryResponse(event) => {
                 self.chat_widget.handle_history_entry_response(event);
             }
-            ThreadBufferedEvent::FeedbackSubmission(event) => {
-                self.handle_feedback_thread_event(event);
-            }
         }
         if needs_refresh {
             self.refresh_status_line();
@@ -5488,9 +4755,6 @@ impl App {
                 .handle_server_request(request, Some(ReplayKind::ThreadSnapshot)),
             ThreadBufferedEvent::HistoryEntryResponse(event) => {
                 self.chat_widget.handle_history_entry_response(event)
-            }
-            ThreadBufferedEvent::FeedbackSubmission(event) => {
-                self.handle_feedback_thread_event(event);
             }
         }
     }
@@ -5833,34 +5097,6 @@ impl App {
     fn refresh_status_line(&mut self) {
         self.chat_widget.refresh_status_line();
     }
-
-    #[cfg(target_os = "windows")]
-    fn spawn_world_writable_scan(
-        cwd: PathBuf,
-        env_map: std::collections::HashMap<String, String>,
-        logs_base_dir: PathBuf,
-        sandbox_policy: galaxy_code_protocol::protocol::SandboxPolicy,
-        tx: AppEventSender,
-    ) {
-        tokio::task::spawn_blocking(move || {
-            let result = galaxy_code_windows_sandbox::apply_world_writable_scan_and_denies(
-                &logs_base_dir,
-                &cwd,
-                &env_map,
-                &sandbox_policy,
-                Some(logs_base_dir.as_path()),
-            );
-            if result.is_err() {
-                // Scan failed: warn without examples.
-                tx.send(AppEvent::OpenWorldWritableWarningConfirmation {
-                    preset: None,
-                    sample_paths: Vec::new(),
-                    extra_count: 0usize,
-                    failed_scan: true,
-                });
-            }
-        });
-    }
 }
 
 /// Collect every MCP server status from the app-server by walking the paginated
@@ -5975,38 +5211,6 @@ async fn fetch_plugin_uninstall(
         })
         .await
         .wrap_err("plugin/uninstall failed in TUI")
-}
-
-fn build_feedback_upload_params(
-    origin_thread_id: Option<ThreadId>,
-    rollout_path: Option<PathBuf>,
-    category: FeedbackCategory,
-    reason: Option<String>,
-    include_logs: bool,
-) -> FeedbackUploadParams {
-    let extra_log_files = if include_logs {
-        rollout_path.map(|rollout_path| vec![rollout_path])
-    } else {
-        None
-    };
-    FeedbackUploadParams {
-        classification: crate::bottom_pane::feedback_classification(category).to_string(),
-        reason,
-        thread_id: origin_thread_id.map(|thread_id| thread_id.to_string()),
-        include_logs,
-        extra_log_files,
-    }
-}
-
-async fn fetch_feedback_upload(
-    request_handle: AcpRequestHandle,
-    params: FeedbackUploadParams,
-) -> Result<FeedbackUploadResponse> {
-    let request_id = RequestId::String(format!("feedback-upload-{}", Uuid::new_v4()));
-    request_handle
-        .request_typed(ClientRequest::FeedbackUpload { request_id, params })
-        .await
-        .wrap_err("feedback/upload failed in TUI")
 }
 
 /// Convert flat `McpServerStatus` responses into the per-server maps used by the
@@ -6409,7 +5613,6 @@ mod tests {
             enhanced_keys_supported: false,
             has_chatgpt_account: false,
             model_catalog: app.model_catalog.clone(),
-            feedback: galaxy_code_feedback::GalaxyCodeFeedback::new(),
             is_first_run: false,
             status_account_display: None,
             initial_plan_type: None,
@@ -8875,7 +8078,6 @@ guardian_approval = true
     async fn make_test_app() -> App {
         let (chat_widget, app_event_tx, _rx, _op_rx) = make_chatwidget_manual_with_sender().await;
         let config = chat_widget.config_ref().clone();
-        let file_search = FileSearchManager::new(config.cwd.to_path_buf(), app_event_tx.clone());
 
         App {
             model_catalog: chat_widget.model_catalog(),
@@ -8887,7 +8089,6 @@ guardian_approval = true
             harness_overrides: ConfigOverrides::default(),
             runtime_approval_policy_override: None,
             runtime_sandbox_policy_override: None,
-            file_search,
             transcript_cells: Vec::new(),
             overlay: None,
             deferred_history_lines: Vec::new(),
@@ -8898,12 +8099,9 @@ guardian_approval = true
             terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
             backtrack: BacktrackState::default(),
             backtrack_render_pending: false,
-            feedback: galaxy_code_feedback::GalaxyCodeFeedback::new(),
-            feedback_audience: FeedbackAudience::External,
             goose_socket: None,
             pending_update_action: None,
             pending_shutdown_exit_thread_id: None,
-            windows_sandbox: WindowsSandboxState::default(),
             thread_event_channels: HashMap::new(),
             thread_event_listener_tasks: HashMap::new(),
             agent_navigation: AgentNavigationState::default(),
@@ -8924,7 +8122,6 @@ guardian_approval = true
     ) {
         let (chat_widget, app_event_tx, rx, op_rx) = make_chatwidget_manual_with_sender().await;
         let config = chat_widget.config_ref().clone();
-        let file_search = FileSearchManager::new(config.cwd.to_path_buf(), app_event_tx.clone());
 
         (
             App {
@@ -8937,7 +8134,6 @@ guardian_approval = true
                 harness_overrides: ConfigOverrides::default(),
                 runtime_approval_policy_override: None,
                 runtime_sandbox_policy_override: None,
-                file_search,
                 transcript_cells: Vec::new(),
                 overlay: None,
                 deferred_history_lines: Vec::new(),
@@ -8948,12 +8144,9 @@ guardian_approval = true
                 terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
                 backtrack: BacktrackState::default(),
                 backtrack_render_pending: false,
-                feedback: galaxy_code_feedback::GalaxyCodeFeedback::new(),
-                feedback_audience: FeedbackAudience::External,
                 goose_socket: None,
                 pending_update_action: None,
                 pending_shutdown_exit_thread_id: None,
-                windows_sandbox: WindowsSandboxState::default(),
                 thread_event_channels: HashMap::new(),
                 thread_event_listener_tasks: HashMap::new(),
                 agent_navigation: AgentNavigationState::default(),
@@ -9250,132 +8443,6 @@ guardian_approval = true
                     .expect("hook notification should serialize"),
             ]
         );
-    }
-
-    #[test]
-    fn build_feedback_upload_params_includes_thread_id_and_rollout_path() {
-        let thread_id = ThreadId::new();
-        let rollout_path = PathBuf::from("/tmp/rollout.jsonl");
-
-        let params = build_feedback_upload_params(
-            Some(thread_id),
-            Some(rollout_path.clone()),
-            FeedbackCategory::SafetyCheck,
-            Some("needs follow-up".to_string()),
-            /*include_logs*/ true,
-        );
-
-        assert_eq!(params.classification, "safety_check");
-        assert_eq!(params.reason, Some("needs follow-up".to_string()));
-        assert_eq!(params.thread_id, Some(thread_id.to_string()));
-        assert_eq!(params.include_logs, true);
-        assert_eq!(params.extra_log_files, Some(vec![rollout_path]));
-    }
-
-    #[test]
-    fn build_feedback_upload_params_omits_rollout_path_without_logs() {
-        let params = build_feedback_upload_params(
-            /*origin_thread_id*/ None,
-            Some(PathBuf::from("/tmp/rollout.jsonl")),
-            FeedbackCategory::GoodResult,
-            /*reason*/ None,
-            /*include_logs*/ false,
-        );
-
-        assert_eq!(params.classification, "good_result");
-        assert_eq!(params.reason, None);
-        assert_eq!(params.thread_id, None);
-        assert_eq!(params.include_logs, false);
-        assert_eq!(params.extra_log_files, None);
-    }
-
-    #[tokio::test]
-    async fn feedback_submission_without_thread_emits_error_history_cell() {
-        let (mut app, mut app_event_rx, _op_rx) = make_test_app_with_channels().await;
-
-        app.handle_feedback_submitted(
-            /*origin_thread_id*/ None,
-            FeedbackCategory::Bug,
-            /*include_logs*/ true,
-            Err("boom".to_string()),
-        )
-        .await;
-
-        let cell = match app_event_rx.try_recv() {
-            Ok(AppEvent::InsertHistoryCell(cell)) => cell,
-            other => panic!("expected feedback error history cell, saw {other:?}"),
-        };
-        assert_eq!(
-            lines_to_single_string(&cell.display_lines(/*width*/ 120)),
-            "■ Failed to upload feedback: boom"
-        );
-    }
-
-    #[tokio::test]
-    async fn feedback_submission_for_inactive_thread_replays_into_origin_thread() {
-        let (mut app, mut app_event_rx, _op_rx) = make_test_app_with_channels().await;
-        let origin_thread_id = ThreadId::new();
-        let active_thread_id = ThreadId::new();
-        let origin_session = test_thread_session(origin_thread_id, PathBuf::from("/tmp/origin"));
-        let active_session = test_thread_session(active_thread_id, PathBuf::from("/tmp/active"));
-        app.thread_event_channels.insert(
-            origin_thread_id,
-            ThreadEventChannel::new_with_session(
-                THREAD_EVENT_CHANNEL_CAPACITY,
-                origin_session.clone(),
-                Vec::new(),
-            ),
-        );
-        app.thread_event_channels.insert(
-            active_thread_id,
-            ThreadEventChannel::new_with_session(
-                THREAD_EVENT_CHANNEL_CAPACITY,
-                active_session.clone(),
-                Vec::new(),
-            ),
-        );
-        app.activate_thread_channel(active_thread_id).await;
-        app.chat_widget.handle_thread_session(active_session);
-        while app_event_rx.try_recv().is_ok() {}
-
-        app.handle_feedback_submitted(
-            Some(origin_thread_id),
-            FeedbackCategory::Bug,
-            /*include_logs*/ true,
-            Ok("uploaded-thread".to_string()),
-        )
-        .await;
-
-        assert_matches!(
-            app_event_rx.try_recv(),
-            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
-        );
-
-        let snapshot = {
-            let channel = app
-                .thread_event_channels
-                .get(&origin_thread_id)
-                .expect("origin thread channel should exist");
-            let store = channel.store.lock().await;
-            assert!(matches!(
-                store.buffer.back(),
-                Some(ThreadBufferedEvent::FeedbackSubmission(_))
-            ));
-            store.snapshot()
-        };
-
-        app.replay_thread_snapshot(snapshot, /*resume_restored_queue*/ false);
-
-        let mut rendered_cells = Vec::new();
-        while let Ok(event) = app_event_rx.try_recv() {
-            if let AppEvent::InsertHistoryCell(cell) = event {
-                rendered_cells.push(lines_to_single_string(&cell.display_lines(/*width*/ 120)));
-            }
-        }
-        assert!(rendered_cells.iter().any(|cell| {
-            cell.contains("• Feedback uploaded. Please open an issue using the following URL:")
-                && cell.contains("uploaded-thread")
-        }));
     }
 
     fn next_user_turn_op(op_rx: &mut tokio::sync::mpsc::UnboundedReceiver<Op>) -> Op {
@@ -10287,7 +9354,6 @@ guardian_approval = true
             enhanced_keys_supported: app.enhanced_keys_supported,
             has_chatgpt_account: app.chat_widget.has_chatgpt_account(),
             model_catalog: app.model_catalog.clone(),
-            feedback: app.feedback.clone(),
             is_first_run: false,
             status_account_display: app.chat_widget.status_account_display().cloned(),
             initial_plan_type: app.chat_widget.current_plan_type(),

@@ -10,13 +10,13 @@
 
 use std::path::PathBuf;
 
+use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_acp_protocol::McpServerStatus;
 use galaxy_code_acp_protocol::PluginInstallResponse;
 use galaxy_code_acp_protocol::PluginListResponse;
 use galaxy_code_acp_protocol::PluginReadParams;
 use galaxy_code_acp_protocol::PluginReadResponse;
 use galaxy_code_acp_protocol::PluginUninstallResponse;
-use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::protocol::GetHistoryEntryResponseEvent;
@@ -59,13 +59,6 @@ impl RealtimeAudioDeviceKind {
             Self::Speaker => "speaker",
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-pub(crate) enum WindowsSandboxEnableMode {
-    Elevated,
-    Legacy,
 }
 
 #[derive(Debug, Clone)]
@@ -122,19 +115,6 @@ pub(crate) enum AppEvent {
     /// Forward an `Op` to the Agent. Using an `AppEvent` for this avoids
     /// bubbling channels through layers of widgets.
     GalaxyCodeOp(Op),
-
-    /// Kick off an asynchronous file search for the given query (text after
-    /// the `@`). Previous searches may be cancelled by the app layer so there
-    /// is at most one in-flight search.
-    StartFileSearch(String),
-
-    /// Result of a completed asynchronous file search. The `query` echoes the
-    /// original search term so the UI can decide whether the results are
-    /// still relevant.
-    FileSearchResult {
-        query: String,
-        matches: Vec<FileMatch>,
-    },
 
     /// Refresh account rate limits in the background.
     RefreshRateLimits {
@@ -360,53 +340,6 @@ pub(crate) enum AppEvent {
         failed_scan: bool,
     },
 
-    /// Prompt to enable the Windows sandbox feature before using Agent mode.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    OpenWindowsSandboxEnablePrompt {
-        preset: ApprovalPreset,
-    },
-
-    /// Open the Windows sandbox fallback prompt after declining or failing elevation.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    OpenWindowsSandboxFallbackPrompt {
-        preset: ApprovalPreset,
-    },
-
-    /// Begin the elevated Windows sandbox setup flow.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    BeginWindowsSandboxElevatedSetup {
-        preset: ApprovalPreset,
-    },
-
-    /// Begin the non-elevated Windows sandbox setup flow.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    BeginWindowsSandboxLegacySetup {
-        preset: ApprovalPreset,
-    },
-
-    /// Begin a non-elevated grant of read access for an additional directory.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    BeginWindowsSandboxGrantReadRoot {
-        path: String,
-    },
-
-    /// Result of attempting to grant read access for an additional directory.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    WindowsSandboxGrantReadRootCompleted {
-        path: PathBuf,
-        error: Option<String>,
-    },
-
-    /// Enable the Windows sandbox feature and switch to Agent mode.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    EnableWindowsSandboxForAgentMode {
-        preset: ApprovalPreset,
-        mode: WindowsSandboxEnableMode,
-    },
-
-    /// Update the Windows sandbox feature mode without changing approval presets.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-
     /// Update the current approval policy in the running app and widget.
     UpdateAskForApprovalPolicy(AskForApproval),
 
@@ -460,26 +393,11 @@ pub(crate) enum AppEvent {
     /// Re-open the approval presets popup.
     OpenApprovalsPopup,
 
-    /// Open the skills list popup.
-    OpenSkillsList,
-
-    /// Open the skills enable/disable picker.
-    OpenManageSkillsPopup,
-
-    /// Enable or disable a skill by path.
-    SetSkillEnabled {
-        path: PathBuf,
-        enabled: bool,
-    },
-
     /// Enable or disable an app by connector ID.
     SetAppEnabled {
         id: String,
         enabled: bool,
     },
-
-    /// Notify that the manage skills popup was closed.
-    ManageSkillsClosed,
 
     /// Re-open the permissions presets popup.
     OpenPermissionsPopup,
@@ -509,32 +427,6 @@ pub(crate) enum AppEvent {
 
     /// Open the approval popup.
     FullScreenApprovalRequest(ApprovalRequest),
-
-    /// Open the feedback note entry overlay after the user selects a category.
-    OpenFeedbackNote {
-        category: FeedbackCategory,
-        include_logs: bool,
-    },
-
-    /// Open the upload consent popup for feedback after selecting a category.
-    OpenFeedbackConsent {
-        category: FeedbackCategory,
-    },
-
-    /// Submit feedback for the current thread via the app-server feedback RPC.
-    SubmitFeedback {
-        category: FeedbackCategory,
-        reason: Option<String>,
-        include_logs: bool,
-    },
-
-    /// Result of a feedback upload request initiated by the TUI.
-    FeedbackSubmitted {
-        origin_thread_id: Option<ThreadId>,
-        category: FeedbackCategory,
-        include_logs: bool,
-        result: Result<String, String>,
-    },
 
     /// Launch the external editor after a normal draw has completed.
     LaunchExternalEditor,
@@ -582,13 +474,4 @@ pub(crate) enum ExitMode {
     /// This skips `Op::Shutdown`, so any in-flight work may be dropped and
     /// cleanup that normally runs before `ShutdownComplete` can be missed.
     Immediate,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FeedbackCategory {
-    BadResult,
-    GoodResult,
-    Bug,
-    SafetyCheck,
-    Other,
 }
