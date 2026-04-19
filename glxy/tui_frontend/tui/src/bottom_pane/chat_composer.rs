@@ -2971,7 +2971,7 @@ impl ChatComposer {
                 if !connector.is_accessible || !connector.is_enabled {
                     continue;
                 }
-                let display_name = connectors::connector_display_label(connector);
+                let display_name = galaxy_code_core::connectors::connector_display_label(connector);
                 let description = Some(Self::connector_brief_description(connector));
                 let slug = galaxy_code_core::connectors::connector_mention_slug(connector);
                 let search_terms = vec![display_name.clone(), connector.id.clone(), slug.clone()];

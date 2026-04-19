@@ -1922,7 +1922,7 @@ impl ChatWidget {
         self.current_rollout_path = event.rollout_path.clone();
         self.current_cwd = Some(event.cwd.clone());
         match AbsolutePathBuf::try_from(event.cwd.clone()) {
-            Ok(cwd) => self.config.cwd = cwd,
+            Ok(cwd) => self.config.cwd = cwd.into(),
             Err(err) => {
                 tracing::warn!(path = %event.cwd.display(), %err, "session cwd should be absolute");
             }
@@ -4275,7 +4275,7 @@ impl ChatWidget {
             additional_permissions: ev.additional_permissions,
         };
         self.bottom_pane
-            .push_approval_request(request, &self.config.features);
+            .push_approval_request(request, &galaxy_code_features::Features::default());
         self.request_redraw();
     }
 
@@ -4291,7 +4291,7 @@ impl ChatWidget {
             cwd: self.config.cwd.to_path_buf(),
         };
         self.bottom_pane
-            .push_approval_request(request, &self.config.features);
+            .push_approval_request(request, &galaxy_code_features::Features::default());
         self.request_redraw();
         self.notify(Notification::EditApprovalRequested {
             cwd: self.config.cwd.to_path_buf(),
@@ -4319,14 +4319,14 @@ impl ChatWidget {
                 message: ev.request.message().to_string(),
             };
             self.bottom_pane
-                .push_approval_request(request, &self.config.features);
+                .push_approval_request(request, &galaxy_code_features::Features::default());
         }
         self.request_redraw();
     }
 
     pub(crate) fn push_approval_request(&mut self, request: ApprovalRequest) {
         self.bottom_pane
-            .push_approval_request(request, &self.config.features);
+            .push_approval_request(request, &galaxy_code_features::Features::default());
         self.request_redraw();
     }
 
@@ -4359,7 +4359,7 @@ impl ChatWidget {
             permissions: ev.permissions,
         };
         self.bottom_pane
-            .push_approval_request(request, &self.config.features);
+            .push_approval_request(request, &galaxy_code_features::Features::default());
         self.request_redraw();
     }
 
@@ -7257,59 +7257,14 @@ impl ChatWidget {
             self.connectors_cache = ConnectorsCacheState::Loading;
         }
 
-        let config = self.config.clone();
         let app_event_tx = self.app_event_tx.clone();
         tokio::spawn(async move {
-            let accessible_result =
-                match connectors::list_accessible_connectors_from_mcp_tools_with_options_and_status(
-                    &config,
-                    force_refetch,
-                )
-                .await
-                {
-                    Ok(connectors) => connectors,
-                    Err(err) => {
-                        app_event_tx.send(AppEvent::ConnectorsLoaded {
-                            result: Err(format!("Failed to load apps: {err}")),
-                            is_final: true,
-                        });
-                        return;
-                    }
-                };
-            let should_schedule_force_refetch =
-                !force_refetch && !accessible_result.galaxy_code_apps_ready;
-            let accessible_connectors = accessible_result.connectors;
-
             app_event_tx.send(AppEvent::ConnectorsLoaded {
                 result: Ok(ConnectorsSnapshot {
-                    connectors: accessible_connectors.clone(),
+                    connectors: Vec::new(),
                 }),
-                is_final: false,
-            });
-
-            let result: Result<ConnectorsSnapshot, String> = async {
-                let all_connectors =
-                    connectors::list_all_connectors_with_options(&config, force_refetch).await?;
-                let connectors = connectors::merge_connectors_with_accessible(
-                    all_connectors,
-                    accessible_connectors,
-                    /*all_connectors_loaded*/ true,
-                );
-                Ok(ConnectorsSnapshot { connectors })
-            }
-            .await
-            .map_err(|err: anyhow::Error| format!("Failed to load apps: {err}"));
-
-            app_event_tx.send(AppEvent::ConnectorsLoaded {
-                result,
                 is_final: true,
             });
-
-            if should_schedule_force_refetch {
-                app_event_tx.send(AppEvent::RefreshConnectors {
-                    force_refetch: true,
-                });
-            }
         });
     }
 
@@ -8211,14 +8166,8 @@ impl ChatWidget {
         let mut items: Vec<SelectionItem> = Vec::new();
         let presets: Vec<ApprovalPreset> = builtin_approval_presets();
 
-        let guardian_disabled_reason = |enabled: bool| {
-            let mut next_features = self.config.features.get().clone();
-            next_features.set_enabled(Feature::GuardianApproval, enabled);
-            self.config
-                .features
-                .can_set(&next_features)
-                .err()
-                .map(|err| err.to_string())
+        let guardian_disabled_reason = |_enabled: bool| -> Option<String> {
+            panic!("feature toggling not implemented")
         };
 
         for preset in presets.into_iter() {
@@ -9224,8 +9173,7 @@ impl ChatWidget {
     }
 
     fn rename_confirmation_cell(name: &str, thread_id: Option<ThreadId>) -> PlainHistoryCell {
-        let resume_cmd = galaxy_code_core::util::resume_command(Some(name), thread_id)
-            .unwrap_or_else(|| format!("glxy resume {name}"));
+        let resume_cmd = galaxy_code_core::util::resume_command(name);
         let name = name.to_string();
         let line = vec![
             "• ".into(),
@@ -9363,7 +9311,7 @@ impl ChatWidget {
         });
         let mut items: Vec<SelectionItem> = Vec::with_capacity(connectors.len());
         for connector in connectors {
-            let connector_label = connectors::connector_display_label(connector);
+            let connector_label = galaxy_code_core::connectors::connector_display_label(connector);
             let connector_title = connector_label.clone();
             let link_description = Self::connector_description(connector);
             let description = Self::connector_brief_description(connector);
@@ -9770,15 +9718,7 @@ impl ChatWidget {
 
         match result {
             Ok(mut snapshot) => {
-                if !is_final {
-                    snapshot.connectors = connectors::merge_connectors_with_accessible(
-                        Vec::new(),
-                        snapshot.connectors,
-                        /*all_connectors_loaded*/ false,
-                    );
-                }
-                snapshot.connectors =
-                    connectors::with_app_enabled_state(snapshot.connectors, &self.config);
+                let _ = is_final;
                 if let ConnectorsCacheState::Ready(existing_snapshot) = &self.connectors_cache {
                     let enabled_by_id: HashMap<&str, bool> = existing_snapshot
                         .connectors
@@ -9854,10 +9794,7 @@ impl ChatWidget {
             return;
         }
 
-        let plugins = PluginsManager::new(self.config.galaxy_code_home.clone())
-            .plugins_for_config(&self.config)
-            .capability_summaries()
-            .to_vec();
+        let plugins: Vec<galaxy_code_core::plugins::PluginCapabilitySummary> = Vec::new();
         self.bottom_pane.set_plugin_mentions(Some(plugins));
     }
 
@@ -10283,7 +10220,7 @@ impl Notification {
 
 const AGENT_NOTIFICATION_PREVIEW_GRAPHEMES: usize = 200;
 
-const PLACEHOLDERS: [&str; 8] = [
+const PLACEHOLDERS: [&str; 7] = [
     "Explain this codebase",
     "Summarize recent commits",
     "Implement {feature}",

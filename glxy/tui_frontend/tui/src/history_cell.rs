@@ -2007,7 +2007,7 @@ pub(crate) fn new_mcp_tools_output_from_statuses(
     }
 
     for server in server_names {
-        let cfg = config.mcp_servers.get().get(server.as_str());
+        let cfg = config.mcp_servers.get(server.as_str());
         let status = statuses_by_name.get(server.as_str()).copied();
         let header: Vec<Span<'static>> = vec!["  • ".into(), server.clone().into()];
 

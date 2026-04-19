@@ -39,8 +39,8 @@ pub mod util {
     use galaxy_code_protocol::ThreadId;
     use std::path::Path;
 
-    pub fn normalize_thread_name(name: &str) -> String {
-        name.trim().to_string()
+    pub fn normalize_thread_name(name: &str) -> Option<String> {
+        Some(name.trim().to_string()).filter(|s| !s.is_empty())
     }
 
     pub fn resume_command(name: &str) -> String {

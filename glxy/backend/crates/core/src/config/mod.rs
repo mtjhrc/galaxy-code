@@ -14,12 +14,8 @@ use serde::Serialize;
 // Re-export for TUI code that imports from `galaxy_code_core::config::*`.
 pub use galaxy_code_utils_home_dir::find_galaxy_code_home as resolve_galaxy_code_home;
 
-/// Desktop notification settings.
-#[derive(Debug, Clone, Default)]
-pub struct Notifications {
-    pub enabled: bool,
-    pub shown_count: u32,
-}
+/// Desktop notification settings — re-exported from the config crate.
+pub use galaxy_code_config::types::Notifications;
 
 /// How to deliver desktop notifications.
 #[derive(Debug, Clone, Default)]

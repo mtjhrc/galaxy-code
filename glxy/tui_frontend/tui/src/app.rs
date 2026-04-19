@@ -1500,7 +1500,7 @@ impl App {
             }
         };
 
-        if config.mcp_servers.get().is_empty() && statuses.is_empty() {
+        if config.mcp_servers.is_empty() && statuses.is_empty() {
             self.chat_widget
                 .add_to_history(history_cell::empty_mcp_output());
             return;
@@ -3954,6 +3954,7 @@ impl App {
                 let _ = name;
                 panic!("config editing not implemented — use config.toml directly");
             }
+            AppEvent::SkipNextWorldWritableScan => {}
         }
         Ok(AppRunControl::Continue)
     }

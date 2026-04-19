@@ -994,30 +994,30 @@ fn rows_from_items(items: Vec<ThreadItem>) -> Vec<Row> {
 
 #[cfg_attr(not(test), allow(dead_code))]
 fn head_to_row(item: &ThreadItem) -> Row {
-    let created_at = item.created_at.as_deref().and_then(parse_timestamp_str);
-    let updated_at = item
-        .updated_at
-        .as_deref()
-        .and_then(parse_timestamp_str)
+    let created_at = chrono::DateTime::from_timestamp(item.created_at, 0)
+        .map(|dt| dt.with_timezone(&Utc));
+    let updated_at = chrono::DateTime::from_timestamp(item.updated_at, 0)
+        .map(|dt| dt.with_timezone(&Utc))
         .or(created_at);
 
-    let preview = item
-        .first_user_message
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| String::from("(no message yet)"));
+    let preview = item.preview.trim();
+    let preview = if preview.is_empty() {
+        String::from("(no message yet)")
+    } else {
+        preview.to_string()
+    };
+
+    let thread_id = ThreadId::from_string(&item.id).ok();
 
     Row {
-        path: Some(item.path.clone()),
+        path: item.path.clone(),
         preview,
-        thread_id: item.thread_id,
-        thread_name: None,
+        thread_id,
+        thread_name: item.name.clone(),
         created_at,
         updated_at,
-        cwd: item.cwd.clone(),
-        git_branch: item.git_branch.clone(),
+        cwd: Some(item.cwd.clone()),
+        git_branch: item.git_info.as_ref().and_then(|gi| gi.branch.clone()),
     }
 }
 
@@ -1076,8 +1076,8 @@ fn thread_list_params(
 
 fn paths_match(a: &Path, b: &Path) -> bool {
     if let (Ok(ca), Ok(cb)) = (
-        path_utils::normalize_for_path_comparison(a),
-        path_utils::normalize_for_path_comparison(b),
+        galaxy_code_core::path_utils::normalize_for_path_comparison(a),
+        galaxy_code_core::path_utils::normalize_for_path_comparison(b),
     ) {
         return ca == cb;
     }
