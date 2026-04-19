@@ -28,12 +28,10 @@ use crate::diff_render::DiffSummary;
 use crate::exec_command::split_command_string;
 use crate::exec_command::strip_bash_lc_and_escape;
 use crate::external_editor;
-use crate::file_search::FileSearchManager;
 use crate::history_cell;
 use crate::history_cell::HistoryCell;
 #[cfg(not(debug_assertions))]
 use crate::history_cell::UpdateAvailableHistoryCell;
-use crate::model_catalog::ModelCatalog;
 use crate::model_migration::ModelMigrationOutcome;
 use crate::model_migration::migration_copy_for_models;
 use crate::model_migration::run_model_migration_prompt;
@@ -91,18 +89,9 @@ use galaxy_code_ansi_escape::ansi_escape_line;
 use galaxy_code_config::types::ApprovalsReviewer;
 use galaxy_code_config::types::ModelAvailabilityNuxConfig;
 use galaxy_code_core::config::Config;
-use galaxy_code_core::config::ConfigBuilder;
-use galaxy_code_core::config::ConfigOverrides;
-use galaxy_code_core::config::edit::ConfigEdit;
-use galaxy_code_core::config::edit::ConfigEditsBuilder;
-use galaxy_code_core::config_loader::ConfigLayerStackOrdering;
 
 #[cfg(target_os = "windows")]
-use galaxy_code_core::windows_sandbox::WindowsSandboxLevelExt;
 use galaxy_code_features::Feature;
-use galaxy_code_models_manager::collaboration_mode_presets::CollaborationModesConfig;
-use galaxy_code_models_manager::model_presets::HIDE_GPT_5_1_CODEX_MAX_MIGRATION_PROMPT_CONFIG;
-use galaxy_code_models_manager::model_presets::HIDE_GPT5_1_MIGRATION_PROMPT_CONFIG;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::approvals::ExecApprovalRequestEvent;
 use galaxy_code_protocol::config_types::Personality;
@@ -6079,7 +6068,6 @@ mod tests {
     use crate::chatwidget::create_initial_user_message;
     use crate::chatwidget::tests::make_chatwidget_manual_with_sender;
     use crate::chatwidget::tests::set_chatgpt_auth;
-    use crate::file_search::FileSearchManager;
     use crate::history_cell::AgentMessageCell;
     use crate::history_cell::HistoryCell;
     use crate::history_cell::UserHistoryCell;
@@ -6128,8 +6116,6 @@ mod tests {
     use galaxy_code_acp_protocol::TurnStatus;
     use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
     use galaxy_code_config::types::ModelAvailabilityNuxConfig;
-    use galaxy_code_core::config::ConfigBuilder;
-    use galaxy_code_core::config::ConfigOverrides;
 
     use galaxy_code_protocol::ThreadId;
     use galaxy_code_protocol::config_types::CollaborationMode;

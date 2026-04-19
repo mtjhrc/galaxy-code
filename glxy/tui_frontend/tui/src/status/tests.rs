@@ -8,7 +8,6 @@ use chrono::Duration as ChronoDuration;
 use chrono::TimeZone;
 use chrono::Utc;
 use galaxy_code_core::config::Config;
-use galaxy_code_core::config::ConfigBuilder;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::config_types::ReasoningSummary;
 use galaxy_code_protocol::openai_models::ReasoningEffort;

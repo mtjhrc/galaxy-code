@@ -54,7 +54,6 @@ use crate::bottom_pane::TerminalTitleItem;
 use crate::bottom_pane::TerminalTitleSetupView;
 
 
-use crate::model_catalog::ModelCatalog;
 use crate::multi_agents;
 use crate::status::RateLimitWindowDisplay;
 use crate::status::StatusAccountDisplay;
@@ -102,13 +101,7 @@ use galaxy_code_config::types::WindowsSandboxModeToml;
 use galaxy_code_core::config::Config;
 use galaxy_code_core::config::Constrained;
 use galaxy_code_core::config::ConstraintResult;
-use galaxy_code_core::config_loader::ConfigLayerStackOrdering;
-use galaxy_code_core::find_thread_name_by_id;
-use galaxy_code_core::plugins::PluginsManager;
-use galaxy_code_core::project_doc::DEFAULT_PROJECT_DOC_FILENAME;
-use galaxy_code_core::skills::model::SkillMetadata;
 #[cfg(target_os = "windows")]
-use galaxy_code_core::windows_sandbox::WindowsSandboxLevelExt;
 use galaxy_code_features::FEATURES;
 use galaxy_code_features::Feature;
 #[cfg(test)]
@@ -370,7 +363,6 @@ use crate::streaming::controller::PlanStreamController;
 use crate::streaming::controller::StreamController;
 
 use chrono::Local;
-use galaxy_code_file_search::FileMatch;
 use galaxy_code_protocol::openai_models::InputModality;
 use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;

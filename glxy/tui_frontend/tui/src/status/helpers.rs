@@ -4,7 +4,6 @@ use crate::text_formatting;
 use chrono::DateTime;
 use chrono::Local;
 use galaxy_code_core::config::Config;
-use galaxy_code_core::project_doc::discover_project_doc_paths;
 use galaxy_code_protocol::account::PlanType;
 use std::path::Path;
 use unicode_width::UnicodeWidthStr;

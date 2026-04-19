@@ -15,7 +15,6 @@ use galaxy_code_protocol::protocol::NetworkAccess;
 use galaxy_code_protocol::protocol::SandboxPolicy;
 use galaxy_code_protocol::protocol::TokenUsage;
 use galaxy_code_protocol::protocol::TokenUsageInfo;
-use galaxy_code_utils_sandbox_summary::summarize_sandbox_policy;
 use ratatui::prelude::*;
 use ratatui::style::Stylize;
 use std::collections::BTreeSet;

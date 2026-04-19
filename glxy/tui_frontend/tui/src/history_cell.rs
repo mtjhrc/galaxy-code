@@ -45,8 +45,6 @@ use galaxy_code_core::config::Config;
 #[cfg(test)]
 use galaxy_code_core::mcp::McpManager;
 #[cfg(test)]
-use galaxy_code_core::plugins::PluginsManager;
-use galaxy_code_core::web_search::web_search_detail;
 #[cfg(test)]
 use galaxy_code_mcp::mcp::qualified_mcp_tool_name_prefix;
 use galaxy_code_otel::RuntimeMetricsSummary;
@@ -2774,7 +2772,6 @@ mod tests {
     use galaxy_code_config::types::McpServerConfig;
     use galaxy_code_config::types::McpServerDisabledReason;
     use galaxy_code_core::config::Config;
-    use galaxy_code_core::config::ConfigBuilder;
     use galaxy_code_otel::RuntimeMetricTotals;
     use galaxy_code_otel::RuntimeMetricsSummary;
     use galaxy_code_protocol::ThreadId;

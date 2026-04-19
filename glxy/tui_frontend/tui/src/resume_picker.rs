@@ -21,13 +21,13 @@ use galaxy_code_acp_protocol::Thread;
 use galaxy_code_acp_protocol::ThreadListParams;
 use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSourceKind;
-use galaxy_code_core::Cursor;
-use galaxy_code_core::ThreadItem;
-use galaxy_code_core::ThreadSortKey;
-use galaxy_code_core::ThreadsPage;
+use galaxy_code_acp_protocol::Cursor;
+use galaxy_code_acp_protocol::Thread as ThreadItem;
+use galaxy_code_acp_protocol::ThreadSortKey;
+
 use galaxy_code_core::config::Config;
-use galaxy_code_core::find_thread_names_by_ids;
-use galaxy_code_core::path_utils;
+
+use galaxy_code_utils_path;
 use galaxy_code_protocol::ThreadId;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;

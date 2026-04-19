@@ -68,7 +68,6 @@ use galaxy_code_acp_protocol::TurnStartResponse;
 use galaxy_code_acp_protocol::TurnSteerParams;
 use galaxy_code_acp_protocol::TurnSteerResponse;
 use galaxy_code_core::config::Config;
-use galaxy_code_core::message_history;
 use galaxy_code_otel::TelemetryAuthMode;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::openai_models::ModelAvailabilityNux;
@@ -1209,7 +1208,6 @@ mod tests {
     use galaxy_code_acp_protocol::ThreadStatus;
     use galaxy_code_acp_protocol::Turn;
     use galaxy_code_acp_protocol::TurnStatus;
-    use galaxy_code_core::config::ConfigBuilder;
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
 

@@ -1,7 +1,6 @@
 use galaxy_code_protocol::config_types::CollaborationModeMask;
 use galaxy_code_protocol::config_types::ModeKind;
 
-use crate::model_catalog::ModelCatalog;
 
 fn filtered_presets(model_catalog: &ModelCatalog) -> Vec<CollaborationModeMask> {
     model_catalog

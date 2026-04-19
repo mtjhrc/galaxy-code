@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::collections::VecDeque;
 
-use galaxy_code_core::mention_syntax::PLUGIN_TEXT_MENTION_SIGIL;
-use galaxy_code_core::mention_syntax::TOOL_MENTION_SIGIL;
+use galaxy_code_utils_plugins::mention_syntax::PLUGIN_TEXT_MENTION_SIGIL;
+use galaxy_code_utils_plugins::mention_syntax::TOOL_MENTION_SIGIL;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LinkedMention {
