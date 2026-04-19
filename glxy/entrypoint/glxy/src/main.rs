@@ -107,7 +107,6 @@ fn main() -> anyhow::Result<()> {
                 let exit_info = run_main(
                     inner,
                     arg0_paths,
-                    galaxy_code_core::config_loader::LoaderOverrides::default(),
                     glxy_socket,
                 )
                 .await?;

@@ -25,10 +25,25 @@ galaxy-code-ansi-escape = { workspace = true }
 galaxy-code-acp-client = { workspace = true }
 galaxy-code-acp-protocol = { workspace = true }
 galaxy-code-arg0 = { workspace = true }
+galaxy-code-chatgpt = { workspace = true }
+galaxy-code-config = { workspace = true }
 galaxy-code-core = { workspace = true }
+galaxy-code-features = { workspace = true }
+galaxy-code-git-utils = { workspace = true }
+galaxy-code-login = { workspace = true }
+galaxy-code-otel = { workspace = true }
 galaxy-code-protocol = { workspace = true }
+galaxy-code-shell-command = { workspace = true }
+galaxy-code-terminal-detection = { workspace = true }
+galaxy-code-utils-absolute-path = { workspace = true }
+galaxy-code-utils-approval-presets = { workspace = true }
 galaxy-code-utils-cli = { workspace = true }
+galaxy-code-utils-elapsed = { workspace = true }
 galaxy-code-utils-fuzzy-match = { workspace = true }
+galaxy-code-utils-home-dir = { workspace = true }
+galaxy-code-utils-path = { workspace = true }
+galaxy-code-utils-plugins = { workspace = true }
+galaxy-code-utils-sleep-inhibitor = { workspace = true }
 galaxy-code-utils-string = { workspace = true }
 color-eyre = { workspace = true }
 crossterm = { workspace = true, features = ["bracketed-paste", "event-stream"] }

@@ -4,7 +4,6 @@
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 #![deny(clippy::disallowed_methods)]
 use acp_session::AcpSession;
-use additional_dirs::add_dir_warning_message;
 use app::App;
 pub use app::AppExitInfo;
 pub use app::ExitReason;
@@ -20,30 +19,10 @@ use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSourceKind;
 
 use galaxy_code_core::config::Config;
-use galaxy_code_core::config::ConfigBuilder;
-use galaxy_code_core::config::ConfigOverrides;
-use galaxy_code_core::config::find_galaxy_code_home;
-use galaxy_code_core::config::load_config_as_toml_with_cli_overrides;
-use galaxy_code_core::config::resolve_oss_provider;
-use galaxy_code_core::config_loader::ConfigLoadError;
-use galaxy_code_core::config_loader::LoaderOverrides;
-use galaxy_code_core::config_loader::format_config_error_with_source;
-
-use galaxy_code_core::path_utils;
-use galaxy_code_core::read_session_meta_line;
-#[cfg(target_os = "windows")]
-use galaxy_code_core::windows_sandbox::WindowsSandboxLevelExt;
-use galaxy_code_login::default_client::set_default_client_residency_requirement;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::config_types::AltScreenMode;
-use galaxy_code_protocol::config_types::SandboxMode;
-#[cfg(target_os = "windows")]
-use galaxy_code_protocol::config_types::WindowsSandboxLevel;
 use galaxy_code_protocol::protocol::AskForApproval;
 use galaxy_code_terminal_detection::terminal_info;
-use galaxy_code_utils_absolute_path::AbsolutePathBuf;
-use galaxy_code_utils_oss::ensure_oss_provider_ready;
-use galaxy_code_utils_oss::get_default_model_for_oss_provider;
 use std::fs::OpenOptions;
 use std::path::Path;
 use std::path::PathBuf;
@@ -88,12 +67,10 @@ mod collaboration_modes;
 mod color;
 pub mod custom_terminal;
 mod cwd_prompt;
-mod debug_config;
 mod diff_render;
 mod exec_cell;
 mod exec_command;
 mod external_editor;
-mod file_search;
 mod frames;
 mod get_git_diff;
 mod history_cell;
@@ -106,19 +83,15 @@ mod markdown;
 mod markdown_render;
 mod markdown_stream;
 mod mention_codec;
-mod model_catalog;
 mod model_migration;
 mod multi_agents;
 mod notifications;
-mod oss_selection;
 mod pager_overlay;
 pub mod public_widgets;
 mod render;
 mod resume_picker;
 mod selection_list;
-mod session_log;
 mod shimmer;
-mod skills_helpers;
 mod slash_command;
 mod status;
 mod status_indicator_widget;
@@ -132,7 +105,6 @@ mod tooltips;
 mod tui;
 mod ui_consts;
 pub mod update_action;
-mod update_prompt;
 mod updates;
 mod version;
 #[cfg(not(target_os = "linux"))]
@@ -395,9 +367,8 @@ fn latest_session_cwd_filter<'a>(
 }
 
 pub async fn run_main(
-    mut cli: Cli,
-    arg0_paths: Arg0DispatchPaths,
-    loader_overrides: LoaderOverrides,
+    cli: Cli,
+    _arg0_paths: Arg0DispatchPaths,
     glxy_socket: Option<String>,
 ) -> std::io::Result<AppExitInfo> {
     let glxy_socket_path = glxy_socket.as_ref().map(PathBuf::from).ok_or_else(|| {
@@ -407,169 +378,26 @@ pub async fn run_main(
         )
     })?;
     let remote_cwd_override = cli.cwd.clone();
-    let (sandbox_mode, approval_policy) = if cli.full_auto {
-        (
-            Some(SandboxMode::WorkspaceWrite),
-            Some(AskForApproval::OnRequest),
-        )
-    } else if cli.dangerously_bypass_approvals_and_sandbox {
-        (
-            Some(SandboxMode::DangerFullAccess),
-            Some(AskForApproval::Never),
-        )
-    } else {
-        (
-            cli.sandbox_mode.map(Into::<SandboxMode>::into),
-            cli.approval_policy.map(Into::into),
-        )
-    };
 
-    // Map the legacy --search flag to the canonical web_search mode.
-    if cli.web_search {
-        cli.config_overrides
-            .raw_overrides
-            .push("web_search=\"live\"".to_string());
-    }
-
-    // When using `--oss`, let the bootstrapper pick the model (defaulting to
-    // gpt-oss:20b) and ensure it is present locally. Also, force the built‑in
-    let raw_overrides = cli.config_overrides.raw_overrides.clone();
-    // `oss` model provider.
-    let overrides_cli = galaxy_code_utils_cli::CliConfigOverrides { raw_overrides };
-    let cli_kv_overrides = match overrides_cli.parse_overrides() {
-        // Parse `-c` overrides from the CLI.
-        Ok(v) => v,
-        #[allow(clippy::print_stderr)]
-        Err(e) => {
-            eprintln!("Error parsing -c overrides: {e}");
-            std::process::exit(1);
-        }
-    };
-
-    // we load config.toml here to determine project state.
-    #[allow(clippy::print_stderr)]
-    let galaxy_code_home = match find_galaxy_code_home() {
-        Ok(galaxy_code_home) => galaxy_code_home.to_path_buf(),
-        Err(err) => {
-            eprintln!("Error finding Galaxy Code home: {err}");
-            std::process::exit(1);
-        }
-    };
-
-    let cwd = cli.cwd.clone();
-    let config_cwd = config_cwd_for_goose_backend(cwd.as_deref())?;
+    let cwd = cli
+        .cwd
+        .clone()
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
 
     #[allow(clippy::print_stderr)]
-    let config_toml = match load_config_as_toml_with_cli_overrides(
-        &galaxy_code_home,
-        &config_cwd,
-        cli_kv_overrides.clone(),
-    )
-    .await
-    {
-        Ok(config_toml) => config_toml,
+    let config = match Config::load(cwd) {
+        Ok(config) => config,
         Err(err) => {
-            let config_error = err
-                .get_ref()
-                .and_then(|err| err.downcast_ref::<ConfigLoadError>())
-                .map(ConfigLoadError::config_error);
-            if let Some(config_error) = config_error {
-                eprintln!(
-                    "Error loading config.toml:\n{}",
-                    format_config_error_with_source(config_error)
-                );
-            } else {
-                eprintln!("Error loading config.toml: {err}");
-            }
+            eprintln!("Error loading configuration: {err}");
             std::process::exit(1);
         }
     };
 
-    if let Err(err) = galaxy_code_core::personality_migration::maybe_migrate_personality(
-        &galaxy_code_home,
-        &config_toml,
-    )
-    .await
-    {
-        tracing::warn!(error = %err, "failed to run personality migration");
-    }
-
-    let model_provider_override = if cli.oss {
-        let resolved = resolve_oss_provider(
-            cli.oss_provider.as_deref(),
-            &config_toml,
-            cli.config_profile.clone(),
-        );
-
-        if let Some(provider) = resolved {
-            Some(provider)
-        } else {
-            // No provider configured, prompt the user
-            let provider = oss_selection::select_oss_provider(&galaxy_code_home).await?;
-            if provider == "__CANCELLED__" {
-                return Err(std::io::Error::other(
-                    "OSS provider selection was cancelled by user",
-                ));
-            }
-            Some(provider)
-        }
-    } else {
-        None
-    };
-
-    // When using `--oss`, let the bootstrapper pick the model based on selected provider
-    let model = if let Some(model) = &cli.model {
-        Some(model.clone())
-    } else if cli.oss {
-        // Use the provider from model_provider_override
-        model_provider_override
-            .as_ref()
-            .and_then(|provider_id| get_default_model_for_oss_provider(provider_id))
-            .map(std::borrow::ToOwned::to_owned)
-    } else {
-        None // No model specified, will use the default.
-    };
-
-    let additional_dirs = cli.add_dir.clone();
-
-    let overrides = ConfigOverrides {
-        model,
-        approval_policy,
-        sandbox_mode,
-        cwd: None,
-        model_provider: model_provider_override.clone(),
-        config_profile: cli.config_profile.clone(),
-        galaxy_code_self_exe: arg0_paths.galaxy_code_self_exe.clone(),
-        main_execve_wrapper_exe: arg0_paths.main_execve_wrapper_exe.clone(),
-        show_raw_agent_reasoning: cli.oss.then_some(true),
-        additional_writable_roots: additional_dirs,
-        ..Default::default()
-    };
-
-    let config = load_config_or_exit(cli_kv_overrides.clone(), overrides.clone()).await;
-
-    set_default_client_residency_requirement(config.enforce_residency.value());
-
-    if let Some(warning) =
-        add_dir_warning_message(&cli.add_dir, config.permissions.sandbox_policy.get())
-    {
-        #[allow(clippy::print_stderr)]
-        {
-            eprintln!("Error adding directories: {warning}");
-            std::process::exit(1);
-        }
-    }
-
-    let log_dir = galaxy_code_core::config::log_dir(&config)?;
+    let log_dir = config.galaxy_code_home.join("logs");
     std::fs::create_dir_all(&log_dir)?;
-    // Open (or create) your log file, appending to it.
     let mut log_file_opts = OpenOptions::new();
     log_file_opts.create(true).append(true);
 
-    // Ensure the file is only readable and writable by the current user.
-    // Doing the equivalent to `chmod 600` on Windows is quite a bit more code
-    // and requires the Windows API crates, so we can reconsider that when
-    // Galaxy Code is officially supported on Windows.
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -577,24 +405,16 @@ pub async fn run_main(
     }
 
     let log_file = log_file_opts.open(log_dir.join("galaxy-code-tui.log"))?;
-
-    // Wrap file in non‑blocking writer.
     let (non_blocking, _guard) = non_blocking(log_file);
 
-    // use RUST_LOG env var, default to info for Galaxy Code crates.
     let env_filter = || {
         EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            EnvFilter::new(
-                "galaxy_code_core=info,galaxy_code_tui=info,galaxy_code_rmcp_client=info",
-            )
+            EnvFilter::new("galaxy_code_tui=info")
         })
     };
 
     let file_layer = tracing_subscriber::fmt::layer()
         .with_writer(non_blocking)
-        // `with_target(true)` is the default, but we previously disabled it for file output.
-        // Keep it enabled so we can selectively enable targets via `RUST_LOG=...` and then
-        // grep for a specific module/target while troubleshooting.
         .with_target(true)
         .with_ansi(false)
         .with_span_events(
@@ -603,91 +423,27 @@ pub async fn run_main(
         )
         .with_filter(env_filter());
 
-    let feedback = galaxy_code_feedback::GalaxyCodeFeedback::new();
-    let feedback_layer = feedback.logger_layer();
-    let feedback_metadata_layer = feedback.metadata_layer();
-
-    if cli.oss && model_provider_override.is_some() {
-        // We're in the oss section, so provider_id should be Some
-        // Let's handle None case gracefully though just in case
-        let provider_id = match model_provider_override.as_ref() {
-            Some(id) => id,
-            None => {
-                error!("OSS provider unexpectedly not set when oss flag is used");
-                return Err(std::io::Error::other(
-                    "OSS provider not set but oss flag was used",
-                ));
-            }
-        };
-        ensure_oss_provider_ready(provider_id, &config).await?;
-    }
-
-    let otel = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        galaxy_code_core::otel_init::build_provider(
-            &config,
-            env!("CARGO_PKG_VERSION"),
-            /*service_name_override*/ None,
-        )
-    })) {
-        Ok(Ok(otel)) => otel,
-        Ok(Err(e)) => {
-            #[allow(clippy::print_stderr)]
-            {
-                eprintln!("Could not create otel exporter: {e}");
-            }
-            None
-        }
-        Err(_) => {
-            #[allow(clippy::print_stderr)]
-            {
-                eprintln!("Could not create otel exporter: panicked during initialization");
-            }
-            None
-        }
-    };
-
-    let otel_logger_layer = otel.as_ref().and_then(|o| o.logger_layer());
-
-    let otel_tracing_layer = otel.as_ref().and_then(|o| o.tracing_layer());
-
     let _ = tracing_subscriber::registry()
         .with(file_layer)
-        .with(feedback_layer)
-        .with(feedback_metadata_layer)
-        .with(otel_logger_layer)
-        .with(otel_tracing_layer)
         .try_init();
 
     run_ratatui_app(
         cli,
-        arg0_paths,
-        loader_overrides,
         remote_cwd_override,
         config,
-        overrides,
-        cli_kv_overrides,
-        feedback,
         Some(glxy_socket_path),
     )
     .await
     .map_err(|err| std::io::Error::other(err.to_string()))
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn run_ratatui_app(
     cli: Cli,
-    arg0_paths: Arg0DispatchPaths,
-    loader_overrides: LoaderOverrides,
     remote_cwd_override: Option<PathBuf>,
     initial_config: Config,
-    overrides: ConfigOverrides,
-    cli_kv_overrides: Vec<(String, toml::Value)>,
-    feedback: galaxy_code_feedback::GalaxyCodeFeedback,
     glxy_socket: Option<PathBuf>,
 ) -> color_eyre::Result<AppExitInfo> {
-    let _ = arg0_paths;
-    let _ = loader_overrides;
-    let remote_mode = true;
+    let remote_mode = true; // Always true — only goose backend exists
     color_eyre::install()?;
 
     // Forward panic reports through tracing so they appear in the UI status
@@ -705,37 +461,11 @@ async fn run_ratatui_app(
     let mut tui = Tui::new(terminal);
     let mut terminal_restore_guard = TerminalRestoreGuard::new();
 
-    #[cfg(not(debug_assertions))]
-    {
-        use crate::update_prompt::UpdatePromptOutcome;
-
-        let skip_update_prompt = cli.prompt.as_ref().is_some_and(|prompt| !prompt.is_empty());
-        if !skip_update_prompt {
-            match update_prompt::run_update_prompt_if_needed(&mut tui, &initial_config).await? {
-                UpdatePromptOutcome::Continue => {}
-                UpdatePromptOutcome::RunUpdate(action) => {
-                    terminal_restore_guard.restore()?;
-                    return Ok(AppExitInfo {
-                        token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
-                        thread_id: None,
-                        thread_name: None,
-                        update_action: Some(action),
-                        exit_reason: ExitReason::UserRequested,
-                    });
-                }
-            }
-        }
-    }
-
-    // Initialize high-fidelity session event logging if enabled.
-    session_log::maybe_init(&initial_config);
-
     let config = initial_config;
 
     let mut missing_session_exit = |id_str: &str, action: &str| {
         error!("Error finding conversation path: {id_str}");
         terminal_restore_guard.restore_silently();
-        session_log::log_session_end();
         let _ = tui.terminal.clear();
         Ok(AppExitInfo {
             token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
@@ -821,7 +551,7 @@ async fn run_ratatui_app(
             {
                 resume_picker::SessionSelection::Exit => {
                     terminal_restore_guard.restore_silently();
-                    session_log::log_session_end();
+                    
                     return Ok(AppExitInfo {
                         token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
                         thread_id: None,
@@ -882,7 +612,7 @@ async fn run_ratatui_app(
         {
             resume_picker::SessionSelection::Exit => {
                 terminal_restore_guard.restore_silently();
-                session_log::log_session_end();
+                
                 return Ok(AppExitInfo {
                     token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
                     thread_id: None,
@@ -928,7 +658,7 @@ async fn run_ratatui_app(
                     ResolveCwdOutcome::Continue(cwd) => cwd,
                     ResolveCwdOutcome::Exit => {
                         terminal_restore_guard.restore_silently();
-                        session_log::log_session_end();
+                        
                         return Ok(AppExitInfo {
                             token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
                             thread_id: None,
@@ -943,32 +673,11 @@ async fn run_ratatui_app(
         None => None,
     };
 
-    let mut config = match &session_selection {
-        resume_picker::SessionSelection::Resume(_) | resume_picker::SessionSelection::Fork(_) => {
-            load_config_or_exit_with_fallback_cwd(
-                cli_kv_overrides.clone(),
-                overrides.clone(),
-                fallback_cwd,
-            )
-            .await
-        }
-        _ => config,
-    };
-
-    // Configure syntax highlighting theme from the final config — resume
-    // and fork can both reload config with a different tui_theme, so
-    // this must happen after the last possible reload.
-    if let Some(w) = crate::render::highlight::set_theme_override(
+    // Configure syntax highlighting theme from the final config.
+    let _ = crate::render::highlight::set_theme_override(
         config.tui_theme.clone(),
-        find_galaxy_code_home().ok(),
-    ) {
-        config.startup_warnings.push(w);
-    }
-
-    set_default_client_residency_requirement(config.enforce_residency.value());
-    let active_profile = config.active_profile.clone();
-    let should_show_trust_screen = should_show_trust_screen(&config);
-    let should_prompt_windows_sandbox_nux_at_startup = false;
+        galaxy_code_utils_home_dir::find_galaxy_code_home().ok(),
+    );
 
     let Cli {
         prompt,
@@ -977,13 +686,12 @@ async fn run_ratatui_app(
         ..
     } = cli;
 
-    let use_alt_screen = determine_alt_screen_mode(no_alt_screen, config.tui_alternate_screen);
+    let use_alt_screen = determine_alt_screen_mode(no_alt_screen, AltScreenMode::Auto);
     tui.set_alt_screen_enabled(use_alt_screen);
     let app_server = match connect_glxy_backend(glxy_socket_path).await {
         Ok(app_server) => app_server,
         Err(err) => {
             terminal_restore_guard.restore_silently();
-            session_log::log_session_end();
             return Err(err);
         }
     };
@@ -992,23 +700,14 @@ async fn run_ratatui_app(
         &mut tui,
         AcpSession::new(app_server).with_remote_cwd_override(remote_cwd_override),
         config,
-        cli_kv_overrides.clone(),
-        overrides.clone(),
-        active_profile,
         prompt,
         images,
         session_selection,
-        feedback,
-        should_show_trust_screen, // Proxy to: is it a first run in this directory?
-        should_prompt_windows_sandbox_nux_at_startup,
         glxy_socket,
     )
     .await;
 
     terminal_restore_guard.restore_silently();
-    // Mark the end of the recorded session.
-    session_log::log_session_end();
-    // ignore error when collecting usage – report underlying error instead
     app_result
 }
 
@@ -1027,8 +726,8 @@ pub(crate) async fn resolve_session_thread_id(
 
 pub(crate) fn cwds_differ(current_cwd: &Path, session_cwd: &Path) -> bool {
     match (
-        path_utils::normalize_for_path_comparison(current_cwd),
-        path_utils::normalize_for_path_comparison(session_cwd),
+        galaxy_code_utils_path::normalize_for_path_comparison(current_cwd),
+        galaxy_code_utils_path::normalize_for_path_comparison(session_cwd),
     ) {
         (Ok(current), Ok(session)) => current != session,
         _ => current_cwd != session_cwd,
@@ -1131,271 +830,6 @@ fn determine_alt_screen_mode(no_alt_screen: bool, tui_alternate_screen: AltScree
     }
 }
 
-async fn load_config_or_exit(
-    cli_kv_overrides: Vec<(String, toml::Value)>,
-    overrides: ConfigOverrides,
-) -> Config {
-    load_config_or_exit_with_fallback_cwd(cli_kv_overrides, overrides, /*fallback_cwd*/ None).await
-}
 
-async fn load_config_or_exit_with_fallback_cwd(
-    cli_kv_overrides: Vec<(String, toml::Value)>,
-    overrides: ConfigOverrides,
-    fallback_cwd: Option<PathBuf>,
-) -> Config {
-    #[allow(clippy::print_stderr)]
-    match ConfigBuilder::default()
-        .cli_overrides(cli_kv_overrides)
-        .harness_overrides(overrides)
-        .fallback_cwd(fallback_cwd)
-        .build()
-        .await
-    {
-        Ok(config) => config,
-        Err(err) => {
-            eprintln!("Error loading configuration: {err}");
-            std::process::exit(1);
-        }
-    }
-}
 
-/// Determine if the user has decided whether to trust the current directory.
-fn should_show_trust_screen(config: &Config) -> bool {
-    config.active_project.trust_level.is_none()
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use galaxy_code_core::config::ConfigBuilder;
-    use galaxy_code_core::config::ConfigOverrides;
-    use galaxy_code_core::config::ProjectConfig;
-
-    use galaxy_code_protocol::protocol::AskForApproval;
-
-    use serial_test::serial;
-    use tempfile::TempDir;
-
-    async fn build_config(temp_dir: &TempDir) -> std::io::Result<Config> {
-        ConfigBuilder::default()
-            .galaxy_code_home(temp_dir.path().to_path_buf())
-            .build()
-            .await
-    }
-
-    #[test]
-    fn session_target_display_label_falls_back_to_thread_id() {
-        let thread_id = ThreadId::new();
-        let target = crate::resume_picker::SessionTarget {
-            path: None,
-            thread_id,
-        };
-
-        assert_eq!(target.display_label(), format!("thread {thread_id}"));
-    }
-
-    #[tokio::test]
-    async fn latest_session_lookup_params_keep_local_filters_for_embedded_sessions()
-    -> std::io::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let config = build_config(&temp_dir).await?;
-        let cwd = temp_dir.path().join("project");
-
-        let params = latest_session_lookup_params(
-            /*is_remote*/ false,
-            &config,
-            Some(cwd.as_path()),
-            /*include_non_interactive*/ false,
-        );
-
-        assert_eq!(params.model_providers, Some(vec![config.model_provider_id]));
-        assert_eq!(params.cwd, Some(cwd.to_string_lossy().to_string()));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn latest_session_lookup_params_omit_local_filters_for_remote_sessions()
-    -> std::io::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let config = build_config(&temp_dir).await?;
-
-        let params = latest_session_lookup_params(
-            /*is_remote*/ true, &config, /*cwd_filter*/ None,
-            /*include_non_interactive*/ false,
-        );
-
-        assert_eq!(params.model_providers, None);
-        assert_eq!(params.cwd, None);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn latest_session_lookup_params_keep_explicit_cwd_filter_for_remote_sessions()
-    -> std::io::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let config = build_config(&temp_dir).await?;
-        let cwd = Path::new("repo/on/server");
-
-        let params = latest_session_lookup_params(
-            /*is_remote*/ true,
-            &config,
-            Some(cwd),
-            /*include_non_interactive*/ false,
-        );
-
-        assert_eq!(params.model_providers, None);
-        assert_eq!(params.cwd.as_deref(), Some("repo/on/server"));
-        Ok(())
-    }
-
-    #[tokio::test]
-    #[serial]
-    async fn windows_shows_trust_prompt_without_sandbox() -> std::io::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let mut config = build_config(&temp_dir).await?;
-        config.active_project = ProjectConfig { trust_level: None };
-        config.set_windows_sandbox_enabled(/*value*/ false);
-
-        let should_show = should_show_trust_screen(&config);
-        assert!(
-            should_show,
-            "Trust prompt should be shown when project trust is undecided"
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    #[serial]
-    async fn windows_shows_trust_prompt_with_sandbox() -> std::io::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let mut config = build_config(&temp_dir).await?;
-        config.active_project = ProjectConfig { trust_level: None };
-        config.set_windows_sandbox_enabled(/*value*/ true);
-
-        let should_show = should_show_trust_screen(&config);
-        if cfg!(target_os = "windows") {
-            assert!(
-                should_show,
-                "Windows trust prompt should be shown on native Windows with sandbox enabled"
-            );
-        } else {
-            assert!(
-                should_show,
-                "Non-Windows should still show trust prompt when project is untrusted"
-            );
-        }
-        Ok(())
-    }
-    #[tokio::test]
-    async fn untrusted_project_skips_trust_prompt() -> std::io::Result<()> {
-        use galaxy_code_protocol::config_types::TrustLevel;
-        let temp_dir = TempDir::new()?;
-        let mut config = build_config(&temp_dir).await?;
-        config.active_project = ProjectConfig {
-            trust_level: Some(TrustLevel::Untrusted),
-        };
-
-        let should_show = should_show_trust_screen(&config);
-        assert!(
-            !should_show,
-            "Trust prompt should not be shown for projects explicitly marked as untrusted"
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn config_rebuild_changes_trust_defaults_with_cwd() -> std::io::Result<()> {
-        let temp_dir = TempDir::new()?;
-        let galaxy_code_home = temp_dir.path().to_path_buf();
-        let trusted = temp_dir.path().join("trusted");
-        let untrusted = temp_dir.path().join("untrusted");
-        std::fs::create_dir_all(&trusted)?;
-        std::fs::create_dir_all(&untrusted)?;
-
-        // TOML keys need escaped backslashes on Windows paths.
-        let trusted_display = trusted.display().to_string().replace('\\', "\\\\");
-        let untrusted_display = untrusted.display().to_string().replace('\\', "\\\\");
-        let config_toml = format!(
-            r#"[projects."{trusted_display}"]
-trust_level = "trusted"
-
-[projects."{untrusted_display}"]
-trust_level = "untrusted"
-"#
-        );
-        std::fs::write(temp_dir.path().join("config.toml"), config_toml)?;
-
-        let trusted_overrides = ConfigOverrides {
-            cwd: Some(trusted.clone()),
-            ..Default::default()
-        };
-        let trusted_config = ConfigBuilder::default()
-            .galaxy_code_home(galaxy_code_home.clone())
-            .harness_overrides(trusted_overrides.clone())
-            .build()
-            .await?;
-        assert_eq!(
-            trusted_config.permissions.approval_policy.value(),
-            AskForApproval::OnRequest
-        );
-
-        let untrusted_overrides = ConfigOverrides {
-            cwd: Some(untrusted),
-            ..trusted_overrides
-        };
-        let untrusted_config = ConfigBuilder::default()
-            .galaxy_code_home(galaxy_code_home)
-            .harness_overrides(untrusted_overrides)
-            .build()
-            .await?;
-        assert_eq!(
-            untrusted_config.permissions.approval_policy.value(),
-            AskForApproval::UnlessTrusted
-        );
-        Ok(())
-    }
-
-    /// Regression: theme must be configured from the *final* config.
-    ///
-    /// `run_ratatui_app` can reload config during session resume/fork.
-    /// The syntax theme override (stored in a `OnceLock`) must use
-    /// the final config's `tui_theme`, not the initial one — otherwise
-    /// users resuming a thread in a project with a different theme
-    /// get the wrong highlighting.
-    ///
-    /// We verify the invariant indirectly: `validate_theme_name` (the
-    /// pure validation core of `set_theme_override`) must be called with
-    /// the *final* config's theme, and its warning must land in the
-    /// final config's `startup_warnings`.
-    #[tokio::test]
-    async fn theme_warning_uses_final_config() -> std::io::Result<()> {
-        use crate::render::highlight::validate_theme_name;
-
-        let temp_dir = TempDir::new()?;
-
-        // initial_config has a valid theme — no warning.
-        let initial_config = build_config(&temp_dir).await?;
-        assert!(initial_config.tui_theme.is_none());
-
-        // Simulate resume/fork reload: the final config has an invalid theme.
-        let mut config = build_config(&temp_dir).await?;
-        config.tui_theme = Some("bogus-theme".into());
-
-        // Theme override must use the final config (not initial_config).
-        // This mirrors the real call site in run_ratatui_app.
-        if let Some(w) = validate_theme_name(config.tui_theme.as_deref(), Some(temp_dir.path())) {
-            config.startup_warnings.push(w);
-        }
-
-        assert_eq!(
-            config.startup_warnings.len(),
-            1,
-            "warning from final config's invalid theme should be present"
-        );
-        assert!(
-            config.startup_warnings[0].contains("bogus-theme"),
-            "warning should reference the final config's theme name"
-        );
-        Ok(())
-    }
-}
