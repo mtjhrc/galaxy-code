@@ -79,6 +79,9 @@ fn main() -> anyhow::Result<()> {
 
         match top_cli.command {
             Some(Command::Backend(backend)) => {
+                if let Err(err) = goose_cli::logging::setup_logging(Some("backend")) {
+                    eprintln!("Warning: Failed to initialize logging: {err}");
+                }
                 goose_acp::server::run_socket(backend.socket, backend.builtins).await?;
                 Ok(())
             }

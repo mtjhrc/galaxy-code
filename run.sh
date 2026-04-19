@@ -79,5 +79,6 @@ if [ ! -S "$socket_path" ]; then
     exit 1
 fi
 
-echo "backend log: $backend_log"
+echo "backend stderr: $backend_log"
+echo "backend logs:   $GALAXY_PATH_ROOT/state/logs/cli/"
 exec "$glxy_root/target/debug/glxy" --glxy-socket "$socket_path" "$@"
