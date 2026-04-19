@@ -16,7 +16,7 @@ use galaxy_code_acp_protocol::PluginListResponse;
 use galaxy_code_acp_protocol::PluginReadParams;
 use galaxy_code_acp_protocol::PluginReadResponse;
 use galaxy_code_acp_protocol::PluginUninstallResponse;
-use galaxy_code_chatgpt::connectors::AppInfo;
+use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_file_search::FileMatch;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::openai_models::ModelPreset;

@@ -23,7 +23,6 @@ members = [
     "backend/crates/ansi-escape",
     "backend/crates/arg0",
     "backend/crates/async-utils",
-    "backend/crates/chatgpt",
     "backend/crates/config",
     "backend/crates/connectors",
     "backend/crates/core",
@@ -98,7 +97,6 @@ galaxy-code-acp-client = { path = "backend/crates/acp-client" }
 galaxy-code-acp-protocol = { path = "backend/crates/acp-protocol" }
 galaxy-code-arg0 = { path = "backend/crates/arg0" }
 galaxy-code-async-utils = { path = "backend/crates/async-utils" }
-galaxy-code-chatgpt = { path = "backend/crates/chatgpt" }
 galaxy-code-cli = { path = "entrypoint/glxy" }
 galaxy-code-config = { path = "backend/crates/config" }
 galaxy-code-connectors = { path = "backend/crates/connectors" }

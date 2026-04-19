@@ -4314,25 +4314,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-chatgpt"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "galaxy-code-connectors",
- "galaxy-code-core",
- "galaxy-code-git-utils",
- "galaxy-code-login",
- "galaxy-code-utils-cargo-bin",
- "galaxy-code-utils-cli",
- "pretty_assertions",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
 name = "galaxy-code-cli"
 version = "0.0.0"
 dependencies = [
@@ -4989,13 +4970,27 @@ dependencies = [
  "galaxy-code-ansi-escape",
  "galaxy-code-arg0",
  "galaxy-code-cli",
+ "galaxy-code-config",
  "galaxy-code-core",
+ "galaxy-code-features",
+ "galaxy-code-git-utils",
+ "galaxy-code-login",
  "galaxy-code-mcp",
+ "galaxy-code-otel",
  "galaxy-code-protocol",
+ "galaxy-code-shell-command",
+ "galaxy-code-terminal-detection",
+ "galaxy-code-utils-absolute-path",
+ "galaxy-code-utils-approval-presets",
  "galaxy-code-utils-cargo-bin",
  "galaxy-code-utils-cli",
+ "galaxy-code-utils-elapsed",
  "galaxy-code-utils-fuzzy-match",
+ "galaxy-code-utils-home-dir",
+ "galaxy-code-utils-path",
+ "galaxy-code-utils-plugins",
  "galaxy-code-utils-pty",
+ "galaxy-code-utils-sleep-inhibitor",
  "galaxy-code-utils-string",
  "image 0.25.10",
  "insta",
