@@ -961,7 +961,7 @@ impl App {
     }
 
     async fn update_feature_flags(&mut self, _updates: Vec<(Feature, bool)>) {
-        panic!("config editing not implemented — use config.toml directly");
+        tracing::warn!("config editing not yet implemented — edit config.toml directly");
     }
 
     fn open_url_in_browser(&mut self, url: String) {
@@ -3700,8 +3700,9 @@ impl App {
                 }
             }
             AppEvent::PersistModelSelection { model, effort } => {
-                let _ = (model, effort);
-                panic!("config editing not implemented — use config.toml directly");
+                if let Err(err) = self.config.persist_model(&model, effort) {
+                    tracing::warn!(%err, "failed to persist model selection to config.toml");
+                }
             }
             AppEvent::PluginUninstallLoaded {
                 cwd,
@@ -3733,15 +3734,15 @@ impl App {
             }
             AppEvent::PersistPersonalitySelection { personality } => {
                 let _ = personality;
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::PersistServiceTierSelection { service_tier } => {
                 let _ = service_tier;
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::PersistRealtimeAudioDeviceSelection { kind, name } => {
                 let _ = (kind, name);
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::RestartRealtimeAudioDevice { kind } => {
                 self.chat_widget.restart_realtime_audio_device(kind);
@@ -3806,24 +3807,24 @@ impl App {
                 self.chat_widget.set_plan_mode_reasoning_effort(effort);
             }
             AppEvent::PersistFullAccessWarningAcknowledged => {
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::PersistWorldWritableWarningAcknowledged => {
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::PersistRateLimitSwitchPromptHidden => {
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::PersistPlanModeReasoningEffort(effort) => {
                 let _ = effort;
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::PersistModelMigrationPromptAcknowledged {
                 from_model,
                 to_model,
             } => {
                 let _ = (from_model, to_model);
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::OpenApprovalsPopup => {
                 self.chat_widget.open_approvals_popup();
@@ -3836,7 +3837,7 @@ impl App {
             }
             AppEvent::SetAppEnabled { id, enabled } => {
                 let _ = (id, enabled);
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::OpenPermissionsPopup => {
                 self.chat_widget.open_permissions_popup();
@@ -3931,7 +3932,7 @@ impl App {
             }
             AppEvent::StatusLineSetup { items } => {
                 let _ = items;
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::StatusLineBranchUpdated { cwd, branch } => {
                 self.chat_widget.set_status_line_branch(cwd, branch);
@@ -3942,7 +3943,7 @@ impl App {
             }
             AppEvent::TerminalTitleSetup { items } => {
                 let _ = items;
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::TerminalTitleSetupPreview { items } => {
                 self.chat_widget.preview_terminal_title(items);
@@ -3952,7 +3953,7 @@ impl App {
             }
             AppEvent::SyntaxThemeSelected { name } => {
                 let _ = name;
-                panic!("config editing not implemented — use config.toml directly");
+                tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::SkipNextWorldWritableScan => {}
         }

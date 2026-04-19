@@ -211,6 +211,42 @@ pub struct ConfigToml {
 }
 
 impl Config {
+    /// Persist the model (and optionally effort) selection to config.toml.
+    pub fn persist_model(
+        &mut self,
+        model: &str,
+        effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
+    ) -> std::io::Result<()> {
+        let config_path = self.galaxy_code_home.join("config.toml");
+        let text = if config_path.exists() {
+            std::fs::read_to_string(&config_path)?
+        } else {
+            String::new()
+        };
+        let mut doc = text.parse::<toml_edit::DocumentMut>().map_err(|e| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())
+        })?;
+
+        // Split "provider/model-name" into provider + model.
+        if let Some((provider, model_name)) = model.split_once('/') {
+            doc["model_provider"] = toml_edit::value(provider);
+            doc["model"] = toml_edit::value(model_name);
+        } else {
+            doc["model"] = toml_edit::value(model);
+        }
+
+        if let Some(effort) = effort {
+            doc["model_reasoning_effort"] = toml_edit::value(format!("{effort:?}").to_lowercase());
+        }
+
+        std::fs::write(&config_path, doc.to_string())?;
+
+        // Update in-memory state.
+        self.model = Some(model.to_string());
+        self.model_reasoning_effort = effort;
+        Ok(())
+    }
+
     /// Load config from disk.
     pub fn load(cwd: PathBuf) -> std::io::Result<Self> {
         let galaxy_code_home = find_galaxy_code_home()
