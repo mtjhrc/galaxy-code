@@ -10,7 +10,113 @@ use std::path::PathBuf;
 use galaxy_code_utils_home_dir::find_galaxy_code_home;
 use serde::{Deserialize, Serialize};
 
+// Re-export types that the TUI uses from protocol crate, so existing
+// code that imports from `galaxy_code_core::config::*` keeps working
+// during the transition.
 pub use galaxy_code_utils_home_dir::find_galaxy_code_home as resolve_galaxy_code_home;
+
+/// Desktop notification settings.
+#[derive(Debug, Clone, Default)]
+pub struct Notifications {
+    pub enabled: bool,
+    pub shown_count: u32,
+}
+
+/// How to deliver desktop notifications.
+#[derive(Debug, Clone, Default)]
+pub enum NotificationMethod {
+    #[default]
+    Auto,
+}
+
+/// Realtime audio configuration.
+#[derive(Debug, Clone, Default)]
+pub struct RealtimeAudioConfig {
+    pub enabled: bool,
+    pub speaker: Option<String>,
+    pub microphone: Option<String>,
+}
+
+/// Stub permissions — the real permissions live on the backend.
+#[derive(Debug, Clone)]
+pub struct Permissions {
+    pub approval_policy: Constrained<galaxy_code_protocol::protocol::AskForApproval>,
+    pub sandbox_policy: Constrained<galaxy_code_protocol::protocol::SandboxPolicy>,
+}
+
+impl Default for Permissions {
+    fn default() -> Self {
+        Self {
+            approval_policy: Constrained {
+                value: galaxy_code_protocol::protocol::AskForApproval::default(),
+            },
+            sandbox_policy: Constrained {
+                value: galaxy_code_protocol::protocol::SandboxPolicy::DangerFullAccess,
+            },
+        }
+    }
+}
+
+/// Stub constrained value — wraps a value that may be restricted.
+#[derive(Debug, Clone)]
+pub struct Constrained<T> {
+    value: T,
+}
+
+impl<T: Default> Default for Constrained<T> {
+    fn default() -> Self {
+        Self {
+            value: T::default(),
+        }
+    }
+}
+
+impl<T: Clone> Constrained<T> {
+    pub fn value(&self) -> T {
+        self.value.clone()
+    }
+
+    pub fn get(&self) -> &T {
+        &self.value
+    }
+
+    pub fn set(&mut self, value: T) -> Result<(), String> {
+        self.value = value;
+        Ok(())
+    }
+
+    pub fn allow_only(value: T) -> Self {
+        Self { value }
+    }
+}
+
+/// Constraint result alias.
+pub type ConstraintResult<T> = Result<T, String>;
+
+/// Stub features — checked by the TUI for UI gating.
+#[derive(Debug, Clone, Default)]
+pub struct Features;
+
+impl Features {
+    pub fn enabled(&self, _feature: galaxy_code_features::Feature) -> bool {
+        false
+    }
+}
+
+/// Stub config layer stack — used by the TUI for debug display.
+#[derive(Debug, Clone, Default)]
+pub struct ConfigLayerStack;
+
+/// Stub model availability NUX config.
+#[derive(Debug, Clone, Default)]
+pub struct ModelAvailabilityNuxConfig {
+    pub hide_world_writable_warning: bool,
+    pub hide_rate_limit_model_nudge: bool,
+    pub hide_full_access_warning: bool,
+    pub hide_gpt5_1_migration_prompt: bool,
+    pub hide_gpt_5_1_galaxy_code_max_migration_prompt: bool,
+    pub model_migrations: Vec<String>,
+}
 
 /// Resolved TUI configuration.
 #[derive(Debug, Clone)]
@@ -22,25 +128,63 @@ pub struct Config {
     pub cwd: PathBuf,
 
     // ── Model ──────────────────────────────────────────────────────
-    /// Default model string to request from the backend (e.g. `"lemonade/Qwen3-4B"`).
+    /// Default model string to request from the backend.
     pub model: Option<String>,
     /// Provider id (e.g. `"lemonade"`). Opaque — passed through to backend.
     pub model_provider_id: String,
 
     // ── TUI display preferences ────────────────────────────────────
     pub tui_theme: Option<String>,
+    pub tui_terminal_title: Option<Vec<String>>,
+    pub tui_status_line: Option<Vec<String>>,
+    pub tui_alternate_screen: galaxy_code_protocol::config_types::AltScreenMode,
+    pub tui_notifications: Notifications,
+    pub tui_notification_method: NotificationMethod,
     pub animations: bool,
     pub show_tooltips: bool,
+    pub disable_paste_burst: bool,
+    pub realtime_audio: RealtimeAudioConfig,
+
+    // ── Backend-owned fields ─────────────────────────────────────────
+    // These exist so the TUI can display/check them. They are
+    // populated from ACP SessionConfigured events, not config.toml.
+    // TODO: move these to a separate SessionState struct driven by ACP.
+    pub permissions: Permissions,
+    pub features: Features,
+    pub approvals_reviewer: galaxy_code_protocol::config_types::ApprovalsReviewer,
+    pub notices: Vec<String>,
+    pub config_layer_stack: ConfigLayerStack,
+    pub model_availability_nux: ModelAvailabilityNuxConfig,
+    pub mcp_servers: std::collections::HashMap<String, galaxy_code_config::types::McpServerConfig>,
+    pub active_profile: Option<String>,
+    pub feedback_enabled: bool,
+    pub cli_auth_credentials_store_mode: galaxy_code_login::AuthCredentialsStoreMode,
+    pub startup_warnings: Vec<String>,
+    pub windows_sandbox_mode: Option<String>,
+    pub model_reasoning_effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
+    pub plan_mode_reasoning_effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
+    pub model_reasoning_summary: Option<galaxy_code_protocol::config_types::ReasoningSummary>,
+    pub model_supports_reasoning_summaries: Option<bool>,
+    pub model_context_window: Option<i64>,
+    pub service_tier: Option<galaxy_code_protocol::config_types::ServiceTier>,
+    pub personality: Option<galaxy_code_protocol::config_types::Personality>,
+    pub ephemeral: bool,
+    pub show_raw_agent_reasoning: bool,
 }
 
 /// What gets deserialized from `config.toml`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ConfigToml {
     pub model: Option<String>,
     pub model_provider: Option<String>,
     pub tui_theme: Option<String>,
+    pub tui_terminal_title: Option<Vec<String>>,
+    pub tui_status_line: Option<Vec<String>>,
+    pub tui_alternate_screen: Option<galaxy_code_protocol::config_types::AltScreenMode>,
     pub animations: Option<bool>,
     pub show_tooltips: Option<bool>,
+    pub disable_paste_burst: Option<bool>,
 }
 
 impl Config {
@@ -67,8 +211,40 @@ impl Config {
             model: toml.model,
             model_provider_id: toml.model_provider.unwrap_or_default(),
             tui_theme: toml.tui_theme,
+            tui_terminal_title: toml.tui_terminal_title,
+            tui_status_line: toml.tui_status_line,
+            tui_alternate_screen: toml
+                .tui_alternate_screen
+                .unwrap_or(galaxy_code_protocol::config_types::AltScreenMode::Auto),
+            tui_notifications: Notifications::default(),
+            tui_notification_method: NotificationMethod::default(),
             animations: toml.animations.unwrap_or(true),
             show_tooltips: toml.show_tooltips.unwrap_or(true),
+            disable_paste_burst: toml.disable_paste_burst.unwrap_or(false),
+            realtime_audio: RealtimeAudioConfig::default(),
+            // Backend-owned fields — defaults, populated from ACP later.
+            permissions: Permissions::default(),
+            features: Features::default(),
+            approvals_reviewer: galaxy_code_protocol::config_types::ApprovalsReviewer::default(),
+            notices: Vec::new(),
+            config_layer_stack: ConfigLayerStack::default(),
+            model_availability_nux: ModelAvailabilityNuxConfig::default(),
+            mcp_servers: std::collections::HashMap::new(),
+            active_profile: None,
+            feedback_enabled: false,
+            cli_auth_credentials_store_mode:
+                galaxy_code_login::AuthCredentialsStoreMode::default(),
+            startup_warnings: Vec::new(),
+            windows_sandbox_mode: None,
+            model_reasoning_effort: None,
+            plan_mode_reasoning_effort: None,
+            model_reasoning_summary: None,
+            model_supports_reasoning_summaries: None,
+            model_context_window: None,
+            service_tier: None,
+            personality: None,
+            ephemeral: false,
+            show_raw_agent_reasoning: false,
         })
     }
 }

@@ -4404,6 +4404,10 @@ name = "galaxy-code-core"
 version = "0.0.0"
 dependencies = [
  "galaxy-code-acp-protocol",
+ "galaxy-code-config",
+ "galaxy-code-features",
+ "galaxy-code-login",
+ "galaxy-code-protocol",
  "galaxy-code-utils-home-dir",
  "notify",
  "pretty_assertions",
