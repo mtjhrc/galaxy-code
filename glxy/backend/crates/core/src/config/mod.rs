@@ -10,9 +10,7 @@ use std::path::PathBuf;
 use galaxy_code_utils_home_dir::find_galaxy_code_home;
 use serde::{Deserialize, Serialize};
 
-// Re-export types that the TUI uses from protocol crate, so existing
-// code that imports from `galaxy_code_core::config::*` keeps working
-// during the transition.
+// Re-export for TUI code that imports from `galaxy_code_core::config::*`.
 pub use galaxy_code_utils_home_dir::find_galaxy_code_home as resolve_galaxy_code_home;
 
 /// Desktop notification settings.
