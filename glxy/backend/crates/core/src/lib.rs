@@ -18,9 +18,12 @@ pub mod connectors;
 
 /// Stub — plugins are managed by the backend.
 pub mod plugins {
-    pub use galaxy_code_plugin::PluginCapabilitySummary;
-    pub use galaxy_code_plugin::AppConnectorId;
-    pub use galaxy_code_plugin::PluginsManager;
+    #[derive(Debug, Clone, Default)]
+    pub struct PluginCapabilitySummary { pub name: String }
+    #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+    pub struct AppConnectorId(pub String);
+    #[derive(Debug, Clone, Default)]
+    pub struct PluginsManager;
 }
 
 /// Stub — utility functions.
@@ -51,14 +54,42 @@ pub mod windows_sandbox {
     pub trait WindowsSandboxLevelExt {}
 }
 
-// Re-exports from other crates that TUI code imports via galaxy_code_core::.
-pub use galaxy_code_rollout::find_thread_name_by_id;
-pub use galaxy_code_rollout::find_thread_names_by_ids;
-pub use galaxy_code_rollout::list::Cursor;
-pub use galaxy_code_rollout::list::ThreadItem;
-pub use galaxy_code_rollout::list::ThreadSortKey;
-pub use galaxy_code_rollout::list::ThreadsPage;
-pub use galaxy_code_rollout::list::read_session_meta_line;
+// Stub re-exports for TUI code that imported via galaxy_code_core::.
+pub async fn find_thread_name_by_id(
+    _home: &std::path::Path,
+    _id: &galaxy_code_protocol::ThreadId,
+) -> Result<Option<String>, std::io::Error> { Ok(None) }
+
+pub async fn find_thread_names_by_ids(
+    _home: &std::path::Path,
+    _ids: &[galaxy_code_protocol::ThreadId],
+) -> std::collections::HashMap<galaxy_code_protocol::ThreadId, String> {
+    std::collections::HashMap::new()
+}
+
+pub use galaxy_code_acp_protocol::Cursor;
+pub type ThreadItem = galaxy_code_acp_protocol::Thread;
+pub use galaxy_code_acp_protocol::ThreadSortKey;
+
+#[derive(Debug, Clone, Default)]
+pub struct ThreadsPage {
+    pub items: Vec<ThreadItem>,
+    pub next_cursor: Option<String>,
+}
+
+pub fn read_session_meta_line(_path: &std::path::Path) -> Result<SessionMetaLine, std::io::Error> {
+    Err(std::io::Error::new(std::io::ErrorKind::NotFound, "not implemented"))
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SessionMetaLine {
+    pub meta: SessionMeta,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SessionMeta {
+    pub cwd: std::path::PathBuf,
+}
 pub use galaxy_code_protocol::config_types::ModelProviderAuthInfo;
 
 pub mod path_utils {
