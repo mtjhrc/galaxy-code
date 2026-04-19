@@ -45,7 +45,7 @@ async fn submit_user_message_with_mode_sets_coding_collaboration_mode() {
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
 
-    let default_mode = collaboration_modes::default_mode_mask(chat.model_catalog.as_ref())
+    let default_mode = collaboration_modes::default_mode_mask(&chat.available_models)
         .expect("expected default collaboration mode");
     chat.submit_user_message_with_mode("Implement the plan.".to_string(), default_mode);
 
@@ -70,7 +70,7 @@ async fn reasoning_selection_in_plan_mode_opens_scope_prompt_event() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.1-galaxy-code-max")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::plan_mask(chat.model_catalog.as_ref())
+    let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
     let _ = drain_insert_history(&mut rx);
@@ -97,7 +97,7 @@ async fn reasoning_selection_in_plan_mode_without_effort_change_does_not_open_sc
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.1-galaxy-code-max")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::plan_mask(chat.model_catalog.as_ref())
+    let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
     let _ = drain_insert_history(&mut rx);
@@ -132,7 +132,7 @@ async fn reasoning_selection_in_plan_mode_matching_plan_effort_but_different_glo
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.1-galaxy-code-max")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::plan_mask(chat.model_catalog.as_ref())
+    let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
     let _ = drain_insert_history(&mut rx);
@@ -165,7 +165,7 @@ async fn plan_mode_reasoning_override_is_marked_current_in_reasoning_popup() {
     chat.set_reasoning_effort(Some(ReasoningEffortConfig::High));
     chat.set_plan_mode_reasoning_effort(Some(ReasoningEffortConfig::Low));
 
-    let plan_mask = collaboration_modes::plan_mask(chat.model_catalog.as_ref())
+    let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
 
@@ -185,7 +185,7 @@ async fn reasoning_selection_in_plan_mode_model_switch_does_not_open_scope_promp
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.1-galaxy-code-max")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::plan_mask(chat.model_catalog.as_ref())
+    let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
     let _ = drain_insert_history(&mut rx);
@@ -450,12 +450,12 @@ async fn submit_user_message_with_mode_errors_when_mode_changes_during_running_t
     let (mut chat, mut rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
     chat.on_task_started();
 
-    let default_mode = collaboration_modes::default_mask(chat.model_catalog.as_ref())
+    let default_mode = collaboration_modes::default_mask(&chat.available_models)
         .expect("expected default collaboration mode");
     chat.submit_user_message_with_mode("Implement the plan.".to_string(), default_mode);
 
@@ -500,7 +500,7 @@ async fn submit_user_message_with_mode_allows_same_mode_during_running_turn() {
     let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask.clone());
     chat.on_task_started();
@@ -530,11 +530,11 @@ async fn submit_user_message_with_mode_submits_when_plan_stream_is_not_active() 
     let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 
-    let default_mode = collaboration_modes::default_mask(chat.model_catalog.as_ref())
+    let default_mode = collaboration_modes::default_mask(&chat.available_models)
         .expect("expected default collaboration mode");
     let expected_mode = default_mode
         .mode
@@ -559,7 +559,7 @@ async fn submit_user_message_with_mode_submits_when_plan_stream_is_not_active() 
 async fn plan_implementation_popup_skips_replayed_turn_complete() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 
@@ -579,7 +579,7 @@ async fn plan_implementation_popup_skips_replayed_turn_complete() {
 async fn plan_implementation_popup_shows_once_when_replay_precedes_live_turn_complete() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 
@@ -636,7 +636,7 @@ async fn plan_implementation_popup_shows_once_when_replay_precedes_live_turn_com
 async fn plan_implementation_popup_skips_when_messages_queued() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
     chat.bottom_pane.set_task_running(/*running*/ true);
@@ -655,7 +655,7 @@ async fn plan_implementation_popup_skips_when_messages_queued() {
 async fn plan_implementation_popup_skips_without_proposed_plan() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 
@@ -680,7 +680,7 @@ async fn plan_implementation_popup_skips_without_proposed_plan() {
 async fn plan_implementation_popup_shows_after_proposed_plan_output() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 
@@ -700,7 +700,7 @@ async fn plan_implementation_popup_shows_after_proposed_plan_output() {
 async fn plan_implementation_popup_skips_when_steer_follows_proposed_plan() {
     let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
     chat.thread_id = Some(ThreadId::new());
@@ -741,7 +741,7 @@ async fn plan_implementation_popup_skips_when_steer_follows_proposed_plan() {
 async fn plan_implementation_popup_shows_after_new_plan_follows_steer() {
     let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
     chat.thread_id = Some(ThreadId::new());
@@ -787,7 +787,7 @@ async fn plan_implementation_popup_skips_when_rate_limit_prompt_pending() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.has_chatgpt_account = true;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 
@@ -817,7 +817,7 @@ async fn plan_implementation_popup_skips_when_rate_limit_prompt_pending() {
 async fn plan_completion_restores_status_indicator_after_streaming_plan_output() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 
@@ -983,7 +983,7 @@ async fn enter_submits_when_plan_stream_is_not_active() {
     let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
     chat.on_task_started();
@@ -1028,7 +1028,7 @@ async fn mode_switch_surfaces_model_change_notification_when_effective_model_cha
     let default_model = chat.current_model().to_string();
 
     let mut plan_mask =
-        collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+        collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
             .expect("expected plan collaboration mode");
     plan_mask.model = Some("gpt-5.1-galaxy-code-mini".to_string());
     chat.set_collaboration_mask(plan_mask);
@@ -1043,7 +1043,7 @@ async fn mode_switch_surfaces_model_change_notification_when_effective_model_cha
         "expected Plan-mode model switch notice, got: {plan_messages:?}"
     );
 
-    let default_mask = collaboration_modes::default_mask(chat.model_catalog.as_ref())
+    let default_mask = collaboration_modes::default_mask(&chat.available_models)
         .expect("expected default collaboration mode");
     chat.set_collaboration_mask(default_mask);
 
@@ -1066,7 +1066,7 @@ async fn mode_switch_surfaces_reasoning_change_notification_when_model_stays_sam
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
     chat.set_reasoning_effort(Some(ReasoningEffortConfig::High));
 
-    let plan_mask = collaboration_modes::plan_mask(chat.model_catalog.as_ref())
+    let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
 
@@ -1206,15 +1206,7 @@ async fn plan_slash_command_with_args_submits_prompt_in_plan_mode() {
 #[tokio::test]
 async fn collaboration_modes_defaults_to_code_on_startup() {
     let galaxy_code_home = tempdir().expect("tempdir");
-    let cfg = ConfigBuilder::default()
-        .galaxy_code_home(galaxy_code_home.path().to_path_buf())
-        .cli_overrides(vec![(
-            "features.collaboration_modes".to_string(),
-            TomlValue::Boolean(true),
-        )])
-        .build()
-        .await
-        .expect("config");
+    let cfg = Config::load(galaxy_code_home.path().to_path_buf()).expect("config");
     let resolved_model = galaxy_code_core::test_support::get_model_offline(cfg.model.as_deref());
     let init = ChatWidgetInit {
         config: cfg.clone(),
@@ -1223,7 +1215,7 @@ async fn collaboration_modes_defaults_to_code_on_startup() {
         initial_user_message: None,
         enhanced_keys_supported: false,
         has_chatgpt_account: false,
-        model_catalog: test_model_catalog(&cfg),
+        available_models: test_available_models(),
         is_first_run: true,
         status_account_display: None,
         initial_plan_type: None,
@@ -1241,7 +1233,7 @@ async fn collaboration_modes_defaults_to_code_on_startup() {
 async fn set_model_updates_active_collaboration_mask() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.1")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 
@@ -1255,7 +1247,7 @@ async fn set_model_updates_active_collaboration_mask() {
 async fn set_reasoning_effort_updates_active_collaboration_mask() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.1")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 
@@ -1273,7 +1265,7 @@ async fn set_reasoning_effort_does_not_override_active_plan_override() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.1")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
     chat.set_plan_mode_reasoning_effort(Some(ReasoningEffortConfig::High));
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
 

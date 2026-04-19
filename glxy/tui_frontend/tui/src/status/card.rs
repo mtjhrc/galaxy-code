@@ -250,7 +250,7 @@ impl StatusHistoryCell {
             ),
             (
                 "sandbox",
-                summarize_sandbox_policy(config.permissions.sandbox_policy.get()),
+                format!("{:?}", config.permissions.sandbox_policy.get()),
             ),
         ];
         {

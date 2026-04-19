@@ -30,6 +30,7 @@ use bottom_pane_view::BottomPaneView;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
+use galaxy_code_core::plugins::PluginCapabilitySummary;
 use galaxy_code_features::Features;
 use galaxy_code_protocol::request_user_input::RequestUserInputEvent;
 use galaxy_code_protocol::user_input::TextElement;

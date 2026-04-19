@@ -110,16 +110,8 @@ pub(super) fn snapshot(percent: f64) -> RateLimitSnapshot {
     }
 }
 
-pub(super) fn test_model_catalog(config: &Config) -> Arc<ModelCatalog> {
-    let collaboration_modes_config = CollaborationModesConfig {
-        default_mode_request_user_input: config
-            .features
-            .enabled(Feature::DefaultModeRequestUserInput),
-    };
-    Arc::new(ModelCatalog::new(
-        galaxy_code_core::test_support::all_model_presets().clone(),
-        collaboration_modes_config,
-    ))
+pub(super) fn test_available_models() -> Vec<ModelPreset> {
+    galaxy_code_core::test_support::all_model_presets().clone()
 }
 
 // --- Helpers for tests that need direct construction and event draining ---
@@ -152,7 +144,7 @@ pub(super) async fn make_chatwidget_manual(
         animations_enabled: cfg.animations,
     });
     bottom.set_collaboration_modes_enabled(/*enabled*/ true);
-    let model_catalog = test_model_catalog(&cfg);
+    let available_models = test_available_models();
     let reasoning_effort = None;
     let base_mode = CollaborationMode {
         mode: ModeKind::Default,
@@ -163,7 +155,8 @@ pub(super) async fn make_chatwidget_manual(
         },
     };
     let current_collaboration_mode = base_mode;
-    let active_collaboration_mask = collaboration_modes::default_mask(model_catalog.as_ref());
+    let active_collaboration_mask =
+        collaboration_modes::default_mask(available_models.as_ref());
     let mut widget = ChatWidget {
         app_event_tx,
         galaxy_code_op_target: super::GalaxyCodeOpTarget::Direct(op_tx),
@@ -175,7 +168,7 @@ pub(super) async fn make_chatwidget_manual(
         active_collaboration_mask,
         session_model_provider_id: session_model_provider_id.clone(),
         has_chatgpt_account: false,
-        model_catalog,
+        available_models,
         session_header: SessionHeader::new(format!("{session_model_provider_id}/{resolved_model}")),
         initial_user_message: None,
         status_account_display: None,
@@ -324,7 +317,7 @@ pub(super) fn assert_no_submit_op(op_rx: &mut tokio::sync::mpsc::UnboundedReceiv
 
 pub(crate) fn set_chatgpt_auth(chat: &mut ChatWidget) {
     chat.has_chatgpt_account = true;
-    chat.model_catalog = test_model_catalog(&chat.config);
+    chat.available_models = test_available_models();
 }
 
 pub(crate) async fn make_chatwidget_manual_with_sender() -> (
@@ -584,11 +577,7 @@ pub(super) fn active_blob(chat: &ChatWidget) -> String {
 }
 
 pub(super) fn get_available_model(chat: &ChatWidget, model: &str) -> ModelPreset {
-    let models = chat
-        .model_catalog
-        .try_list_models()
-        .expect("models lock available");
-    models
+    chat.available_models
         .iter()
         .find(|&preset| preset.model == model)
         .cloned()

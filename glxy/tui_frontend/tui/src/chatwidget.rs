@@ -99,8 +99,9 @@ use galaxy_code_config::types::Notifications;
 use galaxy_code_core::config::Config;
 use galaxy_code_core::config::Constrained;
 use galaxy_code_core::config::ConstraintResult;
-#[cfg(target_os = "windows")]
-use galaxy_code_features::FEATURES;
+use galaxy_code_core::find_thread_name_by_id;
+use galaxy_code_core::project_doc::DEFAULT_PROJECT_DOC_FILENAME;
+use galaxy_code_core::FEATURES;
 use galaxy_code_features::Feature;
 #[cfg(test)]
 use galaxy_code_git_utils::CommitLogEntry;
@@ -537,7 +538,7 @@ pub(crate) struct ChatWidgetInit {
     pub(crate) initial_user_message: Option<UserMessage>,
     pub(crate) enhanced_keys_supported: bool,
     pub(crate) has_chatgpt_account: bool,
-    pub(crate) model_catalog: Arc<ModelCatalog>,
+    pub(crate) available_models: Vec<ModelPreset>,
     pub(crate) is_first_run: bool,
     pub(crate) status_account_display: Option<StatusAccountDisplay>,
     pub(crate) initial_plan_type: Option<PlanType>,
@@ -741,7 +742,7 @@ pub(crate) struct ChatWidget {
     active_collaboration_mask: Option<CollaborationModeMask>,
     session_model_provider_id: String,
     has_chatgpt_account: bool,
-    model_catalog: Arc<ModelCatalog>,
+    available_models: Vec<ModelPreset>,
     session_header: SessionHeader,
     initial_user_message: Option<UserMessage>,
     status_account_display: Option<StatusAccountDisplay>,
@@ -2341,7 +2342,7 @@ impl ChatWidget {
     }
 
     fn open_plan_implementation_prompt(&mut self) {
-        let default_mask = collaboration_modes::default_mode_mask(self.model_catalog.as_ref());
+        let default_mask = collaboration_modes::default_mode_mask(&self.available_models);
         let (implement_actions, implement_disabled_reason) = match default_mask {
             Some(mask) => {
                 let user_text = PLAN_IMPLEMENTATION_CODING_MESSAGE.to_string();
@@ -4497,7 +4498,7 @@ impl ChatWidget {
             initial_user_message,
             enhanced_keys_supported,
             has_chatgpt_account,
-            model_catalog,
+            available_models,
             is_first_run,
             status_account_display,
             initial_plan_type,
@@ -4516,7 +4517,7 @@ impl ChatWidget {
             .clone()
             .unwrap_or_else(|| DEFAULT_MODEL_DISPLAY_NAME.to_string());
         let active_collaboration_mask =
-            Self::initial_collaboration_mask(&config, model_catalog.as_ref(), model_override);
+            Self::initial_collaboration_mask(&config, &available_models, model_override);
         let header_model = active_collaboration_mask
             .as_ref()
             .and_then(|mask| mask.model.clone())
@@ -4558,7 +4559,7 @@ impl ChatWidget {
             active_collaboration_mask,
             session_model_provider_id,
             has_chatgpt_account,
-            model_catalog,
+            available_models,
             session_header: SessionHeader::new(header_model_display),
             initial_user_message,
             status_account_display,
@@ -4942,15 +4943,7 @@ impl ChatWidget {
                 self.app_event_tx.send(AppEvent::ForkCurrentSession);
             }
             SlashCommand::Init => {
-                let init_target = match self.config.cwd.join(DEFAULT_PROJECT_DOC_FILENAME) {
-                    Ok(path) => path,
-                    Err(err) => {
-                        self.add_error_message(format!(
-                            "Failed to prepare {DEFAULT_PROJECT_DOC_FILENAME}: {err}",
-                        ));
-                        return;
-                    }
-                };
+                let init_target = self.config.cwd.join(DEFAULT_PROJECT_DOC_FILENAME);
                 if init_target.exists() {
                     let message = format!(
                         "{DEFAULT_PROJECT_DOC_FILENAME} already exists here. Skipping /init to avoid overwriting it."
@@ -5012,7 +5005,7 @@ impl ChatWidget {
                     );
                     return;
                 }
-                if let Some(mask) = collaboration_modes::plan_mask(self.model_catalog.as_ref()) {
+                if let Some(mask) = collaboration_modes::plan_mask(&self.available_models) {
                     self.set_collaboration_mask(mask);
                 } else {
                     self.add_info_message(
@@ -7121,10 +7114,7 @@ impl ChatWidget {
     }
 
     pub(crate) fn add_debug_config_output(&mut self) {
-        self.add_to_history(crate::debug_config::new_debug_config_output(
-            &self.config,
-            self.session_network_proxy.as_ref(),
-        ));
+        panic!("config editing not implemented — use config.toml directly");
     }
 
     fn open_status_line_setup(&mut self) {
@@ -7151,7 +7141,7 @@ impl ChatWidget {
     }
 
     fn open_theme_picker(&mut self) {
-        let galaxy_code_home = galaxy_code_core::config::find_galaxy_code_home().ok();
+        let galaxy_code_home = galaxy_code_core::config::resolve_galaxy_code_home().ok();
         let terminal_width = self
             .last_rendered_width
             .get()
@@ -7324,8 +7314,7 @@ impl ChatWidget {
     }
 
     fn lower_cost_preset(&self) -> Option<ModelPreset> {
-        let models = self.model_catalog.try_list_models().ok()?;
-        models
+        self.available_models
             .iter()
             .find(|preset| preset.show_in_picker && preset.model == NUDGE_MODEL_SLUG)
             .cloned()
@@ -7445,17 +7434,7 @@ impl ChatWidget {
             return;
         }
 
-        let presets: Vec<ModelPreset> = match self.model_catalog.try_list_models() {
-            Ok(models) => models,
-            Err(_) => {
-                self.add_info_message(
-                    "Models are being updated; please try /model again in a moment.".to_string(),
-                    /*hint*/ None,
-                );
-                return;
-            }
-        };
-        self.open_model_popup_with_presets(presets);
+        self.open_model_popup_with_presets(self.available_models.clone());
     }
 
     pub(crate) fn open_personality_popup(&mut self) {
@@ -7851,7 +7830,7 @@ impl ChatWidget {
     }
 
     pub(crate) fn open_collaboration_modes_popup(&mut self) {
-        let presets = collaboration_modes::presets_for_tui(self.model_catalog.as_ref());
+        let presets = collaboration_modes::presets_for_tui(&self.available_models);
         if presets.is_empty() {
             self.add_info_message(
                 "No collaboration modes are available right now.".to_string(),
@@ -7865,7 +7844,7 @@ impl ChatWidget {
             .as_ref()
             .and_then(|mask| mask.mode)
             .or_else(|| {
-                collaboration_modes::default_mask(self.model_catalog.as_ref())
+                collaboration_modes::default_mask(&self.available_models)
                     .and_then(|mask| mask.mode)
             });
         let items: Vec<SelectionItem> = presets
@@ -7961,7 +7940,7 @@ impl ChatWidget {
                 "user-chosen Plan override ({})",
                 Self::reasoning_effort_label(plan_override).to_lowercase()
             )
-        } else if let Some(plan_mask) = collaboration_modes::plan_mask(self.model_catalog.as_ref())
+        } else if let Some(plan_mask) = collaboration_modes::plan_mask(&self.available_models)
         {
             match plan_mask.reasoning_effort.flatten() {
                 Some(plan_effort) => format!(
@@ -8719,7 +8698,7 @@ impl ChatWidget {
             if let Some(effort) = effort {
                 mask.reasoning_effort = Some(Some(effort));
             } else if let Some(plan_mask) =
-                collaboration_modes::plan_mask(self.model_catalog.as_ref())
+                collaboration_modes::plan_mask(&self.available_models)
             {
                 mask.reasoning_effort = plan_mask.reasoning_effort;
             }
@@ -8767,8 +8746,8 @@ impl ChatWidget {
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn model_catalog(&self) -> Arc<ModelCatalog> {
-        self.model_catalog.clone()
+    pub(crate) fn available_models(&self) -> &[ModelPreset] {
+        &self.available_models
     }
 
     pub(crate) fn current_plan_type(&self) -> Option<PlanType> {
@@ -8901,15 +8880,10 @@ impl ChatWidget {
 
     fn current_model_supports_personality(&self) -> bool {
         let model = self.current_model();
-        self.model_catalog
-            .try_list_models()
-            .ok()
-            .and_then(|models| {
-                models
-                    .into_iter()
-                    .find(|preset| preset.model == model)
-                    .map(|preset| preset.supports_personality)
-            })
+        self.available_models
+            .iter()
+            .find(|preset| preset.model == model)
+            .map(|preset| preset.supports_personality)
             .unwrap_or(false)
     }
 
@@ -8919,15 +8893,10 @@ impl ChatWidget {
     /// failures do not hard-block user input in the UI.
     fn current_model_supports_images(&self) -> bool {
         let model = self.current_model();
-        self.model_catalog
-            .try_list_models()
-            .ok()
-            .and_then(|models| {
-                models
-                    .into_iter()
-                    .find(|preset| preset.model == model)
-                    .map(|preset| preset.input_modalities.contains(&InputModality::Image))
-            })
+        self.available_models
+            .iter()
+            .find(|preset| preset.model == model)
+            .map(|preset| preset.input_modalities.contains(&InputModality::Image))
             .unwrap_or(true)
     }
 
@@ -8967,10 +8936,10 @@ impl ChatWidget {
 
     fn initial_collaboration_mask(
         _config: &Config,
-        model_catalog: &ModelCatalog,
+        available_models: &[ModelPreset],
         model_override: Option<&str>,
     ) -> Option<CollaborationModeMask> {
-        let mut mask = collaboration_modes::default_mask(model_catalog)?;
+        let mut mask = collaboration_modes::default_mask(available_models)?;
         if let Some(model_override) = model_override {
             mask.model = Some(model_override.to_string());
         }
@@ -9111,7 +9080,7 @@ impl ChatWidget {
         }
 
         if let Some(next_mask) = collaboration_modes::next_mask(
-            self.model_catalog.as_ref(),
+            &self.available_models,
             self.active_collaboration_mask.as_ref(),
         ) {
             self.set_collaboration_mask(next_mask);
@@ -9762,7 +9731,6 @@ impl ChatWidget {
         }
         match &self.galaxy_code_op_target {
             GalaxyCodeOpTarget::Direct(galaxy_code_op_tx) => {
-                crate::session_log::log_outbound_op(&op);
                 if let Err(e) = galaxy_code_op_tx.send(op.into_core()) {
                     tracing::error!("failed to submit op: {e}");
                     return false;

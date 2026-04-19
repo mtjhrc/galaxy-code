@@ -84,6 +84,10 @@ impl<T: Clone> Constrained<T> {
         Ok(())
     }
 
+    pub fn can_set(&self, _candidate: &T) -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn allow_only(value: T) -> Self {
         Self { value }
     }
@@ -100,6 +104,22 @@ impl Features {
     pub fn enabled(&self, _feature: galaxy_code_features::Feature) -> bool {
         false
     }
+
+    pub fn set_enabled(
+        &mut self,
+        _feature: galaxy_code_features::Feature,
+        _enabled: bool,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn get(&self, _feature: &galaxy_code_features::Feature) -> bool {
+        false
+    }
+
+    pub fn can_set(&self, _candidate: &galaxy_code_features::Feature) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Stub config layer stack — used by the TUI for debug display.
@@ -115,6 +135,14 @@ pub struct ModelAvailabilityNuxConfig {
     pub hide_gpt5_1_migration_prompt: bool,
     pub hide_gpt_5_1_galaxy_code_max_migration_prompt: bool,
     pub model_migrations: Vec<String>,
+}
+
+/// Stub notices config — UI notification preferences.
+#[derive(Debug, Clone, Default)]
+pub struct Notices {
+    pub hide_full_access_warning: Option<bool>,
+    pub hide_world_writable_warning: Option<bool>,
+    pub hide_rate_limit_model_nudge: Option<bool>,
 }
 
 /// Resolved TUI configuration.
@@ -151,7 +179,7 @@ pub struct Config {
     pub permissions: Permissions,
     pub features: Features,
     pub approvals_reviewer: galaxy_code_protocol::config_types::ApprovalsReviewer,
-    pub notices: Vec<String>,
+    pub notices: Notices,
     pub config_layer_stack: ConfigLayerStack,
     pub model_availability_nux: ModelAvailabilityNuxConfig,
     pub mcp_servers: std::collections::HashMap<String, galaxy_code_config::types::McpServerConfig>,
@@ -225,7 +253,7 @@ impl Config {
             permissions: Permissions::default(),
             features: Features::default(),
             approvals_reviewer: galaxy_code_protocol::config_types::ApprovalsReviewer::default(),
-            notices: Vec::new(),
+            notices: Notices::default(),
             config_layer_stack: ConfigLayerStack::default(),
             model_availability_nux: ModelAvailabilityNuxConfig::default(),
             mcp_servers: std::collections::HashMap::new(),

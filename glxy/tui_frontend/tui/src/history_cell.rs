@@ -44,6 +44,7 @@ use galaxy_code_config::types::McpServerTransportConfig;
 use galaxy_code_core::config::Config;
 #[cfg(test)]
 use galaxy_code_core::mcp::McpManager;
+use galaxy_code_core::web_search::web_search_detail;
 #[cfg(test)]
 #[cfg(test)]
 use galaxy_code_mcp::mcp::qualified_mcp_tool_name_prefix;
@@ -2792,13 +2793,9 @@ mod tests {
     use rmcp::model::Content;
 
     const SMALL_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
-    async fn test_config() -> Config {
+    fn test_config() -> Config {
         let galaxy_code_home = std::env::temp_dir();
-        ConfigBuilder::default()
-            .galaxy_code_home(galaxy_code_home.clone())
-            .build()
-            .await
-            .expect("config")
+        Config::load(galaxy_code_home).expect("config")
     }
 
     fn test_cwd() -> PathBuf {
@@ -3061,7 +3058,7 @@ mod tests {
 
     #[tokio::test]
     async fn session_info_uses_availability_nux_tooltip_override() {
-        let config = test_config().await;
+        let config = test_config();
         let cell = new_session_info(
             &config,
             "gpt-5",
@@ -3081,7 +3078,7 @@ mod tests {
         ignore = "snapshot path rendering differs on Windows"
     )]
     async fn session_info_availability_nux_tooltip_snapshot() {
-        let mut config = test_config().await;
+        let mut config = test_config();
         config.cwd = PathBuf::from("/tmp/project").abs();
         let cell = new_session_info(
             &config,
@@ -3098,7 +3095,7 @@ mod tests {
 
     #[tokio::test]
     async fn session_info_first_event_suppresses_tooltips_and_nux() {
-        let config = test_config().await;
+        let config = test_config();
         let cell = new_session_info(
             &config,
             "gpt-5",
@@ -3115,7 +3112,7 @@ mod tests {
 
     #[tokio::test]
     async fn session_info_hides_tooltips_when_disabled() {
-        let mut config = test_config().await;
+        let mut config = test_config();
         config.show_tooltips = false;
         let cell = new_session_info(
             &config,
@@ -3197,7 +3194,7 @@ mod tests {
 
     #[tokio::test]
     async fn mcp_tools_output_masks_sensitive_values() {
-        let mut config = test_config().await;
+        let mut config = test_config();
         let mut env = HashMap::new();
         env.insert("TOKEN".to_string(), "secret".to_string());
         let stdio_config = stdio_server_config("docs-server", vec![], Some(env), vec!["APP_TOKEN"]);
@@ -3263,7 +3260,7 @@ mod tests {
 
     #[tokio::test]
     async fn mcp_tools_output_lists_tools_for_hyphenated_server_names() {
-        let mut config = test_config().await;
+        let mut config = test_config();
         let mut servers = config.mcp_servers.get().clone();
         servers.insert(
             "some-server".to_string(),
@@ -3303,7 +3300,7 @@ mod tests {
 
     #[tokio::test]
     async fn mcp_tools_output_from_statuses_renders_status_only_servers() {
-        let mut config = test_config().await;
+        let mut config = test_config();
         let mut plugin_docs =
             stdio_server_config("docs-server", vec!["--stdio"], /*env*/ None, vec![]);
         plugin_docs.enabled = false;
@@ -4601,7 +4598,7 @@ mod tests {
 
     #[tokio::test]
     async fn reasoning_summary_block_respects_config_overrides() {
-        let mut config = test_config().await;
+        let mut config = test_config();
         config.model = Some("gpt-3.5-turbo".to_string());
         config.model_supports_reasoning_summaries = Some(true);
         let cell = new_reasoning_summary_block(

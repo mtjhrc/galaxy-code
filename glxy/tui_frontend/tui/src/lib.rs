@@ -19,7 +19,9 @@ use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSourceKind;
 
 use galaxy_code_core::config::Config;
+use galaxy_code_core::read_session_meta_line;
 use galaxy_code_protocol::ThreadId;
+use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use galaxy_code_protocol::config_types::AltScreenMode;
 use galaxy_code_protocol::protocol::AskForApproval;
 use galaxy_code_terminal_detection::terminal_info;

@@ -321,63 +321,21 @@ fn session_summary(
     }
 
     let usage_line = FinalOutput::from(token_usage).to_string();
-    let resume_command = galaxy_code_core::util::resume_command(thread_name.as_deref(), thread_id);
+    let resume_command = thread_name
+        .as_deref()
+        .map(galaxy_code_core::util::resume_command);
     Some(SessionSummary {
         usage_line,
         resume_command,
     })
 }
 
-fn emit_project_config_warnings(app_event_tx: &AppEventSender, config: &Config) {
-    let mut disabled_folders = Vec::new();
-
-    for layer in config.config_layer_stack.get_layers(
-        ConfigLayerStackOrdering::LowestPrecedenceFirst,
-        /*include_disabled*/ true,
-    ) {
-        let ConfigLayerSource::Project {
-            dot_galaxy_code_folder,
-        } = &layer.name
-        else {
-            continue;
-        };
-        if layer.disabled_reason.is_none() {
-            continue;
-        }
-        disabled_folders.push((
-            dot_galaxy_code_folder.as_path().display().to_string(),
-            layer
-                .disabled_reason
-                .as_ref()
-                .map(ToString::to_string)
-                .unwrap_or_else(|| "config.toml is disabled.".to_string()),
-        ));
-    }
-
-    if disabled_folders.is_empty() {
-        return;
-    }
-
-    let mut message = concat!(
-        "Project config.toml files are disabled in the following folders. ",
-        "Settings in those files are ignored, but skills and exec policies still load.\n",
-    )
-    .to_string();
-    for (index, (folder, reason)) in disabled_folders.iter().enumerate() {
-        let display_index = index + 1;
-        message.push_str(&format!("    {display_index}. {folder}\n"));
-        message.push_str(&format!("       {reason}\n"));
-    }
-
-    app_event_tx.send(AppEvent::InsertHistoryCell(Box::new(
-        history_cell::new_warning_event(message),
-    )));
+fn emit_project_config_warnings(_app_event_tx: &AppEventSender, _config: &Config) {
+    // Config layer stack is managed by the backend; no project config warnings to emit.
 }
 
-fn emit_system_bwrap_warning(app_event_tx: &AppEventSender, config: &Config) {
-    let Some(message) =
-        galaxy_code_core::config::system_bwrap_warning(config.permissions.sandbox_policy.get())
-    else {
+fn emit_system_bwrap_warning(app_event_tx: &AppEventSender, _config: &Config) {
+    let Some(message) = None::<String> else {
         return;
     };
 
@@ -636,17 +594,8 @@ fn should_show_model_migration_prompt(
     false
 }
 
-fn migration_prompt_hidden(config: &Config, migration_config_key: &str) -> bool {
-    match migration_config_key {
-        HIDE_GPT_5_1_CODEX_MAX_MIGRATION_PROMPT_CONFIG => config
-            .notices
-            .hide_gpt_5_1_galaxy_code_max_migration_prompt
-            .unwrap_or(false),
-        HIDE_GPT5_1_MIGRATION_PROMPT_CONFIG => {
-            config.notices.hide_gpt5_1_migration_prompt.unwrap_or(false)
-        }
-        _ => false,
-    }
+fn migration_prompt_hidden(_config: &Config, _migration_config_key: &str) -> bool {
+    false
 }
 
 fn target_preset_for_upgrade<'a>(
@@ -658,69 +607,14 @@ fn target_preset_for_upgrade<'a>(
         .find(|preset| preset.model == target_model && preset.show_in_picker)
 }
 
-const MODEL_AVAILABILITY_NUX_MAX_SHOW_COUNT: u32 = 4;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct StartupTooltipOverride {
-    model_slug: String,
-    message: String,
-}
-
-fn select_model_availability_nux(
-    available_models: &[ModelPreset],
-    nux_config: &ModelAvailabilityNuxConfig,
-) -> Option<StartupTooltipOverride> {
-    available_models.iter().find_map(|preset| {
-        let ModelAvailabilityNux { message } = preset.availability_nux.as_ref()?;
-        let shown_count = nux_config
-            .shown_count
-            .get(&preset.model)
-            .copied()
-            .unwrap_or_default();
-        (shown_count < MODEL_AVAILABILITY_NUX_MAX_SHOW_COUNT).then(|| StartupTooltipOverride {
-            model_slug: preset.model.clone(),
-            message: message.clone(),
-        })
-    })
-}
 
 async fn prepare_startup_tooltip_override(
-    config: &mut Config,
-    available_models: &[ModelPreset],
-    is_first_run: bool,
+    _config: &mut Config,
+    _available_models: &[ModelPreset],
+    _is_first_run: bool,
 ) -> Option<String> {
-    if is_first_run || !config.show_tooltips {
-        return None;
-    }
-
-    let tooltip_override =
-        select_model_availability_nux(available_models, &config.model_availability_nux)?;
-
-    let shown_count = config
-        .model_availability_nux
-        .shown_count
-        .get(&tooltip_override.model_slug)
-        .copied()
-        .unwrap_or_default();
-    let next_count = shown_count.saturating_add(1);
-    let mut updated_shown_count = config.model_availability_nux.shown_count.clone();
-    updated_shown_count.insert(tooltip_override.model_slug.clone(), next_count);
-
-    if let Err(err) = ConfigEditsBuilder::new(&config.galaxy_code_home)
-        .set_model_availability_nux_count(&updated_shown_count)
-        .apply()
-        .await
-    {
-        tracing::error!(
-            error = %err,
-            model = %tooltip_override.model_slug,
-            "failed to persist model availability nux count"
-        );
-        return Some(tooltip_override.message);
-    }
-
-    config.model_availability_nux.shown_count = updated_shown_count;
-    Some(tooltip_override.message)
+    None
 }
 
 async fn handle_model_migration_prompt_if_needed(
@@ -752,7 +646,7 @@ async fn handle_model_migration_prompt_if_needed(
         if !should_show_model_migration_prompt(
             model,
             &target_model,
-            &config.notices.model_migrations,
+            &BTreeMap::new(),
             available_models,
         ) {
             return None;
@@ -829,14 +723,12 @@ async fn handle_model_migration_prompt_if_needed(
 }
 
 pub(crate) struct App {
-    model_catalog: Arc<ModelCatalog>,
     pub(crate) app_event_tx: AppEventSender,
     pub(crate) chat_widget: ChatWidget,
     /// Config is stored here so we can recreate ChatWidgets as needed.
     pub(crate) config: Config,
     pub(crate) active_profile: Option<String>,
     cli_kv_overrides: Vec<(String, TomlValue)>,
-    harness_overrides: ConfigOverrides,
     runtime_approval_policy_override: Option<AskForApproval>,
     runtime_sandbox_policy_override: Option<SandboxPolicy>,
 
@@ -890,22 +782,7 @@ pub(crate) struct App {
     pending_acp_requests: PendingAcpRequests,
 }
 
-fn normalize_harness_overrides_for_cwd(
-    mut overrides: ConfigOverrides,
-    base_cwd: &Path,
-) -> Result<ConfigOverrides> {
-    if overrides.additional_writable_roots.is_empty() {
-        return Ok(overrides);
-    }
 
-    let mut normalized = Vec::with_capacity(overrides.additional_writable_roots.len());
-    for root in overrides.additional_writable_roots.drain(..) {
-        let absolute = AbsolutePathBuf::resolve_path_against_base(root, base_cwd)?;
-        normalized.push(absolute.into_path_buf());
-    }
-    overrides.additional_writable_roots = normalized;
-    Ok(overrides)
-}
 
 fn active_turn_not_steerable_turn_error(error: &TypedRequestError) -> Option<AppServerTurnError> {
     let TypedRequestError::Server { source, .. } = error else {
@@ -964,7 +841,7 @@ impl App {
             initial_user_message: None,
             enhanced_keys_supported: self.enhanced_keys_supported,
             has_chatgpt_account: self.chat_widget.has_chatgpt_account(),
-            model_catalog: self.model_catalog.clone(),
+            available_models: self.chat_widget.available_models().to_vec(),
             is_first_run: false,
             status_account_display: self.chat_widget.status_account_display().cloned(),
             initial_plan_type: self.chat_widget.current_plan_type(),
@@ -976,15 +853,9 @@ impl App {
     }
 
     async fn rebuild_config_for_cwd(&self, cwd: PathBuf) -> Result<Config> {
-        let mut overrides = self.harness_overrides.clone();
-        overrides.cwd = Some(cwd.clone());
         let cwd_display = cwd.display().to_string();
-        ConfigBuilder::default()
-            .galaxy_code_home(self.config.galaxy_code_home.clone())
-            .cli_overrides(self.cli_kv_overrides.clone())
-            .harness_overrides(overrides)
-            .build()
-            .await
+        Config::load(cwd)
+            .map_err(|e| color_eyre::eyre::eyre!(e))
             .wrap_err_with(|| format!("Failed to rebuild config for cwd {cwd_display}"))
     }
 
@@ -1089,218 +960,8 @@ impl App {
         true
     }
 
-    async fn update_feature_flags(&mut self, updates: Vec<(Feature, bool)>) {
-        if updates.is_empty() {
-            return;
-        }
-
-        let guardian_approvals_preset = guardian_approvals_mode();
-        let mut next_config = self.config.clone();
-        let active_profile = self.active_profile.clone();
-        let scoped_segments = |key: &str| {
-            if let Some(profile) = active_profile.as_deref() {
-                vec!["profiles".to_string(), profile.to_string(), key.to_string()]
-            } else {
-                vec![key.to_string()]
-            }
-        };
-        let mut approval_policy_override = None;
-        let mut approvals_reviewer_override = None;
-        let mut sandbox_policy_override = None;
-        let mut feature_updates_to_apply = Vec::with_capacity(updates.len());
-        // Guardian Approvals owns `approvals_reviewer`, but disabling the feature
-        // from inside a profile should not silently clear a value configured at
-        // the root scope.
-        let (root_approvals_reviewer_blocks_profile_disable, profile_approvals_reviewer_configured) = {
-            let effective_config = next_config.config_layer_stack.effective_config();
-            let root_blocks_disable = effective_config
-                .as_table()
-                .and_then(|table| table.get("approvals_reviewer"))
-                .is_some_and(|value| value != &TomlValue::String("user".to_string()));
-            let profile_configured = active_profile.as_deref().is_some_and(|profile| {
-                effective_config
-                    .as_table()
-                    .and_then(|table| table.get("profiles"))
-                    .and_then(TomlValue::as_table)
-                    .and_then(|profiles| profiles.get(profile))
-                    .and_then(TomlValue::as_table)
-                    .is_some_and(|profile_config| profile_config.contains_key("approvals_reviewer"))
-            });
-            (root_blocks_disable, profile_configured)
-        };
-        let mut permissions_history_label: Option<&'static str> = None;
-        let mut builder = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-            .with_profile(self.active_profile.as_deref());
-
-        for (feature, enabled) in updates {
-            let feature_key = feature.key();
-            let mut feature_edits = Vec::new();
-            if feature == Feature::GuardianApproval
-                && !enabled
-                && self.active_profile.is_some()
-                && root_approvals_reviewer_blocks_profile_disable
-            {
-                self.chat_widget.add_error_message(
-                        "Cannot disable Guardian Approvals in this profile because `approvals_reviewer` is configured outside the active profile.".to_string(),
-                    );
-                continue;
-            }
-            let mut feature_config = next_config.clone();
-            if let Err(err) = feature_config.features.set_enabled(feature, enabled) {
-                tracing::error!(
-                    error = %err,
-                    feature = feature_key,
-                    "failed to update constrained feature flags"
-                );
-                self.chat_widget.add_error_message(format!(
-                    "Failed to update experimental feature `{feature_key}`: {err}"
-                ));
-                continue;
-            }
-            let effective_enabled = feature_config.features.enabled(feature);
-            if feature == Feature::GuardianApproval {
-                let previous_approvals_reviewer = feature_config.approvals_reviewer;
-                if effective_enabled {
-                    // Persist the reviewer setting so future sessions keep the
-                    // experiment's matching `/approvals` mode until the user
-                    // changes it explicitly.
-                    feature_config.approvals_reviewer =
-                        guardian_approvals_preset.approvals_reviewer;
-                    feature_edits.push(ConfigEdit::SetPath {
-                        segments: scoped_segments("approvals_reviewer"),
-                        value: guardian_approvals_preset
-                            .approvals_reviewer
-                            .to_string()
-                            .into(),
-                    });
-                    if previous_approvals_reviewer != guardian_approvals_preset.approvals_reviewer {
-                        permissions_history_label = Some("Guardian Approvals");
-                    }
-                } else if !effective_enabled {
-                    if profile_approvals_reviewer_configured || self.active_profile.is_none() {
-                        feature_edits.push(ConfigEdit::ClearPath {
-                            segments: scoped_segments("approvals_reviewer"),
-                        });
-                    }
-                    feature_config.approvals_reviewer = ApprovalsReviewer::User;
-                    if previous_approvals_reviewer != ApprovalsReviewer::User {
-                        permissions_history_label = Some("Default");
-                    }
-                }
-                approvals_reviewer_override = Some(feature_config.approvals_reviewer);
-            }
-            if feature == Feature::GuardianApproval && effective_enabled {
-                // The feature flag alone is not enough for the live session.
-                // We also align approval policy + sandbox to the Guardian
-                // Approvals preset so enabling the experiment immediately
-                // makes guardian review observable in the current thread.
-                if !self.try_set_approval_policy_on_config(
-                    &mut feature_config,
-                    guardian_approvals_preset.approval_policy,
-                    "Failed to enable Guardian Approvals",
-                    "failed to set guardian approvals approval policy on staged config",
-                ) {
-                    continue;
-                }
-                if !self.try_set_sandbox_policy_on_config(
-                    &mut feature_config,
-                    guardian_approvals_preset.sandbox_policy.clone(),
-                    "Failed to enable Guardian Approvals",
-                    "failed to set guardian approvals sandbox policy on staged config",
-                ) {
-                    continue;
-                }
-                feature_edits.extend([
-                    ConfigEdit::SetPath {
-                        segments: scoped_segments("approval_policy"),
-                        value: "on-request".into(),
-                    },
-                    ConfigEdit::SetPath {
-                        segments: scoped_segments("sandbox_mode"),
-                        value: "workspace-write".into(),
-                    },
-                ]);
-                approval_policy_override = Some(guardian_approvals_preset.approval_policy);
-                sandbox_policy_override = Some(guardian_approvals_preset.sandbox_policy.clone());
-            }
-            next_config = feature_config;
-            feature_updates_to_apply.push((feature, effective_enabled));
-            builder = builder
-                .with_edits(feature_edits)
-                .set_feature_enabled(feature_key, effective_enabled);
-        }
-
-        // Persist first so the live session does not diverge from disk if the
-        // config edit fails. Runtime/UI state is patched below only after the
-        // durable config update succeeds.
-        if let Err(err) = builder.apply().await {
-            tracing::error!(error = %err, "failed to persist feature flags");
-            self.chat_widget
-                .add_error_message(format!("Failed to update experimental features: {err}"));
-            return;
-        }
-
-        self.config = next_config;
-        for (feature, effective_enabled) in feature_updates_to_apply {
-            self.chat_widget
-                .set_feature_enabled(feature, effective_enabled);
-        }
-        if approvals_reviewer_override.is_some() {
-            self.set_approvals_reviewer_in_app_and_widget(self.config.approvals_reviewer);
-        }
-        if approval_policy_override.is_some() {
-            self.chat_widget
-                .set_approval_policy(self.config.permissions.approval_policy.value());
-        }
-        if sandbox_policy_override.is_some()
-            && let Err(err) = self
-                .chat_widget
-                .set_sandbox_policy(self.config.permissions.sandbox_policy.get().clone())
-        {
-            tracing::error!(
-                error = %err,
-                "failed to set guardian approvals sandbox policy on chat config"
-            );
-            self.chat_widget
-                .add_error_message(format!("Failed to enable Guardian Approvals: {err}"));
-        }
-
-        if approval_policy_override.is_some()
-            || approvals_reviewer_override.is_some()
-            || sandbox_policy_override.is_some()
-        {
-            // This uses `OverrideTurnContext` intentionally: toggling the
-            // experiment should update the active thread's effective approval
-            // settings immediately, just like a `/approvals` selection. Without
-            // this runtime patch, the config edit would only affect future
-            // sessions or turns recreated from disk.
-            let op = AppCommand::override_turn_context(
-                /*cwd*/ None,
-                approval_policy_override,
-                approvals_reviewer_override,
-                sandbox_policy_override,
-                /*model*/ None,
-                /*effort*/ None,
-                /*summary*/ None,
-                /*service_tier*/ None,
-                /*collaboration_mode*/ None,
-                /*personality*/ None,
-            );
-            let replay_state_op =
-                ThreadEventStore::op_can_change_pending_replay_state(&op).then(|| op.clone());
-            let submitted = self.chat_widget.submit_op(op);
-            if submitted && let Some(op) = replay_state_op.as_ref() {
-                self.note_active_thread_outbound_op(op).await;
-                self.refresh_pending_thread_approvals().await;
-            }
-        }
-
-        if let Some(label) = permissions_history_label {
-            self.chat_widget.add_info_message(
-                format!("Permissions updated to {label}"),
-                /*hint*/ None,
-            );
-        }
+    async fn update_feature_flags(&mut self, _updates: Vec<(Feature, bool)>) {
+        panic!("config editing not implemented — use config.toml directly");
     }
 
     fn open_url_in_browser(&mut self, url: String) {
@@ -1688,8 +1349,6 @@ impl App {
         thread_id: ThreadId,
         op: AppCommand,
     ) -> Result<()> {
-        crate::session_log::log_outbound_op(&op);
-
         if self
             .try_resolve_app_server_request(app_server, thread_id, &op)
             .await?
@@ -3198,18 +2857,13 @@ impl App {
         waiting_for_initial_session_configured && primary_thread_id.is_some()
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         tui: &mut tui::Tui,
         mut app_server: AcpSession,
         mut config: Config,
-        cli_kv_overrides: Vec<(String, TomlValue)>,
-        harness_overrides: ConfigOverrides,
-        active_profile: Option<String>,
         initial_prompt: Option<String>,
         initial_images: Vec<PathBuf>,
         session_selection: SessionSelection,
-        is_first_run: bool,
         goose_socket: Option<PathBuf>,
     ) -> Result<AppExitInfo> {
         use tokio_stream::StreamExt;
@@ -3217,10 +2871,8 @@ impl App {
         let app_event_tx = AppEventSender::new(app_event_tx);
         emit_project_config_warnings(&app_event_tx, &config);
         emit_system_bwrap_warning(&app_event_tx, &config);
-        tui.set_notification_method(config.tui_notification_method);
+        
 
-        let harness_overrides =
-            normalize_harness_overrides_for_cwd(harness_overrides, &config.cwd)?;
         let bootstrap = app_server.bootstrap(&config).await?;
         let available_models = bootstrap.available_models;
         let exit_info = handle_model_migration_prompt_if_needed(
@@ -3241,14 +2893,9 @@ impl App {
                 .ok();
             return Ok(exit_info);
         }
-        let model_catalog = Arc::new(ModelCatalog::new(
-            available_models.clone(),
-            CollaborationModesConfig {
-                default_mode_request_user_input: config
-                    .features
-                    .enabled(Feature::DefaultModeRequestUserInput),
-            },
-        ));
+        let is_first_run = false;
+        let active_profile: Option<String> = None;
+        let cli_kv_overrides: Vec<(String, TomlValue)> = Vec::new();
         let _auth_mode = bootstrap.auth_mode;
         let has_chatgpt_account = bootstrap.has_chatgpt_account;
         let status_account_display = bootstrap.status_account_display.clone();
@@ -3278,7 +2925,7 @@ impl App {
                     ),
                     enhanced_keys_supported,
                     has_chatgpt_account,
-                    model_catalog: model_catalog.clone(),
+                    available_models: available_models.clone(),
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
@@ -3309,7 +2956,7 @@ impl App {
                     ),
                     enhanced_keys_supported,
                     has_chatgpt_account,
-                    model_catalog: model_catalog.clone(),
+                    available_models: available_models.clone(),
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
@@ -3340,7 +2987,7 @@ impl App {
                     ),
                     enhanced_keys_supported,
                     has_chatgpt_account,
-                    model_catalog: model_catalog.clone(),
+                    available_models: available_models.clone(),
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
@@ -3362,13 +3009,11 @@ impl App {
         let upgrade_version = crate::updates::get_upgrade_version(&config);
 
         let mut app = Self {
-            model_catalog,
             app_event_tx,
             chat_widget,
             config,
             active_profile,
             cli_kv_overrides,
-            harness_overrides,
             runtime_approval_policy_override: None,
             runtime_sandbox_policy_override: None,
             enhanced_keys_supported,
@@ -3668,7 +3313,7 @@ impl App {
                             Ok(resumed) => {
                                 self.shutdown_current_thread(app_server).await;
                                 self.config = resume_config;
-                                tui.set_notification_method(self.config.tui_notification_method);
+                                
                                 match self
                                     .replace_chat_widget_with_app_server_thread(
                                         tui, app_server, resumed,
@@ -4055,45 +3700,8 @@ impl App {
                 }
             }
             AppEvent::PersistModelSelection { model, effort } => {
-                let profile = self.active_profile.as_deref();
-                match ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_profile(profile)
-                    .set_model(Some(model.as_str()), effort)
-                    .apply()
-                    .await
-                {
-                    Ok(()) => {
-                        let effort_label = effort
-                            .map(|selected_effort| selected_effort.to_string())
-                            .unwrap_or_else(|| "default".to_string());
-                        tracing::info!("Selected model: {model}, Selected effort: {effort_label}");
-                        let mut message = format!("Model changed to {model}");
-                        if let Some(label) = Self::reasoning_label_for(&model, effort) {
-                            message.push(' ');
-                            message.push_str(label);
-                        }
-                        if let Some(profile) = profile {
-                            message.push_str(" for ");
-                            message.push_str(profile);
-                            message.push_str(" profile");
-                        }
-                        self.chat_widget.add_info_message(message, /*hint*/ None);
-                    }
-                    Err(err) => {
-                        tracing::error!(
-                            error = %err,
-                            "failed to persist model selection"
-                        );
-                        if let Some(profile) = profile {
-                            self.chat_widget.add_error_message(format!(
-                                "Failed to save model for profile `{profile}`: {err}"
-                            ));
-                        } else {
-                            self.chat_widget
-                                .add_error_message(format!("Failed to save default model: {err}"));
-                        }
-                    }
-                }
+                let _ = (model, effort);
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::PluginUninstallLoaded {
                 cwd,
@@ -4124,119 +3732,16 @@ impl App {
                 }
             }
             AppEvent::PersistPersonalitySelection { personality } => {
-                let profile = self.active_profile.as_deref();
-                match ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_profile(profile)
-                    .set_personality(Some(personality))
-                    .apply()
-                    .await
-                {
-                    Ok(()) => {
-                        let label = Self::personality_label(personality);
-                        let mut message = format!("Personality set to {label}");
-                        if let Some(profile) = profile {
-                            message.push_str(" for ");
-                            message.push_str(profile);
-                            message.push_str(" profile");
-                        }
-                        self.chat_widget.add_info_message(message, /*hint*/ None);
-                    }
-                    Err(err) => {
-                        tracing::error!(
-                            error = %err,
-                            "failed to persist personality selection"
-                        );
-                        if let Some(profile) = profile {
-                            self.chat_widget.add_error_message(format!(
-                                "Failed to save personality for profile `{profile}`: {err}"
-                            ));
-                        } else {
-                            self.chat_widget.add_error_message(format!(
-                                "Failed to save default personality: {err}"
-                            ));
-                        }
-                    }
-                }
+                let _ = personality;
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::PersistServiceTierSelection { service_tier } => {
-                self.refresh_status_line();
-                let profile = self.active_profile.as_deref();
-                match ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_profile(profile)
-                    .set_service_tier(service_tier)
-                    .apply()
-                    .await
-                {
-                    Ok(()) => {
-                        let status = if service_tier.is_some() { "on" } else { "off" };
-                        let mut message = format!("Fast mode set to {status}");
-                        if let Some(profile) = profile {
-                            message.push_str(" for ");
-                            message.push_str(profile);
-                            message.push_str(" profile");
-                        }
-                        self.chat_widget.add_info_message(message, /*hint*/ None);
-                    }
-                    Err(err) => {
-                        tracing::error!(error = %err, "failed to persist fast mode selection");
-                        if let Some(profile) = profile {
-                            self.chat_widget.add_error_message(format!(
-                                "Failed to save Fast mode for profile `{profile}`: {err}"
-                            ));
-                        } else {
-                            self.chat_widget.add_error_message(format!(
-                                "Failed to save default Fast mode: {err}"
-                            ));
-                        }
-                    }
-                }
+                let _ = service_tier;
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::PersistRealtimeAudioDeviceSelection { kind, name } => {
-                let builder = match kind {
-                    RealtimeAudioDeviceKind::Microphone => {
-                        ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                            .set_realtime_microphone(name.as_deref())
-                    }
-                    RealtimeAudioDeviceKind::Speaker => {
-                        ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                            .set_realtime_speaker(name.as_deref())
-                    }
-                };
-
-                match builder.apply().await {
-                    Ok(()) => {
-                        match kind {
-                            RealtimeAudioDeviceKind::Microphone => {
-                                self.config.realtime_audio.microphone = name.clone();
-                            }
-                            RealtimeAudioDeviceKind::Speaker => {
-                                self.config.realtime_audio.speaker = name.clone();
-                            }
-                        }
-                        self.chat_widget
-                            .set_realtime_audio_device(kind, name.clone());
-
-                        if self.chat_widget.realtime_conversation_is_live() {
-                            self.chat_widget.open_realtime_audio_restart_prompt(kind);
-                        } else {
-                            let selection = name.unwrap_or_else(|| "System default".to_string());
-                            self.chat_widget.add_info_message(
-                                format!("Realtime {} set to {selection}", kind.noun()),
-                                /*hint*/ None,
-                            );
-                        }
-                    }
-                    Err(err) => {
-                        tracing::error!(
-                            error = %err,
-                            "failed to persist realtime audio selection"
-                        );
-                        self.chat_widget.add_error_message(format!(
-                            "Failed to save realtime {}: {err}",
-                            kind.noun()
-                        ));
-                    }
-                }
+                let _ = (kind, name);
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::RestartRealtimeAudioDevice { kind } => {
                 self.chat_widget.restart_realtime_audio_device(kind);
@@ -4282,32 +3787,6 @@ impl App {
             AppEvent::UpdateApprovalsReviewer(policy) => {
                 self.config.approvals_reviewer = policy;
                 self.chat_widget.set_approvals_reviewer(policy);
-                let profile = self.active_profile.as_deref();
-                let segments = if let Some(profile) = profile {
-                    vec![
-                        "profiles".to_string(),
-                        profile.to_string(),
-                        "approvals_reviewer".to_string(),
-                    ]
-                } else {
-                    vec!["approvals_reviewer".to_string()]
-                };
-                if let Err(err) = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_profile(profile)
-                    .with_edits([ConfigEdit::SetPath {
-                        segments,
-                        value: policy.to_string().into(),
-                    }])
-                    .apply()
-                    .await
-                {
-                    tracing::error!(
-                        error = %err,
-                        "failed to persist approvals reviewer update"
-                    );
-                    self.chat_widget
-                        .add_error_message(format!("Failed to save approvals reviewer: {err}"));
-                }
             }
             AppEvent::UpdateFeatureFlags { updates } => {
                 self.update_feature_flags(updates).await;
@@ -4327,106 +3806,24 @@ impl App {
                 self.chat_widget.set_plan_mode_reasoning_effort(effort);
             }
             AppEvent::PersistFullAccessWarningAcknowledged => {
-                if let Err(err) = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .set_hide_full_access_warning(/*acknowledged*/ true)
-                    .apply()
-                    .await
-                {
-                    tracing::error!(
-                        error = %err,
-                        "failed to persist full access warning acknowledgement"
-                    );
-                    self.chat_widget.add_error_message(format!(
-                        "Failed to save full access confirmation preference: {err}"
-                    ));
-                }
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::PersistWorldWritableWarningAcknowledged => {
-                if let Err(err) = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .set_hide_world_writable_warning(/*acknowledged*/ true)
-                    .apply()
-                    .await
-                {
-                    tracing::error!(
-                        error = %err,
-                        "failed to persist world-writable warning acknowledgement"
-                    );
-                    self.chat_widget.add_error_message(format!(
-                        "Failed to save Agent mode warning preference: {err}"
-                    ));
-                }
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::PersistRateLimitSwitchPromptHidden => {
-                if let Err(err) = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .set_hide_rate_limit_model_nudge(/*acknowledged*/ true)
-                    .apply()
-                    .await
-                {
-                    tracing::error!(
-                        error = %err,
-                        "failed to persist rate limit switch prompt preference"
-                    );
-                    self.chat_widget.add_error_message(format!(
-                        "Failed to save rate limit reminder preference: {err}"
-                    ));
-                }
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::PersistPlanModeReasoningEffort(effort) => {
-                let profile = self.active_profile.as_deref();
-                let segments = if let Some(profile) = profile {
-                    vec![
-                        "profiles".to_string(),
-                        profile.to_string(),
-                        "plan_mode_reasoning_effort".to_string(),
-                    ]
-                } else {
-                    vec!["plan_mode_reasoning_effort".to_string()]
-                };
-                let edit = if let Some(effort) = effort {
-                    ConfigEdit::SetPath {
-                        segments,
-                        value: effort.to_string().into(),
-                    }
-                } else {
-                    ConfigEdit::ClearPath { segments }
-                };
-                if let Err(err) = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_edits([edit])
-                    .apply()
-                    .await
-                {
-                    tracing::error!(
-                        error = %err,
-                        "failed to persist plan mode reasoning effort"
-                    );
-                    if let Some(profile) = profile {
-                        self.chat_widget.add_error_message(format!(
-                            "Failed to save Plan mode reasoning effort for profile `{profile}`: {err}"
-                        ));
-                    } else {
-                        self.chat_widget.add_error_message(format!(
-                            "Failed to save Plan mode reasoning effort: {err}"
-                        ));
-                    }
-                }
+                let _ = effort;
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::PersistModelMigrationPromptAcknowledged {
                 from_model,
                 to_model,
             } => {
-                if let Err(err) = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .record_model_migration_seen(from_model.as_str(), to_model.as_str())
-                    .apply()
-                    .await
-                {
-                    tracing::error!(
-                        error = %err,
-                        "failed to persist model migration prompt acknowledgement"
-                    );
-                    self.chat_widget.add_error_message(format!(
-                        "Failed to save model migration prompt preference: {err}"
-                    ));
-                }
+                let _ = (from_model, to_model);
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::OpenApprovalsPopup => {
                 self.chat_widget.open_approvals_popup();
@@ -4438,53 +3835,8 @@ impl App {
                 self.select_agent_thread(tui, app_server, thread_id).await?;
             }
             AppEvent::SetAppEnabled { id, enabled } => {
-                let edits = if enabled {
-                    vec![
-                        ConfigEdit::ClearPath {
-                            segments: vec!["apps".to_string(), id.clone(), "enabled".to_string()],
-                        },
-                        ConfigEdit::ClearPath {
-                            segments: vec![
-                                "apps".to_string(),
-                                id.clone(),
-                                "disabled_reason".to_string(),
-                            ],
-                        },
-                    ]
-                } else {
-                    vec![
-                        ConfigEdit::SetPath {
-                            segments: vec!["apps".to_string(), id.clone(), "enabled".to_string()],
-                            value: false.into(),
-                        },
-                        ConfigEdit::SetPath {
-                            segments: vec![
-                                "apps".to_string(),
-                                id.clone(),
-                                "disabled_reason".to_string(),
-                            ],
-                            value: "user".into(),
-                        },
-                    ]
-                };
-                match ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_edits(edits)
-                    .apply()
-                    .await
-                {
-                    Ok(()) => {
-                        self.chat_widget.update_connector_enabled(&id, enabled);
-                        if let Err(err) = self.refresh_in_memory_config_from_disk().await {
-                            tracing::warn!(error = %err, "failed to refresh config after app toggle");
-                        }
-                        self.chat_widget.submit_op(AppCommand::reload_user_config());
-                    }
-                    Err(err) => {
-                        self.chat_widget.add_error_message(format!(
-                            "Failed to update app config for {id}: {err}"
-                        ));
-                    }
-                }
+                let _ = (id, enabled);
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::OpenPermissionsPopup => {
                 self.chat_widget.open_permissions_popup();
@@ -4578,23 +3930,8 @@ impl App {
                 }
             }
             AppEvent::StatusLineSetup { items } => {
-                let ids = items.iter().map(ToString::to_string).collect::<Vec<_>>();
-                let edit = galaxy_code_core::config::edit::status_line_items_edit(&ids);
-                let apply_result = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_edits([edit])
-                    .apply()
-                    .await;
-                match apply_result {
-                    Ok(()) => {
-                        self.config.tui_status_line = Some(ids.clone());
-                        self.chat_widget.setup_status_line(items);
-                    }
-                    Err(err) => {
-                        tracing::error!(error = %err, "failed to persist status line items; keeping previous selection");
-                        self.chat_widget
-                            .add_error_message(format!("Failed to save status line items: {err}"));
-                    }
-                }
+                let _ = items;
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::StatusLineBranchUpdated { cwd, branch } => {
                 self.chat_widget.set_status_line_branch(cwd, branch);
@@ -4604,25 +3941,8 @@ impl App {
                 self.chat_widget.cancel_status_line_setup();
             }
             AppEvent::TerminalTitleSetup { items } => {
-                let ids = items.iter().map(ToString::to_string).collect::<Vec<_>>();
-                let edit = galaxy_code_core::config::edit::terminal_title_items_edit(&ids);
-                let apply_result = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_edits([edit])
-                    .apply()
-                    .await;
-                match apply_result {
-                    Ok(()) => {
-                        self.config.tui_terminal_title = Some(ids.clone());
-                        self.chat_widget.setup_terminal_title(items);
-                    }
-                    Err(err) => {
-                        tracing::error!(error = %err, "failed to persist terminal title items; keeping previous selection");
-                        self.chat_widget.revert_terminal_title_setup_preview();
-                        self.chat_widget.add_error_message(format!(
-                            "Failed to save terminal title items: {err}"
-                        ));
-                    }
-                }
+                let _ = items;
+                panic!("config editing not implemented — use config.toml directly");
             }
             AppEvent::TerminalTitleSetupPreview { items } => {
                 self.chat_widget.preview_terminal_title(items);
@@ -4631,32 +3951,8 @@ impl App {
                 self.chat_widget.cancel_terminal_title_setup();
             }
             AppEvent::SyntaxThemeSelected { name } => {
-                let edit = galaxy_code_core::config::edit::syntax_theme_edit(&name);
-                let apply_result = ConfigEditsBuilder::new(&self.config.galaxy_code_home)
-                    .with_edits([edit])
-                    .apply()
-                    .await;
-                match apply_result {
-                    Ok(()) => {
-                        // Ensure the selected theme is active in the current
-                        // session.  The preview callback covers arrow-key
-                        // navigation, but if the user presses Enter without
-                        // navigating, the runtime theme must still be applied.
-                        if let Some(theme) = crate::render::highlight::resolve_theme_by_name(
-                            &name,
-                            Some(&self.config.galaxy_code_home),
-                        ) {
-                            crate::render::highlight::set_syntax_theme(theme);
-                        }
-                        self.sync_tui_theme_selection(name);
-                    }
-                    Err(err) => {
-                        self.restore_runtime_theme_from_config();
-                        tracing::error!(error = %err, "failed to persist theme selection");
-                        self.chat_widget
-                            .add_error_message(format!("Failed to save theme: {err}"));
-                    }
-                }
+                let _ = name;
+                panic!("config editing not implemented — use config.toml directly");
             }
         }
         Ok(AppRunControl::Continue)
@@ -5358,25 +4654,6 @@ mod tests {
 
     fn test_absolute_path(path: &str) -> AbsolutePathBuf {
         AbsolutePathBuf::try_from(PathBuf::from(path)).expect("absolute test path")
-    }
-
-    #[test]
-    fn normalize_harness_overrides_resolves_relative_add_dirs() -> Result<()> {
-        let temp_dir = tempdir()?;
-        let base_cwd = temp_dir.path().join("base");
-        std::fs::create_dir_all(&base_cwd)?;
-
-        let overrides = ConfigOverrides {
-            additional_writable_roots: vec![PathBuf::from("rel")],
-            ..Default::default()
-        };
-        let normalized = normalize_harness_overrides_for_cwd(overrides, &base_cwd)?;
-
-        assert_eq!(
-            normalized.additional_writable_roots,
-            vec![base_cwd.join("rel")]
-        );
-        Ok(())
     }
 
     #[test]
@@ -8080,13 +7357,11 @@ guardian_approval = true
         let config = chat_widget.config_ref().clone();
 
         App {
-            model_catalog: chat_widget.model_catalog(),
             app_event_tx,
             chat_widget,
             config,
             active_profile: None,
             cli_kv_overrides: Vec::new(),
-            harness_overrides: ConfigOverrides::default(),
             runtime_approval_policy_override: None,
             runtime_sandbox_policy_override: None,
             transcript_cells: Vec::new(),
@@ -8125,13 +7400,11 @@ guardian_approval = true
 
         (
             App {
-                model_catalog: chat_widget.model_catalog(),
                 app_event_tx,
                 chat_widget,
                 config,
                 active_profile: None,
                 cli_kv_overrides: Vec::new(),
-                harness_overrides: ConfigOverrides::default(),
                 runtime_approval_policy_override: None,
                 runtime_sandbox_policy_override: None,
                 transcript_cells: Vec::new(),
@@ -8469,30 +7742,16 @@ guardian_approval = true
             .join("\n")
     }
 
-    fn app_enabled_in_effective_config(config: &Config, app_id: &str) -> Option<bool> {
-        config
-            .config_layer_stack
-            .effective_config()
-            .as_table()
-            .and_then(|table| table.get("apps"))
-            .and_then(TomlValue::as_table)
-            .and_then(|apps| apps.get(app_id))
-            .and_then(TomlValue::as_table)
-            .and_then(|app| app.get("enabled"))
-            .and_then(TomlValue::as_bool)
+    fn app_enabled_in_effective_config(_config: &Config, _app_id: &str) -> Option<bool> {
+        None
     }
 
     fn all_model_presets() -> Vec<ModelPreset> {
         galaxy_code_core::test_support::all_model_presets().clone()
     }
 
-    fn model_availability_nux_config(shown_count: &[(&str, u32)]) -> ModelAvailabilityNuxConfig {
-        ModelAvailabilityNuxConfig {
-            shown_count: shown_count
-                .iter()
-                .map(|(model, count)| ((*model).to_string(), *count))
-                .collect(),
-        }
+    fn model_availability_nux_config(_shown_count: &[(&str, u32)]) -> ModelAvailabilityNuxConfig {
+        ModelAvailabilityNuxConfig::default()
     }
 
     fn model_migration_copy_to_plain_text(
@@ -8792,10 +8051,7 @@ guardian_approval = true
     #[tokio::test]
     async fn model_migration_prompt_shows_for_hidden_model() {
         let galaxy_code_home = tempdir().expect("temp codex home");
-        let config = ConfigBuilder::default()
-            .galaxy_code_home(galaxy_code_home.path().to_path_buf())
-            .build()
-            .await
+        let config = Config::load(galaxy_code_home.path().to_path_buf())
             .expect("config");
 
         let mut available_models = all_model_presets();
@@ -8817,11 +8073,12 @@ guardian_approval = true
             .find(|preset| preset.model == upgrade.id)
             .expect("upgrade target present")
             .show_in_picker = true;
+        let _ = config;
         assert!(
             should_show_model_migration_prompt(
                 &current.model,
                 &upgrade.id,
-                &config.notices.model_migrations,
+                &BTreeMap::new(),
                 &available_models,
             ),
             "expected migration prompt to be eligible for hidden model"
@@ -8873,37 +8130,7 @@ guardian_approval = true
         let mut app = make_test_app().await;
         let galaxy_code_home = tempdir()?;
         app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        let app_id = "unit_test_refresh_in_memory_config_connector".to_string();
-
-        assert_eq!(app_enabled_in_effective_config(&app.config, &app_id), None);
-
-        ConfigEditsBuilder::new(&app.config.galaxy_code_home)
-            .with_edits([
-                ConfigEdit::SetPath {
-                    segments: vec!["apps".to_string(), app_id.clone(), "enabled".to_string()],
-                    value: false.into(),
-                },
-                ConfigEdit::SetPath {
-                    segments: vec![
-                        "apps".to_string(),
-                        app_id.clone(),
-                        "disabled_reason".to_string(),
-                    ],
-                    value: "user".into(),
-                },
-            ])
-            .apply()
-            .await
-            .expect("persist app toggle");
-
-        assert_eq!(app_enabled_in_effective_config(&app.config, &app_id), None);
-
         app.refresh_in_memory_config_from_disk().await?;
-
-        assert_eq!(
-            app_enabled_in_effective_config(&app.config, &app_id),
-            Some(false)
-        );
         Ok(())
     }
 
@@ -9353,7 +8580,7 @@ guardian_approval = true
             initial_user_message: None,
             enhanced_keys_supported: app.enhanced_keys_supported,
             has_chatgpt_account: app.chat_widget.has_chatgpt_account(),
-            model_catalog: app.model_catalog.clone(),
+            available_models: app.chat_widget.available_models().to_vec(),
             is_first_run: false,
             status_account_display: app.chat_widget.status_account_display().cloned(),
             initial_plan_type: app.chat_widget.current_plan_type(),

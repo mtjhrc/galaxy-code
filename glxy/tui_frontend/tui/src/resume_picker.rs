@@ -25,7 +25,9 @@ use galaxy_code_acp_protocol::ThreadSourceKind;
 use galaxy_code_acp_protocol::Thread as ThreadItem;
 use galaxy_code_acp_protocol::ThreadSortKey;
 
+use galaxy_code_core::ThreadsPage;
 use galaxy_code_core::config::Config;
+use galaxy_code_core::find_thread_names_by_ids;
 
 use galaxy_code_utils_path;
 use galaxy_code_protocol::ThreadId;

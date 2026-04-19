@@ -110,7 +110,6 @@ impl App {
             .chat_widget
             .config_ref()
             .mcp_servers
-            .get()
             .iter()
             .filter_map(|(name, server)| server.enabled.then_some(name.clone()))
             .collect();

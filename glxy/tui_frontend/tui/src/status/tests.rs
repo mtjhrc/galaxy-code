@@ -24,12 +24,8 @@ use ratatui::prelude::*;
 use std::path::PathBuf;
 use tempfile::TempDir;
 
-async fn test_config(temp_home: &TempDir) -> Config {
-    ConfigBuilder::default()
-        .galaxy_code_home(temp_home.path().to_path_buf())
-        .build()
-        .await
-        .expect("load config")
+fn test_config(temp_home: &TempDir) -> Config {
+    Config::load(temp_home.path().to_path_buf()).expect("load config")
 }
 
 fn test_status_account_display() -> Option<StatusAccountDisplay> {
@@ -91,7 +87,7 @@ fn reset_at_from(captured_at: &chrono::DateTime<chrono::Local>, seconds: i64) ->
 #[tokio::test]
 async fn status_snapshot_includes_reasoning_details() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.model_provider_id = "openai".to_string();
     config.model_reasoning_summary = Some(ReasoningSummary::Detailed);
@@ -172,7 +168,7 @@ async fn status_snapshot_includes_reasoning_details() {
 #[tokio::test]
 async fn status_permissions_non_default_workspace_write_is_custom() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.model_provider_id = "openai".to_string();
     config
@@ -237,7 +233,7 @@ async fn status_permissions_non_default_workspace_write_is_custom() {
 #[tokio::test]
 async fn status_snapshot_includes_forked_from() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.model_provider_id = "openai".to_string();
     config.cwd = PathBuf::from("/workspace/tests").abs();
@@ -291,7 +287,7 @@ async fn status_snapshot_includes_forked_from() {
 #[tokio::test]
 async fn status_snapshot_includes_monthly_limit() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.model_provider_id = "openai".to_string();
     config.cwd = PathBuf::from("/workspace/tests").abs();
@@ -353,7 +349,7 @@ async fn status_snapshot_includes_monthly_limit() {
 #[tokio::test]
 async fn status_snapshot_shows_unlimited_credits() {
     let temp_home = TempDir::new().expect("temp home");
-    let config = test_config(&temp_home).await;
+    let config = test_config(&temp_home);
     let account_display = test_status_account_display();
     let usage = TokenUsage::default();
     let captured_at = chrono::Local
@@ -402,7 +398,7 @@ async fn status_snapshot_shows_unlimited_credits() {
 #[tokio::test]
 async fn status_snapshot_shows_positive_credits() {
     let temp_home = TempDir::new().expect("temp home");
-    let config = test_config(&temp_home).await;
+    let config = test_config(&temp_home);
     let account_display = test_status_account_display();
     let usage = TokenUsage::default();
     let captured_at = chrono::Local
@@ -451,7 +447,7 @@ async fn status_snapshot_shows_positive_credits() {
 #[tokio::test]
 async fn status_snapshot_hides_zero_credits() {
     let temp_home = TempDir::new().expect("temp home");
-    let config = test_config(&temp_home).await;
+    let config = test_config(&temp_home);
     let account_display = test_status_account_display();
     let usage = TokenUsage::default();
     let captured_at = chrono::Local
@@ -498,7 +494,7 @@ async fn status_snapshot_hides_zero_credits() {
 #[tokio::test]
 async fn status_snapshot_hides_when_has_no_credits_flag() {
     let temp_home = TempDir::new().expect("temp home");
-    let config = test_config(&temp_home).await;
+    let config = test_config(&temp_home);
     let account_display = test_status_account_display();
     let usage = TokenUsage::default();
     let captured_at = chrono::Local
@@ -545,7 +541,7 @@ async fn status_snapshot_hides_when_has_no_credits_flag() {
 #[tokio::test]
 async fn status_card_token_usage_excludes_cached_tokens() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.cwd = PathBuf::from("/workspace/tests").abs();
 
@@ -591,7 +587,7 @@ async fn status_card_token_usage_excludes_cached_tokens() {
 #[tokio::test]
 async fn status_snapshot_truncates_in_narrow_terminal() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.model_provider_id = "openai".to_string();
     config.model_reasoning_summary = Some(ReasoningSummary::Detailed);
@@ -656,7 +652,7 @@ async fn status_snapshot_truncates_in_narrow_terminal() {
 #[tokio::test]
 async fn status_snapshot_shows_missing_limits_message() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.cwd = PathBuf::from("/workspace/tests").abs();
 
@@ -704,7 +700,7 @@ async fn status_snapshot_shows_missing_limits_message() {
 #[tokio::test]
 async fn status_snapshot_shows_refreshing_limits_notice() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.cwd = PathBuf::from("/workspace/tests").abs();
 
@@ -768,7 +764,7 @@ async fn status_snapshot_shows_refreshing_limits_notice() {
 #[tokio::test]
 async fn status_snapshot_includes_credits_and_limits() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-codex".to_string());
     config.cwd = PathBuf::from("/workspace/tests").abs();
 
@@ -837,7 +833,7 @@ async fn status_snapshot_includes_credits_and_limits() {
 #[tokio::test]
 async fn status_snapshot_shows_empty_limits_message() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.cwd = PathBuf::from("/workspace/tests").abs();
 
@@ -894,7 +890,7 @@ async fn status_snapshot_shows_empty_limits_message() {
 #[tokio::test]
 async fn status_snapshot_shows_stale_limits_message() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.cwd = PathBuf::from("/workspace/tests").abs();
 
@@ -960,7 +956,7 @@ async fn status_snapshot_shows_stale_limits_message() {
 #[tokio::test]
 async fn status_snapshot_cached_limits_hide_credits_without_flag() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-codex".to_string());
     config.cwd = PathBuf::from("/workspace/tests").abs();
 
@@ -1030,7 +1026,7 @@ async fn status_snapshot_cached_limits_hide_credits_without_flag() {
 #[tokio::test]
 async fn status_context_window_uses_last_usage() {
     let temp_home = TempDir::new().expect("temp home");
-    let mut config = test_config(&temp_home).await;
+    let mut config = test_config(&temp_home);
     config.model_context_window = Some(272_000);
 
     let account_display = test_status_account_display();

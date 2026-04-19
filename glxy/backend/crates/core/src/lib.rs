@@ -21,6 +21,12 @@ pub mod plugins {
     #[derive(Debug, Clone, Default)]
     pub struct PluginCapabilitySummary {
         pub name: String,
+        pub config_name: String,
+        pub display_name: String,
+        pub description: Option<String>,
+        pub has_skills: bool,
+        pub mcp_server_names: Vec<String>,
+        pub app_connector_ids: Vec<String>,
     }
     #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
     pub struct AppConnectorId(pub String);
@@ -66,9 +72,9 @@ pub async fn find_thread_name_by_id(
 
 pub async fn find_thread_names_by_ids(
     _home: &std::path::Path,
-    _ids: &[galaxy_code_protocol::ThreadId],
-) -> std::collections::HashMap<galaxy_code_protocol::ThreadId, String> {
-    std::collections::HashMap::new()
+    _ids: &std::collections::HashSet<galaxy_code_protocol::ThreadId>,
+) -> Result<std::collections::HashMap<galaxy_code_protocol::ThreadId, String>, std::io::Error> {
+    Ok(std::collections::HashMap::new())
 }
 
 pub type ThreadItem = galaxy_code_acp_protocol::Thread;
@@ -82,7 +88,9 @@ pub struct ThreadsPage {
     pub reached_scan_cap: bool,
 }
 
-pub fn read_session_meta_line(_path: &std::path::Path) -> Result<SessionMetaLine, std::io::Error> {
+pub async fn read_session_meta_line(
+    _path: &std::path::Path,
+) -> Result<SessionMetaLine, std::io::Error> {
     Err(std::io::Error::new(
         std::io::ErrorKind::NotFound,
         "not implemented",
@@ -97,6 +105,7 @@ pub struct SessionMetaLine {
 #[derive(Debug, Clone, Default)]
 pub struct SessionMeta {
     pub cwd: std::path::PathBuf,
+    pub id: galaxy_code_protocol::ThreadId,
 }
 pub use galaxy_code_protocol::config_types::ModelProviderAuthInfo;
 
@@ -126,14 +135,29 @@ pub mod project_doc {
 }
 
 pub mod web_search {
-    pub fn web_search_detail(query: &Option<String>, queries: &Option<Vec<String>>) -> String {
-        query.clone().unwrap_or_else(|| {
-            queries
-                .as_ref()
-                .and_then(|q| q.first())
-                .cloned()
-                .unwrap_or_default()
-        })
+    use galaxy_code_protocol::models::WebSearchAction;
+
+    pub fn web_search_detail(action: Option<&WebSearchAction>, _query: &str) -> String {
+        match action {
+            Some(WebSearchAction::Search { query, queries }) => {
+                query.clone().unwrap_or_else(|| {
+                    queries
+                        .as_ref()
+                        .and_then(|q| q.first())
+                        .cloned()
+                        .unwrap_or_default()
+                })
+            }
+            Some(WebSearchAction::OpenPage { url }) => url.clone().unwrap_or_default(),
+            Some(WebSearchAction::FindInPage { url, pattern }) => format!(
+                "{} {}",
+                url.as_deref().unwrap_or(""),
+                pattern.as_deref().unwrap_or("")
+            )
+            .trim()
+            .to_string(),
+            Some(WebSearchAction::Other) | None => String::new(),
+        }
     }
 }
 

@@ -321,22 +321,7 @@ impl ChatWidget {
             return Some(repo_root);
         }
 
-        self.config
-            .config_layer_stack
-            .get_layers(
-                ConfigLayerStackOrdering::LowestPrecedenceFirst,
-                /*include_disabled*/ true,
-            )
-            .iter()
-            .find_map(|layer| match &layer.name {
-                ConfigLayerSource::Project {
-                    dot_galaxy_code_folder,
-                } => dot_galaxy_code_folder
-                    .as_path()
-                    .parent()
-                    .map(Path::to_path_buf),
-                _ => None,
-            })
+        None::<PathBuf>
     }
 
     fn status_line_project_root_name_for_cwd(&self, cwd: &Path) -> Option<String> {

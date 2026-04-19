@@ -1,21 +1,36 @@
 use galaxy_code_protocol::config_types::CollaborationModeMask;
 use galaxy_code_protocol::config_types::ModeKind;
+use galaxy_code_protocol::openai_models::ModelPreset;
 
-
-fn filtered_presets(model_catalog: &ModelCatalog) -> Vec<CollaborationModeMask> {
-    model_catalog
-        .list_collaboration_modes()
-        .into_iter()
-        .filter(|mask| mask.mode.is_some_and(ModeKind::is_tui_visible))
-        .collect()
+fn filtered_presets(available_models: &[ModelPreset]) -> Vec<CollaborationModeMask> {
+    let _ = available_models;
+    vec![
+        CollaborationModeMask {
+            name: "Default".to_string(),
+            mode: Some(ModeKind::Default),
+            model: None,
+            reasoning_effort: None,
+            developer_instructions: None,
+        },
+        CollaborationModeMask {
+            name: "Plan".to_string(),
+            mode: Some(ModeKind::Plan),
+            model: None,
+            reasoning_effort: None,
+            developer_instructions: None,
+        },
+    ]
+    .into_iter()
+    .filter(|mask| mask.mode.is_some_and(ModeKind::is_tui_visible))
+    .collect()
 }
 
-pub(crate) fn presets_for_tui(model_catalog: &ModelCatalog) -> Vec<CollaborationModeMask> {
-    filtered_presets(model_catalog)
+pub(crate) fn presets_for_tui(available_models: &[ModelPreset]) -> Vec<CollaborationModeMask> {
+    filtered_presets(available_models)
 }
 
-pub(crate) fn default_mask(model_catalog: &ModelCatalog) -> Option<CollaborationModeMask> {
-    let presets = filtered_presets(model_catalog);
+pub(crate) fn default_mask(available_models: &[ModelPreset]) -> Option<CollaborationModeMask> {
+    let presets = filtered_presets(available_models);
     presets
         .iter()
         .find(|mask| mask.mode == Some(ModeKind::Default))
@@ -24,23 +39,23 @@ pub(crate) fn default_mask(model_catalog: &ModelCatalog) -> Option<Collaboration
 }
 
 pub(crate) fn mask_for_kind(
-    model_catalog: &ModelCatalog,
+    available_models: &[ModelPreset],
     kind: ModeKind,
 ) -> Option<CollaborationModeMask> {
     if !kind.is_tui_visible() {
         return None;
     }
-    filtered_presets(model_catalog)
+    filtered_presets(available_models)
         .into_iter()
         .find(|mask| mask.mode == Some(kind))
 }
 
 /// Cycle to the next collaboration mode preset in list order.
 pub(crate) fn next_mask(
-    model_catalog: &ModelCatalog,
+    available_models: &[ModelPreset],
     current: Option<&CollaborationModeMask>,
 ) -> Option<CollaborationModeMask> {
-    let presets = filtered_presets(model_catalog);
+    let presets = filtered_presets(available_models);
     if presets.is_empty() {
         return None;
     }
@@ -52,10 +67,12 @@ pub(crate) fn next_mask(
     presets.get(next_index).cloned()
 }
 
-pub(crate) fn default_mode_mask(model_catalog: &ModelCatalog) -> Option<CollaborationModeMask> {
-    mask_for_kind(model_catalog, ModeKind::Default)
+pub(crate) fn default_mode_mask(
+    available_models: &[ModelPreset],
+) -> Option<CollaborationModeMask> {
+    mask_for_kind(available_models, ModeKind::Default)
 }
 
-pub(crate) fn plan_mask(model_catalog: &ModelCatalog) -> Option<CollaborationModeMask> {
-    mask_for_kind(model_catalog, ModeKind::Plan)
+pub(crate) fn plan_mask(available_models: &[ModelPreset]) -> Option<CollaborationModeMask> {
+    mask_for_kind(available_models, ModeKind::Plan)
 }

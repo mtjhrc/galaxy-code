@@ -1167,18 +1167,14 @@ mod tests {
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
 
-    async fn build_config(temp_dir: &TempDir) -> Config {
-        ConfigBuilder::default()
-            .galaxy_code_home(temp_dir.path().to_path_buf())
-            .build()
-            .await
-            .expect("config should build")
+    fn build_config(temp_dir: &TempDir) -> Config {
+        Config::load(temp_dir.path().to_path_buf()).expect("config should build")
     }
 
     #[tokio::test]
     async fn thread_start_params_include_cwd_for_embedded_sessions() {
         let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir).await;
+        let config = build_config(&temp_dir);
 
         let params = thread_start_params_from_config(
             &config,
@@ -1193,7 +1189,7 @@ mod tests {
     #[tokio::test]
     async fn thread_lifecycle_params_omit_cwd_without_remote_override_for_remote_sessions() {
         let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir).await;
+        let config = build_config(&temp_dir);
         let thread_id = ThreadId::new();
 
         let start = thread_start_params_from_config(
@@ -1225,7 +1221,7 @@ mod tests {
     #[tokio::test]
     async fn thread_lifecycle_params_forward_explicit_remote_cwd_override_for_remote_sessions() {
         let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir).await;
+        let config = build_config(&temp_dir);
         let thread_id = ThreadId::new();
         let remote_cwd = PathBuf::from("repo/on/server");
 
@@ -1258,7 +1254,7 @@ mod tests {
     #[tokio::test]
     async fn resume_response_restores_turns_from_thread_items() {
         let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir).await;
+        let config = build_config(&temp_dir);
         let thread_id = ThreadId::new();
         let forked_from_id = ThreadId::new();
         let response = ThreadResumeResponse {
@@ -1321,7 +1317,7 @@ mod tests {
     #[tokio::test]
     async fn session_configured_populates_history_metadata() {
         let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir).await;
+        let config = build_config(&temp_dir);
         let thread_id = ThreadId::new();
 
         message_history::append_entry("older", &thread_id, &config)
@@ -1356,7 +1352,7 @@ mod tests {
     #[tokio::test]
     async fn session_configured_preserves_fork_source_thread_id() {
         let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir).await;
+        let config = build_config(&temp_dir);
         let thread_id = ThreadId::new();
         let forked_from_id = ThreadId::new();
 
