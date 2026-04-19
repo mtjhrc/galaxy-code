@@ -8,7 +8,6 @@ use crate::app_command::AppCommand;
 use crate::app_command::AppCommandView;
 use crate::app_event::AppEvent;
 use crate::app_event::ExitMode;
-use crate::app_event::RealtimeAudioDeviceKind;
 use crate::app_event_sender::AppEventSender;
 use crate::bottom_pane::ApprovalRequest;
 use crate::bottom_pane::McpServerElicitationFormRequest;
@@ -56,7 +55,6 @@ use galaxy_code_acp_client::GooseAcpPermissionDecision;
 use galaxy_code_acp_client::TypedRequestError;
 use galaxy_code_acp_protocol::ClientRequest;
 use galaxy_code_acp_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
-use galaxy_code_acp_protocol::ConfigLayerSource;
 use galaxy_code_acp_protocol::GetAccountRateLimitsResponse;
 use galaxy_code_acp_protocol::ListMcpServerStatusParams;
 use galaxy_code_acp_protocol::ListMcpServerStatusResponse;
@@ -81,14 +79,12 @@ use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
 use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_ansi_escape::ansi_escape_line;
 use galaxy_code_config::types::ApprovalsReviewer;
-use galaxy_code_config::types::ModelAvailabilityNuxConfig;
 use galaxy_code_core::config::Config;
 
 use galaxy_code_features::Feature;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::approvals::ExecApprovalRequestEvent;
 use galaxy_code_protocol::config_types::Personality;
-use galaxy_code_protocol::openai_models::ModelAvailabilityNux;
 use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::openai_models::ModelUpgrade;
 use galaxy_code_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
@@ -119,7 +115,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
-use std::time::Instant;
 use tokio::select;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
@@ -313,7 +308,7 @@ pub enum ExitReason {
 
 fn session_summary(
     token_usage: TokenUsage,
-    thread_id: Option<ThreadId>,
+    _thread_id: Option<ThreadId>,
     thread_name: Option<String>,
 ) -> Option<SessionSummary> {
     if token_usage.is_zero() {
@@ -328,20 +323,6 @@ fn session_summary(
         usage_line,
         resume_command,
     })
-}
-
-fn emit_project_config_warnings(_app_event_tx: &AppEventSender, _config: &Config) {
-    // Config layer stack is managed by the backend; no project config warnings to emit.
-}
-
-fn emit_system_bwrap_warning(app_event_tx: &AppEventSender, _config: &Config) {
-    let Some(message) = None::<String> else {
-        return;
-    };
-
-    app_event_tx.send(AppEvent::InsertHistoryCell(Box::new(
-        history_cell::new_warning_event(message),
-    )));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -594,10 +575,6 @@ fn should_show_model_migration_prompt(
     false
 }
 
-fn migration_prompt_hidden(_config: &Config, _migration_config_key: &str) -> bool {
-    false
-}
-
 fn target_preset_for_upgrade<'a>(
     available_models: &'a [ModelPreset],
     target_model: &str,
@@ -606,8 +583,6 @@ fn target_preset_for_upgrade<'a>(
         .iter()
         .find(|preset| preset.model == target_model && preset.show_in_picker)
 }
-
-
 
 async fn prepare_startup_tooltip_override(
     _config: &mut Config,
@@ -632,16 +607,12 @@ async fn handle_model_migration_prompt_if_needed(
     if let Some(ModelUpgrade {
         id: target_model,
         reasoning_effort_mapping,
-        migration_config_key,
+        migration_config_key: _,
         model_link,
         upgrade_copy,
         migration_markdown,
     }) = upgrade
     {
-        if migration_prompt_hidden(config, migration_config_key.as_str()) {
-            return None;
-        }
-
         let target_model = target_model.to_string();
         if !should_show_model_migration_prompt(
             model,
@@ -781,8 +752,6 @@ pub(crate) struct App {
     pending_primary_events: VecDeque<ThreadBufferedEvent>,
     pending_acp_requests: PendingAcpRequests,
 }
-
-
 
 fn active_turn_not_steerable_turn_error(error: &TypedRequestError) -> Option<AppServerTurnError> {
     let TypedRequestError::Server { source, .. } = error else {
@@ -1674,28 +1643,6 @@ impl App {
                 app_server
                     .thread_background_terminals_clean(thread_id)
                     .await?;
-                Ok(true)
-            }
-            AppCommandView::RealtimeConversationStart(params) => {
-                app_server
-                    .thread_realtime_start(thread_id, params.clone())
-                    .await?;
-                Ok(true)
-            }
-            AppCommandView::RealtimeConversationAudio(params) => {
-                app_server
-                    .thread_realtime_audio(thread_id, params.clone())
-                    .await?;
-                Ok(true)
-            }
-            AppCommandView::RealtimeConversationText(params) => {
-                app_server
-                    .thread_realtime_text(thread_id, params.clone())
-                    .await?;
-                Ok(true)
-            }
-            AppCommandView::RealtimeConversationClose => {
-                app_server.thread_realtime_stop(thread_id).await?;
                 Ok(true)
             }
             AppCommandView::RunUserShellCommand { command } => {
@@ -2869,9 +2816,6 @@ impl App {
         use tokio_stream::StreamExt;
         let (app_event_tx, mut app_event_rx) = unbounded_channel();
         let app_event_tx = AppEventSender::new(app_event_tx);
-        emit_project_config_warnings(&app_event_tx, &config);
-        emit_system_bwrap_warning(&app_event_tx, &config);
-        
 
         let bootstrap = app_server.bootstrap(&config).await?;
         let available_models = bootstrap.available_models;
@@ -3313,7 +3257,7 @@ impl App {
                             Ok(resumed) => {
                                 self.shutdown_current_thread(app_server).await;
                                 self.config = resume_config;
-                                
+
                                 match self
                                     .replace_chat_widget_with_app_server_thread(
                                         tui, app_server, resumed,
@@ -3661,9 +3605,6 @@ impl App {
             AppEvent::UpdatePersonality(personality) => {
                 self.on_update_personality(personality);
             }
-            AppEvent::OpenRealtimeAudioDeviceSelection { kind } => {
-                self.chat_widget.open_realtime_audio_device_selection(kind);
-            }
             AppEvent::OpenReasoningPopup { model } => {
                 self.chat_widget.open_reasoning_popup(model);
             }
@@ -3680,19 +3621,6 @@ impl App {
             } => {
                 self.chat_widget
                     .open_full_access_confirmation(preset, return_to_permissions);
-            }
-            AppEvent::OpenWorldWritableWarningConfirmation {
-                preset,
-                sample_paths,
-                extra_count,
-                failed_scan,
-            } => {
-                self.chat_widget.open_world_writable_warning_confirmation(
-                    preset,
-                    sample_paths,
-                    extra_count,
-                    failed_scan,
-                );
             }
             AppEvent::LaunchExternalEditor => {
                 if self.chat_widget.external_editor_state() == ExternalEditorState::Active {
@@ -3739,13 +3667,6 @@ impl App {
             AppEvent::PersistServiceTierSelection { service_tier } => {
                 let _ = service_tier;
                 tracing::warn!("config editing not yet implemented — edit config.toml directly");
-            }
-            AppEvent::PersistRealtimeAudioDeviceSelection { kind, name } => {
-                let _ = (kind, name);
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
-            }
-            AppEvent::RestartRealtimeAudioDevice { kind } => {
-                self.chat_widget.restart_realtime_audio_device(kind);
             }
             AppEvent::UpdateAskForApprovalPolicy(policy) => {
                 let mut config = self.config.clone();
@@ -3795,10 +3716,6 @@ impl App {
             AppEvent::UpdateFullAccessWarningAcknowledged(ack) => {
                 self.chat_widget.set_full_access_warning_acknowledged(ack);
             }
-            AppEvent::UpdateWorldWritableWarningAcknowledged(ack) => {
-                self.chat_widget
-                    .set_world_writable_warning_acknowledged(ack);
-            }
             AppEvent::UpdateRateLimitSwitchPromptHidden(hidden) => {
                 self.chat_widget.set_rate_limit_switch_prompt_hidden(hidden);
             }
@@ -3807,9 +3724,6 @@ impl App {
                 self.chat_widget.set_plan_mode_reasoning_effort(effort);
             }
             AppEvent::PersistFullAccessWarningAcknowledged => {
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
-            }
-            AppEvent::PersistWorldWritableWarningAcknowledged => {
                 tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::PersistRateLimitSwitchPromptHidden => {
@@ -3918,18 +3832,6 @@ impl App {
                     ));
                 }
             },
-            #[cfg(not(target_os = "linux"))]
-            AppEvent::UpdateRecordingMeter { id, text } => {
-                // Update in place to preserve the element id for subsequent frames.
-                let updated = self.chat_widget.update_recording_meter_in_place(&id, &text);
-                if updated
-                    || self
-                        .chat_widget
-                        .stop_realtime_conversation_for_deleted_meter(&id)
-                {
-                    tui.frame_requester().schedule_frame();
-                }
-            }
             AppEvent::StatusLineSetup { items } => {
                 let _ = items;
                 tracing::warn!("config editing not yet implemented — edit config.toml directly");
@@ -3955,7 +3857,6 @@ impl App {
                 let _ = name;
                 tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
-            AppEvent::SkipNextWorldWritableScan => {}
         }
         Ok(AppRunControl::Continue)
     }
@@ -6921,7 +6822,6 @@ guardian_approval = true
             model: "gpt-agent".to_string(),
             personality: None,
             collaboration_mode: None,
-            realtime_active: Some(false),
             effort: primary_session.reasoning_effort,
             summary: app.config.model_reasoning_summary.unwrap_or_default(),
             user_instructions: None,
@@ -8053,8 +7953,7 @@ guardian_approval = true
     #[tokio::test]
     async fn model_migration_prompt_shows_for_hidden_model() {
         let galaxy_code_home = tempdir().expect("temp codex home");
-        let config = Config::load(galaxy_code_home.path().to_path_buf())
-            .expect("config");
+        let config = Config::load(galaxy_code_home.path().to_path_buf()).expect("config");
 
         let mut available_models = all_model_presets();
         let current = available_models

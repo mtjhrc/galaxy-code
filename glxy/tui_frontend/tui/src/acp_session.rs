@@ -38,14 +38,6 @@ use galaxy_code_acp_protocol::ThreadLoadedListParams;
 use galaxy_code_acp_protocol::ThreadLoadedListResponse;
 use galaxy_code_acp_protocol::ThreadReadParams;
 use galaxy_code_acp_protocol::ThreadReadResponse;
-use galaxy_code_acp_protocol::ThreadRealtimeAppendAudioParams;
-use galaxy_code_acp_protocol::ThreadRealtimeAppendAudioResponse;
-use galaxy_code_acp_protocol::ThreadRealtimeAppendTextParams;
-use galaxy_code_acp_protocol::ThreadRealtimeAppendTextResponse;
-use galaxy_code_acp_protocol::ThreadRealtimeStartParams;
-use galaxy_code_acp_protocol::ThreadRealtimeStartResponse;
-use galaxy_code_acp_protocol::ThreadRealtimeStopParams;
-use galaxy_code_acp_protocol::ThreadRealtimeStopResponse;
 use galaxy_code_acp_protocol::ThreadResumeParams;
 use galaxy_code_acp_protocol::ThreadResumeResponse;
 use galaxy_code_acp_protocol::ThreadRollbackParams;
@@ -73,9 +65,6 @@ use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::openai_models::ModelUpgrade;
 use galaxy_code_protocol::openai_models::ReasoningEffortPreset;
 use galaxy_code_protocol::protocol::AskForApproval;
-use galaxy_code_protocol::protocol::ConversationAudioParams;
-use galaxy_code_protocol::protocol::ConversationStartParams;
-use galaxy_code_protocol::protocol::ConversationTextParams;
 use galaxy_code_protocol::protocol::CreditsSnapshot;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
 use galaxy_code_protocol::protocol::RateLimitWindow;
@@ -658,82 +647,6 @@ impl AcpSession {
         Ok(())
     }
 
-    pub(crate) async fn thread_realtime_start(
-        &mut self,
-        thread_id: ThreadId,
-        params: ConversationStartParams,
-    ) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ThreadRealtimeStartResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadRealtimeStart {
-                request_id,
-                params: ThreadRealtimeStartParams {
-                    thread_id: thread_id.to_string(),
-                    prompt: params.prompt,
-                    session_id: params.session_id,
-                },
-            })
-            .await
-            .wrap_err("thread/realtime/start failed in TUI")?;
-        Ok(())
-    }
-
-    pub(crate) async fn thread_realtime_audio(
-        &mut self,
-        thread_id: ThreadId,
-        params: ConversationAudioParams,
-    ) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ThreadRealtimeAppendAudioResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadRealtimeAppendAudio {
-                request_id,
-                params: ThreadRealtimeAppendAudioParams {
-                    thread_id: thread_id.to_string(),
-                    audio: params.frame.into(),
-                },
-            })
-            .await
-            .wrap_err("thread/realtime/appendAudio failed in TUI")?;
-        Ok(())
-    }
-
-    pub(crate) async fn thread_realtime_text(
-        &mut self,
-        thread_id: ThreadId,
-        params: ConversationTextParams,
-    ) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ThreadRealtimeAppendTextResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadRealtimeAppendText {
-                request_id,
-                params: ThreadRealtimeAppendTextParams {
-                    thread_id: thread_id.to_string(),
-                    text: params.text,
-                },
-            })
-            .await
-            .wrap_err("thread/realtime/appendText failed in TUI")?;
-        Ok(())
-    }
-
-    pub(crate) async fn thread_realtime_stop(&mut self, thread_id: ThreadId) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ThreadRealtimeStopResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadRealtimeStop {
-                request_id,
-                params: ThreadRealtimeStopParams {
-                    thread_id: thread_id.to_string(),
-                },
-            })
-            .await
-            .wrap_err("thread/realtime/stop failed in TUI")?;
-        Ok(())
-    }
-
     pub(crate) async fn reject_server_request(
         &self,
         request_id: RequestId,
@@ -1079,7 +992,7 @@ async fn thread_session_state_from_thread_response(
     sandbox_policy: SandboxPolicy,
     cwd: PathBuf,
     reasoning_effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
-    config: &Config,
+    _config: &Config,
 ) -> Result<ThreadSessionState, String> {
     let thread_id = ThreadId::from_string(thread_id)
         .map_err(|err| format!("thread id `{thread_id}` is invalid: {err}"))?;

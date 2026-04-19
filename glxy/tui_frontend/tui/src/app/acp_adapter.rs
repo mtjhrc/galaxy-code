@@ -78,14 +78,6 @@ use galaxy_code_protocol::protocol::ItemStartedEvent;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::PlanDeltaEvent;
 #[cfg(test)]
-use galaxy_code_protocol::protocol::RealtimeConversationClosedEvent;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::RealtimeConversationRealtimeEvent;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::RealtimeConversationStartedEvent;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::RealtimeEvent;
-#[cfg(test)]
 use galaxy_code_protocol::protocol::ThreadNameUpdatedEvent;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::TokenCountEvent;
@@ -438,24 +430,6 @@ fn server_notification_thread_target(
         }
         ServerNotification::ContextCompacted(notification) => Some(notification.thread_id.as_str()),
         ServerNotification::ModelRerouted(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::ThreadRealtimeStarted(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ThreadRealtimeItemAdded(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ThreadRealtimeTranscriptUpdated(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ThreadRealtimeOutputAudioDelta(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ThreadRealtimeError(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ThreadRealtimeClosed(notification) => {
-            Some(notification.thread_id.as_str())
-        }
         ServerNotification::SkillsChanged(_)
         | ServerNotification::McpServerStatusUpdated(_)
         | ServerNotification::McpServerOauthLoginCompleted(_)
@@ -646,52 +620,6 @@ fn server_notification_thread_events(
                 id: String::new(),
                 msg: EventMsg::AgentReasoningRawContentDelta(AgentReasoningRawContentDeltaEvent {
                     delta: notification.delta,
-                }),
-            }],
-        )),
-        ServerNotification::ThreadRealtimeStarted(notification) => Some((
-            ThreadId::from_string(&notification.thread_id).ok()?,
-            vec![Event {
-                id: String::new(),
-                msg: EventMsg::RealtimeConversationStarted(RealtimeConversationStartedEvent {
-                    session_id: notification.session_id,
-                    version: notification.version,
-                }),
-            }],
-        )),
-        ServerNotification::ThreadRealtimeItemAdded(notification) => Some((
-            ThreadId::from_string(&notification.thread_id).ok()?,
-            vec![Event {
-                id: String::new(),
-                msg: EventMsg::RealtimeConversationRealtime(RealtimeConversationRealtimeEvent {
-                    payload: RealtimeEvent::ConversationItemAdded(notification.item),
-                }),
-            }],
-        )),
-        ServerNotification::ThreadRealtimeOutputAudioDelta(notification) => Some((
-            ThreadId::from_string(&notification.thread_id).ok()?,
-            vec![Event {
-                id: String::new(),
-                msg: EventMsg::RealtimeConversationRealtime(RealtimeConversationRealtimeEvent {
-                    payload: RealtimeEvent::AudioOut(notification.audio.into()),
-                }),
-            }],
-        )),
-        ServerNotification::ThreadRealtimeError(notification) => Some((
-            ThreadId::from_string(&notification.thread_id).ok()?,
-            vec![Event {
-                id: String::new(),
-                msg: EventMsg::RealtimeConversationRealtime(RealtimeConversationRealtimeEvent {
-                    payload: RealtimeEvent::Error(notification.message),
-                }),
-            }],
-        )),
-        ServerNotification::ThreadRealtimeClosed(notification) => Some((
-            ThreadId::from_string(&notification.thread_id).ok()?,
-            vec![Event {
-                id: String::new(),
-                msg: EventMsg::RealtimeConversationClosed(RealtimeConversationClosedEvent {
-                    reason: notification.reason,
                 }),
             }],
         )),

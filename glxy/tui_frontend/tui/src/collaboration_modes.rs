@@ -67,9 +67,7 @@ pub(crate) fn next_mask(
     presets.get(next_index).cloned()
 }
 
-pub(crate) fn default_mode_mask(
-    available_models: &[ModelPreset],
-) -> Option<CollaborationModeMask> {
+pub(crate) fn default_mode_mask(available_models: &[ModelPreset]) -> Option<CollaborationModeMask> {
     mask_for_kind(available_models, ModeKind::Default)
 }
 

@@ -1027,9 +1027,8 @@ async fn mode_switch_surfaces_model_change_notification_when_effective_model_cha
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
     let default_model = chat.current_model().to_string();
 
-    let mut plan_mask =
-        collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
-            .expect("expected plan collaboration mode");
+    let mut plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
+        .expect("expected plan collaboration mode");
     plan_mask.model = Some("gpt-5.1-galaxy-code-mini".to_string());
     chat.set_collaboration_mask(plan_mask);
 

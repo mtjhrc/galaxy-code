@@ -85,7 +85,7 @@ impl PendingAcpRequests {
             }
             ServerRequest::DynamicToolCall { request_id, .. } => Some(UnsupportedAcpRequest {
                 request_id: request_id.clone(),
-                message: "Dynamic tool calls are not available in TUI yet.".to_string(),
+                message: "Dynamic tool calls are not supported.".to_string(),
             }),
             ServerRequest::ChatgptAuthTokensRefresh { .. } => None,
         }
@@ -500,10 +500,7 @@ mod tests {
             .expect("dynamic tool calls should be rejected");
 
         assert_eq!(unsupported.request_id, AppServerRequestId::Integer(99));
-        assert_eq!(
-            unsupported.message,
-            "Dynamic tool calls are not available in TUI yet."
-        );
+        assert_eq!(unsupported.message, "Dynamic tool calls are not supported.");
     }
 
     #[test]

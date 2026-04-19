@@ -2,7 +2,6 @@ use crate::app_command::AppCommand;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::approvals::ElicitationAction;
 use galaxy_code_protocol::mcp::RequestId as McpRequestId;
-use galaxy_code_protocol::protocol::ConversationAudioParams;
 use galaxy_code_protocol::protocol::ReviewDecision;
 use galaxy_code_protocol::protocol::ReviewRequest;
 use galaxy_code_protocol::request_permissions::RequestPermissionsResponse;
@@ -46,13 +45,6 @@ impl AppEventSender {
     pub(crate) fn review(&self, review_request: ReviewRequest) {
         self.send(AppEvent::GalaxyCodeOp(
             AppCommand::review(review_request).into_core(),
-        ));
-    }
-
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
-    pub(crate) fn realtime_conversation_audio(&self, params: ConversationAudioParams) {
-        self.send(AppEvent::GalaxyCodeOp(
-            AppCommand::realtime_conversation_audio(params).into_core(),
         ));
     }
 

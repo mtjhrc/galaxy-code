@@ -223,9 +223,9 @@ impl Config {
         } else {
             String::new()
         };
-        let mut doc = text.parse::<toml_edit::DocumentMut>().map_err(|e| {
-            std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())
-        })?;
+        let mut doc = text
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
 
         // Split "provider/model-name" into provider + model.
         if let Some((provider, model_name)) = model.split_once('/') {

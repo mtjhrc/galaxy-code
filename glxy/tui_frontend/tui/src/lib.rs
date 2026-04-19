@@ -21,10 +21,9 @@ use galaxy_code_acp_protocol::ThreadSourceKind;
 use galaxy_code_core::config::Config;
 use galaxy_code_core::read_session_meta_line;
 use galaxy_code_protocol::ThreadId;
-use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use galaxy_code_protocol::config_types::AltScreenMode;
-use galaxy_code_protocol::protocol::AskForApproval;
 use galaxy_code_terminal_detection::terminal_info;
+use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use std::fs::OpenOptions;
 use std::path::Path;
 use std::path::PathBuf;
@@ -44,22 +43,7 @@ mod app_command;
 mod app_event;
 mod app_event_sender;
 mod ascii_animation;
-#[cfg(not(target_os = "linux"))]
-mod audio_device;
-#[cfg(target_os = "linux")]
-#[allow(dead_code)]
-mod audio_device {
-    use crate::app_event::RealtimeAudioDeviceKind;
 
-    pub(crate) fn list_realtime_audio_device_names(
-        kind: RealtimeAudioDeviceKind,
-    ) -> Result<Vec<String>, String> {
-        Err(format!(
-            "Failed to load realtime {} devices: voice input is unavailable in this build",
-            kind.noun()
-        ))
-    }
-}
 mod bottom_pane;
 mod chatwidget;
 mod cli;
@@ -109,62 +93,6 @@ mod ui_consts;
 pub mod update_action;
 mod updates;
 mod version;
-#[cfg(not(target_os = "linux"))]
-mod voice;
-#[cfg(target_os = "linux")]
-#[allow(dead_code)]
-mod voice {
-    use crate::app_event_sender::AppEventSender;
-    use galaxy_code_core::config::Config;
-    use galaxy_code_protocol::protocol::RealtimeAudioFrame;
-    use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::AtomicU16;
-
-    pub struct VoiceCapture;
-
-    pub(crate) struct RecordingMeterState;
-
-    pub(crate) struct RealtimeAudioPlayer;
-
-    impl VoiceCapture {
-        pub fn start_realtime(_config: &Config, _tx: AppEventSender) -> Result<Self, String> {
-            Err("voice input is unavailable in this build".to_string())
-        }
-
-        pub fn stop(self) {}
-
-        pub fn stopped_flag(&self) -> Arc<AtomicBool> {
-            Arc::new(AtomicBool::new(true))
-        }
-
-        pub fn last_peak_arc(&self) -> Arc<AtomicU16> {
-            Arc::new(AtomicU16::new(0))
-        }
-    }
-
-    impl RecordingMeterState {
-        pub(crate) fn new() -> Self {
-            Self
-        }
-
-        pub(crate) fn next_text(&mut self, _peak: u16) -> String {
-            "⠤⠤⠤⠤".to_string()
-        }
-    }
-
-    impl RealtimeAudioPlayer {
-        pub(crate) fn start(_config: &Config) -> Result<Self, String> {
-            Err("voice output is unavailable in this build".to_string())
-        }
-
-        pub(crate) fn enqueue_frame(&self, _frame: &RealtimeAudioFrame) -> Result<(), String> {
-            Err("voice output is unavailable in this build".to_string())
-        }
-
-        pub(crate) fn clear(&self) {}
-    }
-}
 
 mod wrapping;
 
@@ -410,9 +338,7 @@ pub async fn run_main(
     let (non_blocking, _guard) = non_blocking(log_file);
 
     let env_filter = || {
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            EnvFilter::new("galaxy_code_tui=info")
-        })
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("galaxy_code_tui=info"))
     };
 
     let file_layer = tracing_subscriber::fmt::layer()
@@ -425,18 +351,11 @@ pub async fn run_main(
         )
         .with_filter(env_filter());
 
-    let _ = tracing_subscriber::registry()
-        .with(file_layer)
-        .try_init();
+    let _ = tracing_subscriber::registry().with(file_layer).try_init();
 
-    run_ratatui_app(
-        cli,
-        remote_cwd_override,
-        config,
-        Some(glxy_socket_path),
-    )
-    .await
-    .map_err(|err| std::io::Error::other(err.to_string()))
+    run_ratatui_app(cli, remote_cwd_override, config, Some(glxy_socket_path))
+        .await
+        .map_err(|err| std::io::Error::other(err.to_string()))
 }
 
 async fn run_ratatui_app(
@@ -553,7 +472,7 @@ async fn run_ratatui_app(
             {
                 resume_picker::SessionSelection::Exit => {
                     terminal_restore_guard.restore_silently();
-                    
+
                     return Ok(AppExitInfo {
                         token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
                         thread_id: None,
@@ -614,7 +533,7 @@ async fn run_ratatui_app(
         {
             resume_picker::SessionSelection::Exit => {
                 terminal_restore_guard.restore_silently();
-                
+
                 return Ok(AppExitInfo {
                     token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
                     thread_id: None,
@@ -641,7 +560,7 @@ async fn run_ratatui_app(
         }
         _ => None,
     };
-    let fallback_cwd = match action_and_target_session_if_resume_or_fork {
+    let _fallback_cwd = match action_and_target_session_if_resume_or_fork {
         Some((action, target_session)) => {
             if remote_mode {
                 Some(current_cwd.to_path_buf())
@@ -660,7 +579,7 @@ async fn run_ratatui_app(
                     ResolveCwdOutcome::Continue(cwd) => cwd,
                     ResolveCwdOutcome::Exit => {
                         terminal_restore_guard.restore_silently();
-                        
+
                         return Ok(AppExitInfo {
                             token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
                             thread_id: None,
@@ -831,7 +750,3 @@ fn determine_alt_screen_mode(no_alt_screen: bool, tui_alternate_screen: AltScree
         }
     }
 }
-
-
-
-

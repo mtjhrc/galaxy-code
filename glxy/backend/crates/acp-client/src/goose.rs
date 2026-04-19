@@ -38,10 +38,6 @@ use galaxy_code_acp_protocol::ThreadItem;
 use galaxy_code_acp_protocol::ThreadListResponse;
 use galaxy_code_acp_protocol::ThreadLoadedListResponse;
 use galaxy_code_acp_protocol::ThreadReadResponse;
-use galaxy_code_acp_protocol::ThreadRealtimeAppendAudioResponse;
-use galaxy_code_acp_protocol::ThreadRealtimeAppendTextResponse;
-use galaxy_code_acp_protocol::ThreadRealtimeStartResponse;
-use galaxy_code_acp_protocol::ThreadRealtimeStopResponse;
 use galaxy_code_acp_protocol::ThreadResumeResponse;
 use galaxy_code_acp_protocol::ThreadSetNameResponse;
 use galaxy_code_acp_protocol::ThreadShellCommandResponse;
@@ -1129,18 +1125,6 @@ async fn handle_goose_request(
             message: "config/batchWrite is not supported on glxy backend yet".to_string(),
             data: None,
         })),
-        "thread/realtime/start" => Ok(Ok(serde_json::to_value(ThreadRealtimeStartResponse {})
-            .map_err(|err| request_error(err.to_string()))?)),
-        "thread/realtime/appendAudio" => Ok(Ok(serde_json::to_value(
-            ThreadRealtimeAppendAudioResponse {},
-        )
-        .map_err(|err| request_error(err.to_string()))?)),
-        "thread/realtime/appendText" => Ok(Ok(serde_json::to_value(
-            ThreadRealtimeAppendTextResponse {},
-        )
-        .map_err(|err| request_error(err.to_string()))?)),
-        "thread/realtime/stop" => Ok(Ok(serde_json::to_value(ThreadRealtimeStopResponse {})
-            .map_err(|err| request_error(err.to_string()))?)),
         "thread/requestPermission" => Err(request_error(
             "thread/requestPermission is handled asynchronously by permission callbacks",
         )),

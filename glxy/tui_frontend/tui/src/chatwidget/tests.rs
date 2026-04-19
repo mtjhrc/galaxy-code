@@ -7,12 +7,9 @@
 pub(super) use super::*;
 pub(super) use crate::app_event::AppEvent;
 pub(super) use crate::app_event::ExitMode;
-#[cfg(not(target_os = "linux"))]
-pub(super) use crate::app_event::RealtimeAudioDeviceKind;
 pub(super) use crate::app_event_sender::AppEventSender;
 pub(super) use crate::bottom_pane::LocalImageAttachment;
 pub(super) use crate::bottom_pane::MentionBinding;
-pub(super) use crate::chatwidget::realtime::RealtimeConversationPhase;
 pub(super) use crate::history_cell::UserHistoryCell;
 pub(super) use crate::test_backend::VT100Backend;
 pub(super) use crate::test_support::PathBufExt;
@@ -151,9 +148,6 @@ pub(super) use galaxy_code_protocol::protocol::PatchApplyEndEvent;
 pub(super) use galaxy_code_protocol::protocol::PatchApplyStatus as CorePatchApplyStatus;
 pub(super) use galaxy_code_protocol::protocol::RateLimitWindow;
 pub(super) use galaxy_code_protocol::protocol::ReadOnlyAccess;
-pub(super) use galaxy_code_protocol::protocol::RealtimeConversationClosedEvent;
-pub(super) use galaxy_code_protocol::protocol::RealtimeConversationRealtimeEvent;
-pub(super) use galaxy_code_protocol::protocol::RealtimeEvent;
 pub(super) use galaxy_code_protocol::protocol::ReviewRequest;
 pub(super) use galaxy_code_protocol::protocol::ReviewTarget;
 pub(super) use galaxy_code_protocol::protocol::SessionConfiguredEvent;
