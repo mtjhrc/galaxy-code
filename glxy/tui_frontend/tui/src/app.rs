@@ -3184,28 +3184,13 @@ impl App {
                     .await;
             }
             AppEvent::OpenResumePicker => {
-                let picker_acp_session = match crate::start_acp_backend_for_picker(
-                    &self.config,
-                    self.goose_socket
-                        .clone()
-                        .expect("goose socket must be configured for the session picker"),
-                )
-                .await
-                {
-                    Ok(app_server) => app_server,
-                    Err(err) => {
-                        self.chat_widget.add_error_message(format!(
-                            "Failed to start TUI session picker: {err}"
-                        ));
-                        return Ok(AppRunControl::Continue);
-                    }
-                };
                 match crate::resume_picker::run_resume_picker_with_acp(
                     tui,
                     &self.config,
                     /*show_all*/ false,
                     /*include_non_interactive*/ false,
-                    picker_acp_session,
+                    app_server.request_handle(),
+                    None,
                 )
                 .await?
                 {

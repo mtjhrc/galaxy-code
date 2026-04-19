@@ -13,7 +13,7 @@ use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
 use galaxy_code_acp_client::GooseAcpClient;
 use galaxy_code_acp_client::GooseAcpConnectArgs;
-use galaxy_code_acp_protocol::Thread as AcpThread;
+use galaxy_code_acp_protocol::SessionInfo;
 use galaxy_code_acp_protocol::ThreadListParams;
 use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSourceKind;
@@ -145,17 +145,17 @@ async fn shutdown_acp_backend_if_present(app_server: Option<AcpSession>) {
     }
 }
 
-fn session_target_from_acp_thread(thread: AcpThread) -> Option<resume_picker::SessionTarget> {
-    match ThreadId::from_string(&thread.id) {
+fn session_target_from_session_info(info: SessionInfo) -> Option<resume_picker::SessionTarget> {
+    match ThreadId::from_string(&info.session_id) {
         Ok(thread_id) => Some(resume_picker::SessionTarget {
-            path: thread.path,
+            path: None,
             thread_id,
         }),
         Err(err) => {
             warn!(
-                thread_id = thread.id,
+                session_id = info.session_id,
                 %err,
-                "Ignoring ACP thread with invalid thread id during TUI session lookup"
+                "Ignoring session with invalid id during TUI session lookup"
             );
             None
         }
@@ -169,7 +169,7 @@ async fn lookup_session_target_by_name_via_acp(
     let mut cursor = None;
     loop {
         let response = acp_session
-            .thread_list(ThreadListParams {
+            .session_list(ThreadListParams {
                 cursor: cursor.clone(),
                 limit: Some(100),
                 sort_key: Some(AcpThreadSortKey::UpdatedAt),
@@ -177,18 +177,15 @@ async fn lookup_session_target_by_name_via_acp(
                 source_kinds: Some(vec![ThreadSourceKind::Cli, ThreadSourceKind::VsCode]),
                 archived: Some(false),
                 cwd: None,
-                // Thread names are hydrated after `thread/list` resolves rollout metadata, so
-                // name-based resume must scan the filtered list client-side instead of relying on
-                // the backend search index.
                 search_term: None,
             })
             .await?;
-        if let Some(thread) = response
-            .data
+        if let Some(info) = response
+            .sessions
             .into_iter()
-            .find(|thread| thread.name.as_deref() == Some(name))
+            .find(|info| info.title.as_deref() == Some(name))
         {
-            return Ok(session_target_from_acp_thread(thread));
+            return Ok(session_target_from_session_info(info));
         }
         if response.next_cursor.is_none() {
             return Ok(None);
@@ -213,11 +210,15 @@ async fn lookup_session_target_via_acp(
                 return Ok(None);
             }
         };
+        // Verify the session exists via thread/read; build SessionTarget from the id.
         return match acp_session
             .thread_read(thread_id, /*include_turns*/ false)
             .await
         {
-            Ok(thread) => Ok(session_target_from_acp_thread(thread)),
+            Ok(_thread) => Ok(Some(resume_picker::SessionTarget {
+                path: None,
+                thread_id,
+            })),
             Err(err) => {
                 warn!(
                     session = id_or_name,
@@ -239,7 +240,7 @@ async fn lookup_latest_session_target_via_acp(
     include_non_interactive: bool,
 ) -> color_eyre::Result<Option<resume_picker::SessionTarget>> {
     let response = acp_session
-        .thread_list(latest_session_lookup_params(
+        .session_list(latest_session_lookup_params(
             acp_session.is_remote(),
             config,
             cwd_filter,
@@ -247,9 +248,9 @@ async fn lookup_latest_session_target_via_acp(
         ))
         .await?;
     Ok(response
-        .data
+        .sessions
         .into_iter()
-        .find_map(session_target_from_acp_thread))
+        .find_map(session_target_from_session_info))
 }
 
 fn latest_session_lookup_params(
@@ -466,7 +467,8 @@ async fn run_ratatui_app(
                 &mut tui,
                 &config,
                 cli.fork_show_all,
-                acp_session,
+                acp_session.request_handle(),
+                acp_session.remote_cwd_override(),
             )
             .await?
             {
@@ -527,7 +529,8 @@ async fn run_ratatui_app(
             &config,
             cli.resume_show_all,
             cli.resume_include_non_interactive,
-            acp_session,
+            acp_session.request_handle(),
+            acp_session.remote_cwd_override(),
         )
         .await?
         {

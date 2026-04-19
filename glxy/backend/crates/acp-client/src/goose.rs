@@ -35,7 +35,6 @@ use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanResponse;
 use galaxy_code_acp_protocol::ThreadCompactStartResponse;
 use galaxy_code_acp_protocol::ThreadForkResponse;
 use galaxy_code_acp_protocol::ThreadItem;
-use galaxy_code_acp_protocol::ThreadListResponse;
 use galaxy_code_acp_protocol::ThreadLoadedListResponse;
 use galaxy_code_acp_protocol::ThreadReadResponse;
 use galaxy_code_acp_protocol::ThreadResumeResponse;
@@ -59,6 +58,7 @@ use sacp::ConnectionTo;
 use sacp::schema::ContentBlock;
 use sacp::schema::InitializeRequest;
 use sacp::schema::InitializeResponse;
+use sacp::schema::ListSessionsRequest;
 use sacp::schema::NewSessionRequest;
 use sacp::schema::PermissionOptionKind;
 use sacp::schema::PromptResponse;
@@ -916,13 +916,21 @@ async fn handle_goose_request(
             ))
         }
         "thread/list" => {
-            let guard = state.lock().await;
-            let mut data = guard.known_threads.values().cloned().collect::<Vec<_>>();
-            data.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-            let response = ThreadListResponse {
-                data,
-                next_cursor: None,
+            let ClientRequest::ThreadList { params, .. } = request else {
+                return Err(request_error("thread/list request shape mismatch"));
             };
+            let mut list_request = ListSessionsRequest::new();
+            if let Some(cwd) = params.cwd {
+                list_request = list_request.cwd(std::path::PathBuf::from(cwd));
+            }
+            if let Some(cursor) = params.cursor {
+                list_request = list_request.cursor(cursor);
+            }
+            let response: sacp::schema::ListSessionsResponse = cx
+                .send_request(list_request)
+                .block_task()
+                .await
+                .map_err(|err| request_error(format!("session/list failed: {err:?}")))?;
             Ok(Ok(
                 serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
             ))

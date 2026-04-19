@@ -25,6 +25,7 @@ use galaxy_code_acp_protocol::ReviewDelivery;
 use galaxy_code_acp_protocol::ReviewStartParams;
 use galaxy_code_acp_protocol::ReviewStartResponse;
 
+use galaxy_code_acp_protocol::SessionListResponse;
 use galaxy_code_acp_protocol::Thread;
 use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanParams;
 use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanResponse;
@@ -33,7 +34,6 @@ use galaxy_code_acp_protocol::ThreadCompactStartResponse;
 use galaxy_code_acp_protocol::ThreadForkParams;
 use galaxy_code_acp_protocol::ThreadForkResponse;
 use galaxy_code_acp_protocol::ThreadListParams;
-use galaxy_code_acp_protocol::ThreadListResponse;
 use galaxy_code_acp_protocol::ThreadLoadedListParams;
 use galaxy_code_acp_protocol::ThreadLoadedListResponse;
 use galaxy_code_acp_protocol::ThreadReadParams;
@@ -377,15 +377,20 @@ impl AcpSession {
         ThreadParamsMode::Remote
     }
 
-    pub(crate) async fn thread_list(
+    /// Lists sessions from the backend using standard ACP `session/list`.
+    ///
+    /// The request is sent as `thread/list` (the `ClientRequest` variant the
+    /// acp-client recognises) but the backend handles it as SACP `session/list`
+    /// and returns `SessionListResponse`.
+    pub(crate) async fn session_list(
         &mut self,
         params: ThreadListParams,
-    ) -> Result<ThreadListResponse> {
+    ) -> Result<SessionListResponse> {
         let request_id = self.next_request_id();
         self.client
             .request_typed(ClientRequest::ThreadList { request_id, params })
             .await
-            .wrap_err("thread/list failed during TUI session lookup")
+            .wrap_err("session/list failed during TUI session lookup")
     }
 
     /// Lists thread ids that the app server currently holds in memory.

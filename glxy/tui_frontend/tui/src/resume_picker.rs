@@ -1,10 +1,8 @@
-use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::acp_session::AcpSession;
 use crate::diff_render::display_path_for;
 use crate::key_hint;
 use crate::text_formatting::truncate_text;
@@ -17,19 +15,16 @@ use color_eyre::eyre::Result;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
-use galaxy_code_acp_protocol::Thread;
+use galaxy_code_acp_client::AcpRequestHandle;
+use galaxy_code_acp_protocol::ClientRequest;
+use galaxy_code_acp_protocol::RequestId;
+use galaxy_code_acp_protocol::SessionInfo;
+use galaxy_code_acp_protocol::SessionListResponse;
 use galaxy_code_acp_protocol::ThreadListParams;
+use galaxy_code_acp_protocol::ThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
 use galaxy_code_acp_protocol::ThreadSourceKind;
-
-#[cfg(test)]
-use galaxy_code_acp_protocol::Thread as ThreadItem;
-use galaxy_code_acp_protocol::ThreadSortKey;
-
-#[cfg(test)]
-use galaxy_code_core::ThreadsPage;
 use galaxy_code_core::config::Config;
-use galaxy_code_core::find_thread_names_by_ids;
 
 use galaxy_code_protocol::ThreadId;
 use ratatui::layout::Constraint;
@@ -158,22 +153,22 @@ pub async fn run_resume_picker_with_acp(
     config: &Config,
     show_all: bool,
     include_non_interactive: bool,
-    acp_session: AcpSession,
+    handle: AcpRequestHandle,
+    remote_cwd_override: Option<&Path>,
 ) -> Result<SessionSelection> {
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
-    let is_remote = acp_session.is_remote();
     let cwd_filter = if show_all {
         None
     } else {
-        acp_session.remote_cwd_override().map(Path::to_path_buf)
+        remote_cwd_override.map(Path::to_path_buf)
     };
     run_session_picker_with_loader(
         tui,
         config,
         show_all,
         SessionPickerAction::Resume,
-        is_remote,
-        spawn_acp_page_loader(acp_session, cwd_filter, include_non_interactive, bg_tx),
+        /*is_remote*/ true,
+        spawn_acp_page_loader(handle, cwd_filter, include_non_interactive, bg_tx),
         bg_rx,
     )
     .await
@@ -183,26 +178,23 @@ pub async fn run_fork_picker_with_acp(
     tui: &mut Tui,
     config: &Config,
     show_all: bool,
-    acp_session: AcpSession,
+    handle: AcpRequestHandle,
+    remote_cwd_override: Option<&Path>,
 ) -> Result<SessionSelection> {
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
-    let is_remote = acp_session.is_remote();
     let cwd_filter = if show_all {
         None
     } else {
-        acp_session.remote_cwd_override().map(Path::to_path_buf)
+        remote_cwd_override.map(Path::to_path_buf)
     };
     run_session_picker_with_loader(
         tui,
         config,
         show_all,
         SessionPickerAction::Fork,
-        is_remote,
+        /*is_remote*/ true,
         spawn_acp_page_loader(
-            acp_session,
-            cwd_filter,
-            /*include_non_interactive*/ false,
-            bg_tx,
+            handle, cwd_filter, /*include_non_interactive*/ false, bg_tx,
         ),
         bg_rx,
     )
@@ -224,18 +216,16 @@ async fn run_session_picker_with_loader(
     } else {
         ProviderFilter::MatchDefault(config.model_provider_id.to_string())
     };
-    let galaxy_code_home = config.galaxy_code_home.as_path();
     let filter_cwd = if show_all || is_remote {
         // Remote sessions live in the server's filesystem namespace, so the client
         // process cwd is not a meaningful row filter. If the user provided an
-        // explicit remote --cd, filtering is handled server-side in thread/list.
+        // explicit remote --cd, filtering is handled server-side in session/list.
         None
     } else {
         std::env::current_dir().ok()
     };
 
     let mut state = PickerState::new(
-        galaxy_code_home.to_path_buf(),
         alt.tui.frame_requester(),
         page_loader,
         provider_filter,
@@ -273,7 +263,7 @@ async fn run_session_picker_with_loader(
                 }
             }
             Some(event) = background_events.next() => {
-                state.handle_background_event(event).await?;
+                state.handle_background_event(event)?;
             }
             else => break,
         }
@@ -284,7 +274,7 @@ async fn run_session_picker_with_loader(
 }
 
 fn spawn_acp_page_loader(
-    acp_session: AcpSession,
+    handle: AcpRequestHandle,
     cwd_filter: Option<PathBuf>,
     include_non_interactive: bool,
     bg_tx: mpsc::UnboundedSender<BackgroundEvent>,
@@ -292,11 +282,10 @@ fn spawn_acp_page_loader(
     let (request_tx, mut request_rx) = mpsc::unbounded_channel::<PageLoadRequest>();
 
     tokio::spawn(async move {
-        let mut acp_session = acp_session;
         while let Some(request) = request_rx.recv().await {
             let cursor = request.cursor.map(|PageCursor::Acp(cursor)| cursor);
             let page = load_acp_page(
-                &mut acp_session,
+                &handle,
                 cursor,
                 cwd_filter.as_deref(),
                 request.provider_filter,
@@ -309,9 +298,6 @@ fn spawn_acp_page_loader(
                 search_token: request.search_token,
                 page,
             });
-        }
-        if let Err(err) = acp_session.shutdown().await {
-            warn!(%err, "Failed to shut down ACP picker session");
         }
     });
 
@@ -347,7 +333,6 @@ impl Drop for AltScreenGuard<'_> {
 }
 
 struct PickerState {
-    galaxy_code_home: PathBuf,
     requester: FrameRequester,
     pagination: PaginationState,
     all_rows: Vec<Row>,
@@ -366,7 +351,6 @@ struct PickerState {
     filter_cwd: Option<PathBuf>,
     action: SessionPickerAction,
     sort_key: ThreadSortKey,
-    thread_name_cache: HashMap<ThreadId, Option<String>>,
     inline_error: Option<String>,
 }
 
@@ -407,30 +391,32 @@ impl LoadingState {
 }
 
 async fn load_acp_page(
-    acp_session: &mut AcpSession,
+    handle: &AcpRequestHandle,
     cursor: Option<String>,
     cwd_filter: Option<&Path>,
     provider_filter: ProviderFilter,
     sort_key: ThreadSortKey,
     include_non_interactive: bool,
 ) -> std::io::Result<PickerPage> {
-    let response = acp_session
-        .thread_list(thread_list_params(
-            cursor,
-            cwd_filter,
-            provider_filter,
-            sort_key,
-            include_non_interactive,
-        ))
+    let request_id = RequestId::Integer(0);
+    let params = thread_list_params(
+        cursor,
+        cwd_filter,
+        provider_filter,
+        sort_key,
+        include_non_interactive,
+    );
+    let response: SessionListResponse = handle
+        .request_typed(ClientRequest::ThreadList { request_id, params })
         .await
         .map_err(std::io::Error::other)?;
-    let num_scanned_files = response.data.len();
+    let num_scanned_files = response.sessions.len();
 
     Ok(PickerPage {
         rows: response
-            .data
+            .sessions
             .into_iter()
-            .filter_map(row_from_acp_thread)
+            .filter_map(row_from_session_info)
             .collect(),
         next_cursor: response.next_cursor.map(PageCursor::Acp),
         num_scanned_files,
@@ -496,7 +482,6 @@ impl Row {
 
 impl PickerState {
     fn new(
-        galaxy_code_home: PathBuf,
         requester: FrameRequester,
         page_loader: PageLoader,
         provider_filter: ProviderFilter,
@@ -505,7 +490,6 @@ impl PickerState {
         action: SessionPickerAction,
     ) -> Self {
         Self {
-            galaxy_code_home,
             requester,
             pagination: PaginationState {
                 next_cursor: None,
@@ -529,7 +513,6 @@ impl PickerState {
             filter_cwd,
             action,
             sort_key: ThreadSortKey::UpdatedAt,
-            thread_name_cache: HashMap::new(),
             inline_error: None,
         }
     }
@@ -551,31 +534,10 @@ impl PickerState {
             }
             KeyCode::Enter => {
                 if let Some(row) = self.filtered_rows.get(self.selected) {
-                    let path = row.path.clone();
-                    let thread_id = match row.thread_id {
-                        Some(thread_id) => Some(thread_id),
-                        None => match path.as_ref() {
-                            Some(path) => {
-                                crate::resolve_session_thread_id(
-                                    path.as_path(),
-                                    /*id_str_if_uuid*/ None,
-                                )
-                                .await
-                            }
-                            None => None,
-                        },
-                    };
-                    if let Some(thread_id) = thread_id {
-                        return Ok(Some(self.action.selection(path, thread_id)));
+                    if let Some(thread_id) = row.thread_id {
+                        return Ok(Some(self.action.selection(row.path.clone(), thread_id)));
                     }
-                    self.inline_error = Some(match path {
-                        Some(path) => {
-                            format!("Failed to read session metadata from {}", path.display())
-                        }
-                        None => {
-                            String::from("Failed to read session metadata from selected session")
-                        }
-                    });
+                    self.inline_error = Some(String::from("Selected session has no valid id"));
                     self.request_frame();
                 }
             }
@@ -670,7 +632,7 @@ impl PickerState {
         });
     }
 
-    async fn handle_background_event(&mut self, event: BackgroundEvent) -> Result<()> {
+    fn handle_background_event(&mut self, event: BackgroundEvent) -> Result<()> {
         match event {
             BackgroundEvent::PageLoaded {
                 request_token,
@@ -687,7 +649,6 @@ impl PickerState {
                 self.pagination.loading = LoadingState::Idle;
                 let page = page.map_err(color_eyre::Report::from)?;
                 self.ingest_page(page);
-                self.update_thread_names().await;
                 let completed_token = pending.search_token.or(search_token);
                 self.continue_search_if_token_matches(completed_token);
             }
@@ -727,51 +688,6 @@ impl PickerState {
         }
 
         self.apply_filter();
-    }
-
-    async fn update_thread_names(&mut self) {
-        let mut missing_ids = HashSet::new();
-        for row in &self.all_rows {
-            let Some(thread_id) = row.thread_id else {
-                continue;
-            };
-            if self.thread_name_cache.contains_key(&thread_id) {
-                continue;
-            }
-            missing_ids.insert(thread_id);
-        }
-
-        if missing_ids.is_empty() {
-            return;
-        }
-
-        let names = find_thread_names_by_ids(&self.galaxy_code_home, &missing_ids)
-            .await
-            .unwrap_or_default();
-        for thread_id in missing_ids {
-            let thread_name = names.get(&thread_id).cloned();
-            self.thread_name_cache.insert(thread_id, thread_name);
-        }
-
-        let mut updated = false;
-        for row in self.all_rows.iter_mut() {
-            let Some(thread_id) = row.thread_id else {
-                continue;
-            };
-            let Some(thread_name) = self.thread_name_cache.get(&thread_id).cloned().flatten()
-            else {
-                continue;
-            };
-            if row.thread_name.as_ref() == Some(&thread_name) {
-                continue;
-            }
-            row.thread_name = Some(thread_name);
-            updated = true;
-        }
-
-        if updated {
-            self.apply_filter();
-        }
     }
 
     fn apply_filter(&mut self) {
@@ -973,73 +889,53 @@ impl PickerState {
 }
 
 #[cfg(test)]
-fn picker_page_from_rollout_page(page: ThreadsPage) -> PickerPage {
-    PickerPage {
-        rows: rows_from_items(page.items),
-        next_cursor: page.next_cursor.map(PageCursor::Acp),
-        num_scanned_files: page.num_scanned_files,
-        reached_scan_cap: page.reached_scan_cap,
+fn make_session_info(id: &str, cwd: &str, title: &str, updated_at: &str) -> SessionInfo {
+    SessionInfo {
+        session_id: id.to_string(),
+        cwd: PathBuf::from(cwd),
+        title: if title.is_empty() {
+            None
+        } else {
+            Some(title.to_string())
+        },
+        updated_at: if updated_at.is_empty() {
+            None
+        } else {
+            Some(updated_at.to_string())
+        },
+        meta: None,
     }
 }
 
-#[cfg(test)]
-fn rows_from_items(items: Vec<ThreadItem>) -> Vec<Row> {
-    items.into_iter().map(|item| head_to_row(&item)).collect()
-}
-
-#[cfg(test)]
-fn head_to_row(item: &ThreadItem) -> Row {
-    let created_at =
-        chrono::DateTime::from_timestamp(item.created_at, 0).map(|dt| dt.with_timezone(&Utc));
-    let updated_at = chrono::DateTime::from_timestamp(item.updated_at, 0)
-        .map(|dt| dt.with_timezone(&Utc))
-        .or(created_at);
-
-    let preview = item.preview.trim();
-    let preview = if preview.is_empty() {
-        String::from("(no message yet)")
-    } else {
-        preview.to_string()
-    };
-
-    let thread_id = ThreadId::from_string(&item.id).ok();
-
-    Row {
-        path: item.path.clone(),
-        preview,
-        thread_id,
-        thread_name: item.name.clone(),
-        created_at,
-        updated_at,
-        cwd: Some(item.cwd.clone()),
-        git_branch: item.git_info.as_ref().and_then(|gi| gi.branch.clone()),
-    }
-}
-
-fn row_from_acp_thread(thread: Thread) -> Option<Row> {
-    let thread_id = match ThreadId::from_string(&thread.id) {
+fn row_from_session_info(info: SessionInfo) -> Option<Row> {
+    let thread_id = match ThreadId::from_string(&info.session_id) {
         Ok(thread_id) => thread_id,
         Err(err) => {
-            warn!(thread_id = thread.id, %err, "Skipping ACP picker row with invalid id");
+            warn!(session_id = info.session_id, %err, "Skipping session picker row with invalid id");
             return None;
         }
     };
-    let preview = thread.preview.trim();
+    let title = info.title.unwrap_or_default();
+    let preview = title.trim();
+    let updated_at = info
+        .updated_at
+        .as_deref()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.with_timezone(&Utc));
+    // TODO: expose git_info, created_at, etc. via _meta once the backend populates them.
     Some(Row {
-        path: thread.path,
+        path: None,
         preview: if preview.is_empty() {
             String::from("(no message yet)")
         } else {
             preview.to_string()
         },
         thread_id: Some(thread_id),
-        thread_name: thread.name,
-        created_at: chrono::DateTime::from_timestamp(thread.created_at, 0)
-            .map(|dt| dt.with_timezone(&Utc)),
-        updated_at: chrono::DateTime::from_timestamp(thread.updated_at, 0)
-            .map(|dt| dt.with_timezone(&Utc)),
-        cwd: Some(thread.cwd),
-        git_branch: thread.git_info.and_then(|git_info| git_info.branch),
+        thread_name: None,
+        created_at: updated_at,
+        updated_at,
+        cwd: Some(info.cwd),
+        git_branch: None,
     })
 }
 
@@ -1077,13 +973,6 @@ fn paths_match(a: &Path, b: &Path) -> bool {
         return ca == cb;
     }
     a == b
-}
-
-#[cfg(test)]
-fn parse_timestamp_str(ts: &str) -> Option<DateTime<Utc>> {
-    chrono::DateTime::parse_from_rfc3339(ts)
-        .map(|dt| dt.with_timezone(&Utc))
-        .ok()
 }
 
 fn draw_picker(tui: &mut Tui, state: &PickerState) -> std::io::Result<()> {
@@ -1567,96 +1456,83 @@ mod tests {
     use crossterm::event::KeyModifiers;
     use insta::assert_snapshot;
     use pretty_assertions::assert_eq;
-    use serde_json::json;
-    use std::path::Path;
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::Mutex;
-
-    fn make_item(path: &str, ts: &str, preview: &str) -> ThreadItem {
-        ThreadItem {
-            path: PathBuf::from(path),
-            first_user_message: Some(preview.to_string()),
-            created_at: Some(ts.to_string()),
-            updated_at: Some(ts.to_string()),
-            ..Default::default()
-        }
-    }
 
     fn cursor_from_str(repr: &str) -> String {
         repr.to_string()
     }
 
+    /// Build a `PickerPage` from a list of `SessionInfo` values and an optional next cursor.
+    /// `num_scanned_files` is derived from the row count; `reached_scan_cap` is always false.
     fn page(
-        items: Vec<ThreadItem>,
+        infos: Vec<SessionInfo>,
         next_cursor: Option<String>,
         num_scanned_files: usize,
         reached_scan_cap: bool,
     ) -> PickerPage {
-        picker_page_from_rollout_page(ThreadsPage {
-            items,
-            next_cursor,
+        let rows: Vec<Row> = infos
+            .into_iter()
+            .filter_map(row_from_session_info)
+            .collect();
+        PickerPage {
+            rows,
+            next_cursor: next_cursor.map(PageCursor::Acp),
             num_scanned_files,
             reached_scan_cap,
-        })
+        }
     }
 
     #[test]
-    fn head_to_row_uses_first_user_message() {
-        let item = ThreadItem {
-            path: PathBuf::from("/tmp/a.jsonl"),
-            first_user_message: Some("real question".to_string()),
-            created_at: Some("2025-01-01T00:00:00Z".into()),
-            updated_at: Some("2025-01-01T00:00:00Z".into()),
-            ..Default::default()
-        };
-        let row = head_to_row(&item);
+    fn row_from_session_info_uses_title_as_preview() {
+        let info = make_session_info(
+            "11111111-1111-1111-1111-111111111111",
+            "/tmp",
+            "real question",
+            "2025-01-01T00:00:00Z",
+        );
+        let row = row_from_session_info(info).expect("row");
         assert_eq!(row.preview, "real question");
     }
 
     #[test]
-    fn rows_from_items_preserves_backend_order() {
-        // Construct two items with different timestamps and real user text.
-        let a = ThreadItem {
-            path: PathBuf::from("/tmp/a.jsonl"),
-            first_user_message: Some("A".to_string()),
-            created_at: Some("2025-01-01T00:00:00Z".into()),
-            updated_at: Some("2025-01-01T00:00:00Z".into()),
-            ..Default::default()
-        };
-        let b = ThreadItem {
-            path: PathBuf::from("/tmp/b.jsonl"),
-            first_user_message: Some("B".to_string()),
-            created_at: Some("2025-01-02T00:00:00Z".into()),
-            updated_at: Some("2025-01-02T00:00:00Z".into()),
-            ..Default::default()
-        };
-        let rows = rows_from_items(vec![a, b]);
+    fn row_from_session_info_preserves_backend_order() {
+        // Construct two infos with different timestamps and verify order is preserved.
+        let a = make_session_info(
+            "11111111-1111-1111-1111-111111111111",
+            "/tmp/a",
+            "A",
+            "2025-01-01T00:00:00Z",
+        );
+        let b = make_session_info(
+            "22222222-2222-2222-2222-222222222222",
+            "/tmp/b",
+            "B",
+            "2025-01-02T00:00:00Z",
+        );
+        let rows: Vec<Row> = vec![a, b]
+            .into_iter()
+            .filter_map(row_from_session_info)
+            .collect();
         assert_eq!(rows.len(), 2);
-        // Preserve the given order even if timestamps differ; backend already provides newest-first.
+        // Preserve the given order; backend already provides newest-first.
         assert!(rows[0].preview.contains('A'));
         assert!(rows[1].preview.contains('B'));
     }
 
     #[test]
-    fn row_uses_tail_timestamp_for_updated_at() {
-        let item = ThreadItem {
-            path: PathBuf::from("/tmp/a.jsonl"),
-            first_user_message: Some("Hello".to_string()),
-            created_at: Some("2025-01-01T00:00:00Z".into()),
-            updated_at: Some("2025-01-01T01:00:00Z".into()),
-            ..Default::default()
-        };
-
-        let row = head_to_row(&item);
-        let expected_created = chrono::DateTime::parse_from_rfc3339("2025-01-01T00:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+    fn row_from_session_info_uses_updated_at_for_timestamps() {
+        let info = make_session_info(
+            "11111111-1111-1111-1111-111111111111",
+            "/tmp",
+            "Hello",
+            "2025-01-01T01:00:00Z",
+        );
+        let row = row_from_session_info(info).expect("row");
         let expected_updated = chrono::DateTime::parse_from_rfc3339("2025-01-01T01:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
-
-        assert_eq!(row.created_at, Some(expected_created));
         assert_eq!(row.updated_at, Some(expected_updated));
     }
 
@@ -1714,7 +1590,6 @@ mod tests {
     fn remote_picker_does_not_filter_rows_by_local_cwd() {
         let loader: PageLoader = Arc::new(|_| {});
         let state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
             ProviderFilter::Any,
@@ -1745,10 +1620,9 @@ mod tests {
 
         let loader: PageLoader = Arc::new(|_| {});
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1823,10 +1697,9 @@ mod tests {
 
         let loader: PageLoader = Arc::new(|_| {});
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1852,81 +1725,48 @@ mod tests {
         assert_snapshot!("resume_picker_search_error", snapshot);
     }
 
-    #[tokio::test]
-    async fn resume_picker_thread_names_snapshot() {
+    #[test]
+    fn resume_picker_session_titles_snapshot() {
         use crate::custom_terminal::Terminal;
         use crate::test_backend::VT100Backend;
         use ratatui::layout::Constraint;
         use ratatui::layout::Layout;
 
-        let tempdir = tempfile::tempdir().expect("tempdir");
-        let session_index_path = tempdir.path().join("session_index.jsonl");
-
-        let id1 =
-            ThreadId::from_string("11111111-1111-1111-1111-111111111111").expect("thread id 1");
-        let id2 =
-            ThreadId::from_string("22222222-2222-2222-2222-222222222222").expect("thread id 2");
-        let entries = vec![
-            json!({
-                "id": id1,
-                "thread_name": "Keep this for now",
-                "updated_at": "2025-01-01T00:00:00Z",
-            }),
-            json!({
-                "id": id2,
-                "thread_name": "Named thread",
-                "updated_at": "2025-01-01T00:00:00Z",
-            }),
-        ];
-        let mut out = String::new();
-        for entry in entries {
-            out.push_str(&serde_json::to_string(&entry).expect("session index entry"));
-            out.push('\n');
-        }
-        std::fs::write(&session_index_path, out).expect("write session index");
-
         let loader: PageLoader = Arc::new(|_| {});
         let mut state = PickerState::new(
-            tempdir.path().to_path_buf(),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
         );
 
         let now = Utc::now();
-        let rows = vec![
-            Row {
-                path: Some(PathBuf::from("/tmp/a.jsonl")),
-                preview: String::from("First message preview"),
-                thread_id: Some(id1),
-                thread_name: None,
-                created_at: None,
-                updated_at: Some(now - Duration::days(2)),
-                cwd: None,
-                git_branch: None,
-            },
-            Row {
-                path: Some(PathBuf::from("/tmp/b.jsonl")),
-                preview: String::from("Second message preview"),
-                thread_id: Some(id2),
-                thread_name: None,
-                created_at: None,
-                updated_at: Some(now - Duration::days(3)),
-                cwd: None,
-                git_branch: None,
-            },
+        let infos = vec![
+            make_session_info(
+                "11111111-1111-1111-1111-111111111111",
+                "/tmp/a",
+                "Keep this for now",
+                &(now - Duration::days(2)).to_rfc3339(),
+            ),
+            make_session_info(
+                "22222222-2222-2222-2222-222222222222",
+                "/tmp/b",
+                "Named thread",
+                &(now - Duration::days(3)).to_rfc3339(),
+            ),
         ];
+        let rows: Vec<Row> = infos
+            .into_iter()
+            .filter_map(row_from_session_info)
+            .collect();
         state.all_rows = rows.clone();
         state.filtered_rows = rows;
         state.view_rows = Some(2);
         state.selected = 0;
         state.scroll_top = 0;
         state.update_view_rows(/*rows*/ 2);
-
-        state.update_thread_names().await;
 
         let metrics = calculate_column_metrics(&state.filtered_rows, state.show_all);
 
@@ -1947,78 +1787,51 @@ mod tests {
         terminal.flush().expect("flush");
 
         let snapshot = terminal.backend().to_string();
-        assert_snapshot!("resume_picker_thread_names", snapshot);
+        assert_snapshot!("resume_picker_session_titles", snapshot);
     }
 
-    #[tokio::test]
-    async fn update_thread_names_prefers_local_session_index_names() {
-        let tempdir = tempfile::tempdir().expect("tempdir");
-        let thread_id =
-            ThreadId::from_string("11111111-1111-1111-1111-111111111111").expect("thread id");
-        let session_index_entry = json!({
-            "id": thread_id,
-            "thread_name": "Saved session name",
-            "updated_at": "2025-01-01T00:00:00Z",
-        });
-        std::fs::write(
-            tempdir.path().join("session_index.jsonl"),
-            format!("{session_index_entry}\n"),
-        )
-        .expect("write session index");
-
-        let loader: PageLoader = Arc::new(|_| {});
-        let mut state = PickerState::new(
-            tempdir.path().to_path_buf(),
-            FrameRequester::test_dummy(),
-            loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
-            /*show_all*/ true,
-            /*filter_cwd*/ None,
-            SessionPickerAction::Resume,
+    #[test]
+    fn row_from_session_info_title_is_display_preview() {
+        let info = make_session_info(
+            "11111111-1111-1111-1111-111111111111",
+            "/tmp",
+            "Saved session name",
+            "2025-01-01T00:00:00Z",
         );
-
-        state.all_rows = vec![Row {
-            path: Some(PathBuf::from("/tmp/a.jsonl")),
-            preview: String::from("First prompt"),
-            thread_id: Some(thread_id),
-            thread_name: Some(String::from("stale backend title")),
-            created_at: None,
-            updated_at: None,
-            cwd: None,
-            git_branch: None,
-        }];
-        state.filtered_rows = state.all_rows.clone();
-
-        state.update_thread_names().await;
-
-        assert_eq!(
-            state.all_rows[0].thread_name,
-            Some(String::from("Saved session name"))
-        );
-        assert_eq!(
-            state.filtered_rows[0].display_preview(),
-            "Saved session name"
-        );
+        let row = row_from_session_info(info).expect("row");
+        // thread_name is always None from row_from_session_info; the title goes into preview.
+        assert_eq!(row.thread_name, None);
+        assert_eq!(row.display_preview(), "Saved session name");
     }
 
     #[test]
     fn pageless_scrolling_deduplicates_and_keeps_order() {
         let loader: PageLoader = Arc::new(|_| {});
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
         );
 
+        // Use UUIDs as session IDs; deduplication is by ThreadId (SeenRowKey::Thread).
         state.reset_pagination();
         state.ingest_page(page(
             vec![
-                make_item("/tmp/a.jsonl", "2025-01-03T00:00:00Z", "third"),
-                make_item("/tmp/b.jsonl", "2025-01-02T00:00:00Z", "second"),
+                make_session_info(
+                    "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "/tmp/a",
+                    "third",
+                    "2025-01-03T00:00:00Z",
+                ),
+                make_session_info(
+                    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                    "/tmp/b",
+                    "second",
+                    "2025-01-02T00:00:00Z",
+                ),
             ],
             Some(cursor_from_str(
                 "2025-01-02T00-00-00|00000000-0000-0000-0000-000000000000",
@@ -2029,8 +1842,19 @@ mod tests {
 
         state.ingest_page(page(
             vec![
-                make_item("/tmp/a.jsonl", "2025-01-03T00:00:00Z", "duplicate"),
-                make_item("/tmp/c.jsonl", "2025-01-01T00:00:00Z", "first"),
+                // Duplicate of the first session — should be deduplicated.
+                make_session_info(
+                    "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "/tmp/a",
+                    "duplicate",
+                    "2025-01-03T00:00:00Z",
+                ),
+                make_session_info(
+                    "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                    "/tmp/c",
+                    "first",
+                    "2025-01-01T00:00:00Z",
+                ),
             ],
             Some(cursor_from_str(
                 "2025-01-01T00-00-00|00000000-0000-0000-0000-000000000001",
@@ -2040,10 +1864,11 @@ mod tests {
         ));
 
         state.ingest_page(page(
-            vec![make_item(
-                "/tmp/d.jsonl",
-                "2024-12-31T23:00:00Z",
+            vec![make_session_info(
+                "dddddddd-dddd-dddd-dddd-dddddddddddd",
+                "/tmp/d",
                 "very old",
+                "2024-12-31T23:00:00Z",
             )],
             /*next_cursor*/ None,
             /*num_scanned_files*/ 1,
@@ -2057,12 +1882,8 @@ mod tests {
             .collect();
         assert_eq!(previews, vec!["third", "second", "first", "very old"]);
 
-        let unique_paths = state
-            .filtered_rows
-            .iter()
-            .map(|row| row.path.clone())
-            .collect::<std::collections::HashSet<_>>();
-        assert_eq!(unique_paths.len(), 4);
+        // There should be 4 unique thread IDs (dedup removed the duplicate).
+        assert_eq!(state.filtered_rows.len(), 4);
     }
 
     #[test]
@@ -2074,10 +1895,9 @@ mod tests {
         });
 
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2085,8 +1905,18 @@ mod tests {
         state.reset_pagination();
         state.ingest_page(page(
             vec![
-                make_item("/tmp/a.jsonl", "2025-01-01T00:00:00Z", "one"),
-                make_item("/tmp/b.jsonl", "2025-01-02T00:00:00Z", "two"),
+                make_session_info(
+                    "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "/tmp/a",
+                    "one",
+                    "2025-01-01T00:00:00Z",
+                ),
+                make_session_info(
+                    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                    "/tmp/b",
+                    "two",
+                    "2025-01-02T00:00:00Z",
+                ),
             ],
             Some(cursor_from_str(
                 "2025-01-03T00-00-00|00000000-0000-0000-0000-000000000000",
@@ -2155,10 +1985,9 @@ mod tests {
         });
 
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2185,26 +2014,26 @@ mod tests {
     async fn page_navigation_uses_view_rows() {
         let loader: PageLoader = Arc::new(|_| {});
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
         );
 
-        let mut items = Vec::new();
-        for idx in 0..20 {
+        // Build 20 session infos with distinct UUIDs.
+        let mut infos = Vec::new();
+        for idx in 0..20u32 {
+            let id = format!("{:08x}-0000-0000-0000-000000000000", idx);
             let ts = format!("2025-01-{:02}T00:00:00Z", idx + 1);
             let preview = format!("item-{idx}");
-            let path = format!("/tmp/item-{idx}.jsonl");
-            items.push(make_item(&path, &ts, &preview));
+            infos.push(make_session_info(&id, "/tmp", &preview, &ts));
         }
 
         state.reset_pagination();
         state.ingest_page(page(
-            items, /*next_cursor*/ None, /*num_scanned_files*/ 20,
+            infos, /*next_cursor*/ None, /*num_scanned_files*/ 20,
             /*reached_scan_cap*/ false,
         ));
         state.update_view_rows(/*rows*/ 5);
@@ -2233,10 +2062,9 @@ mod tests {
     async fn enter_on_row_without_resolvable_thread_id_shows_inline_error() {
         let loader: PageLoader = Arc::new(|_| {});
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2263,9 +2091,7 @@ mod tests {
         assert!(selection.is_none());
         assert_eq!(
             state.inline_error,
-            Some(String::from(
-                "Failed to read session metadata from /tmp/missing.jsonl"
-            ))
+            Some(String::from("Selected session has no valid id"))
         );
     }
 
@@ -2273,10 +2099,9 @@ mod tests {
     async fn enter_on_pathless_thread_uses_thread_id() {
         let loader: PageLoader = Arc::new(|_| {});
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2310,59 +2135,50 @@ mod tests {
     }
 
     #[test]
-    fn app_server_row_keeps_pathless_threads() {
-        let thread_id = ThreadId::new();
-        let thread = Thread {
-            id: thread_id.to_string(),
-            forked_from_id: None,
-            preview: String::from("remote thread"),
-            ephemeral: false,
-            model_provider: String::from("openai"),
-            created_at: 1,
-            updated_at: 2,
-            status: galaxy_code_acp_protocol::ThreadStatus::Idle,
-            path: None,
+    fn session_info_row_has_thread_id_and_preview_from_title() {
+        let thread_id =
+            ThreadId::from_string("11111111-1111-1111-1111-111111111111").expect("thread id");
+        let info = SessionInfo {
+            session_id: thread_id.to_string(),
             cwd: PathBuf::from("/tmp"),
-            cli_version: String::from("0.0.0"),
-            source: galaxy_code_acp_protocol::SessionSource::Cli,
-            agent_nickname: None,
-            agent_role: None,
-            git_info: None,
-            name: Some(String::from("Named thread")),
-            turns: Vec::new(),
+            title: Some(String::from("Named thread")),
+            updated_at: Some(String::from("2025-01-01T00:00:00Z")),
+            meta: None,
         };
 
-        let row = row_from_acp_thread(thread).expect("row should be preserved");
+        let row = row_from_session_info(info).expect("row should be created");
 
+        // path is always None from SessionInfo (no file path in the protocol).
         assert_eq!(row.path, None);
         assert_eq!(row.thread_id, Some(thread_id));
-        assert_eq!(row.thread_name, Some(String::from("Named thread")));
+        // The title becomes the preview; thread_name is not set by row_from_session_info.
+        assert_eq!(row.thread_name, None);
+        assert_eq!(row.preview, "Named thread");
     }
 
     #[tokio::test]
     async fn up_at_bottom_does_not_scroll_when_visible() {
         let loader: PageLoader = Arc::new(|_| {});
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
         );
 
-        let mut items = Vec::new();
-        for idx in 0..10 {
+        let mut infos = Vec::new();
+        for idx in 0..10u32 {
+            let id = format!("{:08x}-0000-0000-0000-000000000000", idx);
             let ts = format!("2025-02-{:02}T00:00:00Z", idx + 1);
             let preview = format!("item-{idx}");
-            let path = format!("/tmp/item-{idx}.jsonl");
-            items.push(make_item(&path, &ts, &preview));
+            infos.push(make_session_info(&id, "/tmp", &preview, &ts));
         }
 
         state.reset_pagination();
         state.ingest_page(page(
-            items, /*next_cursor*/ None, /*num_scanned_files*/ 10,
+            infos, /*next_cursor*/ None, /*num_scanned_files*/ 10,
             /*reached_scan_cap*/ false,
         ));
         state.update_view_rows(/*rows*/ 5);
@@ -2391,20 +2207,20 @@ mod tests {
         });
 
         let mut state = PickerState::new(
-            PathBuf::from("/tmp"),
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::MatchDefault(String::from("provider-a")),
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
         );
         state.reset_pagination();
         state.ingest_page(page(
-            vec![make_item(
-                "/tmp/start.jsonl",
-                "2025-01-01T00:00:00Z",
+            vec![make_session_info(
+                "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                "/tmp/start",
                 "alpha",
+                "2025-01-01T00:00:00Z",
             )],
             Some(cursor_from_str(
                 "2025-01-02T00-00-00|00000000-0000-0000-0000-000000000000",
@@ -2426,7 +2242,12 @@ mod tests {
                 request_token: first_request.request_token,
                 search_token: first_request.search_token,
                 page: Ok(page(
-                    vec![make_item("/tmp/beta.jsonl", "2025-01-02T00:00:00Z", "beta")],
+                    vec![make_session_info(
+                        "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                        "/tmp/beta",
+                        "beta",
+                        "2025-01-02T00:00:00Z",
+                    )],
                     Some(cursor_from_str(
                         "2025-01-03T00-00-00|00000000-0000-0000-0000-000000000001",
                     )),
@@ -2434,7 +2255,6 @@ mod tests {
                     /*reached_scan_cap*/ false,
                 )),
             })
-            .await
             .unwrap();
 
         let second_request = {
@@ -2450,10 +2270,11 @@ mod tests {
                 request_token: second_request.request_token,
                 search_token: second_request.search_token,
                 page: Ok(page(
-                    vec![make_item(
-                        "/tmp/match.jsonl",
-                        "2025-01-03T00:00:00Z",
+                    vec![make_session_info(
+                        "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                        "/tmp/match",
                         "target log",
+                        "2025-01-03T00:00:00Z",
                     )],
                     Some(cursor_from_str(
                         "2025-01-04T00-00-00|00000000-0000-0000-0000-000000000002",
@@ -2462,7 +2283,6 @@ mod tests {
                     /*reached_scan_cap*/ false,
                 )),
             })
-            .await
             .unwrap();
 
         assert!(!state.filtered_rows.is_empty());
@@ -2487,7 +2307,6 @@ mod tests {
                     /*reached_scan_cap*/ false,
                 )),
             })
-            .await
             .unwrap();
         assert_eq!(recorded_requests.lock().unwrap().len(), 1);
 
@@ -2502,7 +2321,6 @@ mod tests {
                     /*reached_scan_cap*/ true,
                 )),
             })
-            .await
             .unwrap();
 
         assert!(state.filtered_rows.is_empty());

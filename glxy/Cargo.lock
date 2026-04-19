@@ -5730,6 +5730,7 @@ dependencies = [
  "axum",
  "fs-err",
  "futures",
+ "galaxy-code-acp-protocol",
  "goose",
  "goose-acp-macros",
  "goose-mcp",

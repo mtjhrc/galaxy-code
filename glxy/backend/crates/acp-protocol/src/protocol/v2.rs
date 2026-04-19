@@ -3085,6 +3085,35 @@ pub struct ThreadListResponse {
     pub next_cursor: Option<String>,
 }
 
+/// Standard ACP `session/list` response.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "v2/")]
+pub struct SessionListResponse {
+    pub sessions: Vec<SessionInfo>,
+    /// Opaque cursor token for pagination. Absent when no more results.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+/// Standard ACP `SessionInfo` returned by `session/list`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "v2/")]
+pub struct SessionInfo {
+    pub session_id: String,
+    pub cwd: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    /// Agent-specific metadata (e.g. messageCount).
+    // TODO: expose richer metadata (git_info, source, model_provider, preview)
+    // as _meta fields once the backend populates them.
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "v2/")]
