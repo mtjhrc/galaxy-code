@@ -23,6 +23,7 @@ goose-cli = { path = "../../backend/crates/goose-cli", default-features = false,
 galaxy-code-arg0 = { workspace = true }
 galaxy-code-core = { workspace = true }
 galaxy-code-protocol = { workspace = true }
+galaxy-code-utils-home-dir = { workspace = true }
 galaxy-code-state = { workspace = true }
 galaxy-code-tui = { workspace = true }
 galaxy-code-utils-cli = { workspace = true }

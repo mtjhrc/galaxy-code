@@ -4325,6 +4325,7 @@ dependencies = [
  "galaxy-code-state",
  "galaxy-code-tui",
  "galaxy-code-utils-cli",
+ "galaxy-code-utils-home-dir",
  "goose-acp",
  "goose-cli",
  "pretty_assertions",
