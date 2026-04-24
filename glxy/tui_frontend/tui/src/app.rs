@@ -2017,7 +2017,7 @@ impl App {
         started: AcpStartedThread,
         snapshot: &mut ThreadEventSnapshot,
     ) {
-        let AcpStartedThread { session, turns } = started;
+        let AcpStartedThread { session, turns, .. } = started;
         if let Some(channel) = self.thread_event_channels.get(&thread_id) {
             let mut store = channel.store.lock().await;
             store.set_session(session.clone(), turns.clone());
@@ -2653,34 +2653,14 @@ impl App {
         let (app_event_tx, mut app_event_rx) = unbounded_channel();
         let app_event_tx = AppEventSender::new(app_event_tx);
 
-        let bootstrap = app_server.bootstrap(&config).await?;
-        let available_models = bootstrap.available_models;
-        let exit_info = handle_model_migration_prompt_if_needed(
-            tui,
-            &mut config,
-            "",
-            &app_event_tx,
-            &available_models,
-        )
-        .await;
-        if let Some(exit_info) = exit_info {
-            app_server
-                .shutdown()
-                .await
-                .inspect_err(|err| {
-                    tracing::warn!("app-server shutdown failed: {err}");
-                })
-                .ok();
-            return Ok(exit_info);
-        }
         let is_first_run = false;
         let active_profile: Option<String> = None;
         let cli_kv_overrides: Vec<(String, TomlValue)> = Vec::new();
-        let _auth_mode = bootstrap.auth_mode;
-        let has_chatgpt_account = bootstrap.has_chatgpt_account;
-        let status_account_display = bootstrap.status_account_display.clone();
-        let initial_plan_type = bootstrap.plan_type;
-        let startup_rate_limit_snapshots = bootstrap.rate_limit_snapshots;
+        let has_chatgpt_account = false;
+        let status_account_display: Option<crate::status::StatusAccountDisplay> = None;
+        let initial_plan_type: Option<galaxy_code_protocol::account::PlanType> = None;
+        let startup_rate_limit_snapshots: Vec<galaxy_code_protocol::protocol::RateLimitSnapshot> =
+            Vec::new();
 
         let status_line_invalid_items_warned = Arc::new(AtomicBool::new(false));
         let terminal_title_invalid_items_warned = Arc::new(AtomicBool::new(false));
@@ -2691,6 +2671,7 @@ impl App {
         let (mut chat_widget, initial_started_thread) = match session_selection {
             SessionSelection::StartFresh | SessionSelection::Exit => {
                 let started = app_server.start_session(&config).await?;
+                let available_models = started.available_models.clone();
                 let startup_tooltip_override =
                     prepare_startup_tooltip_override(&mut config, &available_models, is_first_run)
                         .await;
@@ -2705,7 +2686,7 @@ impl App {
                     ),
                     enhanced_keys_supported,
                     has_chatgpt_account,
-                    available_models: available_models.clone(),
+                    available_models,
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
@@ -2736,7 +2717,7 @@ impl App {
                     ),
                     enhanced_keys_supported,
                     has_chatgpt_account,
-                    available_models: available_models.clone(),
+                    available_models: resumed.available_models.clone(),
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,
@@ -2767,7 +2748,7 @@ impl App {
                     ),
                     enhanced_keys_supported,
                     has_chatgpt_account,
-                    available_models: available_models.clone(),
+                    available_models: forked.available_models.clone(),
                     is_first_run,
                     status_account_display: status_account_display.clone(),
                     initial_plan_type,

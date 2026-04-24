@@ -1,6 +1,6 @@
 use crate::status::StatusAccountDisplay;
 use crate::status::plan_type_display_name;
-use color_eyre::eyre::ContextCompat;
+
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use galaxy_code_acp_client::AcpClient;
@@ -17,7 +17,7 @@ use galaxy_code_acp_protocol::TurnCompletedNotification;
 use galaxy_code_acp_protocol::TurnStartedNotification;
 use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
 use galaxy_code_core::config::Config;
-use galaxy_code_otel::TelemetryAuthMode;
+
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::openai_models::ReasoningEffortPreset;
@@ -46,18 +46,6 @@ use std::path::PathBuf;
 use tracing::warn;
 use uuid::Uuid;
 
-pub(crate) struct AcpBootstrap {
-    pub(crate) account_auth_mode: Option<AuthMode>,
-    pub(crate) account_email: Option<String>,
-    pub(crate) auth_mode: Option<TelemetryAuthMode>,
-    pub(crate) status_account_display: Option<StatusAccountDisplay>,
-    pub(crate) plan_type: Option<galaxy_code_protocol::account::PlanType>,
-    pub(crate) default_model: String,
-    pub(crate) has_chatgpt_account: bool,
-    pub(crate) available_models: Vec<ModelPreset>,
-    pub(crate) rate_limit_snapshots: Vec<galaxy_code_protocol::protocol::RateLimitSnapshot>,
-}
-
 pub(crate) struct AcpSession {
     client: AcpClient,
     remote_cwd_override: Option<PathBuf>,
@@ -85,6 +73,7 @@ pub(crate) struct ThreadSessionState {
 pub(crate) struct AcpStartedThread {
     pub(crate) session: ThreadSessionState,
     pub(crate) turns: Vec<Turn>,
+    pub(crate) available_models: Vec<ModelPreset>,
 }
 
 impl AcpSession {
@@ -106,48 +95,6 @@ impl AcpSession {
 
     pub(crate) fn is_remote(&self) -> bool {
         matches!(self.client, AcpClient::Goose(_))
-    }
-
-    pub(crate) async fn bootstrap(&mut self, config: &Config) -> Result<AcpBootstrap> {
-        // Bootstrap by creating a throwaway session to read available models.
-        // TODO: The backend should expose a standalone model-list endpoint so
-        //       we don't have to create (and leak) a session for this.
-        let handle = self.client.request_handle();
-        let cwd = self
-            .remote_cwd_override
-            .clone()
-            .unwrap_or_else(|| config.cwd.clone());
-        let session = create_sacp_session(&handle, &cwd, None)
-            .await
-            .wrap_err("failed to create session for model list during bootstrap")?;
-        let config_options = session.config_options.as_deref().unwrap_or(&[]);
-        let provider = normalized_provider_id(
-            session_config_select_value(config_options, "provider").unwrap_or_default(),
-        );
-        let available_models = models_from_config_options(&provider, config_options);
-        let default_model = config
-            .model
-            .clone()
-            .or_else(|| {
-                available_models
-                    .iter()
-                    .find(|m| m.is_default)
-                    .map(|m| m.model.clone())
-            })
-            .or_else(|| available_models.first().map(|m| m.model.clone()))
-            .wrap_err("bootstrap returned no models")?;
-
-        Ok(AcpBootstrap {
-            account_auth_mode: None,
-            account_email: None,
-            auth_mode: None,
-            status_account_display: None,
-            plan_type: None,
-            default_model,
-            has_chatgpt_account: false,
-            available_models,
-            rate_limit_snapshots: Vec::new(),
-        })
     }
 
     pub(crate) async fn next_event(&mut self) -> Option<AcpEvent> {
@@ -187,6 +134,8 @@ impl AcpSession {
         let thread_id = ThreadId::from_string(&session_id)
             .map_err(|e| color_eyre::eyre::eyre!("invalid session id: {e}"))?;
 
+        let available_models = models_from_config_options(&provider, &config_options);
+
         Ok(AcpStartedThread {
             session: ThreadSessionState {
                 thread_id,
@@ -206,6 +155,7 @@ impl AcpSession {
                 rollout_path: None,
             },
             turns: Vec::new(),
+            available_models,
         })
     }
 
@@ -243,6 +193,8 @@ impl AcpSession {
         // Determine approval policy from response modes, falling back to config.
         let approval_policy = config.permissions.approval_policy.value();
 
+        let available_models = models_from_config_options(&provider, config_options);
+
         Ok(AcpStartedThread {
             session: ThreadSessionState {
                 thread_id,
@@ -265,6 +217,7 @@ impl AcpSession {
             // backend, not in the LoadSessionResponse itself. The TUI will
             // receive them through the normal notification channel.
             turns: Vec::new(),
+            available_models,
         })
     }
 

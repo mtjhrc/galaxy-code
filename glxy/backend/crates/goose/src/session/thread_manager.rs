@@ -3,11 +3,26 @@ use super::session_manager::SessionStorage;
 use crate::conversation::message::Message;
 use anyhow::Result;
 use chrono::DateTime;
+use chrono::NaiveDateTime;
 use chrono::Utc;
 use rmcp::model::Role;
 use serde::Deserialize;
 use serde::Serialize;
 use std::sync::Arc;
+
+/// Parse a timestamp string from SQLite into `DateTime<Utc>`.
+///
+/// SQLite `CURRENT_TIMESTAMP` produces `"YYYY-MM-DD HH:MM:SS"` (no timezone,
+/// no `T` separator). `DateTime::parse_from_rfc3339` rejects this format.
+/// We try RFC3339 first, then fall back to SQLite's format, treating it as UTC.
+fn parse_sqlite_timestamp(s: &str) -> Result<DateTime<Utc>> {
+    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+        return Ok(dt.with_timezone(&Utc));
+    }
+    let naive = NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S")
+        .map_err(|e| anyhow::anyhow!("failed to parse timestamp {s:?}: {e}"))?;
+    Ok(naive.and_utc())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Thread {
@@ -80,14 +95,17 @@ fn thread_from_row(
     ): ThreadRow,
 ) -> Result<Thread> {
     let metadata: ThreadMetadata = serde_json::from_str(&metadata_json).unwrap_or_default();
-    let archived_at = archived_at_str.as_deref().and_then(|s| s.parse().ok());
+    let archived_at = archived_at_str
+        .as_deref()
+        .map(parse_sqlite_timestamp)
+        .transpose()?;
     Ok(Thread {
         id,
         name,
         user_set_name,
         working_dir,
-        created_at: created_at.parse().unwrap_or_else(|_| Utc::now()),
-        updated_at: updated_at.parse().unwrap_or_else(|_| Utc::now()),
+        created_at: parse_sqlite_timestamp(&created_at)?,
+        updated_at: parse_sqlite_timestamp(&updated_at)?,
         archived_at,
         metadata,
         current_session_id,

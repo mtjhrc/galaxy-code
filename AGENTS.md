@@ -14,6 +14,7 @@
 - *CRITICAL* do not F***ING INTRODUCE COMAPTIBILITY LAYERS between internal components inside this project
 - *CRITICAL* do not hardcode any model names in the code outside of test under any cirmustances outside of tests! this will confuse users and may cause security incidents! if you find such code treat is a a critical bug!  
 - *CRITICAL* frontend may never read backends config and backend may never read frontend's config! if necessary to comunicate something it should be done over the ACP protocol!
+- *CRITICAL* NEVER silently swallow errors by substituting fabricated values! If a timestamp fails to parse, propagate the error — do NOT fall back to `Utc::now()`. If a field is missing, return an error or `None` — do NOT invent data. If code expects an event that should arrive from elsewhere, do NOT synthesize a fake one (this hides bugs and can cause deadlocks). Hardcoded fallback values that mask failures are treated as critical bugs.
 
 ### Code
 In the glxy folder where the rust code lives:
