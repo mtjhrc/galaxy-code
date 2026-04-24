@@ -99,6 +99,7 @@ webbrowser = { workspace = true }
 uuid = { workspace = true }
 
 
+sacp = { workspace = true }
 tokio-util = { workspace = true, features = ["time"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]

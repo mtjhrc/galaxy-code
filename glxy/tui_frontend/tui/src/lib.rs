@@ -13,17 +13,14 @@ use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
 use galaxy_code_acp_client::GooseAcpClient;
 use galaxy_code_acp_client::GooseAcpConnectArgs;
-use galaxy_code_acp_protocol::SessionInfo;
-use galaxy_code_acp_protocol::ThreadListParams;
-use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
-use galaxy_code_acp_protocol::ThreadSourceKind;
+use sacp::schema::SessionInfo;
 
 use galaxy_code_core::config::Config;
 use galaxy_code_core::read_session_meta_line;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::config_types::AltScreenMode;
 use galaxy_code_terminal_detection::terminal_info;
-use galaxy_code_utils_absolute_path::AbsolutePathBuf;
+
 use std::fs::OpenOptions;
 use std::path::Path;
 use std::path::PathBuf;
@@ -146,14 +143,15 @@ async fn shutdown_acp_backend_if_present(app_server: Option<AcpSession>) {
 }
 
 fn session_target_from_session_info(info: SessionInfo) -> Option<resume_picker::SessionTarget> {
-    match ThreadId::from_string(&info.session_id) {
+    let session_id = info.session_id.to_string();
+    match ThreadId::from_string(&session_id) {
         Ok(thread_id) => Some(resume_picker::SessionTarget {
             path: None,
             thread_id,
         }),
         Err(err) => {
             warn!(
-                session_id = info.session_id,
+                session_id,
                 %err,
                 "Ignoring session with invalid id during TUI session lookup"
             );
@@ -169,16 +167,7 @@ async fn lookup_session_target_by_name_via_acp(
     let mut cursor = None;
     loop {
         let response = acp_session
-            .session_list(ThreadListParams {
-                cursor: cursor.clone(),
-                limit: Some(100),
-                sort_key: Some(AcpThreadSortKey::UpdatedAt),
-                model_providers: None,
-                source_kinds: Some(vec![ThreadSourceKind::Cli, ThreadSourceKind::VsCode]),
-                archived: Some(false),
-                cwd: None,
-                search_term: None,
-            })
+            .session_list(/*cwd*/ None, cursor.clone())
             .await?;
         if let Some(info) = response
             .sessions
@@ -210,24 +199,12 @@ async fn lookup_session_target_via_acp(
                 return Ok(None);
             }
         };
-        // Verify the session exists via thread/read; build SessionTarget from the id.
-        return match acp_session
-            .thread_read(thread_id, /*include_turns*/ false)
-            .await
-        {
-            Ok(_thread) => Ok(Some(resume_picker::SessionTarget {
-                path: None,
-                thread_id,
-            })),
-            Err(err) => {
-                warn!(
-                    session = id_or_name,
-                    %err,
-                    "thread/read failed during TUI session lookup"
-                );
-                Ok(None)
-            }
-        };
+        // The session ID is a valid UUID; assume the session exists and return a target.
+        // TODO: verify session existence via a lightweight SACP existence check.
+        return Ok(Some(resume_picker::SessionTarget {
+            path: None,
+            thread_id,
+        }));
     }
 
     lookup_session_target_by_name_via_acp(acp_session, id_or_name).await
@@ -239,45 +216,14 @@ async fn lookup_latest_session_target_via_acp(
     cwd_filter: Option<&Path>,
     include_non_interactive: bool,
 ) -> color_eyre::Result<Option<resume_picker::SessionTarget>> {
+    let _ = (config, include_non_interactive); // filtering not yet supported via SACP session/list
     let response = acp_session
-        .session_list(latest_session_lookup_params(
-            acp_session.is_remote(),
-            config,
-            cwd_filter,
-            include_non_interactive,
-        ))
+        .session_list(cwd_filter, /*cursor*/ None)
         .await?;
     Ok(response
         .sessions
         .into_iter()
         .find_map(session_target_from_session_info))
-}
-
-fn latest_session_lookup_params(
-    is_remote: bool,
-    config: &Config,
-    cwd_filter: Option<&Path>,
-    include_non_interactive: bool,
-) -> ThreadListParams {
-    ThreadListParams {
-        cursor: None,
-        limit: Some(1),
-        sort_key: Some(AcpThreadSortKey::UpdatedAt),
-        model_providers: if is_remote {
-            None
-        } else {
-            Some(vec![config.model_provider_id.clone()])
-        },
-        source_kinds: (!include_non_interactive)
-            .then_some(vec![ThreadSourceKind::Cli, ThreadSourceKind::VsCode]),
-        archived: Some(false),
-        cwd: cwd_filter.map(|cwd| cwd.to_string_lossy().to_string()),
-        search_term: None,
-    }
-}
-
-fn config_cwd_for_goose_backend(_cwd: Option<&Path>) -> std::io::Result<AbsolutePathBuf> {
-    AbsolutePathBuf::current_dir()
 }
 
 fn latest_session_cwd_filter<'a>(

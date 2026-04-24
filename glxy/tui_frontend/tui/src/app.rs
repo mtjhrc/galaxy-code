@@ -2,7 +2,7 @@ use crate::acp_approval_conversions::network_approval_context_to_core;
 use crate::acp_session::AcpSession;
 use crate::acp_session::AcpStartedThread;
 use crate::acp_session::ThreadSessionState;
-use crate::acp_session::acp_rate_limit_snapshots_to_core;
+
 use crate::app_backtrack::BacktrackState;
 use crate::app_command::AppCommand;
 use crate::app_command::AppCommandView;
@@ -52,28 +52,19 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use galaxy_code_acp_client::AcpRequestHandle;
 use galaxy_code_acp_client::GooseAcpPermissionDecision;
-use galaxy_code_acp_client::TypedRequestError;
-use galaxy_code_acp_protocol::ClientRequest;
-use galaxy_code_acp_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
-use galaxy_code_acp_protocol::GetAccountRateLimitsResponse;
-use galaxy_code_acp_protocol::ListMcpServerStatusParams;
-use galaxy_code_acp_protocol::ListMcpServerStatusResponse;
+
 use galaxy_code_acp_protocol::McpServerStatus;
-use galaxy_code_acp_protocol::PluginInstallParams;
 use galaxy_code_acp_protocol::PluginInstallResponse;
-use galaxy_code_acp_protocol::PluginListParams;
 use galaxy_code_acp_protocol::PluginListResponse;
 use galaxy_code_acp_protocol::PluginReadParams;
 use galaxy_code_acp_protocol::PluginReadResponse;
-use galaxy_code_acp_protocol::PluginUninstallParams;
 use galaxy_code_acp_protocol::PluginUninstallResponse;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::ServerRequest;
 
 use galaxy_code_acp_protocol::ThreadItem;
-use galaxy_code_acp_protocol::ThreadLoadedListParams;
-use galaxy_code_acp_protocol::ThreadRollbackResponse;
+
 use galaxy_code_acp_protocol::Turn;
 use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
 use galaxy_code_acp_protocol::TurnStatus;
@@ -123,7 +114,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::unbounded_channel;
 use tokio::task::JoinHandle;
 use toml::Value as TomlValue;
-use uuid::Uuid;
+
 #[path = "app/acp_adapter.rs"]
 pub(crate) mod acp_adapter;
 #[path = "app/acp_requests.rs"]
@@ -135,7 +126,7 @@ mod pending_interactive_replay;
 use self::acp_requests::PendingAcpRequests;
 use self::agent_navigation::AgentNavigationDirection;
 use self::agent_navigation::AgentNavigationState;
-use self::loaded_threads::find_loaded_subagent_threads_for_primary;
+
 use self::pending_interactive_replay::PendingInteractiveReplayState;
 
 const EXTERNAL_EDITOR_HINT: &str = "Save and close external editor to continue.";
@@ -448,8 +439,9 @@ impl ThreadEventStore {
         }
     }
 
-    fn apply_thread_rollback(&mut self, response: &ThreadRollbackResponse) {
-        self.turns = response.thread.turns.clone();
+    fn apply_thread_rollback(&mut self) {
+        // TODO: re-implement via SACP once thread/rollback is supported
+        self.turns.clear();
         self.buffer.clear();
         self.pending_interactive_replay = PendingInteractiveReplayState::default();
         self.active_turn_id = None;
@@ -753,16 +745,12 @@ pub(crate) struct App {
     pending_acp_requests: PendingAcpRequests,
 }
 
-fn active_turn_not_steerable_turn_error(error: &TypedRequestError) -> Option<AppServerTurnError> {
-    let TypedRequestError::Server { source, .. } = error else {
-        return None;
-    };
-    let turn_error: AppServerTurnError = serde_json::from_value(source.data.clone()?).ok()?;
-    matches!(
-        turn_error.galaxy_code_error_info,
-        Some(AppServerCodexErrorInfo::ActiveTurnNotSteerable { .. })
-    )
-    .then_some(turn_error)
+fn active_turn_not_steerable_turn_error(
+    _error: &color_eyre::eyre::Error,
+) -> Option<AppServerTurnError> {
+    // turn/steer is now a SACP stub that returns Ok(()); structured server errors
+    // from the old protocol are no longer observable here.
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -771,29 +759,10 @@ enum ActiveTurnSteerRace {
     ExpectedTurnMismatch { actual_turn_id: String },
 }
 
-fn active_turn_steer_race(error: &TypedRequestError) -> Option<ActiveTurnSteerRace> {
-    let TypedRequestError::Server { method, source } = error else {
-        return None;
-    };
-    if method != "turn/steer" {
-        return None;
-    }
-    if source.message == "no active turn to steer" {
-        return Some(ActiveTurnSteerRace::Missing);
-    }
-
-    // App-server steer mismatches mean our cached active turn id is stale, but the response
-    // includes the server's current active turn so we can resynchronize and retry once.
-    let mismatch_prefix = "expected active turn id `";
-    let mismatch_separator = "` but found `";
-    let actual_turn_id = source
-        .message
-        .strip_prefix(mismatch_prefix)?
-        .split_once(mismatch_separator)?
-        .1
-        .strip_suffix('`')?
-        .to_string();
-    Some(ActiveTurnSteerRace::ExpectedTurnMismatch { actual_turn_id })
+fn active_turn_steer_race(_error: &color_eyre::eyre::Error) -> Option<ActiveTurnSteerRace> {
+    // turn/steer is now a SACP stub that returns Ok(()); structured race conditions
+    // from the old protocol are no longer observable here.
+    None
 }
 
 impl App {
@@ -1512,17 +1481,17 @@ impl App {
             }
             AppCommandView::UserTurn {
                 items,
-                cwd,
-                approval_policy,
-                approvals_reviewer,
-                sandbox_policy,
+                cwd: _,
+                approval_policy: _,
+                approvals_reviewer: _,
+                sandbox_policy: _,
                 model,
-                effort,
-                summary,
-                service_tier,
-                final_output_json_schema,
-                collaboration_mode,
-                personality,
+                effort: _,
+                summary: _,
+                service_tier: _,
+                final_output_json_schema: _,
+                collaboration_mode: _,
+                personality: _,
             } => {
                 let mut should_start_turn = true;
                 if let Some(turn_id) = self.active_turn_id_for_thread(thread_id).await {
@@ -1581,32 +1550,18 @@ impl App {
                                             let mut store = channel.store.lock().await;
                                             store.active_turn_id = Some(actual_turn_id);
                                         }
-                                        return Err(error.into());
+                                        return Err(error);
                                     }
-                                    None => return Err(error.into()),
+                                    None => return Err(error),
                                 }
                             }
                         }
                     }
                 }
                 if should_start_turn {
+                    let session_id = thread_id.to_string();
                     app_server
-                        .turn_start(
-                            thread_id,
-                            items.to_vec(),
-                            cwd.clone(),
-                            approval_policy,
-                            approvals_reviewer
-                                .unwrap_or(self.chat_widget.config_ref().approvals_reviewer),
-                            sandbox_policy.clone(),
-                            model.to_string(),
-                            effort,
-                            *summary,
-                            *service_tier,
-                            collaboration_mode.clone(),
-                            *personality,
-                            final_output_json_schema.clone(),
-                        )
+                        .send_prompt(session_id, items.to_vec(), Some(model))
                         .await?;
                 }
                 Ok(true)
@@ -1622,15 +1577,16 @@ impl App {
                 Ok(true)
             }
             AppCommandView::ThreadRollback { num_turns } => {
-                let response = match app_server.thread_rollback(thread_id, num_turns).await {
-                    Ok(response) => response,
+                match app_server.thread_rollback(thread_id, num_turns).await {
+                    Ok(()) => {
+                        self.handle_thread_rollback_response(thread_id, num_turns)
+                            .await;
+                    }
                     Err(err) => {
                         self.handle_backtrack_rollback_failed();
                         return Err(err);
                     }
-                };
-                self.handle_thread_rollback_response(thread_id, num_turns, &response)
-                    .await;
+                }
                 Ok(true)
             }
             AppCommandView::Review { review_request } => {
@@ -1803,7 +1759,7 @@ impl App {
     /// this change.
     async fn hydrate_collab_agent_metadata_for_notification(
         &mut self,
-        app_server: &mut AcpSession,
+        _app_server: &mut AcpSession,
         notification: &ServerNotification,
     ) {
         let Some(receiver_thread_ids) = collab_receiver_thread_ids(notification) else {
@@ -1827,26 +1783,11 @@ impl App {
                 continue;
             }
 
-            match app_server
-                .thread_read(thread_id, /*include_turns*/ false)
-                .await
-            {
-                Ok(thread) => {
-                    self.upsert_agent_picker_thread(
-                        thread_id,
-                        thread.agent_nickname,
-                        thread.agent_role,
-                        /*is_closed*/ false,
-                    );
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        thread_id = %thread_id,
-                        error = %err,
-                        "failed to hydrate collab receiver thread metadata"
-                    );
-                }
-            }
+            // TODO: re-implement via SACP once thread/read is available
+            tracing::debug!(
+                thread_id = %thread_id,
+                "skipping collab receiver metadata hydration (thread/read not available via SACP)"
+            );
         }
     }
 
@@ -2053,7 +1994,7 @@ impl App {
         }
 
         match app_server
-            .resume_thread(self.config.clone(), thread_id)
+            .load_session(thread_id.to_string(), &self.config)
             .await
         {
             Ok(started) => {
@@ -2220,60 +2161,29 @@ impl App {
 
     async fn refresh_agent_picker_thread_liveness(
         &mut self,
-        app_server: &mut AcpSession,
+        _app_server: &mut AcpSession,
         thread_id: ThreadId,
     ) -> bool {
+        // TODO: re-implement via SACP once thread/read is available
         let existing_entry = self.agent_navigation.get(&thread_id).cloned();
         let has_replay_channel = self.thread_event_channels.contains_key(&thread_id);
-        match app_server
-            .thread_read(thread_id, /*include_turns*/ false)
-            .await
-        {
-            Ok(thread) => {
-                self.upsert_agent_picker_thread(
-                    thread_id,
-                    thread.agent_nickname.or_else(|| {
-                        existing_entry
-                            .as_ref()
-                            .and_then(|entry| entry.agent_nickname.clone())
-                    }),
-                    thread.agent_role.or_else(|| {
-                        existing_entry
-                            .as_ref()
-                            .and_then(|entry| entry.agent_role.clone())
-                    }),
-                    matches!(
-                        thread.status,
-                        galaxy_code_acp_protocol::ThreadStatus::NotLoaded
-                    ),
-                );
-                true
-            }
-            Err(err) => {
-                if Self::is_terminal_thread_read_error(&err) && !has_replay_channel {
-                    self.agent_navigation.remove(thread_id);
-                    return false;
-                }
-                let is_closed = Self::closed_state_for_thread_read_error(
-                    &err,
-                    existing_entry.as_ref().map(|entry| entry.is_closed),
-                );
-                if let Some(entry) = existing_entry {
-                    self.upsert_agent_picker_thread(
-                        thread_id,
-                        entry.agent_nickname,
-                        entry.agent_role,
-                        is_closed,
-                    );
-                } else {
-                    self.upsert_agent_picker_thread(
-                        thread_id, /*agent_nickname*/ None, /*agent_role*/ None,
-                        is_closed,
-                    );
-                }
-                true
-            }
+        if !has_replay_channel && existing_entry.is_none() {
+            return false;
         }
+        let is_closed = existing_entry.as_ref().is_some_and(|e| e.is_closed);
+        if let Some(entry) = existing_entry {
+            self.upsert_agent_picker_thread(
+                thread_id,
+                entry.agent_nickname,
+                entry.agent_role,
+                is_closed,
+            );
+        } else {
+            self.upsert_agent_picker_thread(
+                thread_id, /*agent_nickname*/ None, /*agent_role*/ None, is_closed,
+            );
+        }
+        true
     }
 
     async fn session_state_for_thread_read(
@@ -2325,44 +2235,20 @@ impl App {
         }
 
         let (session, turns, live_attached) = match app_server
-            .resume_thread(self.config.clone(), thread_id)
+            .load_session(thread_id.to_string(), &self.config)
             .await
         {
             Ok(started) => (started.session, started.turns, true),
             Err(resume_err) => {
+                // TODO: re-implement thread/read fallback via SACP once available
                 tracing::warn!(
                     thread_id = %thread_id,
                     error = %resume_err,
-                    "failed to resume live thread for selection; falling back to thread/read"
+                    "failed to load live thread for selection"
                 );
-                let (thread, turns) = match app_server
-                    .thread_read(thread_id, /*include_turns*/ true)
-                    .await
-                {
-                    Ok(thread) => {
-                        let turns = thread.turns.clone();
-                        (thread, turns)
-                    }
-                    Err(err) if Self::can_fallback_from_include_turns_error(&err) => {
-                        let thread = app_server
-                            .thread_read(thread_id, /*include_turns*/ false)
-                            .await?;
-                        (thread, Vec::new())
-                    }
-                    Err(err) => return Err(err),
-                };
-                if turns.is_empty() {
-                    // A `thread/read` fallback without turns would create a blank local replay
-                    // channel with no live listener attached, which blocks later real re-attach.
-                    return Err(color_eyre::eyre::eyre!(
-                        "Agent thread {thread_id} is not yet available for replay or live attach."
-                    ));
-                }
-                let mut session = self.session_state_for_thread_read(thread_id, &thread).await;
-                // `thread/read` can seed replay state, but it does not attach the app-server
-                // listener that `thread/resume` establishes, so treat this path as replay-only.
-                session.model.clear();
-                (session, turns, false)
+                return Err(color_eyre::eyre::eyre!(
+                    "Agent thread {thread_id} is not yet available for replay or live attach."
+                ));
             }
         };
         let channel = self.ensure_thread_channel(thread_id);
@@ -2550,7 +2436,7 @@ impl App {
             }
         }
         self.config = config.clone();
-        match app_server.start_thread(&config).await {
+        match app_server.start_session(&config).await {
             Ok(started) => {
                 if let Err(err) = self
                     .replace_chat_widget_with_app_server_thread(tui, app_server, started)
@@ -2604,59 +2490,9 @@ impl App {
     /// by `find_loaded_subagent_threads_for_primary`. Each discovered subagent is registered via
     /// `upsert_agent_picker_thread`, which writes to both `AgentNavigationState` and the
     /// `ChatWidget` metadata map.
-    async fn backfill_loaded_subagent_threads(&mut self, app_server: &mut AcpSession) -> bool {
-        let Some(primary_thread_id) = self.primary_thread_id else {
-            return false;
-        };
-
-        let loaded_thread_ids = match app_server
-            .thread_loaded_list(ThreadLoadedListParams {
-                cursor: None,
-                limit: None,
-            })
-            .await
-        {
-            Ok(response) => response.data,
-            Err(err) => {
-                tracing::warn!(%err, "failed to list loaded threads for subagent backfill");
-                return false;
-            }
-        };
-
-        let mut threads = Vec::new();
-        let mut had_read_error = false;
-        for thread_id in loaded_thread_ids {
-            let Ok(thread_id) = ThreadId::from_string(&thread_id) else {
-                tracing::warn!("ignoring loaded thread with invalid id during subagent backfill");
-                continue;
-            };
-
-            if thread_id == primary_thread_id {
-                continue;
-            }
-
-            match app_server
-                .thread_read(thread_id, /*include_turns*/ false)
-                .await
-            {
-                Ok(thread) => threads.push(thread),
-                Err(err) => {
-                    had_read_error = true;
-                    tracing::warn!(thread_id = %thread_id, %err, "failed to read loaded thread");
-                }
-            }
-        }
-
-        for thread in find_loaded_subagent_threads_for_primary(threads, primary_thread_id) {
-            self.upsert_agent_picker_thread(
-                thread.thread_id,
-                thread.agent_nickname,
-                thread.agent_role,
-                /*is_closed*/ false,
-            );
-        }
-
-        !had_read_error
+    async fn backfill_loaded_subagent_threads(&mut self, _app_server: &mut AcpSession) -> bool {
+        // TODO: re-implement via SACP once thread/loadedList is available
+        true
     }
 
     /// Returns the adjacent thread id for keyboard navigation, backfilling from the server if the
@@ -2854,7 +2690,7 @@ impl App {
             Self::should_wait_for_initial_session(&session_selection);
         let (mut chat_widget, initial_started_thread) = match session_selection {
             SessionSelection::StartFresh | SessionSelection::Exit => {
-                let started = app_server.start_thread(&config).await?;
+                let started = app_server.start_session(&config).await?;
                 let startup_tooltip_override =
                     prepare_startup_tooltip_override(&mut config, &available_models, is_first_run)
                         .await;
@@ -2883,7 +2719,7 @@ impl App {
             }
             SessionSelection::Resume(target_session) => {
                 let resumed = app_server
-                    .resume_thread(config.clone(), target_session.thread_id)
+                    .load_session(target_session.thread_id.to_string(), &config)
                     .await
                     .wrap_err_with(|| {
                         let target_label = target_session.display_label();
@@ -2914,7 +2750,7 @@ impl App {
             }
             SessionSelection::Fork(target_session) => {
                 let forked = app_server
-                    .fork_thread(config.clone(), target_session.thread_id)
+                    .fork_session(target_session.thread_id, &config)
                     .await
                     .wrap_err_with(|| {
                         let target_label = target_session.display_label();
@@ -3236,7 +3072,7 @@ impl App {
                             self.chat_widget.thread_name(),
                         );
                         match app_server
-                            .resume_thread(resume_config.clone(), target_session.thread_id)
+                            .load_session(target_session.thread_id.to_string(), &resume_config)
                             .await
                         {
                             Ok(resumed) => {
@@ -3297,7 +3133,7 @@ impl App {
                 if let Some(thread_id) = self.chat_widget.thread_id() {
                     self.refresh_in_memory_config_from_disk_best_effort("forking the thread")
                         .await;
-                    match app_server.fork_thread(self.config.clone(), thread_id).await {
+                    match app_server.fork_session(thread_id, &self.config).await {
                         Ok(forked) => {
                             self.shutdown_current_thread(app_server).await;
                             match self
@@ -3870,15 +3706,10 @@ impl App {
         }
     }
 
-    async fn handle_thread_rollback_response(
-        &mut self,
-        thread_id: ThreadId,
-        num_turns: u32,
-        response: &ThreadRollbackResponse,
-    ) {
+    async fn handle_thread_rollback_response(&mut self, thread_id: ThreadId, num_turns: u32) {
         if let Some(channel) = self.thread_event_channels.get(&thread_id) {
             let mut store = channel.store.lock().await;
-            store.apply_thread_rollback(response);
+            store.apply_thread_rollback();
         }
         if self.active_thread_id == Some(thread_id)
             && let Some(mut rx) = self.active_thread_rx.take()
@@ -4283,118 +4114,53 @@ impl App {
     }
 }
 
-/// Collect every MCP server status from the app-server by walking the paginated
-/// `mcpServerStatus/list` RPC until no `next_cursor` is returned.
+/// Collect every MCP server status from the app-server.
 ///
-/// All pages are eagerly gathered into a single `Vec` so the caller can render
-/// the inventory atomically. Each page requests up to 100 entries.
+/// TODO: re-implement via SACP once mcpServerStatus/list is available.
 async fn fetch_all_mcp_server_statuses(
-    request_handle: AcpRequestHandle,
+    _request_handle: AcpRequestHandle,
 ) -> Result<Vec<McpServerStatus>> {
-    let mut cursor = None;
-    let mut statuses = Vec::new();
-
-    loop {
-        let request_id = RequestId::String(format!("mcp-inventory-{}", Uuid::new_v4()));
-        let response: ListMcpServerStatusResponse = request_handle
-            .request_typed(ClientRequest::McpServerStatusList {
-                request_id,
-                params: ListMcpServerStatusParams {
-                    cursor: cursor.clone(),
-                    limit: Some(100),
-                },
-            })
-            .await
-            .wrap_err("mcpServerStatus/list failed in TUI")?;
-        statuses.extend(response.data);
-        if let Some(next_cursor) = response.next_cursor {
-            cursor = Some(next_cursor);
-        } else {
-            break;
-        }
-    }
-
-    Ok(statuses)
+    Ok(Vec::new())
 }
 
+/// TODO: re-implement via SACP once account/rateLimits/read is available.
 async fn fetch_account_rate_limits(
-    request_handle: AcpRequestHandle,
+    _request_handle: AcpRequestHandle,
 ) -> Result<Vec<RateLimitSnapshot>> {
-    let request_id = RequestId::String(format!("account-rate-limits-{}", Uuid::new_v4()));
-    let response: GetAccountRateLimitsResponse = request_handle
-        .request_typed(ClientRequest::GetAccountRateLimits {
-            request_id,
-            params: None,
-        })
-        .await
-        .wrap_err("account/rateLimits/read failed in TUI")?;
-
-    Ok(acp_rate_limit_snapshots_to_core(response))
+    Ok(Vec::new())
 }
 
+/// TODO: re-implement via SACP once plugin/list is available.
 async fn fetch_plugins_list(
-    request_handle: AcpRequestHandle,
-    cwd: PathBuf,
+    _request_handle: AcpRequestHandle,
+    _cwd: PathBuf,
 ) -> Result<PluginListResponse> {
-    let cwd = AbsolutePathBuf::try_from(cwd).wrap_err("plugin list cwd must be absolute")?;
-    let request_id = RequestId::String(format!("plugin-list-{}", Uuid::new_v4()));
-    request_handle
-        .request_typed(ClientRequest::PluginList {
-            request_id,
-            params: PluginListParams {
-                cwds: Some(vec![cwd]),
-                force_remote_sync: false,
-            },
-        })
-        .await
-        .wrap_err("plugin/list failed in TUI")
+    color_eyre::eyre::bail!("plugin/list is not yet available via SACP")
 }
 
+/// TODO: re-implement via SACP once plugin/read is available.
 async fn fetch_plugin_detail(
-    request_handle: AcpRequestHandle,
-    params: PluginReadParams,
+    _request_handle: AcpRequestHandle,
+    _params: PluginReadParams,
 ) -> Result<PluginReadResponse> {
-    let request_id = RequestId::String(format!("plugin-read-{}", Uuid::new_v4()));
-    request_handle
-        .request_typed(ClientRequest::PluginRead { request_id, params })
-        .await
-        .wrap_err("plugin/read failed in TUI")
+    color_eyre::eyre::bail!("plugin/read is not yet available via SACP")
 }
 
+/// TODO: re-implement via SACP once plugin/install is available.
 async fn fetch_plugin_install(
-    request_handle: AcpRequestHandle,
-    marketplace_path: AbsolutePathBuf,
-    plugin_name: String,
+    _request_handle: AcpRequestHandle,
+    _marketplace_path: AbsolutePathBuf,
+    _plugin_name: String,
 ) -> Result<PluginInstallResponse> {
-    let request_id = RequestId::String(format!("plugin-install-{}", Uuid::new_v4()));
-    request_handle
-        .request_typed(ClientRequest::PluginInstall {
-            request_id,
-            params: PluginInstallParams {
-                marketplace_path,
-                plugin_name,
-                force_remote_sync: false,
-            },
-        })
-        .await
-        .wrap_err("plugin/install failed in TUI")
+    color_eyre::eyre::bail!("plugin/install is not yet available via SACP")
 }
 
+/// TODO: re-implement via SACP once plugin/uninstall is available.
 async fn fetch_plugin_uninstall(
-    request_handle: AcpRequestHandle,
-    plugin_id: String,
+    _request_handle: AcpRequestHandle,
+    _plugin_id: String,
 ) -> Result<PluginUninstallResponse> {
-    let request_id = RequestId::String(format!("plugin-uninstall-{}", Uuid::new_v4()));
-    request_handle
-        .request_typed(ClientRequest::PluginUninstall {
-            request_id,
-            params: PluginUninstallParams {
-                plugin_id,
-                force_remote_sync: false,
-            },
-        })
-        .await
-        .wrap_err("plugin/uninstall failed in TUI")
+    color_eyre::eyre::bail!("plugin/uninstall is not yet available via SACP")
 }
 
 /// Convert flat `McpServerStatus` responses into the per-server maps used by the
@@ -4480,12 +4246,12 @@ mod tests {
     use galaxy_code_acp_protocol::HookRunSummary as AppServerHookRunSummary;
     use galaxy_code_acp_protocol::HookScope as AppServerHookScope;
     use galaxy_code_acp_protocol::HookStartedNotification;
-    use galaxy_code_acp_protocol::JSONRPCErrorError;
+
     use galaxy_code_acp_protocol::NetworkApprovalContext as AppServerNetworkApprovalContext;
     use galaxy_code_acp_protocol::NetworkApprovalProtocol as AppServerNetworkApprovalProtocol;
     use galaxy_code_acp_protocol::NetworkPolicyAmendment as AppServerNetworkPolicyAmendment;
     use galaxy_code_acp_protocol::NetworkPolicyRuleAction as AppServerNetworkPolicyRuleAction;
-    use galaxy_code_acp_protocol::NonSteerableTurnKind as AppServerNonSteerableTurnKind;
+
     use galaxy_code_acp_protocol::PermissionsRequestApprovalParams;
     use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
     use galaxy_code_acp_protocol::ServerNotification;
@@ -5732,7 +5498,7 @@ mod tests {
                 .await
                 .expect("embedded app server");
         let started = app_server
-            .start_thread(app.chat_widget.config_ref())
+            .start_session(app.chat_widget.config_ref())
             .await?;
         let thread_id = started.session.thread_id;
         app.thread_event_channels
@@ -5760,7 +5526,7 @@ mod tests {
                 .await
                 .expect("embedded app server");
         let started = app_server
-            .start_thread(app.chat_widget.config_ref())
+            .start_session(app.chat_widget.config_ref())
             .await?;
         let thread_id = started.session.thread_id;
         app.agent_navigation.upsert(
@@ -5793,7 +5559,7 @@ mod tests {
                 .expect("embedded app server");
         let mut ephemeral_config = app.chat_widget.config_ref().clone();
         ephemeral_config.ephemeral = true;
-        let started = app_server.start_thread(&ephemeral_config).await?;
+        let started = app_server.start_session(&ephemeral_config).await?;
         let thread_id = started.session.thread_id;
         app.agent_navigation.upsert(
             thread_id,
@@ -7758,65 +7524,27 @@ guardian_approval = true
     }
 
     #[test]
-    fn active_turn_not_steerable_turn_error_extracts_structured_server_error() {
-        let turn_error = AppServerTurnError {
-            message: "cannot steer a review turn".to_string(),
-            galaxy_code_error_info: Some(AppServerCodexErrorInfo::ActiveTurnNotSteerable {
-                turn_kind: AppServerNonSteerableTurnKind::Review,
-            }),
-            additional_details: None,
-        };
-        let error = TypedRequestError::Server {
-            method: "turn/steer".to_string(),
-            source: JSONRPCErrorError {
-                code: -32602,
-                message: turn_error.message.clone(),
-                data: Some(serde_json::to_value(&turn_error).expect("turn error should serialize")),
-            },
-        };
-
-        assert_eq!(
-            active_turn_not_steerable_turn_error(&error),
-            Some(turn_error)
-        );
-    }
-
-    #[test]
-    fn active_turn_steer_race_detects_missing_active_turn() {
-        let error = TypedRequestError::Server {
-            method: "turn/steer".to_string(),
-            source: JSONRPCErrorError {
-                code: -32602,
-                message: "no active turn to steer".to_string(),
-                data: None,
-            },
-        };
-
-        assert_eq!(
-            active_turn_steer_race(&error),
-            Some(ActiveTurnSteerRace::Missing)
-        );
+    fn active_turn_not_steerable_turn_error_returns_none_for_generic_error() {
+        // turn/steer is now a SACP stub; structured server errors are not observable.
+        let error = color_eyre::eyre::eyre!("generic error");
         assert_eq!(active_turn_not_steerable_turn_error(&error), None);
     }
 
     #[test]
-    fn active_turn_steer_race_extracts_actual_turn_id_from_mismatch() {
-        let error = TypedRequestError::Server {
-            method: "turn/steer".to_string(),
-            source: JSONRPCErrorError {
-                code: -32602,
-                message: "expected active turn id `turn-expected` but found `turn-actual`"
-                    .to_string(),
-                data: None,
-            },
-        };
+    fn active_turn_steer_race_returns_none_for_generic_error() {
+        // turn/steer is now a SACP stub; structured race conditions are not observable.
+        let error = color_eyre::eyre::eyre!("no active turn to steer");
+        assert_eq!(active_turn_steer_race(&error), None);
+        assert_eq!(active_turn_not_steerable_turn_error(&error), None);
+    }
 
-        assert_eq!(
-            active_turn_steer_race(&error),
-            Some(ActiveTurnSteerRace::ExpectedTurnMismatch {
-                actual_turn_id: "turn-actual".to_string(),
-            })
+    #[test]
+    fn active_turn_steer_race_returns_none_for_mismatch_error() {
+        // turn/steer is now a SACP stub; structured race conditions are not observable.
+        let error = color_eyre::eyre::eyre!(
+            "expected active turn id `turn-expected` but found `turn-actual`"
         );
+        assert_eq!(active_turn_steer_race(&error), None);
     }
 
     #[test]
@@ -8652,32 +8380,8 @@ guardian_approval = true
         .await
         .expect("event should queue");
 
-        app.handle_thread_rollback_response(
-            thread_id,
-            /*num_turns*/ 1,
-            &ThreadRollbackResponse {
-                thread: Thread {
-                    id: thread_id.to_string(),
-                    forked_from_id: None,
-                    preview: String::new(),
-                    ephemeral: false,
-                    model_provider: "openai".to_string(),
-                    created_at: 0,
-                    updated_at: 0,
-                    status: galaxy_code_acp_protocol::ThreadStatus::Idle,
-                    path: None,
-                    cwd: PathBuf::from("/tmp/project"),
-                    cli_version: "0.0.0".to_string(),
-                    source: SessionSource::Cli.into(),
-                    agent_nickname: None,
-                    agent_role: None,
-                    git_info: None,
-                    name: None,
-                    turns: Vec::new(),
-                },
-            },
-        )
-        .await;
+        app.handle_thread_rollback_response(thread_id, /*num_turns*/ 1)
+            .await;
 
         let rx = app
             .active_thread_rx

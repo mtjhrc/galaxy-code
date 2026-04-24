@@ -1,86 +1,35 @@
 use std::collections::HashMap;
+use std::future::Future;
 use std::io::Error as IoError;
 use std::io::ErrorKind;
 use std::io::Result as IoResult;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use crate::AcpEvent;
-use crate::RequestResult;
-use crate::TypedRequestError;
-use crate::request_method_name;
-use galaxy_code_acp_protocol::ApprovalsReviewer;
-use galaxy_code_acp_protocol::AskForApproval;
-use galaxy_code_acp_protocol::ClientNotification;
-use galaxy_code_acp_protocol::ClientRequest;
+use crate::SacpRequestError;
 use galaxy_code_acp_protocol::CommandExecutionApprovalDecision;
 use galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse;
 use galaxy_code_acp_protocol::CommandExecutionSource;
 use galaxy_code_acp_protocol::CommandExecutionStatus;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
-use galaxy_code_acp_protocol::Model as AppServerModel;
-use galaxy_code_acp_protocol::ModelListResponse;
-use galaxy_code_acp_protocol::ReadOnlyAccess;
-use galaxy_code_acp_protocol::ReasoningEffortOption;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::Result as JsonRpcResult;
-use galaxy_code_acp_protocol::SandboxPolicy;
 use galaxy_code_acp_protocol::ServerNotification;
-use galaxy_code_acp_protocol::SkillsListResponse;
-use galaxy_code_acp_protocol::Thread;
-use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanResponse;
-use galaxy_code_acp_protocol::ThreadCompactStartResponse;
-use galaxy_code_acp_protocol::ThreadForkResponse;
-use galaxy_code_acp_protocol::ThreadItem;
-use galaxy_code_acp_protocol::ThreadLoadedListResponse;
-use galaxy_code_acp_protocol::ThreadReadResponse;
-use galaxy_code_acp_protocol::ThreadResumeResponse;
-use galaxy_code_acp_protocol::ThreadSetNameResponse;
-use galaxy_code_acp_protocol::ThreadShellCommandResponse;
-use galaxy_code_acp_protocol::ThreadStartResponse;
-use galaxy_code_acp_protocol::ThreadStatus;
-use galaxy_code_acp_protocol::ThreadUnsubscribeResponse;
-use galaxy_code_acp_protocol::Turn;
-use galaxy_code_acp_protocol::TurnCompletedNotification;
-use galaxy_code_acp_protocol::TurnInterruptResponse;
-use galaxy_code_acp_protocol::TurnStartResponse;
-use galaxy_code_acp_protocol::TurnStartedNotification;
-use galaxy_code_acp_protocol::TurnSteerResponse;
-use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
-use galaxy_code_protocol::openai_models::ReasoningEffort;
-use galaxy_code_protocol::openai_models::default_input_modalities;
-use galaxy_code_protocol::protocol::SessionSource;
 use sacp::Client;
 use sacp::ConnectionTo;
-use sacp::schema::ContentBlock;
 use sacp::schema::InitializeRequest;
 use sacp::schema::InitializeResponse;
-use sacp::schema::ListSessionsRequest;
-use sacp::schema::NewSessionRequest;
 use sacp::schema::PermissionOptionKind;
-use sacp::schema::PromptResponse;
 use sacp::schema::ProtocolVersion;
 use sacp::schema::RequestPermissionOutcome;
 use sacp::schema::RequestPermissionRequest;
 use sacp::schema::RequestPermissionResponse;
 use sacp::schema::SelectedPermissionOutcome;
-use sacp::schema::SessionConfigKind;
-use sacp::schema::SessionConfigOption;
-use sacp::schema::SessionConfigSelectOption;
-use sacp::schema::SessionConfigSelectOptions;
-use sacp::schema::SessionConfigValueId;
 use sacp::schema::SessionNotification;
 use sacp::schema::SessionUpdate;
-use sacp::schema::SetSessionConfigOptionRequest;
-use sacp::schema::SetSessionConfigOptionResponse;
-use sacp::schema::SetSessionModeRequest;
-use sacp::schema::SetSessionModeResponse;
-use sacp::schema::StopReason;
-use sacp::schema::TextContent;
-use serde::de::DeserializeOwned;
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
@@ -119,14 +68,29 @@ pub struct GooseAcpConnectArgs {
     pub channel_capacity: usize,
 }
 
+/// Type-erased SACP request: a closure that captures the typed request and
+/// sends it over the `ConnectionTo<Agent>`, returning a JSON value.
+type BoxedSacpRequest = Box<
+    dyn FnOnce(
+            ConnectionTo<sacp::Agent>,
+        )
+            -> Pin<Box<dyn Future<Output = Result<serde_json::Value, sacp::Error>> + Send>>
+        + Send,
+>;
+
+/// Type-erased SACP notification: a closure that captures the typed notification
+/// and sends it over the `ConnectionTo<Agent>`.
+type BoxedSacpNotification =
+    Box<dyn FnOnce(ConnectionTo<sacp::Agent>) -> Result<(), sacp::Error> + Send>;
+
 enum GooseClientCommand {
-    Request {
-        request: Box<ClientRequest>,
-        response_tx: oneshot::Sender<IoResult<RequestResult>>,
+    SacpRequest {
+        request: BoxedSacpRequest,
+        response_tx: oneshot::Sender<Result<serde_json::Value, sacp::Error>>,
     },
-    Notify {
-        _notification: ClientNotification,
-        response_tx: oneshot::Sender<IoResult<()>>,
+    SacpNotification {
+        notification: BoxedSacpNotification,
+        response_tx: oneshot::Sender<Result<(), sacp::Error>>,
     },
     ResolveServerRequest {
         request_id: RequestId,
@@ -151,20 +115,26 @@ enum GooseClientCommand {
 #[derive(Clone)]
 pub struct GooseAcpRequestHandle {
     command_tx: mpsc::Sender<GooseClientCommand>,
+    event_tx: mpsc::Sender<AcpEvent>,
 }
 
 pub struct GooseAcpClient {
     command_tx: mpsc::Sender<GooseClientCommand>,
+    event_tx: mpsc::Sender<AcpEvent>,
     event_rx: mpsc::Receiver<AcpEvent>,
     worker_handle: tokio::task::JoinHandle<()>,
 }
 
+/// Minimal state kept in the worker for notification translation only.
+///
+/// The TUI owns session orchestration; this state exists so that
+/// `acp_event_for_session_update` can fill in `turn_id` / `cwd` fields
+/// on notifications coming from the SACP server.
 #[derive(Default)]
-struct GooseSessionState {
-    current_session_id: Option<String>,
-    current_turn_id: Option<String>,
-    current_cwd: Option<PathBuf>,
-    known_threads: HashMap<String, Thread>,
+pub(crate) struct GooseSessionState {
+    pub(crate) current_session_id: Option<String>,
+    pub(crate) current_turn_id: Option<String>,
+    pub(crate) current_cwd: Option<PathBuf>,
     pending_permissions: HashMap<String, PendingPermissionRequest>,
 }
 
@@ -179,272 +149,6 @@ enum PermissionDecision {
     AllowOnce,
     RejectOnce,
     Cancel,
-}
-
-fn now_unix_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or_default()
-}
-
-fn thread_from_session(
-    session_id: impl Into<String>,
-    cwd: impl Into<PathBuf>,
-    title: Option<String>,
-    model_provider: impl Into<String>,
-) -> Thread {
-    Thread {
-        id: session_id.into(),
-        forked_from_id: None,
-        preview: title.clone().unwrap_or_default(),
-        ephemeral: false,
-        model_provider: model_provider.into(),
-        created_at: now_unix_secs(),
-        updated_at: now_unix_secs(),
-        status: ThreadStatus::Idle,
-        path: None,
-        cwd: cwd.into(),
-        cli_version: env!("CARGO_PKG_VERSION").to_string(),
-        source: SessionSource::Cli.into(),
-        agent_nickname: None,
-        agent_role: None,
-        git_info: None,
-        name: title,
-        turns: Vec::new(),
-    }
-}
-
-fn thread_item_from_prompt(prompt: &[AppServerUserInput]) -> Vec<AppServerUserInput> {
-    let mut content = Vec::new();
-    for block in prompt {
-        match block {
-            AppServerUserInput::Text { text, .. } => content.push(AppServerUserInput::Text {
-                text: text.clone(),
-                text_elements: Vec::new(),
-            }),
-            AppServerUserInput::Image { url } => {
-                content.push(AppServerUserInput::Image { url: url.clone() })
-            }
-            AppServerUserInput::LocalImage { path } => {
-                content.push(AppServerUserInput::LocalImage { path: path.clone() })
-            }
-            AppServerUserInput::Skill { name, path } => content.push(AppServerUserInput::Skill {
-                name: name.clone(),
-                path: path.clone(),
-            }),
-            AppServerUserInput::Mention { name, path } => {
-                content.push(AppServerUserInput::Mention {
-                    name: name.clone(),
-                    path: path.clone(),
-                })
-            }
-        }
-    }
-    content
-}
-
-fn turn_from_prompt(prompt: &[AppServerUserInput]) -> Turn {
-    let content = thread_item_from_prompt(prompt);
-    Turn {
-        id: Uuid::new_v4().to_string(),
-        items: if content.is_empty() {
-            Vec::new()
-        } else {
-            vec![ThreadItem::UserMessage {
-                id: Uuid::new_v4().to_string(),
-                content,
-            }]
-        },
-        status: galaxy_code_acp_protocol::TurnStatus::InProgress,
-        error: None,
-    }
-}
-
-fn default_approval_policy() -> AskForApproval {
-    AskForApproval::OnRequest
-}
-
-fn default_approvals_reviewer() -> ApprovalsReviewer {
-    ApprovalsReviewer::User
-}
-
-fn default_sandbox_policy() -> SandboxPolicy {
-    SandboxPolicy::WorkspaceWrite {
-        writable_roots: Vec::new(),
-        read_only_access: ReadOnlyAccess::FullAccess,
-        network_access: false,
-        exclude_tmpdir_env_var: false,
-        exclude_slash_tmp: false,
-    }
-}
-
-fn goose_mode_id_for_policy(policy: Option<AskForApproval>) -> &'static str {
-    match policy {
-        Some(AskForApproval::Never) => "auto",
-        _ => "approve",
-    }
-}
-
-async fn create_session(
-    cx: &ConnectionTo<sacp::Agent>,
-    cwd: &std::path::Path,
-    approval_policy: Option<AskForApproval>,
-) -> IoResult<sacp::schema::NewSessionResponse> {
-    let session: sacp::schema::NewSessionResponse = cx
-        .send_request(NewSessionRequest::new(cwd).mcp_servers(Vec::new()))
-        .block_task()
-        .await
-        .map_err(|err| request_error(format!("goose new session request failed: {err}")))?;
-    let _: SetSessionModeResponse = cx
-        .send_request(SetSessionModeRequest::new(
-            session.session_id.clone(),
-            goose_mode_id_for_policy(approval_policy).to_string(),
-        ))
-        .block_task()
-        .await
-        .map_err(|err| request_error(format!("goose set session mode failed: {err}")))?;
-    Ok(session)
-}
-
-async fn set_session_config_option(
-    cx: &ConnectionTo<sacp::Agent>,
-    session_id: impl Into<String>,
-    config_id: impl Into<String>,
-    value: impl Into<String>,
-) -> IoResult<Vec<SessionConfigOption>> {
-    let session_id = session_id.into();
-    let config_id = config_id.into();
-    let config_id_for_err = config_id.clone();
-    let value = value.into();
-    let response: SetSessionConfigOptionResponse = cx
-        .send_request(SetSessionConfigOptionRequest::new(
-            session_id,
-            config_id,
-            SessionConfigValueId::new(value),
-        ))
-        .block_task()
-        .await
-        .map_err(|err| {
-            request_error(format!(
-                "goose set session config option `{config_id_for_err}` failed: {err}"
-            ))
-        })?;
-    Ok(response.config_options)
-}
-
-fn session_config_select_value(config_options: &[SessionConfigOption], id: &str) -> Option<String> {
-    config_options.iter().find_map(|option| {
-        if option.id.to_string() != id {
-            return None;
-        }
-        let SessionConfigKind::Select(select) = &option.kind else {
-            return None;
-        };
-        Some(select.current_value.to_string())
-    })
-}
-
-fn session_config_select_options(
-    config_options: &[SessionConfigOption],
-    id: &str,
-) -> Vec<SessionConfigSelectOption> {
-    config_options
-        .iter()
-        .find_map(|option| {
-            if option.id.to_string() != id {
-                return None;
-            }
-            let SessionConfigKind::Select(select) = &option.kind else {
-                return None;
-            };
-            Some(match &select.options {
-                SessionConfigSelectOptions::Ungrouped(options) => options.clone(),
-                SessionConfigSelectOptions::Grouped(groups) => groups
-                    .iter()
-                    .flat_map(|group| group.options.iter())
-                    .cloned()
-                    .collect::<Vec<_>>(),
-                _ => Vec::new(),
-            })
-        })
-        .unwrap_or_default()
-}
-
-fn session_provider_from_response(session: &sacp::schema::NewSessionResponse) -> String {
-    normalized_provider_id(
-        session_config_select_value(session.config_options.as_deref().unwrap_or(&[]), "provider")
-            .unwrap_or_default(),
-    )
-}
-
-fn normalized_provider_id(provider_id: String) -> String {
-    if provider_id == "goose" {
-        String::new()
-    } else {
-        provider_id
-    }
-}
-
-fn model_list_response_from_config(
-    provider_id: &str,
-    config_options: &[SessionConfigOption],
-) -> ModelListResponse {
-    let provider_id = if provider_id == "goose" {
-        ""
-    } else {
-        provider_id
-    };
-    let current_model_id = session_config_select_value(config_options, "model").unwrap_or_default();
-    let model_options = session_config_select_options(config_options, "model");
-    let data = model_options
-        .into_iter()
-        .map(|model| {
-            let model_id = model.value.to_string();
-            let display_name = if provider_id.is_empty() {
-                model_id.clone()
-            } else {
-                format!("{provider_id}/{model_id}")
-            };
-            AppServerModel {
-                id: display_name.clone(),
-                model: model_id,
-                upgrade: None,
-                upgrade_info: None,
-                availability_nux: None,
-                display_name,
-                description: model.description.unwrap_or_default(),
-                hidden: false,
-                supported_reasoning_efforts: vec![ReasoningEffortOption {
-                    reasoning_effort: ReasoningEffort::Medium,
-                    description: "Default".to_string(),
-                }],
-                default_reasoning_effort: ReasoningEffort::Medium,
-                input_modalities: default_input_modalities(),
-                supports_personality: false,
-                is_default: model.value.to_string() == current_model_id,
-            }
-        })
-        .collect();
-
-    ModelListResponse {
-        data,
-        next_cursor: None,
-    }
-}
-
-fn sandbox_policy_from_mode(mode: Option<galaxy_code_acp_protocol::SandboxMode>) -> SandboxPolicy {
-    match mode {
-        Some(galaxy_code_acp_protocol::SandboxMode::ReadOnly) => SandboxPolicy::ReadOnly {
-            access: ReadOnlyAccess::FullAccess,
-            network_access: false,
-        },
-        Some(galaxy_code_acp_protocol::SandboxMode::WorkspaceWrite) => default_sandbox_policy(),
-        Some(galaxy_code_acp_protocol::SandboxMode::DangerFullAccess) => {
-            SandboxPolicy::DangerFullAccess
-        }
-        None => default_sandbox_policy(),
-    }
 }
 
 fn permission_decision_from_command_decision(
@@ -523,6 +227,12 @@ fn request_error(message: impl Into<String>) -> IoError {
     IoError::new(ErrorKind::InvalidInput, message.into())
 }
 
+/// Translate a SACP `SessionNotification` into the `ServerNotification` the TUI
+/// currently consumes.
+///
+/// This translation layer exists because the TUI's `ChatWidget` is wired to
+/// `ServerNotification` variants. Eliminating this is tracked as a follow-up
+/// cleanup task.
 fn acp_event_for_session_update(
     state: &GooseSessionState,
     notification: &SessionNotification,
@@ -626,10 +336,33 @@ fn acp_event_for_session_update(
                 },
             },
         )),
-        SessionUpdate::ConfigOptionUpdate(_) => None,
-        SessionUpdate::AvailableCommandsUpdate(_) => None,
-        SessionUpdate::SessionInfoUpdate(_) => None,
-        SessionUpdate::UserMessageChunk(_) => None,
+        // FIXME: this entire function is a translation layer between SACP
+        // SessionUpdate and the legacy ServerNotification enum. It violates
+        // the critical project rule against compatibility layers between
+        // internal components. The TUI should consume SessionNotification
+        // directly. Tracked in acp-protocol-cleanup.md.
+        SessionUpdate::UserMessageChunk(chunk) => {
+            let text = match &chunk.content {
+                sacp::schema::ContentBlock::Text(text) => text.text.clone(),
+                _ => String::new(),
+            };
+            Some(ServerNotification::ItemCompleted(
+                galaxy_code_acp_protocol::ItemCompletedNotification {
+                    thread_id,
+                    turn_id,
+                    item: galaxy_code_acp_protocol::ThreadItem::UserMessage {
+                        id: item_id,
+                        content: vec![galaxy_code_acp_protocol::UserInput::Text {
+                            text,
+                            text_elements: Vec::new(),
+                        }],
+                    },
+                },
+            ))
+        }
+        SessionUpdate::ConfigOptionUpdate(_)
+        | SessionUpdate::AvailableCommandsUpdate(_)
+        | SessionUpdate::SessionInfoUpdate(_) => None,
         _ => None,
     }?;
 
@@ -708,440 +441,6 @@ async fn reject_pending_permission(
     Ok(())
 }
 
-async fn handle_goose_request(
-    cx: &ConnectionTo<sacp::Agent>,
-    state: &Arc<tokio::sync::Mutex<GooseSessionState>>,
-    event_tx: &mpsc::Sender<AcpEvent>,
-    _request_id: RequestId,
-    method: String,
-    request: ClientRequest,
-) -> IoResult<RequestResult> {
-    match method.as_str() {
-        // TODO: goose-acp server needs to implement model/list endpoint - return models from Goose registry
-        "model/list" => {
-            let ClientRequest::ModelList { .. } = request else {
-                return Err(request_error("model/list request shape mismatch"));
-            };
-            let cwd = {
-                let guard = state.lock().await;
-                guard
-                    .current_cwd
-                    .clone()
-                    .unwrap_or_else(|| PathBuf::from("."))
-            };
-            let session = create_session(cx, cwd.as_path(), None).await?;
-            let config_options = session.config_options.as_deref().unwrap_or(&[]);
-            let provider = session_provider_from_response(&session);
-            let response = model_list_response_from_config(&provider, config_options);
-            Ok(Ok(
-                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
-            ))
-        }
-        "thread/start" => {
-            let ClientRequest::ThreadStart { params, .. } = request else {
-                return Err(request_error("thread/start request shape mismatch"));
-            };
-
-            let cwd = params
-                .cwd
-                .clone()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."));
-            let new_session = create_session(cx, cwd.as_path(), params.approval_policy).await?;
-            let session_id = new_session.session_id.to_string();
-            let mut config_options = new_session.config_options.clone().unwrap_or_default();
-            if let Some(provider) = params.model_provider.as_deref() {
-                config_options = set_session_config_option(
-                    cx,
-                    session_id.clone(),
-                    "provider",
-                    provider.to_string(),
-                )
-                .await?;
-            }
-            if let Some(model) = params.model.as_deref() {
-                config_options =
-                    set_session_config_option(cx, session_id.clone(), "model", model.to_string())
-                        .await?;
-            }
-            let provider = normalized_provider_id(
-                session_config_select_value(&config_options, "provider")
-                    .unwrap_or_else(|| session_provider_from_response(&new_session)),
-            );
-            let thread = thread_from_session(session_id, cwd.clone(), None, provider.clone());
-            {
-                let mut guard = state.lock().await;
-                guard.current_session_id = Some(thread.id.clone());
-                guard.current_turn_id = None;
-                guard.current_cwd = Some(cwd.clone());
-                guard
-                    .known_threads
-                    .insert(thread.id.clone(), thread.clone());
-            }
-            let response = ThreadStartResponse {
-                thread: thread.clone(),
-                model: session_config_select_value(&config_options, "model").unwrap_or_default(),
-                model_provider: provider,
-                service_tier: params.service_tier.flatten(),
-                cwd: cwd.clone(),
-                approval_policy: params
-                    .approval_policy
-                    .unwrap_or_else(default_approval_policy),
-                approvals_reviewer: params
-                    .approvals_reviewer
-                    .unwrap_or_else(default_approvals_reviewer),
-                sandbox: sandbox_policy_from_mode(params.sandbox),
-                reasoning_effort: None,
-            };
-            Ok(Ok(
-                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
-            ))
-        }
-        "thread/resume" => {
-            let ClientRequest::ThreadResume { params, .. } = request else {
-                return Err(request_error("thread/resume request shape mismatch"));
-            };
-            let cwd = params
-                .cwd
-                .clone()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."));
-            let new_session = create_session(cx, cwd.as_path(), params.approval_policy).await?;
-            let session_id = new_session.session_id.to_string();
-            let mut config_options = new_session.config_options.clone().unwrap_or_default();
-            if let Some(provider) = params.model_provider.as_deref() {
-                config_options = set_session_config_option(
-                    cx,
-                    session_id.clone(),
-                    "provider",
-                    provider.to_string(),
-                )
-                .await?;
-            }
-            if let Some(model) = params.model.as_deref() {
-                config_options =
-                    set_session_config_option(cx, session_id.clone(), "model", model.to_string())
-                        .await?;
-            }
-            let provider = normalized_provider_id(
-                session_config_select_value(&config_options, "provider")
-                    .unwrap_or_else(|| session_provider_from_response(&new_session)),
-            );
-            let thread = thread_from_session(session_id, cwd.clone(), None, provider.clone());
-            {
-                let mut guard = state.lock().await;
-                guard.current_session_id = Some(thread.id.clone());
-                guard.current_turn_id = Some(Uuid::new_v4().to_string());
-                guard.current_cwd = Some(cwd.clone());
-                guard
-                    .known_threads
-                    .insert(thread.id.clone(), thread.clone());
-            }
-            let response = ThreadResumeResponse {
-                thread: thread.clone(),
-                model: session_config_select_value(&config_options, "model").unwrap_or_default(),
-                model_provider: provider,
-                service_tier: params.service_tier.flatten(),
-                cwd,
-                approval_policy: params
-                    .approval_policy
-                    .unwrap_or_else(default_approval_policy),
-                approvals_reviewer: params
-                    .approvals_reviewer
-                    .unwrap_or_else(default_approvals_reviewer),
-                sandbox: sandbox_policy_from_mode(params.sandbox),
-                reasoning_effort: None,
-            };
-            Ok(Ok(
-                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
-            ))
-        }
-        "thread/fork" => {
-            let ClientRequest::ThreadFork { params, .. } = request else {
-                return Err(request_error("thread/fork request shape mismatch"));
-            };
-            let cwd = params
-                .cwd
-                .clone()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."));
-            let new_session = create_session(cx, cwd.as_path(), params.approval_policy).await?;
-            let session_id = new_session.session_id.to_string();
-            let mut config_options = new_session.config_options.clone().unwrap_or_default();
-            if let Some(provider) = params.model_provider.as_deref() {
-                config_options = set_session_config_option(
-                    cx,
-                    session_id.clone(),
-                    "provider",
-                    provider.to_string(),
-                )
-                .await?;
-            }
-            if let Some(model) = params.model.as_deref() {
-                config_options =
-                    set_session_config_option(cx, session_id.clone(), "model", model.to_string())
-                        .await?;
-            }
-            let provider = normalized_provider_id(
-                session_config_select_value(&config_options, "provider")
-                    .unwrap_or_else(|| session_provider_from_response(&new_session)),
-            );
-            let thread = thread_from_session(session_id, cwd.clone(), None, provider.clone());
-            {
-                let mut guard = state.lock().await;
-                guard.current_session_id = Some(thread.id.clone());
-                guard.current_turn_id = Some(Uuid::new_v4().to_string());
-                guard.current_cwd = Some(cwd.clone());
-                guard
-                    .known_threads
-                    .insert(thread.id.clone(), thread.clone());
-            }
-            let response = ThreadForkResponse {
-                thread: thread.clone(),
-                model: session_config_select_value(&config_options, "model").unwrap_or_default(),
-                model_provider: provider,
-                service_tier: params.service_tier.flatten(),
-                cwd,
-                approval_policy: params
-                    .approval_policy
-                    .unwrap_or_else(default_approval_policy),
-                approvals_reviewer: params
-                    .approvals_reviewer
-                    .unwrap_or_else(default_approvals_reviewer),
-                sandbox: sandbox_policy_from_mode(params.sandbox),
-                reasoning_effort: None,
-            };
-            Ok(Ok(
-                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
-            ))
-        }
-        "thread/list" => {
-            let ClientRequest::ThreadList { params, .. } = request else {
-                return Err(request_error("thread/list request shape mismatch"));
-            };
-            let mut list_request = ListSessionsRequest::new();
-            if let Some(cwd) = params.cwd {
-                list_request = list_request.cwd(std::path::PathBuf::from(cwd));
-            }
-            if let Some(cursor) = params.cursor {
-                list_request = list_request.cursor(cursor);
-            }
-            let response: sacp::schema::ListSessionsResponse = cx
-                .send_request(list_request)
-                .block_task()
-                .await
-                .map_err(|err| request_error(format!("session/list failed: {err:?}")))?;
-            Ok(Ok(
-                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
-            ))
-        }
-        "thread/loaded/list" => {
-            let guard = state.lock().await;
-            let response = ThreadLoadedListResponse {
-                data: guard.known_threads.keys().cloned().collect(),
-                next_cursor: None,
-            };
-            Ok(Ok(
-                serde_json::to_value(response).map_err(|err| request_error(err.to_string()))?
-            ))
-        }
-        "thread/read" => {
-            let ClientRequest::ThreadRead { params, .. } = request else {
-                return Err(request_error("thread/read request shape mismatch"));
-            };
-            let guard = state.lock().await;
-            let thread = guard
-                .known_threads
-                .get(&params.thread_id)
-                .cloned()
-                .unwrap_or_else(|| thread_from_session(params.thread_id.clone(), ".", None, ""));
-            Ok(Ok(serde_json::to_value(ThreadReadResponse { thread })
-                .map_err(|err| request_error(err.to_string()))?))
-        }
-        "turn/start" => {
-            let ClientRequest::TurnStart { params, .. } = request else {
-                return Err(request_error("turn/start request shape mismatch"));
-            };
-            let turn = turn_from_prompt(&params.input);
-            let session_id = {
-                let mut guard = state.lock().await;
-                if let Some(session_id) = guard.current_session_id.clone() {
-                    session_id
-                } else {
-                    let cwd = params.cwd.clone().unwrap_or_else(|| PathBuf::from("."));
-                    let new_session =
-                        create_session(cx, cwd.as_path(), params.approval_policy).await?;
-                    let session_id = new_session.session_id.0.to_string();
-                    guard.current_session_id = Some(session_id.clone());
-                    guard.current_cwd = Some(cwd);
-                    session_id
-                }
-            };
-            if let Some(model) = params.model.as_deref() {
-                set_session_config_option(cx, session_id.clone(), "model", model.to_string())
-                    .await?;
-            }
-            if let Err(err) = event_tx
-                .send(AcpEvent::ServerNotification(
-                    ServerNotification::TurnStarted(TurnStartedNotification {
-                        thread_id: session_id.clone(),
-                        turn: turn.clone(),
-                    }),
-                ))
-                .await
-            {
-                warn!("failed to forward goose turn start notification: {err}");
-            }
-            {
-                let mut guard = state.lock().await;
-                guard.current_turn_id = Some(turn.id.clone());
-                if let Some(cwd) = params.cwd.clone() {
-                    guard.current_cwd = Some(cwd);
-                }
-            }
-
-            let prompt_request = sacp::schema::PromptRequest::new(
-                session_id.clone(),
-                params
-                    .input
-                    .iter()
-                    .map(|input| match input {
-                        AppServerUserInput::Text { text, .. } => {
-                            ContentBlock::Text(TextContent::new(text.clone()))
-                        }
-                        AppServerUserInput::Image { url } => {
-                            ContentBlock::Text(TextContent::new(url.clone()))
-                        }
-                        AppServerUserInput::LocalImage { path } => {
-                            ContentBlock::Text(TextContent::new(path.to_string_lossy().to_string()))
-                        }
-                        AppServerUserInput::Skill { name, path } => ContentBlock::Text(
-                            TextContent::new(format!("{name} ({})", path.display())),
-                        ),
-                        AppServerUserInput::Mention { name, path } => {
-                            ContentBlock::Text(TextContent::new(format!("{name} ({path})")))
-                        }
-                    })
-                    .collect(),
-            );
-            let event_tx_for_task = event_tx.clone();
-            let state_for_task = state.clone();
-            let session_id_for_task = session_id.clone();
-            let turn_for_task = turn.clone();
-            let cx_for_task = cx.clone();
-            cx.spawn(async move {
-                let completion_result: IoResult<Turn> = async {
-                    let prompt_response: PromptResponse = cx_for_task
-                        .send_request(prompt_request)
-                        .block_task()
-                        .await
-                        .map_err(|err| {
-                            request_error(format!("goose prompt request failed: {err}"))
-                        })?;
-                    let status = match prompt_response.stop_reason {
-                        StopReason::Cancelled => galaxy_code_acp_protocol::TurnStatus::Interrupted,
-                        StopReason::EndTurn => galaxy_code_acp_protocol::TurnStatus::Completed,
-                        _ => galaxy_code_acp_protocol::TurnStatus::Completed,
-                    };
-                    Ok(Turn {
-                        status,
-                        ..turn_for_task.clone()
-                    })
-                }
-                .await;
-
-                match completion_result {
-                    Ok(completed_turn) => {
-                        if let Err(err) = event_tx_for_task
-                            .send(AcpEvent::ServerNotification(
-                                ServerNotification::TurnCompleted(TurnCompletedNotification {
-                                    thread_id: session_id_for_task.clone(),
-                                    turn: completed_turn,
-                                }),
-                            ))
-                            .await
-                        {
-                            warn!("failed to forward goose turn completion notification: {err}");
-                        }
-                    }
-                    Err(err) => {
-                        {
-                            let mut guard = state_for_task.lock().await;
-                            guard.current_turn_id = None;
-                        }
-                        let failed_turn = Turn {
-                            status: galaxy_code_acp_protocol::TurnStatus::Failed,
-                            error: Some(galaxy_code_acp_protocol::TurnError {
-                                message: err.to_string(),
-                                galaxy_code_error_info: None,
-                                additional_details: None,
-                            }),
-                            ..turn_for_task.clone()
-                        };
-                        if let Err(send_err) = event_tx_for_task
-                            .send(AcpEvent::ServerNotification(
-                                ServerNotification::TurnCompleted(TurnCompletedNotification {
-                                    thread_id: session_id_for_task,
-                                    turn: failed_turn,
-                                }),
-                            ))
-                            .await
-                        {
-                            warn!("failed to forward goose turn failure notification: {send_err}");
-                        }
-                    }
-                }
-
-                Ok::<(), sacp::Error>(())
-            })
-            .map_err(|err| request_error(format!("failed to spawn goose prompt task: {err}")))?;
-
-            Ok(Ok(serde_json::to_value(TurnStartResponse { turn })
-                .map_err(|err| request_error(err.to_string()))?))
-        }
-        "turn/interrupt" => Ok(Ok(serde_json::to_value(TurnInterruptResponse {})
-            .map_err(|err| request_error(err.to_string()))?)),
-        "turn/steer" => Ok(Ok(serde_json::to_value(TurnSteerResponse {
-            turn_id: String::new(),
-        })
-        .map_err(|err| request_error(err.to_string()))?)),
-        "thread/name/set" => Ok(Ok(serde_json::to_value(ThreadSetNameResponse {})
-            .map_err(|err| request_error(err.to_string()))?)),
-        "thread/unsubscribe" => Ok(Ok(serde_json::to_value(ThreadUnsubscribeResponse {
-            status: galaxy_code_acp_protocol::ThreadUnsubscribeStatus::Unsubscribed,
-        })
-        .map_err(|err| request_error(err.to_string()))?)),
-        "thread/compact/start" => Ok(Ok(serde_json::to_value(ThreadCompactStartResponse {})
-            .map_err(|err| request_error(err.to_string()))?)),
-        "thread/shellCommand" => Ok(Ok(serde_json::to_value(ThreadShellCommandResponse {})
-            .map_err(|err| request_error(err.to_string()))?)),
-        "thread/backgroundTerminals/clean" => Ok(Ok(serde_json::to_value(
-            ThreadBackgroundTerminalsCleanResponse {},
-        )
-        .map_err(|err| request_error(err.to_string()))?)),
-        "thread/rollback" => Ok(Err(JSONRPCErrorError {
-            code: -32601,
-            message: "thread/rollback is not supported on glxy backend yet".to_string(),
-            data: None,
-        })),
-        "skills/list" => Ok(Ok(serde_json::to_value(SkillsListResponse {
-            data: Vec::new(),
-        })
-        .map_err(|err| request_error(err.to_string()))?)),
-        "config/batchWrite" => Ok(Err(JSONRPCErrorError {
-            code: -32601,
-            message: "config/batchWrite is not supported on glxy backend yet".to_string(),
-            data: None,
-        })),
-        "thread/requestPermission" => Err(request_error(
-            "thread/requestPermission is handled asynchronously by permission callbacks",
-        )),
-        _ => Err(request_error(format!(
-            "glxy backend does not yet support `{method}`"
-        ))),
-    }
-}
-
 impl GooseAcpClient {
     pub async fn connect(args: GooseAcpConnectArgs) -> IoResult<Self> {
         let channel_capacity = args.channel_capacity.max(1);
@@ -1171,10 +470,9 @@ impl GooseAcpClient {
             Arc::new(tokio::sync::Mutex::new(GooseSessionState::default()));
         let state_for_builder = state.clone();
         let client_name = args.client_name.clone();
-        let _client_version = args.client_version.clone();
+        let event_tx_for_client = event_tx.clone();
 
         let worker_handle = tokio::spawn(async move {
-            let event_tx_for_turns = event_tx.clone();
             let result = Client
                 .builder()
                 .name(client_name)
@@ -1250,28 +548,28 @@ impl GooseAcpClient {
 
                     while let Some(command) = command_rx.recv().await {
                         match command {
-                            GooseClientCommand::Request {
+                            GooseClientCommand::SacpRequest {
                                 request,
                                 response_tx,
                             } => {
-                                let request_id = request.id().clone();
-                                let method = request_method_name(&request);
-                                let result = handle_goose_request(
-                                    &cx,
-                                    &state,
-                                    &event_tx_for_turns,
-                                    request_id,
-                                    method,
-                                    *request,
-                                )
-                                .await;
-                                let _ = response_tx.send(result);
+                                // Spawn the request as a task so the worker
+                                // loop stays free to process other commands
+                                // (cancel, permissions, etc.) while a
+                                // long-running request like PromptRequest is
+                                // in flight.
+                                let cx_clone = cx.clone();
+                                let _ = cx.spawn(async move {
+                                    let result = request(cx_clone).await;
+                                    let _ = response_tx.send(result);
+                                    Ok::<(), sacp::Error>(())
+                                });
                             }
-                            GooseClientCommand::Notify {
-                                _notification: _,
+                            GooseClientCommand::SacpNotification {
+                                notification,
                                 response_tx,
                             } => {
-                                let _ = response_tx.send(Ok(()));
+                                let result = notification(cx.clone());
+                                let _ = response_tx.send(result);
                             }
                             GooseClientCommand::ResolveServerRequest {
                                 request_id,
@@ -1324,6 +622,7 @@ impl GooseAcpClient {
 
         Ok(Self {
             command_tx,
+            event_tx: event_tx_for_client,
             event_rx,
             worker_handle,
         })
@@ -1332,55 +631,8 @@ impl GooseAcpClient {
     pub fn request_handle(&self) -> GooseAcpRequestHandle {
         GooseAcpRequestHandle {
             command_tx: self.command_tx.clone(),
+            event_tx: self.event_tx.clone(),
         }
-    }
-
-    pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(GooseClientCommand::Request {
-                request: Box::new(request),
-                response_tx,
-            })
-            .await
-            .map_err(|_| request_error("goose ACP worker channel is closed"))?;
-        response_rx
-            .await
-            .map_err(|_| request_error("goose ACP request channel is closed"))?
-    }
-
-    pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
-    where
-        T: DeserializeOwned,
-    {
-        let method = request_method_name(&request);
-        let response =
-            self.request(request)
-                .await
-                .map_err(|source| TypedRequestError::Transport {
-                    method: method.clone(),
-                    source,
-                })?;
-        let result = response.map_err(|source| TypedRequestError::Server {
-            method: method.clone(),
-            source,
-        })?;
-        serde_json::from_value(result)
-            .map_err(|source| TypedRequestError::Deserialize { method, source })
-    }
-
-    pub async fn notify(&self, notification: ClientNotification) -> IoResult<()> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(GooseClientCommand::Notify {
-                _notification: notification,
-                response_tx,
-            })
-            .await
-            .map_err(|_| request_error("goose ACP worker channel is closed"))?;
-        response_rx
-            .await
-            .map_err(|_| request_error("goose ACP notify channel is closed"))?
     }
 
     pub async fn resolve_server_request(
@@ -1449,6 +701,7 @@ impl GooseAcpClient {
             command_tx,
             event_rx,
             worker_handle,
+            ..
         } = self;
         let mut worker_handle = worker_handle;
         drop(event_rx);
@@ -1466,37 +719,71 @@ impl GooseAcpClient {
 }
 
 impl GooseAcpRequestHandle {
-    pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
+    /// Send a typed SACP request directly to the backend.
+    ///
+    /// The request is serialized, forwarded to the worker task which holds
+    /// the `ConnectionTo<Agent>`, and the typed response is returned.
+    pub async fn send_sacp_request<R>(&self, request: R) -> Result<R::Response, SacpRequestError>
+    where
+        R: sacp::JsonRpcRequest + Send + 'static,
+        R::Response: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
+    {
         let (response_tx, response_rx) = oneshot::channel();
+
+        // Type-erase the request into a closure that captures both the typed
+        // request and the ConnectionTo handle.
+        let boxed: BoxedSacpRequest = Box::new(move |cx: ConnectionTo<sacp::Agent>| {
+            Box::pin(async move {
+                let response = cx.send_request(request).block_task().await?;
+                serde_json::to_value(&response)
+                    .map_err(|err| sacp::Error::internal_error().data(err.to_string()))
+            })
+        });
+
         self.command_tx
-            .send(GooseClientCommand::Request {
-                request: Box::new(request),
+            .send(GooseClientCommand::SacpRequest {
+                request: boxed,
                 response_tx,
             })
             .await
-            .map_err(|_| request_error("goose ACP worker channel is closed"))?;
-        response_rx
+            .map_err(|_| SacpRequestError::ChannelClosed)?;
+
+        let json_value = response_rx
             .await
-            .map_err(|_| request_error("goose ACP request channel is closed"))?
+            .map_err(|_| SacpRequestError::ChannelClosed)?
+            .map_err(SacpRequestError::Sacp)?;
+
+        serde_json::from_value(json_value).map_err(|err| {
+            SacpRequestError::Sacp(sacp::Error::internal_error().data(err.to_string()))
+        })
     }
 
-    pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
+    /// Send a fire-and-forget SACP notification to the backend.
+    pub async fn send_sacp_notification<N>(&self, notification: N) -> Result<(), SacpRequestError>
     where
-        T: DeserializeOwned,
+        N: sacp::JsonRpcNotification + Send + 'static,
     {
-        let method = request_method_name(&request);
-        let response =
-            self.request(request)
-                .await
-                .map_err(|source| TypedRequestError::Transport {
-                    method: method.clone(),
-                    source,
-                })?;
-        let result = response.map_err(|source| TypedRequestError::Server {
-            method: method.clone(),
-            source,
-        })?;
-        serde_json::from_value(result)
-            .map_err(|source| TypedRequestError::Deserialize { method, source })
+        let (response_tx, response_rx) = oneshot::channel();
+
+        let boxed: BoxedSacpNotification =
+            Box::new(move |cx: ConnectionTo<sacp::Agent>| cx.send_notification(notification));
+
+        self.command_tx
+            .send(GooseClientCommand::SacpNotification {
+                notification: boxed,
+                response_tx,
+            })
+            .await
+            .map_err(|_| SacpRequestError::ChannelClosed)?;
+
+        response_rx
+            .await
+            .map_err(|_| SacpRequestError::ChannelClosed)?
+            .map_err(SacpRequestError::Sacp)
+    }
+
+    /// Access the event sender for injecting synthetic notifications.
+    pub fn event_tx(&self) -> &mpsc::Sender<AcpEvent> {
+        &self.event_tx
     }
 }

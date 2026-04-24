@@ -9,7 +9,7 @@ app-server naming.
 use super::App;
 use super::default_exec_approval_decisions;
 use crate::acp_session::AcpSession;
-use crate::acp_session::acp_rate_limit_snapshot_to_core;
+
 use crate::acp_session::status_account_display_from_auth_mode;
 use crate::app_event::AppEvent;
 use crate::bottom_pane::ApprovalRequest;
@@ -151,10 +151,10 @@ impl App {
                 self.refresh_mcp_startup_expected_servers_from_config();
             }
             ServerNotification::AccountRateLimitsUpdated(notification) => {
-                self.chat_widget
-                    .on_rate_limit_snapshot(Some(acp_rate_limit_snapshot_to_core(
-                        notification.rate_limits.clone(),
-                    )));
+                let snapshot = serde_json::to_value(&notification.rate_limits)
+                    .ok()
+                    .and_then(|v| serde_json::from_value(v).ok());
+                self.chat_widget.on_rate_limit_snapshot(snapshot);
                 return;
             }
             ServerNotification::AccountUpdated(notification) => {

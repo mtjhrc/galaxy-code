@@ -16,15 +16,10 @@ use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use galaxy_code_acp_client::AcpRequestHandle;
-use galaxy_code_acp_protocol::ClientRequest;
-use galaxy_code_acp_protocol::RequestId;
-use galaxy_code_acp_protocol::SessionInfo;
-use galaxy_code_acp_protocol::SessionListResponse;
-use galaxy_code_acp_protocol::ThreadListParams;
-use galaxy_code_acp_protocol::ThreadSortKey;
-use galaxy_code_acp_protocol::ThreadSortKey as AcpThreadSortKey;
-use galaxy_code_acp_protocol::ThreadSourceKind;
 use galaxy_code_core::config::Config;
+use sacp::schema::ListSessionsRequest;
+use sacp::schema::ListSessionsResponse as SessionListResponse;
+use sacp::schema::SessionInfo;
 
 use galaxy_code_protocol::ThreadId;
 use ratatui::layout::Constraint;
@@ -41,6 +36,13 @@ use unicode_width::UnicodeWidthStr;
 
 const PAGE_SIZE: usize = 25;
 const LOAD_NEAR_THRESHOLD: usize = 5;
+
+/// Sort key for the session picker list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ThreadSortKey {
+    CreatedAt,
+    UpdatedAt,
+}
 
 #[derive(Debug, Clone)]
 pub struct SessionTarget {
@@ -394,20 +396,19 @@ async fn load_acp_page(
     handle: &AcpRequestHandle,
     cursor: Option<String>,
     cwd_filter: Option<&Path>,
-    provider_filter: ProviderFilter,
-    sort_key: ThreadSortKey,
-    include_non_interactive: bool,
+    _provider_filter: ProviderFilter,
+    _sort_key: ThreadSortKey,
+    _include_non_interactive: bool,
 ) -> std::io::Result<PickerPage> {
-    let request_id = RequestId::Integer(0);
-    let params = thread_list_params(
-        cursor,
-        cwd_filter,
-        provider_filter,
-        sort_key,
-        include_non_interactive,
-    );
+    let mut request = ListSessionsRequest::new();
+    if let Some(cwd) = cwd_filter {
+        request = request.cwd(cwd.to_path_buf());
+    }
+    if let Some(cursor) = cursor {
+        request = request.cursor(cursor);
+    }
     let response: SessionListResponse = handle
-        .request_typed(ClientRequest::ThreadList { request_id, params })
+        .send_sacp_request(request)
         .await
         .map_err(std::io::Error::other)?;
     let num_scanned_files = response.sessions.len();
@@ -890,28 +891,22 @@ impl PickerState {
 
 #[cfg(test)]
 fn make_session_info(id: &str, cwd: &str, title: &str, updated_at: &str) -> SessionInfo {
-    SessionInfo {
-        session_id: id.to_string(),
-        cwd: PathBuf::from(cwd),
-        title: if title.is_empty() {
-            None
-        } else {
-            Some(title.to_string())
-        },
-        updated_at: if updated_at.is_empty() {
-            None
-        } else {
-            Some(updated_at.to_string())
-        },
-        meta: None,
+    let mut info = SessionInfo::new(sacp::schema::SessionId(id.into()), PathBuf::from(cwd));
+    if !title.is_empty() {
+        info = info.title(title.to_string());
     }
+    if !updated_at.is_empty() {
+        info = info.updated_at(updated_at.to_string());
+    }
+    info
 }
 
 fn row_from_session_info(info: SessionInfo) -> Option<Row> {
-    let thread_id = match ThreadId::from_string(&info.session_id) {
+    let session_id = info.session_id.to_string();
+    let thread_id = match ThreadId::from_string(&session_id) {
         Ok(thread_id) => thread_id,
         Err(err) => {
-            warn!(session_id = info.session_id, %err, "Skipping session picker row with invalid id");
+            warn!(session_id, %err, "Skipping session picker row with invalid id");
             return None;
         }
     };
@@ -937,32 +932,6 @@ fn row_from_session_info(info: SessionInfo) -> Option<Row> {
         cwd: Some(info.cwd),
         git_branch: None,
     })
-}
-
-fn thread_list_params(
-    cursor: Option<String>,
-    cwd_filter: Option<&Path>,
-    provider_filter: ProviderFilter,
-    sort_key: ThreadSortKey,
-    include_non_interactive: bool,
-) -> ThreadListParams {
-    ThreadListParams {
-        cursor,
-        limit: Some(PAGE_SIZE as u32),
-        sort_key: Some(match sort_key {
-            ThreadSortKey::CreatedAt => AcpThreadSortKey::CreatedAt,
-            ThreadSortKey::UpdatedAt => AcpThreadSortKey::UpdatedAt,
-        }),
-        model_providers: match provider_filter {
-            ProviderFilter::Any => None,
-            ProviderFilter::MatchDefault(default_provider) => Some(vec![default_provider]),
-        },
-        source_kinds: (!include_non_interactive)
-            .then_some(vec![ThreadSourceKind::Cli, ThreadSourceKind::VsCode]),
-        archived: Some(false),
-        cwd: cwd_filter.map(|cwd| cwd.to_string_lossy().to_string()),
-        search_term: None,
-    }
 }
 
 fn paths_match(a: &Path, b: &Path) -> bool {
@@ -1553,40 +1522,6 @@ mod tests {
     }
 
     #[test]
-    fn remote_thread_list_params_omit_provider_filter() {
-        let params = thread_list_params(
-            Some(String::from("cursor-1")),
-            Some(Path::new("repo/on/server")),
-            ProviderFilter::Any,
-            ThreadSortKey::UpdatedAt,
-            /*include_non_interactive*/ false,
-        );
-
-        assert_eq!(params.cursor, Some(String::from("cursor-1")));
-        assert_eq!(params.model_providers, None);
-        assert_eq!(
-            params.source_kinds,
-            Some(vec![ThreadSourceKind::Cli, ThreadSourceKind::VsCode])
-        );
-        assert_eq!(params.cwd.as_deref(), Some("repo/on/server"));
-    }
-
-    #[test]
-    fn remote_thread_list_params_can_include_non_interactive_sources() {
-        let params = thread_list_params(
-            Some(String::from("cursor-1")),
-            /*cwd_filter*/ None,
-            ProviderFilter::Any,
-            ThreadSortKey::UpdatedAt,
-            /*include_non_interactive*/ true,
-        );
-
-        assert_eq!(params.cursor, Some(String::from("cursor-1")));
-        assert_eq!(params.model_providers, None);
-        assert_eq!(params.source_kinds, None);
-    }
-
-    #[test]
     fn remote_picker_does_not_filter_rows_by_local_cwd() {
         let loader: PageLoader = Arc::new(|_| {});
         let state = PickerState::new(
@@ -2138,13 +2073,12 @@ mod tests {
     fn session_info_row_has_thread_id_and_preview_from_title() {
         let thread_id =
             ThreadId::from_string("11111111-1111-1111-1111-111111111111").expect("thread id");
-        let info = SessionInfo {
-            session_id: thread_id.to_string(),
-            cwd: PathBuf::from("/tmp"),
-            title: Some(String::from("Named thread")),
-            updated_at: Some(String::from("2025-01-01T00:00:00Z")),
-            meta: None,
-        };
+        let info = SessionInfo::new(
+            sacp::schema::SessionId(thread_id.to_string().into()),
+            PathBuf::from("/tmp"),
+        )
+        .title("Named thread".to_string())
+        .updated_at("2025-01-01T00:00:00Z".to_string());
 
         let row = row_from_session_info(info).expect("row should be created");
 

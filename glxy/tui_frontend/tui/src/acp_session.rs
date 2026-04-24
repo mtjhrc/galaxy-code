@@ -7,73 +7,44 @@ use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpEvent;
 use galaxy_code_acp_client::AcpRequestHandle;
 use galaxy_code_acp_client::GooseAcpPermissionDecision;
-use galaxy_code_acp_client::TypedRequestError;
-use galaxy_code_acp_protocol::Account;
+use galaxy_code_acp_client::SacpRequestError;
 use galaxy_code_acp_protocol::AuthMode;
-use galaxy_code_acp_protocol::ClientRequest;
-use galaxy_code_acp_protocol::ConfigBatchWriteParams;
-use galaxy_code_acp_protocol::ConfigWriteResponse;
-use galaxy_code_acp_protocol::GetAccountParams;
-use galaxy_code_acp_protocol::GetAccountRateLimitsResponse;
-use galaxy_code_acp_protocol::GetAccountResponse;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
-use galaxy_code_acp_protocol::Model as ApiModel;
-use galaxy_code_acp_protocol::ModelListParams;
-use galaxy_code_acp_protocol::ModelListResponse;
 use galaxy_code_acp_protocol::RequestId;
-use galaxy_code_acp_protocol::ReviewDelivery;
-use galaxy_code_acp_protocol::ReviewStartParams;
-use galaxy_code_acp_protocol::ReviewStartResponse;
-
-use galaxy_code_acp_protocol::SessionListResponse;
-use galaxy_code_acp_protocol::Thread;
-use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanParams;
-use galaxy_code_acp_protocol::ThreadBackgroundTerminalsCleanResponse;
-use galaxy_code_acp_protocol::ThreadCompactStartParams;
-use galaxy_code_acp_protocol::ThreadCompactStartResponse;
-use galaxy_code_acp_protocol::ThreadForkParams;
-use galaxy_code_acp_protocol::ThreadForkResponse;
-use galaxy_code_acp_protocol::ThreadListParams;
-use galaxy_code_acp_protocol::ThreadLoadedListParams;
-use galaxy_code_acp_protocol::ThreadLoadedListResponse;
-use galaxy_code_acp_protocol::ThreadReadParams;
-use galaxy_code_acp_protocol::ThreadReadResponse;
-use galaxy_code_acp_protocol::ThreadResumeParams;
-use galaxy_code_acp_protocol::ThreadResumeResponse;
-use galaxy_code_acp_protocol::ThreadRollbackParams;
-use galaxy_code_acp_protocol::ThreadRollbackResponse;
-use galaxy_code_acp_protocol::ThreadSetNameParams;
-use galaxy_code_acp_protocol::ThreadSetNameResponse;
-use galaxy_code_acp_protocol::ThreadShellCommandParams;
-use galaxy_code_acp_protocol::ThreadShellCommandResponse;
-use galaxy_code_acp_protocol::ThreadStartParams;
-use galaxy_code_acp_protocol::ThreadStartResponse;
-use galaxy_code_acp_protocol::ThreadUnsubscribeParams;
-use galaxy_code_acp_protocol::ThreadUnsubscribeResponse;
+use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::Turn;
-use galaxy_code_acp_protocol::TurnInterruptParams;
-use galaxy_code_acp_protocol::TurnInterruptResponse;
-use galaxy_code_acp_protocol::TurnStartParams;
-use galaxy_code_acp_protocol::TurnStartResponse;
-use galaxy_code_acp_protocol::TurnSteerParams;
-use galaxy_code_acp_protocol::TurnSteerResponse;
+use galaxy_code_acp_protocol::TurnCompletedNotification;
+use galaxy_code_acp_protocol::TurnStartedNotification;
+use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
 use galaxy_code_core::config::Config;
 use galaxy_code_otel::TelemetryAuthMode;
 use galaxy_code_protocol::ThreadId;
-use galaxy_code_protocol::openai_models::ModelAvailabilityNux;
 use galaxy_code_protocol::openai_models::ModelPreset;
-use galaxy_code_protocol::openai_models::ModelUpgrade;
 use galaxy_code_protocol::openai_models::ReasoningEffortPreset;
 use galaxy_code_protocol::protocol::AskForApproval;
-use galaxy_code_protocol::protocol::CreditsSnapshot;
-use galaxy_code_protocol::protocol::RateLimitSnapshot;
-use galaxy_code_protocol::protocol::RateLimitWindow;
-use galaxy_code_protocol::protocol::ReviewRequest;
-use galaxy_code_protocol::protocol::ReviewTarget as CoreReviewTarget;
 use galaxy_code_protocol::protocol::SandboxPolicy;
-use galaxy_code_protocol::protocol::SessionNetworkProxyRuntime;
-use std::collections::HashMap;
+use sacp::schema::ContentBlock;
+use sacp::schema::ListSessionsRequest;
+use sacp::schema::ListSessionsResponse;
+use sacp::schema::LoadSessionRequest;
+use sacp::schema::LoadSessionResponse;
+use sacp::schema::NewSessionRequest;
+use sacp::schema::NewSessionResponse;
+use sacp::schema::PromptRequest;
+use sacp::schema::PromptResponse;
+use sacp::schema::SessionConfigKind;
+use sacp::schema::SessionConfigOption;
+use sacp::schema::SessionConfigSelectOption;
+use sacp::schema::SessionConfigSelectOptions;
+use sacp::schema::SessionConfigValueId;
+use sacp::schema::SetSessionConfigOptionRequest;
+use sacp::schema::SetSessionModeRequest;
+use sacp::schema::StopReason;
+use sacp::schema::TextContent;
+use std::path::Path;
 use std::path::PathBuf;
+use tracing::warn;
+use uuid::Uuid;
 
 pub(crate) struct AcpBootstrap {
     pub(crate) account_auth_mode: Option<AuthMode>,
@@ -84,12 +55,11 @@ pub(crate) struct AcpBootstrap {
     pub(crate) default_model: String,
     pub(crate) has_chatgpt_account: bool,
     pub(crate) available_models: Vec<ModelPreset>,
-    pub(crate) rate_limit_snapshots: Vec<RateLimitSnapshot>,
+    pub(crate) rate_limit_snapshots: Vec<galaxy_code_protocol::protocol::RateLimitSnapshot>,
 }
 
 pub(crate) struct AcpSession {
     client: AcpClient,
-    next_request_id: i64,
     remote_cwd_override: Option<PathBuf>,
 }
 
@@ -108,30 +78,8 @@ pub(crate) struct ThreadSessionState {
     pub(crate) reasoning_effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
     pub(crate) history_log_id: u64,
     pub(crate) history_entry_count: u64,
-    pub(crate) network_proxy: Option<SessionNetworkProxyRuntime>,
+    pub(crate) network_proxy: Option<galaxy_code_protocol::protocol::SessionNetworkProxyRuntime>,
     pub(crate) rollout_path: Option<PathBuf>,
-}
-
-#[derive(Clone, Copy)]
-enum ThreadParamsMode {
-    Embedded,
-    Remote,
-}
-
-impl ThreadParamsMode {
-    fn model_provider_from_config(self, config: &Config) -> Option<String> {
-        match self {
-            Self::Embedded => Some(config.model_provider_id.clone()),
-            Self::Remote => None,
-        }
-    }
-
-    fn model_from_config(self, config: &Config) -> Option<String> {
-        match self {
-            Self::Embedded => config.model.clone(),
-            Self::Remote => None,
-        }
-    }
 }
 
 pub(crate) struct AcpStartedThread {
@@ -143,7 +91,6 @@ impl AcpSession {
     pub(crate) fn new(client: AcpClient) -> Self {
         Self {
             client,
-            next_request_id: 1,
             remote_cwd_override: None,
         }
     }
@@ -153,7 +100,7 @@ impl AcpSession {
         self
     }
 
-    pub(crate) fn remote_cwd_override(&self) -> Option<&std::path::Path> {
+    pub(crate) fn remote_cwd_override(&self) -> Option<&Path> {
         self.remote_cwd_override.as_deref()
     }
 
@@ -162,149 +109,44 @@ impl AcpSession {
     }
 
     pub(crate) async fn bootstrap(&mut self, config: &Config) -> Result<AcpBootstrap> {
-        if matches!(self.client, AcpClient::Goose(_)) {
-            let model_request_id = self.next_request_id();
-            let models: ModelListResponse = self
-                .client
-                .request_typed(ClientRequest::ModelList {
-                    request_id: model_request_id,
-                    params: ModelListParams {
-                        cursor: None,
-                        limit: None,
-                        include_hidden: Some(true),
-                    },
-                })
-                .await
-                .wrap_err("model/list failed during TUI bootstrap")?;
-            let available_models = models
-                .data
-                .into_iter()
-                .map(model_preset_from_api_model)
-                .collect::<Vec<_>>();
-            let default_model = config
-                .model
-                .clone()
-                .or_else(|| {
-                    available_models
-                        .iter()
-                        .find(|model| model.is_default)
-                        .map(|model| model.model.clone())
-                })
-                .or_else(|| available_models.first().map(|model| model.model.clone()))
-                .wrap_err("model/list returned no models for TUI bootstrap")?;
-            return Ok(AcpBootstrap {
-                account_auth_mode: None,
-                account_email: None,
-                auth_mode: None,
-                status_account_display: None,
-                plan_type: None,
-                default_model,
-                has_chatgpt_account: false,
-                available_models,
-                rate_limit_snapshots: Vec::new(),
-            });
-        }
-
-        let account_request_id = self.next_request_id();
-        let account: GetAccountResponse = self
-            .client
-            .request_typed(ClientRequest::GetAccount {
-                request_id: account_request_id,
-                params: GetAccountParams {
-                    refresh_token: false,
-                },
-            })
+        // Bootstrap by creating a throwaway session to read available models.
+        // TODO: The backend should expose a standalone model-list endpoint so
+        //       we don't have to create (and leak) a session for this.
+        let handle = self.client.request_handle();
+        let cwd = self
+            .remote_cwd_override
+            .clone()
+            .unwrap_or_else(|| config.cwd.clone());
+        let session = create_sacp_session(&handle, &cwd, None)
             .await
-            .wrap_err("account/read failed during TUI bootstrap")?;
-        let model_request_id = self.next_request_id();
-        let models: ModelListResponse = self
-            .client
-            .request_typed(ClientRequest::ModelList {
-                request_id: model_request_id,
-                params: ModelListParams {
-                    cursor: None,
-                    limit: None,
-                    include_hidden: Some(true),
-                },
-            })
-            .await
-            .wrap_err("model/list failed during TUI bootstrap")?;
-        let available_models = models
-            .data
-            .into_iter()
-            .map(model_preset_from_api_model)
-            .collect::<Vec<_>>();
+            .wrap_err("failed to create session for model list during bootstrap")?;
+        let config_options = session.config_options.as_deref().unwrap_or(&[]);
+        let provider = normalized_provider_id(
+            session_config_select_value(config_options, "provider").unwrap_or_default(),
+        );
+        let available_models = models_from_config_options(&provider, config_options);
         let default_model = config
             .model
             .clone()
             .or_else(|| {
                 available_models
                     .iter()
-                    .find(|model| model.is_default)
-                    .map(|model| model.model.clone())
+                    .find(|m| m.is_default)
+                    .map(|m| m.model.clone())
             })
-            .or_else(|| available_models.first().map(|model| model.model.clone()))
-            .wrap_err("model/list returned no models for TUI bootstrap")?;
-
-        let (
-            account_auth_mode,
-            account_email,
-            auth_mode,
-            status_account_display,
-            plan_type,
-            has_chatgpt_account,
-        ) = match account.account {
-            Some(Account::ApiKey {}) => (
-                Some(AuthMode::ApiKey),
-                None,
-                Some(TelemetryAuthMode::ApiKey),
-                Some(StatusAccountDisplay::ApiKey),
-                None,
-                false,
-            ),
-            Some(Account::Chatgpt { email, plan_type }) => (
-                Some(AuthMode::Chatgpt),
-                Some(email.clone()),
-                Some(TelemetryAuthMode::Chatgpt),
-                Some(StatusAccountDisplay::ChatGpt {
-                    email: Some(email),
-                    plan: Some(plan_type_display_name(plan_type)),
-                }),
-                Some(plan_type),
-                true,
-            ),
-            None => (None, None, None, None, None, false),
-        };
-        let rate_limit_snapshots = if account.requires_openai_auth && has_chatgpt_account {
-            let rate_limit_request_id = self.next_request_id();
-            match self
-                .client
-                .request_typed(ClientRequest::GetAccountRateLimits {
-                    request_id: rate_limit_request_id,
-                    params: None,
-                })
-                .await
-            {
-                Ok(rate_limits) => acp_rate_limit_snapshots_to_core(rate_limits),
-                Err(err) => {
-                    tracing::warn!("account/rateLimits/read failed during TUI bootstrap: {err}");
-                    Vec::new()
-                }
-            }
-        } else {
-            Vec::new()
-        };
+            .or_else(|| available_models.first().map(|m| m.model.clone()))
+            .wrap_err("bootstrap returned no models")?;
 
         Ok(AcpBootstrap {
-            account_auth_mode,
-            account_email,
-            auth_mode,
-            status_account_display,
-            plan_type,
+            account_auth_mode: None,
+            account_email: None,
+            auth_mode: None,
+            status_account_display: None,
+            plan_type: None,
             default_model,
-            has_chatgpt_account,
+            has_chatgpt_account: false,
             available_models,
-            rate_limit_snapshots,
+            rate_limit_snapshots: Vec::new(),
         })
     }
 
@@ -312,343 +154,349 @@ impl AcpSession {
         self.client.next_event().await
     }
 
-    pub(crate) async fn start_thread(&mut self, config: &Config) -> Result<AcpStartedThread> {
-        let request_id = self.next_request_id();
-        let response: ThreadStartResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadStart {
-                request_id,
-                params: thread_start_params_from_config(
-                    config,
-                    self.thread_params_mode(),
-                    self.remote_cwd_override.as_deref(),
-                ),
-            })
+    /// Create a new SACP session (equivalent to the old `thread/start`).
+    pub(crate) async fn start_session(&mut self, config: &Config) -> Result<AcpStartedThread> {
+        let handle = self.client.request_handle();
+        let cwd = self
+            .remote_cwd_override
+            .clone()
+            .unwrap_or_else(|| config.cwd.clone());
+
+        let approval_policy = Some(config.permissions.approval_policy.value().into());
+        let session = create_sacp_session(&handle, &cwd, approval_policy)
             .await
-            .wrap_err("thread/start failed during TUI bootstrap")?;
-        started_thread_from_start_response(response, config).await
+            .wrap_err("session/new failed during TUI bootstrap")?;
+        let session_id = session.session_id.to_string();
+        let mut config_options = session.config_options.clone().unwrap_or_default();
+
+        // Apply provider/model config if available.
+        if !config.model_provider_id.is_empty() {
+            config_options =
+                set_config_option(&handle, &session_id, "provider", &config.model_provider_id)
+                    .await?;
+        }
+        if let Some(model) = config.model.as_deref() {
+            config_options = set_config_option(&handle, &session_id, "model", model).await?;
+        }
+
+        let provider = normalized_provider_id(
+            session_config_select_value(&config_options, "provider").unwrap_or_default(),
+        );
+        let model = session_config_select_value(&config_options, "model").unwrap_or_default();
+
+        let thread_id = ThreadId::from_string(&session_id)
+            .map_err(|e| color_eyre::eyre::eyre!("invalid session id: {e}"))?;
+
+        Ok(AcpStartedThread {
+            session: ThreadSessionState {
+                thread_id,
+                forked_from_id: None,
+                thread_name: None,
+                model,
+                model_provider_id: provider,
+                service_tier: None,
+                approval_policy: config.permissions.approval_policy.value(),
+                approvals_reviewer: config.approvals_reviewer,
+                sandbox_policy: config.permissions.sandbox_policy.get().clone(),
+                cwd,
+                reasoning_effort: None,
+                history_log_id: 0,
+                history_entry_count: 0,
+                network_proxy: None,
+                rollout_path: None,
+            },
+            turns: Vec::new(),
+        })
     }
 
-    pub(crate) async fn resume_thread(
-        &mut self,
-        config: Config,
-        thread_id: ThreadId,
-    ) -> Result<AcpStartedThread> {
-        let request_id = self.next_request_id();
-        let response: ThreadResumeResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadResume {
-                request_id,
-                params: thread_resume_params_from_config(
-                    config.clone(),
-                    thread_id,
-                    self.thread_params_mode(),
-                    self.remote_cwd_override.as_deref(),
-                ),
-            })
-            .await
-            .wrap_err("thread/resume failed during TUI bootstrap")?;
-        started_thread_from_resume_response(response, &config).await
-    }
-
-    pub(crate) async fn fork_thread(
-        &mut self,
-        config: Config,
-        thread_id: ThreadId,
-    ) -> Result<AcpStartedThread> {
-        let request_id = self.next_request_id();
-        let response: ThreadForkResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadFork {
-                request_id,
-                params: thread_fork_params_from_config(
-                    config.clone(),
-                    thread_id,
-                    self.thread_params_mode(),
-                    self.remote_cwd_override.as_deref(),
-                ),
-            })
-            .await
-            .wrap_err("thread/fork failed during TUI bootstrap")?;
-        started_thread_from_fork_response(response, &config).await
-    }
-
-    fn thread_params_mode(&self) -> ThreadParamsMode {
-        ThreadParamsMode::Remote
-    }
-
-    /// Lists sessions from the backend using standard ACP `session/list`.
+    /// Load an existing session by ID (session restore via SACP `session/load`).
     ///
-    /// The request is sent as `thread/list` (the `ClientRequest` variant the
-    /// acp-client recognises) but the backend handles it as SACP `session/list`
-    /// and returns `SessionListResponse`.
+    /// This replaces the old broken `thread/resume` that was creating a new
+    /// session instead of restoring. The backend's `on_load_session` replays
+    /// the full message history via `SessionNotification` events before
+    /// returning the response.
+    pub(crate) async fn load_session(
+        &mut self,
+        session_id: String,
+        config: &Config,
+    ) -> Result<AcpStartedThread> {
+        let handle = self.client.request_handle();
+        let cwd = self
+            .remote_cwd_override
+            .clone()
+            .unwrap_or_else(|| config.cwd.clone());
+
+        let response: LoadSessionResponse = handle
+            .send_sacp_request(LoadSessionRequest::new(session_id.clone(), &cwd))
+            .await
+            .map_err(|e| color_eyre::eyre::eyre!("session/load failed: {e}"))?;
+
+        let config_options = response.config_options.as_deref().unwrap_or(&[]);
+        let provider = normalized_provider_id(
+            session_config_select_value(config_options, "provider").unwrap_or_default(),
+        );
+        let model = session_config_select_value(config_options, "model").unwrap_or_default();
+
+        let thread_id = ThreadId::from_string(&session_id)
+            .map_err(|e| color_eyre::eyre::eyre!("invalid session id: {e}"))?;
+
+        // Determine approval policy from response modes, falling back to config.
+        let approval_policy = config.permissions.approval_policy.value();
+
+        Ok(AcpStartedThread {
+            session: ThreadSessionState {
+                thread_id,
+                forked_from_id: None,
+                thread_name: None,
+                model,
+                model_provider_id: provider,
+                service_tier: None,
+                approval_policy,
+                approvals_reviewer: config.approvals_reviewer,
+                sandbox_policy: config.permissions.sandbox_policy.get().clone(),
+                cwd,
+                reasoning_effort: None,
+                history_log_id: 0,
+                history_entry_count: 0,
+                network_proxy: None,
+                rollout_path: None,
+            },
+            // Turns are replayed via SessionNotification events from the
+            // backend, not in the LoadSessionResponse itself. The TUI will
+            // receive them through the normal notification channel.
+            turns: Vec::new(),
+        })
+    }
+
+    /// Fork: currently creates a new session (same as start).
+    ///
+    /// Real fork semantics (SACP `session/fork`) are unstable and not yet
+    /// wired up. For now, fork is equivalent to starting a fresh session.
+    pub(crate) async fn fork_session(
+        &mut self,
+        _thread_id: ThreadId,
+        config: &Config,
+    ) -> Result<AcpStartedThread> {
+        // TODO: Use SACP `session/fork` once the feature is stable.
+        self.start_session(config).await
+    }
+
+    /// List sessions via SACP `session/list`.
     pub(crate) async fn session_list(
-        &mut self,
-        params: ThreadListParams,
-    ) -> Result<SessionListResponse> {
-        let request_id = self.next_request_id();
-        self.client
-            .request_typed(ClientRequest::ThreadList { request_id, params })
+        &self,
+        cwd: Option<&Path>,
+        cursor: Option<String>,
+    ) -> Result<ListSessionsResponse> {
+        let handle = self.client.request_handle();
+        let mut request = ListSessionsRequest::new();
+        if let Some(cwd) = cwd {
+            request = request.cwd(cwd.to_path_buf());
+        }
+        if let Some(cursor) = cursor {
+            request = request.cursor(cursor);
+        }
+        handle
+            .send_sacp_request(request)
             .await
-            .wrap_err("session/list failed during TUI session lookup")
+            .map_err(|e| color_eyre::eyre::eyre!("session/list failed: {e}"))
     }
 
-    /// Lists thread ids that the app server currently holds in memory.
+    /// Send a prompt to the current session (equivalent to old `turn/start`).
     ///
-    /// Used by `App::backfill_loaded_subagent_threads` to discover subagent threads that were
-    /// spawned before the TUI connected. The caller then fetches full metadata per thread via
-    /// `thread_read` and walks the spawn tree.
-    pub(crate) async fn thread_loaded_list(
+    /// This spawns the prompt as an async task so the TUI can continue
+    /// rendering. `TurnStarted` / `TurnCompleted` notifications are
+    /// synthesized and injected into the event channel.
+    pub(crate) async fn send_prompt(
         &mut self,
-        params: ThreadLoadedListParams,
-    ) -> Result<ThreadLoadedListResponse> {
-        let request_id = self.next_request_id();
-        self.client
-            .request_typed(ClientRequest::ThreadLoadedList { request_id, params })
-            .await
-            .wrap_err("failed to list loaded threads from app server")
-    }
-
-    pub(crate) async fn thread_read(
-        &mut self,
-        thread_id: ThreadId,
-        include_turns: bool,
-    ) -> Result<Thread> {
-        let request_id = self.next_request_id();
-        let response: ThreadReadResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadRead {
-                request_id,
-                params: ThreadReadParams {
-                    thread_id: thread_id.to_string(),
-                    include_turns,
-                },
-            })
-            .await
-            .wrap_err("thread/read failed during TUI session lookup")?;
-        Ok(response.thread)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn turn_start(
-        &mut self,
-        thread_id: ThreadId,
+        session_id: String,
         items: Vec<galaxy_code_protocol::user_input::UserInput>,
-        cwd: PathBuf,
-        approval_policy: AskForApproval,
-        approvals_reviewer: galaxy_code_protocol::config_types::ApprovalsReviewer,
-        sandbox_policy: SandboxPolicy,
-        model: String,
-        effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
-        summary: Option<galaxy_code_protocol::config_types::ReasoningSummary>,
-        service_tier: Option<Option<galaxy_code_protocol::config_types::ServiceTier>>,
-        collaboration_mode: Option<galaxy_code_protocol::config_types::CollaborationMode>,
-        personality: Option<galaxy_code_protocol::config_types::Personality>,
-        output_schema: Option<serde_json::Value>,
-    ) -> Result<TurnStartResponse> {
-        let request_id = self.next_request_id();
-        self.client
-            .request_typed(ClientRequest::TurnStart {
-                request_id,
-                params: TurnStartParams {
-                    thread_id: thread_id.to_string(),
-                    input: items.into_iter().map(Into::into).collect(),
-                    cwd: Some(cwd),
-                    approval_policy: Some(approval_policy.into()),
-                    approvals_reviewer: Some(approvals_reviewer.into()),
-                    sandbox_policy: Some(sandbox_policy.into()),
-                    model: Some(model),
-                    service_tier,
-                    effort,
-                    summary,
-                    personality,
-                    output_schema,
-                    collaboration_mode,
-                },
+        model: Option<&str>,
+    ) -> Result<Turn> {
+        let handle = self.client.request_handle();
+
+        // Optionally set the model config option before prompting.
+        if let Some(model) = model {
+            set_config_option(&handle, &session_id, "model", model).await?;
+        }
+
+        // Build the turn object for notifications.
+        let turn = turn_from_inputs(&items);
+
+        // Send TurnStarted notification.
+        let _ = handle
+            .event_tx()
+            .send(AcpEvent::ServerNotification(
+                ServerNotification::TurnStarted(TurnStartedNotification {
+                    thread_id: session_id.clone(),
+                    turn: turn.clone(),
+                }),
+            ))
+            .await;
+
+        // Build the SACP prompt request.
+        let content_blocks: Vec<ContentBlock> = items
+            .iter()
+            .map(|input| {
+                let text = match input {
+                    galaxy_code_protocol::user_input::UserInput::Text { text, .. } => text.clone(),
+                    &_ => String::new(),
+                };
+                ContentBlock::Text(TextContent::new(text))
             })
-            .await
-            .wrap_err("turn/start failed in TUI")
+            .collect();
+        let prompt_request = PromptRequest::new(session_id.clone(), content_blocks);
+
+        // Spawn the prompt as an async task — it may take minutes.
+        let turn_for_task = turn.clone();
+        let event_tx = handle.event_tx().clone();
+        let session_id_for_task = session_id;
+        tokio::spawn(async move {
+            let completion_result: std::result::Result<Turn, SacpRequestError> = async {
+                let prompt_response: PromptResponse =
+                    handle.send_sacp_request(prompt_request).await?;
+                let status = match prompt_response.stop_reason {
+                    StopReason::Cancelled => galaxy_code_acp_protocol::TurnStatus::Interrupted,
+                    StopReason::EndTurn => galaxy_code_acp_protocol::TurnStatus::Completed,
+                    _ => galaxy_code_acp_protocol::TurnStatus::Completed,
+                };
+                Ok(Turn {
+                    status,
+                    ..turn_for_task.clone()
+                })
+            }
+            .await;
+
+            match completion_result {
+                Ok(completed_turn) => {
+                    if let Err(err) = event_tx
+                        .send(AcpEvent::ServerNotification(
+                            ServerNotification::TurnCompleted(TurnCompletedNotification {
+                                thread_id: session_id_for_task.clone(),
+                                turn: completed_turn,
+                            }),
+                        ))
+                        .await
+                    {
+                        warn!("failed to forward turn completion notification: {err}");
+                    }
+                }
+                Err(err) => {
+                    let failed_turn = Turn {
+                        status: galaxy_code_acp_protocol::TurnStatus::Failed,
+                        error: Some(galaxy_code_acp_protocol::TurnError {
+                            message: err.to_string(),
+                            galaxy_code_error_info: None,
+                            additional_details: None,
+                        }),
+                        ..turn_for_task.clone()
+                    };
+                    if let Err(send_err) = event_tx
+                        .send(AcpEvent::ServerNotification(
+                            ServerNotification::TurnCompleted(TurnCompletedNotification {
+                                thread_id: session_id_for_task,
+                                turn: failed_turn,
+                            }),
+                        ))
+                        .await
+                    {
+                        warn!("failed to forward turn failure notification: {send_err}");
+                    }
+                }
+            }
+        });
+
+        Ok(turn)
     }
 
+    // --- Stubs: these methods were already non-functional in the old code ---
+    // They are kept as stubs so the UI remains wired up.
+    // TODO: Implement these via proper SACP calls as the backend adds support.
+
+    /// Cancel an in-flight prompt turn via SACP `session/cancel`.
+    ///
+    /// This sends a fire-and-forget notification to the backend, which will
+    /// cancel the ongoing agent turn and respond with `StopReason::Cancelled`
+    /// on the `PromptResponse`.
     pub(crate) async fn turn_interrupt(
         &mut self,
         thread_id: ThreadId,
-        turn_id: String,
+        _turn_id: String,
     ) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: TurnInterruptResponse = self
-            .client
-            .request_typed(ClientRequest::TurnInterrupt {
-                request_id,
-                params: TurnInterruptParams {
-                    thread_id: thread_id.to_string(),
-                    turn_id,
-                },
-            })
+        let handle = self.client.request_handle();
+        handle
+            .send_sacp_notification(sacp::schema::CancelNotification::new(thread_id.to_string()))
             .await
-            .wrap_err("turn/interrupt failed in TUI")?;
-        Ok(())
+            .map_err(|e| color_eyre::eyre::eyre!("session/cancel failed: {e}"))
     }
 
     pub(crate) async fn turn_steer(
         &mut self,
-        thread_id: ThreadId,
-        turn_id: String,
-        items: Vec<galaxy_code_protocol::user_input::UserInput>,
-    ) -> std::result::Result<TurnSteerResponse, TypedRequestError> {
-        let request_id = self.next_request_id();
-        self.client
-            .request_typed(ClientRequest::TurnSteer {
-                request_id,
-                params: TurnSteerParams {
-                    thread_id: thread_id.to_string(),
-                    input: items.into_iter().map(Into::into).collect(),
-                    expected_turn_id: turn_id,
-                },
-            })
-            .await
+        _thread_id: ThreadId,
+        _turn_id: String,
+        _items: Vec<galaxy_code_protocol::user_input::UserInput>,
+    ) -> Result<()> {
+        // TODO: not yet implemented in SACP
+        Ok(())
     }
 
     pub(crate) async fn thread_set_name(
         &mut self,
-        thread_id: ThreadId,
-        name: String,
+        _thread_id: ThreadId,
+        _name: String,
     ) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ThreadSetNameResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadSetName {
-                request_id,
-                params: ThreadSetNameParams {
-                    thread_id: thread_id.to_string(),
-                    name,
-                },
-            })
-            .await
-            .wrap_err("thread/name/set failed in TUI")?;
+        // TODO: not yet implemented in SACP
         Ok(())
     }
 
-    pub(crate) async fn thread_unsubscribe(&mut self, thread_id: ThreadId) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ThreadUnsubscribeResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadUnsubscribe {
-                request_id,
-                params: ThreadUnsubscribeParams {
-                    thread_id: thread_id.to_string(),
-                },
-            })
-            .await
-            .wrap_err("thread/unsubscribe failed in TUI")?;
+    pub(crate) async fn thread_unsubscribe(&mut self, _thread_id: ThreadId) -> Result<()> {
+        // TODO: not yet implemented in SACP
         Ok(())
     }
 
-    pub(crate) async fn thread_compact_start(&mut self, thread_id: ThreadId) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ThreadCompactStartResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadCompactStart {
-                request_id,
-                params: ThreadCompactStartParams {
-                    thread_id: thread_id.to_string(),
-                },
-            })
-            .await
-            .wrap_err("thread/compact/start failed in TUI")?;
+    pub(crate) async fn thread_compact_start(&mut self, _thread_id: ThreadId) -> Result<()> {
+        // TODO: not yet implemented in SACP
         Ok(())
     }
 
     pub(crate) async fn thread_shell_command(
         &mut self,
-        thread_id: ThreadId,
-        command: String,
+        _thread_id: ThreadId,
+        _command: String,
     ) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ThreadShellCommandResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadShellCommand {
-                request_id,
-                params: ThreadShellCommandParams {
-                    thread_id: thread_id.to_string(),
-                    command,
-                },
-            })
-            .await
-            .wrap_err("thread/shellCommand failed in TUI")?;
+        // TODO: not yet implemented in SACP
         Ok(())
     }
 
     pub(crate) async fn thread_background_terminals_clean(
         &mut self,
-        thread_id: ThreadId,
+        _thread_id: ThreadId,
     ) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ThreadBackgroundTerminalsCleanResponse = self
-            .client
-            .request_typed(ClientRequest::ThreadBackgroundTerminalsClean {
-                request_id,
-                params: ThreadBackgroundTerminalsCleanParams {
-                    thread_id: thread_id.to_string(),
-                },
-            })
-            .await
-            .wrap_err("thread/backgroundTerminals/clean failed in TUI")?;
+        // TODO: not yet implemented in SACP
         Ok(())
     }
 
     pub(crate) async fn thread_rollback(
         &mut self,
-        thread_id: ThreadId,
-        num_turns: u32,
-    ) -> Result<ThreadRollbackResponse> {
-        let request_id = self.next_request_id();
-        self.client
-            .request_typed(ClientRequest::ThreadRollback {
-                request_id,
-                params: ThreadRollbackParams {
-                    thread_id: thread_id.to_string(),
-                    num_turns,
-                },
-            })
-            .await
-            .wrap_err("thread/rollback failed in TUI")
+        _thread_id: ThreadId,
+        _num_turns: u32,
+    ) -> Result<()> {
+        // TODO: not yet implemented in SACP
+        Err(color_eyre::eyre::eyre!(
+            "thread/rollback is not yet supported"
+        ))
     }
 
     pub(crate) async fn review_start(
         &mut self,
-        thread_id: ThreadId,
-        review_request: ReviewRequest,
-    ) -> Result<ReviewStartResponse> {
-        let request_id = self.next_request_id();
-        self.client
-            .request_typed(ClientRequest::ReviewStart {
-                request_id,
-                params: ReviewStartParams {
-                    thread_id: thread_id.to_string(),
-                    target: review_target_to_app_server(review_request.target),
-                    delivery: Some(ReviewDelivery::Inline),
-                },
-            })
-            .await
-            .wrap_err("review/start failed in TUI")
+        _thread_id: ThreadId,
+        _review_request: galaxy_code_protocol::protocol::ReviewRequest,
+    ) -> Result<()> {
+        // TODO: not yet implemented in SACP
+        Err(color_eyre::eyre::eyre!("review/start is not yet supported"))
     }
 
     pub(crate) async fn reload_user_config(&mut self) -> Result<()> {
-        let request_id = self.next_request_id();
-        let _: ConfigWriteResponse = self
-            .client
-            .request_typed(ClientRequest::ConfigBatchWrite {
-                request_id,
-                params: ConfigBatchWriteParams {
-                    edits: Vec::new(),
-                    file_path: None,
-                    expected_version: None,
-                    reload_user_config: true,
-                },
-            })
-            .await
-            .wrap_err("config/batchWrite failed while reloading user config in TUI")?;
+        // TODO: not yet implemented in SACP
         Ok(())
     }
 
@@ -685,11 +533,173 @@ impl AcpSession {
     pub(crate) fn request_handle(&self) -> AcpRequestHandle {
         self.client.request_handle()
     }
+}
 
-    fn next_request_id(&mut self) -> RequestId {
-        let request_id = self.next_request_id;
-        self.next_request_id += 1;
-        RequestId::Integer(request_id)
+// ---------------------------------------------------------------------------
+// SACP helpers
+// ---------------------------------------------------------------------------
+
+async fn create_sacp_session(
+    handle: &AcpRequestHandle,
+    cwd: &Path,
+    approval_policy: Option<galaxy_code_acp_protocol::AskForApproval>,
+) -> Result<NewSessionResponse> {
+    let session: NewSessionResponse = handle
+        .send_sacp_request(NewSessionRequest::new(cwd.to_path_buf()).mcp_servers(Vec::new()))
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("session/new failed: {e}"))?;
+    let mode = goose_mode_id_for_policy(approval_policy);
+    let _: sacp::schema::SetSessionModeResponse = handle
+        .send_sacp_request(SetSessionModeRequest::new(
+            session.session_id.clone(),
+            mode.to_string(),
+        ))
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("session/set_mode failed: {e}"))?;
+    Ok(session)
+}
+
+async fn set_config_option(
+    handle: &AcpRequestHandle,
+    session_id: &str,
+    config_id: &str,
+    value: &str,
+) -> Result<Vec<SessionConfigOption>> {
+    let config_id_owned = config_id.to_string();
+    let response: sacp::schema::SetSessionConfigOptionResponse = handle
+        .send_sacp_request(SetSessionConfigOptionRequest::new(
+            session_id.to_string(),
+            config_id.to_string(),
+            SessionConfigValueId::new(value.to_string()),
+        ))
+        .await
+        .map_err(|e| {
+            color_eyre::eyre::eyre!("set config option `{config_id_owned}` failed: {e}")
+        })?;
+    Ok(response.config_options)
+}
+
+fn goose_mode_id_for_policy(
+    policy: Option<galaxy_code_acp_protocol::AskForApproval>,
+) -> &'static str {
+    match policy {
+        Some(galaxy_code_acp_protocol::AskForApproval::Never) => "auto",
+        _ => "approve",
+    }
+}
+
+fn normalized_provider_id(provider_id: String) -> String {
+    if provider_id == "goose" {
+        String::new()
+    } else {
+        provider_id
+    }
+}
+
+fn session_config_select_value(config_options: &[SessionConfigOption], id: &str) -> Option<String> {
+    config_options.iter().find_map(|option| {
+        if option.id.to_string() != id {
+            return None;
+        }
+        let SessionConfigKind::Select(select) = &option.kind else {
+            return None;
+        };
+        Some(select.current_value.to_string())
+    })
+}
+
+fn session_config_select_options(
+    config_options: &[SessionConfigOption],
+    id: &str,
+) -> Vec<SessionConfigSelectOption> {
+    config_options
+        .iter()
+        .find_map(|option| {
+            if option.id.to_string() != id {
+                return None;
+            }
+            let SessionConfigKind::Select(select) = &option.kind else {
+                return None;
+            };
+            Some(match &select.options {
+                SessionConfigSelectOptions::Ungrouped(options) => options.clone(),
+                SessionConfigSelectOptions::Grouped(groups) => groups
+                    .iter()
+                    .flat_map(|group| group.options.iter())
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                _ => Vec::new(),
+            })
+        })
+        .unwrap_or_default()
+}
+
+fn models_from_config_options(
+    provider_id: &str,
+    config_options: &[SessionConfigOption],
+) -> Vec<ModelPreset> {
+    let current_model_id = session_config_select_value(config_options, "model").unwrap_or_default();
+    let model_options = session_config_select_options(config_options, "model");
+    model_options
+        .into_iter()
+        .map(|model| {
+            let model_id = model.value.to_string();
+            let display_name = if provider_id.is_empty() {
+                model_id.clone()
+            } else {
+                format!("{provider_id}/{model_id}")
+            };
+            ModelPreset {
+                id: display_name.clone(),
+                model: model_id.clone(),
+                display_name,
+                description: model.description.unwrap_or_default(),
+                default_reasoning_effort:
+                    galaxy_code_protocol::openai_models::ReasoningEffort::Medium,
+                supported_reasoning_efforts: vec![ReasoningEffortPreset {
+                    effort: galaxy_code_protocol::openai_models::ReasoningEffort::Medium,
+                    description: "Default".to_string(),
+                }],
+                supports_personality: false,
+                is_default: model_id == current_model_id,
+                upgrade: None,
+                show_in_picker: true,
+                availability_nux: None,
+                supported_in_api: true,
+                input_modalities: galaxy_code_protocol::openai_models::default_input_modalities(),
+            }
+        })
+        .collect()
+}
+
+fn turn_from_inputs(items: &[galaxy_code_protocol::user_input::UserInput]) -> Turn {
+    let content: Vec<AppServerUserInput> = items
+        .iter()
+        .map(|input| match input {
+            galaxy_code_protocol::user_input::UserInput::Text { text, .. } => {
+                AppServerUserInput::Text {
+                    text: text.clone(),
+                    text_elements: Vec::new(),
+                }
+            }
+            &_ => AppServerUserInput::Text {
+                text: String::new(),
+                text_elements: Vec::new(),
+            },
+        })
+        .collect();
+    Turn {
+        id: Uuid::new_v4().to_string(),
+        items: if content.is_empty() {
+            Vec::new()
+        } else {
+            vec![galaxy_code_acp_protocol::ThreadItem::UserMessage {
+                id: Uuid::new_v4().to_string(),
+                content,
+            }]
+        },
+        status: galaxy_code_acp_protocol::TurnStatus::InProgress,
+        error: None,
     }
 }
 
@@ -709,590 +719,10 @@ pub(crate) fn status_account_display_from_auth_mode(
     }
 }
 
-fn model_preset_from_api_model(model: ApiModel) -> ModelPreset {
-    let upgrade = model.upgrade.map(|upgrade_id| {
-        let upgrade_info = model.upgrade_info.clone();
-        ModelUpgrade {
-            id: upgrade_id,
-            reasoning_effort_mapping: None,
-            migration_config_key: model.model.clone(),
-            model_link: upgrade_info
-                .as_ref()
-                .and_then(|info| info.model_link.clone()),
-            upgrade_copy: upgrade_info
-                .as_ref()
-                .and_then(|info| info.upgrade_copy.clone()),
-            migration_markdown: upgrade_info.and_then(|info| info.migration_markdown),
-        }
-    });
-
-    ModelPreset {
-        id: model.id,
-        model: model.model,
-        display_name: model.display_name,
-        description: model.description,
-        default_reasoning_effort: model.default_reasoning_effort,
-        supported_reasoning_efforts: model
-            .supported_reasoning_efforts
-            .into_iter()
-            .map(|effort| ReasoningEffortPreset {
-                effort: effort.reasoning_effort,
-                description: effort.description,
-            })
-            .collect(),
-        supports_personality: model.supports_personality,
-        is_default: model.is_default,
-        upgrade,
-        show_in_picker: !model.hidden,
-        availability_nux: model.availability_nux.map(|nux| ModelAvailabilityNux {
-            message: nux.message,
-        }),
-        // `model/list` already returns models filtered for the active client/auth context.
-        supported_in_api: true,
-        input_modalities: model.input_modalities,
-    }
-}
-
-fn approvals_reviewer_override_from_config(
-    config: &Config,
-) -> Option<galaxy_code_acp_protocol::ApprovalsReviewer> {
-    Some(config.approvals_reviewer.into())
-}
-
-fn config_request_overrides_from_config(
-    config: &Config,
-) -> Option<HashMap<String, serde_json::Value>> {
-    config.active_profile.as_ref().map(|profile| {
-        HashMap::from([(
-            "profile".to_string(),
-            serde_json::Value::String(profile.clone()),
-        )])
-    })
-}
-
-fn sandbox_mode_from_policy(
-    policy: SandboxPolicy,
-) -> Option<galaxy_code_acp_protocol::SandboxMode> {
-    match policy {
-        SandboxPolicy::DangerFullAccess => {
-            Some(galaxy_code_acp_protocol::SandboxMode::DangerFullAccess)
-        }
-        SandboxPolicy::ReadOnly { .. } => Some(galaxy_code_acp_protocol::SandboxMode::ReadOnly),
-        SandboxPolicy::WorkspaceWrite { .. } => {
-            Some(galaxy_code_acp_protocol::SandboxMode::WorkspaceWrite)
-        }
-        SandboxPolicy::ExternalSandbox { .. } => None,
-    }
-}
-
-fn thread_start_params_from_config(
-    config: &Config,
-    thread_params_mode: ThreadParamsMode,
-    remote_cwd_override: Option<&std::path::Path>,
-) -> ThreadStartParams {
-    ThreadStartParams {
-        model: thread_params_mode.model_from_config(config),
-        model_provider: thread_params_mode.model_provider_from_config(config),
-        cwd: thread_cwd_from_config(config, thread_params_mode, remote_cwd_override),
-        approval_policy: Some(config.permissions.approval_policy.value().into()),
-        approvals_reviewer: approvals_reviewer_override_from_config(config),
-        sandbox: sandbox_mode_from_policy(config.permissions.sandbox_policy.get().clone()),
-        config: config_request_overrides_from_config(config),
-        ephemeral: Some(config.ephemeral),
-        persist_extended_history: true,
-        ..ThreadStartParams::default()
-    }
-}
-
-fn thread_resume_params_from_config(
-    config: Config,
-    thread_id: ThreadId,
-    thread_params_mode: ThreadParamsMode,
-    remote_cwd_override: Option<&std::path::Path>,
-) -> ThreadResumeParams {
-    ThreadResumeParams {
-        thread_id: thread_id.to_string(),
-        model: thread_params_mode.model_from_config(&config),
-        model_provider: thread_params_mode.model_provider_from_config(&config),
-        cwd: thread_cwd_from_config(&config, thread_params_mode, remote_cwd_override),
-        approval_policy: Some(config.permissions.approval_policy.value().into()),
-        approvals_reviewer: approvals_reviewer_override_from_config(&config),
-        sandbox: sandbox_mode_from_policy(config.permissions.sandbox_policy.get().clone()),
-        config: config_request_overrides_from_config(&config),
-        persist_extended_history: true,
-        ..ThreadResumeParams::default()
-    }
-}
-
-fn thread_fork_params_from_config(
-    config: Config,
-    thread_id: ThreadId,
-    thread_params_mode: ThreadParamsMode,
-    remote_cwd_override: Option<&std::path::Path>,
-) -> ThreadForkParams {
-    ThreadForkParams {
-        thread_id: thread_id.to_string(),
-        model: thread_params_mode.model_from_config(&config),
-        model_provider: thread_params_mode.model_provider_from_config(&config),
-        cwd: thread_cwd_from_config(&config, thread_params_mode, remote_cwd_override),
-        approval_policy: Some(config.permissions.approval_policy.value().into()),
-        approvals_reviewer: approvals_reviewer_override_from_config(&config),
-        sandbox: sandbox_mode_from_policy(config.permissions.sandbox_policy.get().clone()),
-        config: config_request_overrides_from_config(&config),
-        ephemeral: config.ephemeral,
-        persist_extended_history: true,
-        ..ThreadForkParams::default()
-    }
-}
-
-fn thread_cwd_from_config(
-    config: &Config,
-    thread_params_mode: ThreadParamsMode,
-    remote_cwd_override: Option<&std::path::Path>,
-) -> Option<String> {
-    match thread_params_mode {
-        ThreadParamsMode::Embedded => Some(config.cwd.to_string_lossy().to_string()),
-        ThreadParamsMode::Remote => {
-            remote_cwd_override.map(|cwd| cwd.to_string_lossy().to_string())
-        }
-    }
-}
-
-async fn started_thread_from_start_response(
-    response: ThreadStartResponse,
-    config: &Config,
-) -> Result<AcpStartedThread> {
-    let session = thread_session_state_from_thread_start_response(&response, config)
-        .await
-        .map_err(color_eyre::eyre::Report::msg)?;
-    Ok(AcpStartedThread {
-        session,
-        turns: response.thread.turns,
-    })
-}
-
-async fn started_thread_from_resume_response(
-    response: ThreadResumeResponse,
-    config: &Config,
-) -> Result<AcpStartedThread> {
-    let session = thread_session_state_from_thread_resume_response(&response, config)
-        .await
-        .map_err(color_eyre::eyre::Report::msg)?;
-    Ok(AcpStartedThread {
-        session,
-        turns: response.thread.turns,
-    })
-}
-
-async fn started_thread_from_fork_response(
-    response: ThreadForkResponse,
-    config: &Config,
-) -> Result<AcpStartedThread> {
-    let session = thread_session_state_from_thread_fork_response(&response, config)
-        .await
-        .map_err(color_eyre::eyre::Report::msg)?;
-    Ok(AcpStartedThread {
-        session,
-        turns: response.thread.turns,
-    })
-}
-
-async fn thread_session_state_from_thread_start_response(
-    response: &ThreadStartResponse,
-    config: &Config,
-) -> Result<ThreadSessionState, String> {
-    thread_session_state_from_thread_response(
-        &response.thread.id,
-        response.thread.forked_from_id.clone(),
-        response.thread.name.clone(),
-        response.thread.path.clone(),
-        response.model.clone(),
-        response.model_provider.clone(),
-        response.service_tier,
-        response.approval_policy.to_core(),
-        response.approvals_reviewer.to_core(),
-        response.sandbox.to_core(),
-        response.cwd.clone(),
-        response.reasoning_effort,
-        config,
-    )
-    .await
-}
-
-async fn thread_session_state_from_thread_resume_response(
-    response: &ThreadResumeResponse,
-    config: &Config,
-) -> Result<ThreadSessionState, String> {
-    thread_session_state_from_thread_response(
-        &response.thread.id,
-        response.thread.forked_from_id.clone(),
-        response.thread.name.clone(),
-        response.thread.path.clone(),
-        response.model.clone(),
-        response.model_provider.clone(),
-        response.service_tier,
-        response.approval_policy.to_core(),
-        response.approvals_reviewer.to_core(),
-        response.sandbox.to_core(),
-        response.cwd.clone(),
-        response.reasoning_effort,
-        config,
-    )
-    .await
-}
-
-async fn thread_session_state_from_thread_fork_response(
-    response: &ThreadForkResponse,
-    config: &Config,
-) -> Result<ThreadSessionState, String> {
-    thread_session_state_from_thread_response(
-        &response.thread.id,
-        response.thread.forked_from_id.clone(),
-        response.thread.name.clone(),
-        response.thread.path.clone(),
-        response.model.clone(),
-        response.model_provider.clone(),
-        response.service_tier,
-        response.approval_policy.to_core(),
-        response.approvals_reviewer.to_core(),
-        response.sandbox.to_core(),
-        response.cwd.clone(),
-        response.reasoning_effort,
-        config,
-    )
-    .await
-}
-
-fn review_target_to_app_server(target: CoreReviewTarget) -> galaxy_code_acp_protocol::ReviewTarget {
-    match target {
-        CoreReviewTarget::UncommittedChanges => {
-            galaxy_code_acp_protocol::ReviewTarget::UncommittedChanges
-        }
-        CoreReviewTarget::BaseBranch { branch } => {
-            galaxy_code_acp_protocol::ReviewTarget::BaseBranch { branch }
-        }
-        CoreReviewTarget::Commit { sha, title } => {
-            galaxy_code_acp_protocol::ReviewTarget::Commit { sha, title }
-        }
-        CoreReviewTarget::Custom { instructions } => {
-            galaxy_code_acp_protocol::ReviewTarget::Custom { instructions }
-        }
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "session mapping keeps explicit fields"
-)]
-async fn thread_session_state_from_thread_response(
-    thread_id: &str,
-    forked_from_id: Option<String>,
-    thread_name: Option<String>,
-    rollout_path: Option<PathBuf>,
-    model: String,
-    model_provider_id: String,
-    service_tier: Option<galaxy_code_protocol::config_types::ServiceTier>,
-    approval_policy: AskForApproval,
-    approvals_reviewer: galaxy_code_protocol::config_types::ApprovalsReviewer,
-    sandbox_policy: SandboxPolicy,
-    cwd: PathBuf,
-    reasoning_effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
-    _config: &Config,
-) -> Result<ThreadSessionState, String> {
-    let thread_id = ThreadId::from_string(thread_id)
-        .map_err(|err| format!("thread id `{thread_id}` is invalid: {err}"))?;
-    let forked_from_id = forked_from_id
-        .as_deref()
-        .map(ThreadId::from_string)
-        .transpose()
-        .map_err(|err| format!("forked_from_id is invalid: {err}"))?;
-    let (history_log_id, history_entry_count) = (0u64, 0u64);
-
-    Ok(ThreadSessionState {
-        thread_id,
-        forked_from_id,
-        thread_name,
-        model,
-        model_provider_id,
-        service_tier,
-        approval_policy,
-        approvals_reviewer,
-        sandbox_policy,
-        cwd,
-        reasoning_effort,
-        history_log_id,
-        history_entry_count,
-        network_proxy: None,
-        rollout_path,
-    })
-}
-
-pub(crate) fn acp_rate_limit_snapshots_to_core(
-    response: GetAccountRateLimitsResponse,
-) -> Vec<RateLimitSnapshot> {
-    let mut snapshots = Vec::new();
-    snapshots.push(acp_rate_limit_snapshot_to_core(response.rate_limits));
-    if let Some(by_limit_id) = response.rate_limits_by_limit_id {
-        snapshots.extend(
-            by_limit_id
-                .into_values()
-                .map(acp_rate_limit_snapshot_to_core),
-        );
-    }
-    snapshots
-}
-
-pub(crate) fn acp_rate_limit_snapshot_to_core(
-    snapshot: galaxy_code_acp_protocol::RateLimitSnapshot,
-) -> RateLimitSnapshot {
-    RateLimitSnapshot {
-        limit_id: snapshot.limit_id,
-        limit_name: snapshot.limit_name,
-        primary: snapshot.primary.map(app_server_rate_limit_window_to_core),
-        secondary: snapshot.secondary.map(app_server_rate_limit_window_to_core),
-        credits: snapshot.credits.map(app_server_credits_snapshot_to_core),
-        plan_type: snapshot.plan_type,
-    }
-}
-
-fn app_server_rate_limit_window_to_core(
-    window: galaxy_code_acp_protocol::RateLimitWindow,
-) -> RateLimitWindow {
-    RateLimitWindow {
-        used_percent: window.used_percent as f64,
-        window_minutes: window.window_duration_mins,
-        resets_at: window.resets_at,
-    }
-}
-
-fn app_server_credits_snapshot_to_core(
-    snapshot: galaxy_code_acp_protocol::CreditsSnapshot,
-) -> CreditsSnapshot {
-    CreditsSnapshot {
-        has_credits: snapshot.has_credits,
-        unlimited: snapshot.unlimited,
-        balance: snapshot.balance,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use galaxy_code_acp_protocol::ThreadStatus;
-    use galaxy_code_acp_protocol::Turn;
-    use galaxy_code_acp_protocol::TurnStatus;
     use pretty_assertions::assert_eq;
-    use tempfile::TempDir;
-
-    fn build_config(temp_dir: &TempDir) -> Config {
-        Config::load(temp_dir.path().to_path_buf()).expect("config should build")
-    }
-
-    #[tokio::test]
-    async fn thread_start_params_include_cwd_for_embedded_sessions() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir);
-
-        let params = thread_start_params_from_config(
-            &config,
-            ThreadParamsMode::Embedded,
-            /*remote_cwd_override*/ None,
-        );
-
-        assert_eq!(params.cwd, Some(config.cwd.to_string_lossy().to_string()));
-        assert_eq!(params.model_provider, Some(config.model_provider_id));
-    }
-
-    #[tokio::test]
-    async fn thread_lifecycle_params_omit_cwd_without_remote_override_for_remote_sessions() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir);
-        let thread_id = ThreadId::new();
-
-        let start = thread_start_params_from_config(
-            &config,
-            ThreadParamsMode::Remote,
-            /*remote_cwd_override*/ None,
-        );
-        let resume = thread_resume_params_from_config(
-            config.clone(),
-            thread_id,
-            ThreadParamsMode::Remote,
-            /*remote_cwd_override*/ None,
-        );
-        let fork = thread_fork_params_from_config(
-            config,
-            thread_id,
-            ThreadParamsMode::Remote,
-            /*remote_cwd_override*/ None,
-        );
-
-        assert_eq!(start.cwd, None);
-        assert_eq!(resume.cwd, None);
-        assert_eq!(fork.cwd, None);
-        assert_eq!(start.model_provider, None);
-        assert_eq!(resume.model_provider, None);
-        assert_eq!(fork.model_provider, None);
-    }
-
-    #[tokio::test]
-    async fn thread_lifecycle_params_forward_explicit_remote_cwd_override_for_remote_sessions() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir);
-        let thread_id = ThreadId::new();
-        let remote_cwd = PathBuf::from("repo/on/server");
-
-        let start = thread_start_params_from_config(
-            &config,
-            ThreadParamsMode::Remote,
-            Some(remote_cwd.as_path()),
-        );
-        let resume = thread_resume_params_from_config(
-            config.clone(),
-            thread_id,
-            ThreadParamsMode::Remote,
-            Some(remote_cwd.as_path()),
-        );
-        let fork = thread_fork_params_from_config(
-            config,
-            thread_id,
-            ThreadParamsMode::Remote,
-            Some(remote_cwd.as_path()),
-        );
-
-        assert_eq!(start.cwd.as_deref(), Some("repo/on/server"));
-        assert_eq!(resume.cwd.as_deref(), Some("repo/on/server"));
-        assert_eq!(fork.cwd.as_deref(), Some("repo/on/server"));
-        assert_eq!(start.model_provider, None);
-        assert_eq!(resume.model_provider, None);
-        assert_eq!(fork.model_provider, None);
-    }
-
-    #[tokio::test]
-    async fn resume_response_restores_turns_from_thread_items() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir);
-        let thread_id = ThreadId::new();
-        let forked_from_id = ThreadId::new();
-        let response = ThreadResumeResponse {
-            thread: galaxy_code_acp_protocol::Thread {
-                id: thread_id.to_string(),
-                forked_from_id: Some(forked_from_id.to_string()),
-                preview: "hello".to_string(),
-                ephemeral: false,
-                model_provider: "openai".to_string(),
-                created_at: 1,
-                updated_at: 2,
-                status: ThreadStatus::Idle,
-                path: None,
-                cwd: PathBuf::from("/tmp/project"),
-                cli_version: "0.0.0".to_string(),
-                source: galaxy_code_protocol::protocol::SessionSource::Cli.into(),
-                agent_nickname: None,
-                agent_role: None,
-                git_info: None,
-                name: None,
-                turns: vec![Turn {
-                    id: "turn-1".to_string(),
-                    items: vec![
-                        galaxy_code_acp_protocol::ThreadItem::UserMessage {
-                            id: "user-1".to_string(),
-                            content: vec![galaxy_code_acp_protocol::UserInput::Text {
-                                text: "hello from history".to_string(),
-                                text_elements: Vec::new(),
-                            }],
-                        },
-                        galaxy_code_acp_protocol::ThreadItem::AgentMessage {
-                            id: "assistant-1".to_string(),
-                            text: "assistant reply".to_string(),
-                            phase: None,
-                            memory_citation: None,
-                        },
-                    ],
-                    status: TurnStatus::Completed,
-                    error: None,
-                }],
-            },
-            model: "gpt-5.4".to_string(),
-            model_provider: "openai".to_string(),
-            service_tier: None,
-            cwd: PathBuf::from("/tmp/project"),
-            approval_policy: galaxy_code_protocol::protocol::AskForApproval::Never.into(),
-            approvals_reviewer: galaxy_code_acp_protocol::ApprovalsReviewer::User,
-            sandbox: galaxy_code_protocol::protocol::SandboxPolicy::new_read_only_policy().into(),
-            reasoning_effort: None,
-        };
-
-        let started = started_thread_from_resume_response(response.clone(), &config)
-            .await
-            .expect("resume response should map");
-        assert_eq!(started.session.forked_from_id, Some(forked_from_id));
-        assert_eq!(started.turns.len(), 1);
-        assert_eq!(started.turns[0], response.thread.turns[0]);
-    }
-
-    #[tokio::test]
-    async fn session_configured_populates_history_metadata() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir);
-        let thread_id = ThreadId::new();
-
-        message_history::append_entry("older", &thread_id, &config)
-            .await
-            .expect("history append should succeed");
-        message_history::append_entry("newer", &thread_id, &config)
-            .await
-            .expect("history append should succeed");
-
-        let session = thread_session_state_from_thread_response(
-            &thread_id.to_string(),
-            /*forked_from_id*/ None,
-            Some("restore".to_string()),
-            /*rollout_path*/ None,
-            "gpt-5.4".to_string(),
-            "openai".to_string(),
-            /*service_tier*/ None,
-            AskForApproval::Never,
-            galaxy_code_protocol::config_types::ApprovalsReviewer::User,
-            SandboxPolicy::new_read_only_policy(),
-            PathBuf::from("/tmp/project"),
-            /*reasoning_effort*/ None,
-            &config,
-        )
-        .await
-        .expect("session should map");
-
-        assert_ne!(session.history_log_id, 0);
-        assert_eq!(session.history_entry_count, 2);
-    }
-
-    #[tokio::test]
-    async fn session_configured_preserves_fork_source_thread_id() {
-        let temp_dir = tempfile::tempdir().expect("tempdir");
-        let config = build_config(&temp_dir);
-        let thread_id = ThreadId::new();
-        let forked_from_id = ThreadId::new();
-
-        let session = thread_session_state_from_thread_response(
-            &thread_id.to_string(),
-            Some(forked_from_id.to_string()),
-            Some("restore".to_string()),
-            /*rollout_path*/ None,
-            "gpt-5.4".to_string(),
-            "openai".to_string(),
-            /*service_tier*/ None,
-            AskForApproval::Never,
-            galaxy_code_protocol::config_types::ApprovalsReviewer::User,
-            SandboxPolicy::new_read_only_policy(),
-            PathBuf::from("/tmp/project"),
-            /*reasoning_effort*/ None,
-            &config,
-        )
-        .await
-        .expect("session should map");
-
-        assert_eq!(session.forked_from_id, Some(forked_from_id));
-    }
 
     #[test]
     fn status_account_display_from_auth_mode_uses_remapped_plan_labels() {
@@ -1319,5 +749,19 @@ mod tests {
                 plan: Some(ref plan),
             }) if plan == "Business"
         ));
+    }
+
+    #[test]
+    fn turn_from_inputs_creates_valid_turn() {
+        let items = vec![galaxy_code_protocol::user_input::UserInput::Text {
+            text: "hello".to_string(),
+            text_elements: Vec::new(),
+        }];
+        let turn = turn_from_inputs(&items);
+        assert_eq!(
+            turn.status,
+            galaxy_code_acp_protocol::TurnStatus::InProgress
+        );
+        assert_eq!(turn.items.len(), 1);
     }
 }

@@ -4,26 +4,19 @@ mod goose;
 
 use std::error::Error;
 use std::fmt;
-use std::io::Error as IoError;
-use std::io::Result as IoResult;
 
 pub use crate::goose::GooseAcpClient;
 pub use crate::goose::GooseAcpConnectArgs;
 pub use crate::goose::GooseAcpPermissionDecision;
 pub use crate::goose::GooseAcpPermissionRequest;
 pub use crate::goose::GooseAcpRequestHandle;
-use galaxy_code_acp_protocol::ClientNotification;
-use galaxy_code_acp_protocol::ClientRequest;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::Result as JsonRpcResult;
 use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::ServerRequest;
-use serde::de::DeserializeOwned;
 
 pub const DEFAULT_IN_PROCESS_CHANNEL_CAPACITY: usize = 64;
-
-pub type RequestResult = std::result::Result<JsonRpcResult, JSONRPCErrorError>;
 
 #[derive(Debug, Clone)]
 pub enum AcpEvent {
@@ -34,43 +27,25 @@ pub enum AcpEvent {
     Disconnected { message: String },
 }
 
+/// Error returned when a typed SACP request fails.
 #[derive(Debug)]
-pub enum TypedRequestError {
-    Transport {
-        method: String,
-        source: IoError,
-    },
-    Server {
-        method: String,
-        source: JSONRPCErrorError,
-    },
-    Deserialize {
-        method: String,
-        source: serde_json::Error,
-    },
+pub enum SacpRequestError {
+    /// The mpsc channel to the worker task is closed.
+    ChannelClosed,
+    /// The SACP protocol returned an error.
+    Sacp(sacp::Error),
 }
 
-impl fmt::Display for TypedRequestError {
+impl fmt::Display for SacpRequestError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Transport { method, source } => write!(f, "{method} transport error: {source}"),
-            Self::Server { method, source } => write!(f, "{method} failed: {}", source.message),
-            Self::Deserialize { method, source } => {
-                write!(f, "{method} response decode error: {source}")
-            }
+            Self::ChannelClosed => write!(f, "SACP client channel is closed"),
+            Self::Sacp(err) => write!(f, "SACP request failed: {err}"),
         }
     }
 }
 
-impl Error for TypedRequestError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Transport { source, .. } => Some(source),
-            Self::Server { .. } => None,
-            Self::Deserialize { source, .. } => Some(source),
-        }
-    }
-}
+impl Error for SacpRequestError {}
 
 #[derive(Clone)]
 pub enum AcpRequestHandle {
@@ -94,49 +69,45 @@ impl From<GooseAcpRequestHandle> for AcpRequestHandle {
 }
 
 impl AcpRequestHandle {
-    pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
+    /// Send a typed SACP request and receive the typed response.
+    ///
+    /// This bypasses all legacy `ClientRequest` translation — the request
+    /// is forwarded directly to the SACP connection.
+    pub async fn send_sacp_request<R>(&self, request: R) -> Result<R::Response, SacpRequestError>
+    where
+        R: sacp::JsonRpcRequest + Send + 'static,
+        R::Response: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
+    {
         match self {
-            Self::Goose(handle) => handle.request(request).await,
+            Self::Goose(handle) => handle.send_sacp_request(request).await,
         }
     }
 
-    pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
+    /// Send a fire-and-forget SACP notification to the backend.
+    pub async fn send_sacp_notification<N>(&self, notification: N) -> Result<(), SacpRequestError>
     where
-        T: DeserializeOwned,
+        N: sacp::JsonRpcNotification + Send + 'static,
     {
         match self {
-            Self::Goose(handle) => handle.request_typed(request).await,
+            Self::Goose(handle) => handle.send_sacp_notification(notification).await,
+        }
+    }
+
+    /// Access the event sender for injecting synthetic notifications (e.g.
+    /// TurnStarted / TurnCompleted) from the TUI side.
+    pub fn event_tx(&self) -> &tokio::sync::mpsc::Sender<AcpEvent> {
+        match self {
+            Self::Goose(handle) => handle.event_tx(),
         }
     }
 }
 
 impl AcpClient {
-    pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
-        match self {
-            Self::Goose(client) => client.request(request).await,
-        }
-    }
-
-    pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
-    where
-        T: DeserializeOwned,
-    {
-        match self {
-            Self::Goose(client) => client.request_typed(request).await,
-        }
-    }
-
-    pub async fn notify(&self, notification: ClientNotification) -> IoResult<()> {
-        match self {
-            Self::Goose(client) => client.notify(notification).await,
-        }
-    }
-
     pub async fn resolve_server_request(
         &self,
         request_id: RequestId,
         result: JsonRpcResult,
-    ) -> IoResult<()> {
+    ) -> std::io::Result<()> {
         match self {
             Self::Goose(client) => client.resolve_server_request(request_id, result).await,
         }
@@ -146,7 +117,7 @@ impl AcpClient {
         &self,
         request_id: RequestId,
         error: JSONRPCErrorError,
-    ) -> IoResult<()> {
+    ) -> std::io::Result<()> {
         match self {
             Self::Goose(client) => client.reject_server_request(request_id, error).await,
         }
@@ -162,7 +133,7 @@ impl AcpClient {
         &self,
         request_id: RequestId,
         decision: GooseAcpPermissionDecision,
-    ) -> IoResult<()> {
+    ) -> std::io::Result<()> {
         match self {
             Self::Goose(client) => {
                 client
@@ -172,7 +143,7 @@ impl AcpClient {
         }
     }
 
-    pub async fn shutdown(self) -> IoResult<()> {
+    pub async fn shutdown(self) -> std::io::Result<()> {
         match self {
             Self::Goose(client) => client.shutdown().await,
         }
@@ -183,17 +154,4 @@ impl AcpClient {
             Self::Goose(client) => AcpRequestHandle::Goose(client.request_handle()),
         }
     }
-}
-
-/// Extracts the JSON-RPC method name for diagnostics.
-pub(crate) fn request_method_name(request: &ClientRequest) -> String {
-    serde_json::to_value(request)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("method")
-                .and_then(serde_json::Value::as_str)
-                .map(ToOwned::to_owned)
-        })
-        .unwrap_or_else(|| "<unknown>".to_string())
 }
