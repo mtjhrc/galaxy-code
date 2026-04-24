@@ -250,6 +250,21 @@ impl ThreadManager {
         Ok(())
     }
 
+    /// Delete a thread only if it has zero messages. Returns `true` if deleted.
+    pub async fn delete_thread_if_empty(&self, id: &str) -> Result<bool> {
+        let pool = self.storage.pool().await?;
+        let count: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM thread_messages WHERE thread_id = ?")
+                .bind(id)
+                .fetch_one(pool)
+                .await?;
+        if count.0 > 0 {
+            return Ok(false);
+        }
+        self.delete_thread(id).await?;
+        Ok(true)
+    }
+
     pub async fn delete_thread(&self, id: &str) -> Result<()> {
         let pool = self.storage.pool().await?;
         let mut tx = pool.begin().await?;

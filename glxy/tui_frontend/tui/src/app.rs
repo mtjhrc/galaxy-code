@@ -3008,6 +3008,7 @@ impl App {
                     /*include_non_interactive*/ false,
                     app_server.request_handle(),
                     None,
+                    self.primary_thread_id,
                 )
                 .await?
                 {

@@ -1361,6 +1361,37 @@ fn build_tool_call_content(tool_result: &ToolResult<CallToolResult>) -> Vec<Tool
 }
 
 impl GooseAcpAgent {
+    /// Remove all tracked sessions except `keep_thread_id` and delete their
+    /// threads from the DB if they have zero messages. This prevents "New Chat"
+    /// ghosts from accumulating when the user switches sessions without ever
+    /// sending a message.
+    async fn cleanup_empty_sessions_except(&self, keep_thread_id: &str) {
+        let stale_ids: Vec<String> = {
+            let sessions = self.sessions.lock().await;
+            sessions
+                .keys()
+                .filter(|id| *id != keep_thread_id)
+                .cloned()
+                .collect()
+        };
+        for id in &stale_ids {
+            match self.thread_manager.delete_thread_if_empty(id).await {
+                Ok(true) => {
+                    debug!(thread_id = %id, "deleted empty session thread");
+                    self.sessions.lock().await.remove(id);
+                }
+                Ok(false) => {
+                    // Thread has messages — keep it in the DB but drop the
+                    // in-memory session handle since we're switching away.
+                    self.sessions.lock().await.remove(id);
+                }
+                Err(err) => {
+                    warn!(thread_id = %id, %err, "failed to check/delete empty thread");
+                }
+            }
+        }
+    }
+
     async fn on_initialize(
         &self,
         args: InitializeRequest,
@@ -1449,6 +1480,7 @@ impl GooseAcpAgent {
             cancel_token: None,
             pending_working_dir: None,
         };
+        self.cleanup_empty_sessions_except(&thread_id).await;
         self.sessions
             .lock()
             .await
@@ -1756,25 +1788,6 @@ impl GooseAcpAgent {
             }
         }
 
-        // ── Lightweight DB updates (fast) ──
-        self.session_manager
-            .update(&internal_session_id)
-            .working_dir(args.cwd.clone())
-            .apply()
-            .await
-            .map_err(|e| {
-                sacp::Error::internal_error()
-                    .data(format!("Failed to update session working directory: {}", e))
-            })?;
-
-        self.thread_manager
-            .update_working_dir(&thread_id, &args.cwd.display().to_string())
-            .await
-            .map_err(|e| {
-                sacp::Error::internal_error()
-                    .data(format!("Failed to update thread working directory: {}", e))
-            })?;
-
         // ── Register the session immediately with a Loading handle ──
         let (agent_tx, agent_rx) =
             tokio::sync::watch::channel::<Option<Result<Arc<Agent>, String>>>(None);
@@ -1786,6 +1799,7 @@ impl GooseAcpAgent {
             cancel_token: None,
             pending_working_dir: None,
         };
+        self.cleanup_empty_sessions_except(&thread_id).await;
         self.sessions
             .lock()
             .await
@@ -2209,6 +2223,10 @@ impl GooseAcpAgent {
                 meta.insert(
                     "messageCount".to_string(),
                     serde_json::Value::Number(t.message_count.into()),
+                );
+                meta.insert(
+                    "createdAt".to_string(),
+                    serde_json::Value::String(t.created_at.to_rfc3339()),
                 );
                 SessionInfo::new(SessionId::new(t.id), cwd)
                     .title(t.name)

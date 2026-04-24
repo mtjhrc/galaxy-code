@@ -477,6 +477,7 @@ async fn run_ratatui_app(
             cli.resume_include_non_interactive,
             acp_session.request_handle(),
             acp_session.remote_cwd_override(),
+            None, // no current session at startup
         )
         .await?
         {

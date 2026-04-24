@@ -157,6 +157,7 @@ pub async fn run_resume_picker_with_acp(
     include_non_interactive: bool,
     handle: AcpRequestHandle,
     remote_cwd_override: Option<&Path>,
+    current_thread_id: Option<ThreadId>,
 ) -> Result<SessionSelection> {
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
     let cwd_filter = if show_all {
@@ -172,6 +173,7 @@ pub async fn run_resume_picker_with_acp(
         /*is_remote*/ true,
         spawn_acp_page_loader(handle, cwd_filter, include_non_interactive, bg_tx),
         bg_rx,
+        current_thread_id,
     )
     .await
 }
@@ -199,6 +201,7 @@ pub async fn run_fork_picker_with_acp(
             handle, cwd_filter, /*include_non_interactive*/ false, bg_tx,
         ),
         bg_rx,
+        None, // no "current" session concept for fork picker
     )
     .await
 }
@@ -211,6 +214,7 @@ async fn run_session_picker_with_loader(
     is_remote: bool,
     page_loader: PageLoader,
     bg_rx: mpsc::UnboundedReceiver<BackgroundEvent>,
+    current_thread_id: Option<ThreadId>,
 ) -> Result<SessionSelection> {
     let alt = AltScreenGuard::enter(tui);
     let provider_filter = if is_remote {
@@ -234,6 +238,7 @@ async fn run_session_picker_with_loader(
         show_all,
         filter_cwd,
         action,
+        current_thread_id,
     );
     state.start_initial_load();
     state.request_frame();
@@ -354,6 +359,7 @@ struct PickerState {
     action: SessionPickerAction,
     sort_key: ThreadSortKey,
     inline_error: Option<String>,
+    current_thread_id: Option<ThreadId>,
 }
 
 struct PaginationState {
@@ -448,6 +454,7 @@ struct Row {
     updated_at: Option<DateTime<Utc>>,
     cwd: Option<PathBuf>,
     git_branch: Option<String>,
+    is_current: bool,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -489,6 +496,7 @@ impl PickerState {
         show_all: bool,
         filter_cwd: Option<PathBuf>,
         action: SessionPickerAction,
+        current_thread_id: Option<ThreadId>,
     ) -> Self {
         Self {
             requester,
@@ -515,6 +523,7 @@ impl PickerState {
             action,
             sort_key: ThreadSortKey::UpdatedAt,
             inline_error: None,
+            current_thread_id,
         }
     }
 
@@ -692,16 +701,28 @@ impl PickerState {
     }
 
     fn apply_filter(&mut self) {
+        let current_id = self.current_thread_id;
         let base_iter = self
             .all_rows
             .iter()
             .filter(|row| self.row_matches_filter(row));
-        if self.query.is_empty() {
-            self.filtered_rows = base_iter.cloned().collect();
+        let mut rows: Vec<Row> = if self.query.is_empty() {
+            base_iter.cloned().collect()
         } else {
             let q = self.query.to_lowercase();
-            self.filtered_rows = base_iter.filter(|r| r.matches_query(&q)).cloned().collect();
+            base_iter.filter(|r| r.matches_query(&q)).cloned().collect()
+        };
+        // Mark and pin the current session at the top of the list.
+        if let Some(current) = current_id {
+            for row in &mut rows {
+                row.is_current = row.thread_id == Some(current);
+            }
+            if let Some(pos) = rows.iter().position(|r| r.is_current) {
+                let row = rows.remove(pos);
+                rows.insert(0, row);
+            }
         }
+        self.filtered_rows = rows;
         if self.selected >= self.filtered_rows.len() {
             self.selected = self.filtered_rows.len().saturating_sub(1);
         }
@@ -917,7 +938,13 @@ fn row_from_session_info(info: SessionInfo) -> Option<Row> {
         .as_deref()
         .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
         .map(|dt| dt.with_timezone(&Utc));
-    // TODO: expose git_info, created_at, etc. via _meta once the backend populates them.
+    let created_at = info
+        .meta
+        .as_ref()
+        .and_then(|m| m.get("createdAt"))
+        .and_then(|v| v.as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.with_timezone(&Utc));
     Some(Row {
         path: None,
         preview: if preview.is_empty() {
@@ -927,10 +954,11 @@ fn row_from_session_info(info: SessionInfo) -> Option<Row> {
         },
         thread_id: Some(thread_id),
         thread_name: None,
-        created_at: updated_at,
+        created_at,
         updated_at,
         cwd: Some(info.cwd),
         git_branch: None,
+        is_current: false,
     })
 }
 
@@ -1091,11 +1119,11 @@ fn render_list(
 
         let mut preview_width = area.width as usize;
         preview_width = preview_width.saturating_sub(marker_width);
-        if visibility.show_created {
-            preview_width = preview_width.saturating_sub(max_created_width + 2);
-        }
         if visibility.show_updated {
             preview_width = preview_width.saturating_sub(max_updated_width + 2);
+        }
+        if visibility.show_created {
+            preview_width = preview_width.saturating_sub(max_created_width + 2);
         }
         if visibility.show_branch {
             preview_width = preview_width.saturating_sub(max_branch_width + 2);
@@ -1112,12 +1140,12 @@ fn render_list(
         }
         let preview = truncate_text(row.display_preview(), preview_width);
         let mut spans: Vec<Span> = vec![marker];
-        if let Some(created) = created_span {
-            spans.push(created);
-            spans.push("  ".into());
-        }
         if let Some(updated) = updated_span {
             spans.push(updated);
+            spans.push("  ".into());
+        }
+        if let Some(created) = created_span {
+            spans.push(created);
             spans.push("  ".into());
         }
         if let Some(branch) = branch_span {
@@ -1209,6 +1237,9 @@ fn human_time_ago(ts: DateTime<Utc>) -> String {
 }
 
 fn format_updated_label(row: &Row) -> String {
+    if row.is_current {
+        return "current".to_string();
+    }
     match (row.updated_at, row.created_at) {
         (Some(updated), _) => human_time_ago(updated),
         (None, Some(created)) => human_time_ago(created),
@@ -1217,6 +1248,16 @@ fn format_updated_label(row: &Row) -> String {
 }
 
 fn format_created_label(row: &Row) -> String {
+    if row.is_current {
+        if let Some(created) = row.created_at {
+            let secs = (Utc::now() - created).num_seconds();
+            if secs < 60 {
+                return "current".to_string();
+            }
+        } else {
+            return "current".to_string();
+        }
+    }
     match row.created_at {
         Some(created) => human_time_ago(created),
         None => "-".to_string(),
@@ -1235,20 +1276,20 @@ fn render_column_headers(
 
     let mut spans: Vec<Span> = vec!["  ".into()];
     let visibility = column_visibility(area.width, metrics, sort_key);
-    if visibility.show_created {
-        let label = format!(
-            "{text:<width$}",
-            text = "Created at",
-            width = metrics.max_created_width
-        );
-        spans.push(Span::from(label).bold());
-        spans.push("  ".into());
-    }
     if visibility.show_updated {
         let label = format!(
             "{text:<width$}",
             text = "Updated at",
             width = metrics.max_updated_width
+        );
+        spans.push(Span::from(label).bold());
+        spans.push("  ".into());
+    }
+    if visibility.show_created {
+        let label = format!(
+            "{text:<width$}",
+            text = "Created at",
+            width = metrics.max_created_width
         );
         spans.push(Span::from(label).bold());
         spans.push("  ".into());
@@ -1516,6 +1557,7 @@ mod tests {
             updated_at: None,
             cwd: None,
             git_branch: None,
+            is_current: false,
         };
 
         assert_eq!(row.display_preview(), "My session");
@@ -1531,6 +1573,7 @@ mod tests {
             /*show_all*/ false,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
         let row = Row {
             path: None,
@@ -1541,6 +1584,7 @@ mod tests {
             updated_at: None,
             cwd: Some(PathBuf::from("/srv/remote-project")),
             git_branch: None,
+            is_current: false,
         };
 
         assert!(state.row_matches_filter(&row));
@@ -1561,6 +1605,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
 
         let now = Utc::now();
@@ -1574,6 +1619,7 @@ mod tests {
                 updated_at: Some(now - Duration::seconds(42)),
                 cwd: None,
                 git_branch: None,
+                is_current: false,
             },
             Row {
                 path: Some(PathBuf::from("/tmp/b.jsonl")),
@@ -1584,6 +1630,7 @@ mod tests {
                 updated_at: Some(now - Duration::minutes(35)),
                 cwd: None,
                 git_branch: None,
+                is_current: false,
             },
             Row {
                 path: Some(PathBuf::from("/tmp/c.jsonl")),
@@ -1594,6 +1641,7 @@ mod tests {
                 updated_at: Some(now - Duration::hours(2)),
                 cwd: None,
                 git_branch: None,
+                is_current: false,
             },
         ];
         state.all_rows = rows.clone();
@@ -1638,6 +1686,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
         state.inline_error = Some(String::from(
             "Failed to read session metadata from /tmp/missing.jsonl",
@@ -1675,6 +1724,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
 
         let now = Utc::now();
@@ -1749,6 +1799,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
 
         // Use UUIDs as session IDs; deduplication is by ThreadId (SeenRowKey::Thread).
@@ -1836,6 +1887,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
         state.reset_pagination();
         state.ingest_page(page(
@@ -1926,6 +1978,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
 
         state.start_initial_load();
@@ -1955,6 +2008,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
 
         // Build 20 session infos with distinct UUIDs.
@@ -2003,6 +2057,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
 
         let row = Row {
@@ -2014,6 +2069,7 @@ mod tests {
             updated_at: None,
             cwd: None,
             git_branch: None,
+            is_current: false,
         };
         state.all_rows = vec![row.clone()];
         state.filtered_rows = vec![row];
@@ -2040,6 +2096,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
         let thread_id = ThreadId::new();
         let row = Row {
@@ -2051,6 +2108,7 @@ mod tests {
             updated_at: None,
             cwd: None,
             git_branch: None,
+            is_current: false,
         };
         state.all_rows = vec![row.clone()];
         state.filtered_rows = vec![row];
@@ -2100,6 +2158,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
 
         let mut infos = Vec::new();
@@ -2147,6 +2206,7 @@ mod tests {
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
+            /*current_thread_id*/ None,
         );
         state.reset_pagination();
         state.ingest_page(page(
