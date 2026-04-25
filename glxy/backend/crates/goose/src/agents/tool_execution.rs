@@ -21,6 +21,11 @@ pub struct ToolCallContext {
     pub session_id: String,
     pub working_dir: Option<PathBuf>,
     pub tool_call_request_id: Option<String>,
+    /// Optional channel for streaming output lines during command execution.
+    /// When set, `shell.rs` sends output lines as they arrive instead of
+    /// buffering them until the process exits. The goose-acp layer drains
+    /// this channel and emits `ToolCallUpdate` notifications.
+    pub output_stream: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 }
 
 impl ToolCallContext {
@@ -33,6 +38,7 @@ impl ToolCallContext {
             session_id,
             working_dir,
             tool_call_request_id,
+            output_stream: None,
         }
     }
 

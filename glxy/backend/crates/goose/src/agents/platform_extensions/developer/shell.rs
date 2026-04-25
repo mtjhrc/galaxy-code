@@ -233,13 +233,14 @@ impl ShellTool {
     }
 
     pub async fn shell(&self, params: ShellParams) -> CallToolResult {
-        self.shell_with_cwd(params, None).await
+        self.shell_with_cwd(params, None, None).await
     }
 
     pub async fn shell_with_cwd(
         &self,
         params: ShellParams,
         working_dir: Option<&std::path::Path>,
+        output_stream: Option<&tokio::sync::mpsc::UnboundedSender<String>>,
     ) -> CallToolResult {
         if params.command.trim().is_empty() {
             return Self::error_result("Command cannot be empty.", None);
@@ -255,6 +256,7 @@ impl ShellTool {
             params.timeout_secs,
             working_dir,
             login_path,
+            output_stream,
         )
         .await
         {
@@ -396,6 +398,7 @@ async fn run_command(
     timeout_secs: Option<u64>,
     working_dir: Option<&std::path::Path>,
     login_path: Option<&str>,
+    output_stream: Option<&tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> Result<ExecutionOutput, String> {
     let mut command = build_shell_command(command_line, working_dir, login_path);
 
@@ -470,6 +473,10 @@ async fn run_command(
     rx.close();
     let mut lines = Vec::new();
     while let Some(item) = rx.recv().await {
+        // Stream each output line to the frontend as it arrives.
+        if let Some(stream) = &output_stream {
+            let _ = stream.send(item.1.clone());
+        }
         lines.push(item);
     }
 
@@ -740,6 +747,7 @@ mod tests {
                     timeout_secs: None,
                 },
                 Some(dir.path()),
+                None,
             )
             .await;
 

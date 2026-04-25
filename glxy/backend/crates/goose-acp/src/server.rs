@@ -1868,6 +1868,12 @@ impl GooseAcpAgent {
             retry_config: None,
         };
 
+        // Set up a channel for streaming tool output lines from shell
+        // execution to the frontend in real time.
+        let (tool_output_tx, mut tool_output_rx) =
+            tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+        *agent.tool_output_tx.lock().await = Some(tool_output_tx);
+
         let mut stream = agent
             .reply(user_message, session_config, Some(cancel_token.clone()))
             .await
@@ -1879,7 +1885,30 @@ impl GooseAcpAgent {
 
         let mut was_cancelled = false;
 
-        while let Some(event) = stream.next().await {
+        loop {
+            // Poll both the agent event stream and the tool output channel.
+            let event = tokio::select! {
+                biased;
+                // Drain tool output lines first (they arrive more frequently).
+                Some((tool_call_id, output_line)) = tool_output_rx.recv() => {
+                    let fields = ToolCallUpdateFields::new()
+                        .raw_output(serde_json::Value::String(output_line));
+                    let _ = cx.send_notification(SessionNotification::new(
+                        args.session_id.clone(),
+                        SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                            ToolCallId::new(tool_call_id),
+                            fields,
+                        )),
+                    ));
+                    continue;
+                }
+                event = stream.next() => match event {
+                    Some(event) => event,
+                    None => break,
+                },
+            };
+
+            let event = event;
             if cancel_token.is_cancelled() {
                 was_cancelled = true;
                 break;

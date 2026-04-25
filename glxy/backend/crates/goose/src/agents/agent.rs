@@ -190,6 +190,11 @@ pub struct Agent {
     pub(super) retry_manager: RetryManager,
     pub(super) tool_inspection_manager: ToolInspectionManager,
     container: Mutex<Option<Container>>,
+
+    /// Optional sender for streaming tool output lines during execution.
+    /// Set by the goose-acp server before calling `reply`. Each message
+    /// is `(tool_call_id, output_line)`.
+    pub tool_output_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(String, String)>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -197,6 +202,11 @@ pub enum AgentEvent {
     Message(Message),
     McpNotification((String, ServerNotification)),
     HistoryReplaced(Conversation),
+    /// A line of output from a running tool call (streamed during execution).
+    ToolOutput {
+        tool_call_id: String,
+        output: String,
+    },
 }
 
 impl Default for Agent {
@@ -288,6 +298,7 @@ impl Agent {
                 provider.clone(),
             ),
             container: Mutex::new(None),
+            tool_output_tx: Mutex::new(None),
         }
     }
 
@@ -601,11 +612,24 @@ impl Agent {
             };
         }
 
-        let ctx = super::tool_execution::ToolCallContext::new(
+        let mut ctx = super::tool_execution::ToolCallContext::new(
             session.id.clone(),
             Some(session.working_dir.clone()),
             Some(request_id.clone()),
         );
+        // If tool output streaming is enabled, create a per-tool-call sender
+        // that tags each output line with the tool call request ID.
+        if let Some(ref tx) = *self.tool_output_tx.lock().await {
+            let (line_tx, mut line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+            let tagged_tx = tx.clone();
+            let id = request_id.clone();
+            tokio::spawn(async move {
+                while let Some(line) = line_rx.recv().await {
+                    let _ = tagged_tx.send((id.clone(), line));
+                }
+            });
+            ctx.output_stream = Some(line_tx);
+        }
 
         debug!("WAITING_TOOL_START: {}", tool_call.name);
         let result: ToolCallResult = if self.is_frontend_tool(&tool_call.name).await {
