@@ -1,9 +1,7 @@
 use crate::app_command::AppCommand;
 use crate::app_command::AppCommandView;
 use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
-use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::ServerRequest;
-use galaxy_code_acp_protocol::ThreadItem;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -252,7 +250,13 @@ impl PendingInteractiveReplayState {
         }
     }
 
-    pub(super) fn note_server_notification(&mut self, notification: &ServerNotification) {
+    #[cfg(test)]
+    pub(super) fn note_server_notification(
+        &mut self,
+        notification: &galaxy_code_acp_protocol::ServerNotification,
+    ) {
+        use galaxy_code_acp_protocol::ServerNotification;
+        use galaxy_code_acp_protocol::ThreadItem;
         match notification {
             ServerNotification::ItemStarted(notification) => match &notification.item {
                 ThreadItem::CommandExecution { id, .. } => {

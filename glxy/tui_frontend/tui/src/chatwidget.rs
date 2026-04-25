@@ -74,6 +74,7 @@ use galaxy_code_acp_protocol::CollabAgentStatus as AppServerCollabAgentStatus;
 use galaxy_code_acp_protocol::CollabAgentTool;
 use galaxy_code_acp_protocol::CollabAgentToolCallStatus;
 use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
+#[cfg(test)]
 use galaxy_code_acp_protocol::ErrorNotification;
 use galaxy_code_acp_protocol::FileChangeRequestApprovalParams;
 use galaxy_code_acp_protocol::GuardianApprovalReviewAction;
@@ -81,6 +82,7 @@ use galaxy_code_acp_protocol::ItemCompletedNotification;
 use galaxy_code_acp_protocol::ItemStartedNotification;
 use galaxy_code_acp_protocol::McpServerStartupState;
 use galaxy_code_acp_protocol::McpServerStatusUpdatedNotification;
+#[cfg(test)]
 use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::ServerRequest;
 use galaxy_code_acp_protocol::ThreadItem;
@@ -88,7 +90,6 @@ use galaxy_code_acp_protocol::ThreadTokenUsage;
 use galaxy_code_acp_protocol::ToolRequestUserInputParams;
 use galaxy_code_acp_protocol::Turn;
 use galaxy_code_acp_protocol::TurnCompletedNotification;
-use galaxy_code_acp_protocol::TurnPlanStepStatus;
 use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_config::types::ApprovalsReviewer;
 use galaxy_code_config::types::Notifications;
@@ -120,8 +121,6 @@ use galaxy_code_protocol::items::AgentMessageItem;
 use galaxy_code_protocol::models::MessagePhase;
 use galaxy_code_protocol::models::local_image_label_text;
 use galaxy_code_protocol::parse_command::ParsedCommand;
-use galaxy_code_protocol::plan_tool::PlanItemArg as UpdatePlanItemArg;
-use galaxy_code_protocol::plan_tool::StepStatus as UpdatePlanItemStatus;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::AgentMessageDeltaEvent;
 #[cfg(test)]
@@ -5998,6 +5997,7 @@ impl ChatWidget {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn handle_server_notification(
         &mut self,
         notification: ServerNotification,
