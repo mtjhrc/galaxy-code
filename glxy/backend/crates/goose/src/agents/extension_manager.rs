@@ -1451,11 +1451,12 @@ impl ExtensionManager {
         let client = resolved.client.clone();
         let notifications_receiver = client.subscribe().await;
         let actual_tool_name = resolved.actual_tool_name;
-        let owned_ctx = ToolCallContext::new(
+        let mut owned_ctx = ToolCallContext::new(
             ctx.session_id.clone(),
             ctx.working_dir.clone(),
             ctx.tool_call_request_id.clone(),
         );
+        owned_ctx.output_stream = ctx.output_stream.clone();
 
         let fut = async move {
             tracing::debug!(
