@@ -35,7 +35,6 @@ pub(crate) struct CommandPopupFlags {
     pub(crate) plugins_command_enabled: bool,
     pub(crate) fast_command_enabled: bool,
     pub(crate) personality_command_enabled: bool,
-    pub(crate) windows_degraded_sandbox_active: bool,
 }
 
 impl From<CommandPopupFlags> for slash_commands::BuiltinCommandFlags {
@@ -46,7 +45,6 @@ impl From<CommandPopupFlags> for slash_commands::BuiltinCommandFlags {
             plugins_command_enabled: value.plugins_command_enabled,
             fast_command_enabled: value.fast_command_enabled,
             personality_command_enabled: value.personality_command_enabled,
-            allow_elevate_sandbox: value.windows_degraded_sandbox_active,
         }
     }
 }
@@ -352,7 +350,6 @@ mod tests {
             plugins_command_enabled: false,
             fast_command_enabled: false,
             personality_command_enabled: true,
-            windows_degraded_sandbox_active: false,
         });
         popup.on_composer_text_change("/collab".to_string());
 
@@ -370,7 +367,6 @@ mod tests {
             plugins_command_enabled: false,
             fast_command_enabled: false,
             personality_command_enabled: true,
-            windows_degraded_sandbox_active: false,
         });
         popup.on_composer_text_change("/plan".to_string());
 
@@ -388,7 +384,6 @@ mod tests {
             plugins_command_enabled: false,
             fast_command_enabled: false,
             personality_command_enabled: false,
-            windows_degraded_sandbox_active: false,
         });
         popup.on_composer_text_change("/pers".to_string());
 
@@ -413,7 +408,6 @@ mod tests {
             plugins_command_enabled: false,
             fast_command_enabled: false,
             personality_command_enabled: true,
-            windows_degraded_sandbox_active: false,
         });
         popup.on_composer_text_change("/personality".to_string());
 

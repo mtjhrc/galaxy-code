@@ -362,8 +362,6 @@ use unicode_segmentation::UnicodeSegmentation;
 
 const USER_SHELL_COMMAND_HELP_TITLE: &str = "Prefix a command with ! to run it locally";
 const USER_SHELL_COMMAND_HELP_HINT: &str = "Example: !ls";
-const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
-const FAST_STATUS_MODEL: &str = "gpt-5.4";
 const DEFAULT_STATUS_LINE_ITEMS: [&str; 3] =
     ["model-with-reasoning", "context-remaining", "current-dir"];
 // Track information about an in-flight exec command.
@@ -431,7 +429,6 @@ fn is_standard_tool_call(parsed_cmd: &[ParsedCommand]) -> bool {
 }
 
 const RATE_LIMIT_WARNING_THRESHOLDS: [f64; 3] = [75.0, 90.0, 95.0];
-const NUDGE_MODEL_SLUG: &str = "gpt-5.1-galaxy-code-mini";
 const RATE_LIMIT_SWITCH_PROMPT_THRESHOLD: f64 = 90.0;
 
 #[derive(Default)]
@@ -2588,10 +2585,14 @@ impl ChatWidget {
                 .map(|credits| credits.has_credits)
                 .unwrap_or(false);
 
+            let current_model_is_nudge = self
+                .available_models
+                .iter()
+                .any(|p| p.model == self.current_model() && p.is_rate_limit_nudge);
             if high_usage
                 && !has_workspace_credits
                 && !self.rate_limit_switch_prompt_hidden()
-                && self.current_model() != NUDGE_MODEL_SLUG
+                && !current_model_is_nudge
                 && !matches!(
                     self.rate_limit_switch_prompt,
                     RateLimitSwitchPromptState::Shown
@@ -4979,14 +4980,6 @@ impl ChatWidget {
             SlashCommand::Permissions => {
                 self.open_permissions_popup();
             }
-            SlashCommand::ElevateSandbox => {
-                // Not supported; Windows sandbox has been removed.
-            }
-            SlashCommand::SandboxReadRoot => {
-                self.add_error_message(
-                    "Usage: /sandbox-add-read-dir <absolute-directory-path>".to_string(),
-                );
-            }
             SlashCommand::Experimental => {
                 self.open_experimental_popup();
             }
@@ -5239,12 +5232,6 @@ impl ChatWidget {
                     user_facing_hint: None,
                 }));
                 self.bottom_pane.drain_pending_submission_state();
-            }
-            SlashCommand::SandboxReadRoot if !trimmed.is_empty() => {
-                // Windows sandbox has been removed; this command is no longer functional.
-                self.add_error_message(
-                    "/sandbox-add-read-dir is not available: Windows sandbox support has been removed.".to_string(),
-                );
             }
             _ => self.dispatch_command(cmd),
         }
@@ -6181,8 +6168,6 @@ impl ChatWidget {
             | ServerNotification::AppListUpdated(_)
             | ServerNotification::FsChanged(_)
             | ServerNotification::ContextCompacted(_)
-            | ServerNotification::WindowsWorldWritableWarning(_)
-            | ServerNotification::WindowsSandboxSetupCompleted(_)
             | ServerNotification::AccountLoginCompleted(_) => {}
         }
     }
@@ -7242,7 +7227,7 @@ impl ChatWidget {
     fn lower_cost_preset(&self) -> Option<ModelPreset> {
         self.available_models
             .iter()
-            .find(|preset| preset.show_in_picker && preset.model == NUDGE_MODEL_SLUG)
+            .find(|preset| preset.show_in_picker && preset.is_rate_limit_nudge)
             .cloned()
     }
 
@@ -8404,7 +8389,9 @@ impl ChatWidget {
         model: &str,
         service_tier: Option<ServiceTier>,
     ) -> bool {
-        model == FAST_STATUS_MODEL
+        self.available_models
+            .iter()
+            .any(|p| p.model == model && p.shows_fast_status)
             && matches!(service_tier, Some(ServiceTier::Fast))
             && self.has_chatgpt_account
     }

@@ -609,6 +609,8 @@ fn models_from_config_options(
                 availability_nux: None,
                 supported_in_api: true,
                 input_modalities: galaxy_code_protocol::openai_models::default_input_modalities(),
+                shows_fast_status: false,
+                is_rate_limit_nudge: false,
             }
         })
         .collect()

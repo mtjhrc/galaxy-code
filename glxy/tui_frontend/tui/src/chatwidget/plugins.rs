@@ -8,7 +8,6 @@ use crate::bottom_pane::ColumnWidthMode;
 use crate::bottom_pane::SelectionItem;
 use crate::bottom_pane::SelectionViewParams;
 use crate::history_cell;
-use crate::hyperlink::mark_url_hyperlink;
 use crate::render::renderable::ColumnRenderable;
 use crate::render::renderable::Renderable;
 use crate::shimmer::shimmer_spans;
@@ -96,8 +95,6 @@ impl Renderable for DelayedLoadingHeader {
     }
 }
 
-const APPS_HELP_ARTICLE_URL: &str = "https://help.openai.com/en/articles/11487775-apps-in-chatgpt";
-
 struct PluginDisclosureLine {
     line: Line<'static>,
 }
@@ -107,7 +104,6 @@ impl Renderable for PluginDisclosureLine {
         Paragraph::new(self.line.clone())
             .wrap(Wrap { trim: false })
             .render(area, buf);
-        mark_url_hyperlink(buf, area, APPS_HELP_ARTICLE_URL);
     }
 
     fn desired_height(&self, width: u16) -> u16 {

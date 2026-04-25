@@ -23,6 +23,8 @@ fn model_preset(id: &str, show_in_picker: bool) -> ModelPreset {
         availability_nux: None,
         supported_in_api: true,
         input_modalities: Vec::new(),
+        shows_fast_status: false,
+        is_rate_limit_nudge: false,
     }
 }
 

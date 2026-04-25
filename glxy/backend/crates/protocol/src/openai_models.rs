@@ -145,6 +145,19 @@ pub struct ModelPreset {
     /// Input modalities accepted when composing user turns for this preset.
     #[serde(default = "default_input_modalities")]
     pub input_modalities: Vec<InputModality>,
+    /// Whether this model supports the "fast" response-status indicator in the UI.
+    ///
+    /// Set by the backend when the model and service tier combination enables the
+    /// real-time fast-status display.  Defaults to `false` when absent on the wire.
+    #[serde(default)]
+    pub shows_fast_status: bool,
+    /// Whether this model is the recommended lower-cost fallback to suggest when
+    /// the user is approaching a rate limit.
+    ///
+    /// At most one preset should carry this flag at a time.  Defaults to `false`
+    /// when absent on the wire.
+    #[serde(default)]
+    pub is_rate_limit_nudge: bool,
 }
 
 /// Visibility of a model in the picker or APIs.
@@ -444,6 +457,8 @@ impl From<ModelInfo> for ModelPreset {
             availability_nux: info.availability_nux,
             supported_in_api: info.supported_in_api,
             input_modalities: info.input_modalities,
+            shows_fast_status: false,
+            is_rate_limit_nudge: false,
         }
     }
 }

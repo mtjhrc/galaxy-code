@@ -323,7 +323,6 @@ pub(crate) struct ChatComposer {
     plugins_command_enabled: bool,
     fast_command_enabled: bool,
     personality_command_enabled: bool,
-    windows_degraded_sandbox_active: bool,
     is_zellij: bool,
     status_line_value: Option<Line<'static>>,
     status_line_enabled: bool,
@@ -360,7 +359,6 @@ impl ChatComposer {
             plugins_command_enabled: self.plugins_command_enabled,
             fast_command_enabled: self.fast_command_enabled,
             personality_command_enabled: self.personality_command_enabled,
-            allow_elevate_sandbox: self.windows_degraded_sandbox_active,
         }
     }
 
@@ -437,7 +435,6 @@ impl ChatComposer {
             plugins_command_enabled: false,
             fast_command_enabled: false,
             personality_command_enabled: false,
-            windows_degraded_sandbox_active: false,
             is_zellij: galaxy_code_terminal_detection::terminal_info().is_zellij(),
             status_line_value: None,
             status_line_enabled: false,
@@ -535,10 +532,6 @@ impl ChatComposer {
 
     fn image_paste_enabled(&self) -> bool {
         self.config.image_paste_enabled
-    }
-    #[cfg(target_os = "windows")]
-    pub fn set_windows_degraded_sandbox_active(&mut self, enabled: bool) {
-        self.windows_degraded_sandbox_active = enabled;
     }
     fn layout_areas(&self, area: Rect) -> [Rect; 4] {
         let footer_props = self.footer_props();
@@ -2857,7 +2850,6 @@ impl ChatComposer {
                         plugins_command_enabled,
                         fast_command_enabled,
                         personality_command_enabled,
-                        windows_degraded_sandbox_active: self.windows_degraded_sandbox_active,
                     });
                     command_popup.on_composer_text_change(first_line.to_string());
                     self.active_popup = ActivePopup::Command(command_popup);

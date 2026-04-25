@@ -1,8 +1,8 @@
 //! Shared helpers for filtering and matching built-in slash commands.
 //!
-//! The same sandbox- and feature-gating rules are used by both the composer
-//! and the command popup. Centralizing them here keeps those call sites small
-//! and ensures they stay in sync.
+//! The same feature-gating rules are used by both the composer and the command
+//! popup. Centralizing them here keeps those call sites small and ensures they
+//! stay in sync.
 use std::str::FromStr;
 
 use galaxy_code_utils_fuzzy_match::fuzzy_match;
@@ -17,14 +17,12 @@ pub(crate) struct BuiltinCommandFlags {
     pub(crate) plugins_command_enabled: bool,
     pub(crate) fast_command_enabled: bool,
     pub(crate) personality_command_enabled: bool,
-    pub(crate) allow_elevate_sandbox: bool,
 }
 
 /// Return the built-ins that should be visible/usable for the current input.
 pub(crate) fn builtins_for_input(flags: BuiltinCommandFlags) -> Vec<(&'static str, SlashCommand)> {
     built_in_slash_commands()
         .into_iter()
-        .filter(|(_, cmd)| flags.allow_elevate_sandbox || *cmd != SlashCommand::ElevateSandbox)
         .filter(|(_, cmd)| {
             flags.collaboration_modes_enabled
                 || !matches!(*cmd, SlashCommand::Collab | SlashCommand::Plan)
@@ -64,7 +62,6 @@ mod tests {
             plugins_command_enabled: true,
             fast_command_enabled: true,
             personality_command_enabled: true,
-            allow_elevate_sandbox: true,
         }
     }
 

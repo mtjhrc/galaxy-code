@@ -1252,8 +1252,8 @@ mod tests {
         }];
         let footer_note = Line::from(vec![
             "Note: ".dim(),
-            "Use /setup-default-sandbox".cyan(),
-            " to allow network access.".dim(),
+            "Use /permissions".cyan(),
+            " to change permissions.".dim(),
         ]);
         let view = ListSelectionView::new(
             SelectionViewParams {
