@@ -6222,18 +6222,94 @@ impl ChatWidget {
                 });
             }
             sacp::schema::SessionUpdate::ToolCallUpdate(update) => {
-                let output = update
+                let call_id = update.tool_call_id.0.to_string();
+
+                // Stream raw output chunks to the exec cell.
+                if let Some(raw_output) = update
                     .fields
                     .raw_output
                     .as_ref()
-                    .and_then(|value| value.as_str().map(ToOwned::to_owned))
-                    .or_else(|| update.fields.title.clone())
-                    .unwrap_or_default();
-                self.on_exec_command_output_delta(ExecCommandOutputDeltaEvent {
-                    call_id: update.tool_call_id.0.to_string(),
-                    stream: galaxy_code_protocol::protocol::ExecOutputStream::Stdout,
-                    chunk: output.into_bytes(),
-                });
+                    .and_then(|value| value.as_str())
+                {
+                    if !raw_output.is_empty() {
+                        self.on_exec_command_output_delta(ExecCommandOutputDeltaEvent {
+                            call_id: call_id.clone(),
+                            stream: galaxy_code_protocol::protocol::ExecOutputStream::Stdout,
+                            chunk: raw_output.as_bytes().to_vec(),
+                        });
+                    }
+                }
+
+                // Finalize the exec cell when the tool call completes.
+                if let Some(status) = &update.fields.status {
+                    let is_failed = matches!(status, sacp::schema::ToolCallStatus::Failed);
+                    let is_completed = matches!(
+                        status,
+                        sacp::schema::ToolCallStatus::Completed
+                            | sacp::schema::ToolCallStatus::Failed
+                    );
+                    if is_completed {
+                        // Extract output text from the ToolCallContent blocks.
+                        // This is the authoritative output from the backend DB —
+                        // it works for both live execution and session restore.
+                        let content_text: String = update
+                            .fields
+                            .content
+                            .as_deref()
+                            .unwrap_or(&[])
+                            .iter()
+                            .filter_map(|c| match c {
+                                sacp::schema::ToolCallContent::Content(content) => {
+                                    match &content.content {
+                                        sacp::schema::ContentBlock::Text(t) => {
+                                            Some(t.text.as_str())
+                                        }
+                                        _ => None,
+                                    }
+                                }
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n");
+
+                        // Read the server-authoritative duration from _meta.
+                        // Falls back to the local timer if _meta is absent
+                        // (should only happen for very old stored sessions).
+                        let server_duration_ms = update
+                            .meta
+                            .as_ref()
+                            .and_then(|m| m.get("durationMs"))
+                            .and_then(|v| v.as_u64());
+
+                        let exit_code = if is_failed { 1 } else { 0 };
+                        let output = CommandOutput {
+                            exit_code,
+                            aggregated_output: content_text.clone(),
+                            formatted_output: content_text,
+                        };
+
+                        if let Some(cell) = self
+                            .active_cell
+                            .as_mut()
+                            .and_then(|c| c.as_any_mut().downcast_mut::<ExecCell>())
+                        {
+                            let duration = if let Some(ms) = server_duration_ms {
+                                std::time::Duration::from_millis(ms)
+                            } else {
+                                // Fallback: use local timer from when the
+                                // ToolCall notification arrived.
+                                cell.calls
+                                    .iter()
+                                    .find(|c| c.call_id == call_id)
+                                    .and_then(|c| c.start_time.map(|t| t.elapsed()))
+                                    .unwrap_or(std::time::Duration::ZERO)
+                            };
+                            cell.complete_call(&call_id, output, duration);
+                            self.bump_active_cell_revision();
+                            self.request_redraw();
+                        }
+                    }
+                }
             }
             sacp::schema::SessionUpdate::Plan(plan) => {
                 self.on_plan_delta(format!("{plan:?}"));

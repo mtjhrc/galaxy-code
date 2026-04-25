@@ -145,6 +145,11 @@ pub struct ToolResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Object)]
     pub metadata: Option<ProviderMetadata>,
+    /// Wall-clock duration of the tool execution in milliseconds.
+    /// Persisted in DB so it's available on session restore replay.
+    /// Sent to the frontend via `ToolCallUpdate._meta.durationMs`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub duration_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -339,6 +344,7 @@ impl MessageContent {
                     id: res.id.clone(),
                     tool_result: Ok(tool_result),
                     metadata: res.metadata.clone(),
+                    duration_ms: res.duration_ms,
                 }))
             }
             MessageContent::Thinking(_) | MessageContent::RedactedThinking(_) => None,
@@ -387,6 +393,7 @@ impl MessageContent {
             id: id.into(),
             tool_result,
             metadata: None,
+            duration_ms: None,
         })
     }
 
@@ -399,6 +406,7 @@ impl MessageContent {
             id: id.into(),
             tool_result,
             metadata: metadata.cloned(),
+            duration_ms: None,
         })
     }
 

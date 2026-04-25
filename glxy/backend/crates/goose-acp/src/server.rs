@@ -169,10 +169,18 @@ const DEFAULT_PROVIDER_LABEL: &str = "Goose (Default)";
 ///
 /// The `sessions` HashMap below is keyed by **thread ID** (= ACP session ID).
 /// The `internal_session_id` field tracks which goose Session is currently active.
+/// Tracks an in-flight tool call: the original request plus the wall-clock
+/// time execution started.
+struct TrackedToolCall {
+    request: goose::conversation::message::ToolRequest,
+    started_at: std::time::Instant,
+}
+
 struct GooseAcpSession {
     agent: AgentHandle,
     internal_session_id: String,
-    tool_requests: HashMap<String, goose::conversation::message::ToolRequest>,
+    /// In-flight tool calls, keyed by tool request ID.
+    tool_calls: HashMap<String, TrackedToolCall>,
     cancel_token: Option<CancellationToken>,
     /// Working directory set while the agent was still loading.
     /// Applied once the agent becomes ready.
@@ -1063,9 +1071,13 @@ impl GooseAcpAgent {
         session: &mut GooseAcpSession,
         cx: &ConnectionTo<Client>,
     ) -> Result<(), sacp::Error> {
-        session
-            .tool_requests
-            .insert(tool_request.id.clone(), tool_request.clone());
+        session.tool_calls.insert(
+            tool_request.id.clone(),
+            TrackedToolCall {
+                request: tool_request.clone(),
+                started_at: std::time::Instant::now(),
+            },
+        );
 
         let tool_name = match &tool_request.tool_call {
             Ok(tool_call) => tool_call.name.to_string(),
@@ -1198,6 +1210,18 @@ impl GooseAcpAgent {
             Err(_) => ToolCallStatus::Failed,
         };
 
+        // Send the persisted duration via _meta so the frontend can display
+        // it. The duration_ms was already stamped on the ToolResponse before
+        // the message was persisted (see the on_prompt event loop).
+        let duration_ms = tool_response.duration_ms;
+        let mut meta = serde_json::Map::new();
+        if let Some(ms) = duration_ms {
+            meta.insert(
+                "durationMs".to_string(),
+                serde_json::Value::Number(ms.into()),
+            );
+        }
+
         let mut fields = ToolCallUpdateFields::new().status(status);
         if !tool_response
             .tool_result
@@ -1208,8 +1232,8 @@ impl GooseAcpAgent {
             fields = fields.content(content);
 
             let locations = extract_locations_from_meta(tool_response).unwrap_or_else(|| {
-                if let Some(tool_request) = session.tool_requests.get(&tool_response.id) {
-                    extract_tool_locations(tool_request, tool_response)
+                if let Some(tracked) = session.tool_calls.get(&tool_response.id) {
+                    extract_tool_locations(&tracked.request, tool_response)
                 } else {
                     Vec::new()
                 }
@@ -1219,12 +1243,13 @@ impl GooseAcpAgent {
             }
         }
 
+        let mut update = ToolCallUpdate::new(ToolCallId::new(tool_response.id.clone()), fields);
+        if !meta.is_empty() {
+            update = update.meta(meta);
+        }
         cx.send_notification(SessionNotification::new(
             session_id.clone(),
-            SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
-                ToolCallId::new(tool_response.id.clone()),
-                fields,
-            )),
+            SessionUpdate::ToolCallUpdate(update),
         ))?;
 
         Ok(())
@@ -1476,7 +1501,7 @@ impl GooseAcpAgent {
         let session = GooseAcpSession {
             agent: AgentHandle::Loading(agent_rx),
             internal_session_id: internal_session_id.clone(),
-            tool_requests: HashMap::new(),
+            tool_calls: HashMap::new(),
             cancel_token: None,
             pending_working_dir: None,
         };
@@ -1685,11 +1710,10 @@ impl GooseAcpAgent {
                 sacp::Error::internal_error().data(format!("Failed to load thread messages: {}", e))
             })?;
 
-        // Lightweight tool_requests map for the replay loop — we only need it
-        // so that handle_tool_response can extract file locations from the
+        // Lightweight tool call map for the replay loop — we only need it so
+        // that handle_tool_response can extract file locations from the
         // matching request. No GooseAcpSession required.
-        let mut replay_tool_requests =
-            HashMap::<String, goose::conversation::message::ToolRequest>::new();
+        let mut replay_tool_calls = HashMap::<String, TrackedToolCall>::new();
 
         for message in &thread_messages {
             if !message.metadata.user_visible {
@@ -1715,7 +1739,13 @@ impl GooseAcpAgent {
                         // Replay-only: emit the ToolCall notification and
                         // stash the request for location extraction, but
                         // don't require a full GooseAcpSession.
-                        replay_tool_requests.insert(tool_request.id.clone(), tool_request.clone());
+                        replay_tool_calls.insert(
+                            tool_request.id.clone(),
+                            TrackedToolCall {
+                                request: tool_request.clone(),
+                                started_at: std::time::Instant::now(),
+                            },
+                        );
 
                         let tool_name = match &tool_request.tool_call {
                             Ok(tool_call) => tool_call.name.to_string(),
@@ -1754,10 +1784,9 @@ impl GooseAcpAgent {
 
                             let locations = extract_locations_from_meta(tool_response)
                                 .unwrap_or_else(|| {
-                                    if let Some(tool_request) =
-                                        replay_tool_requests.get(&tool_response.id)
+                                    if let Some(tracked) = replay_tool_calls.get(&tool_response.id)
                                     {
-                                        extract_tool_locations(tool_request, tool_response)
+                                        extract_tool_locations(&tracked.request, tool_response)
                                     } else {
                                         Vec::new()
                                     }
@@ -1767,12 +1796,21 @@ impl GooseAcpAgent {
                             }
                         }
 
+                        // Include duration from the stored ToolResponse so the
+                        // frontend can display it on session restore.
+                        let mut update =
+                            ToolCallUpdate::new(ToolCallId::new(tool_response.id.clone()), fields);
+                        if let Some(ms) = tool_response.duration_ms {
+                            let mut meta = serde_json::Map::new();
+                            meta.insert(
+                                "durationMs".to_string(),
+                                serde_json::Value::Number(ms.into()),
+                            );
+                            update = update.meta(meta);
+                        }
                         cx.send_notification(SessionNotification::new(
                             args.session_id.clone(),
-                            SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
-                                ToolCallId::new(tool_response.id.clone()),
-                                fields,
-                            )),
+                            SessionUpdate::ToolCallUpdate(update),
                         ))?;
                     }
                     MessageContent::Thinking(thinking) => {
@@ -1795,7 +1833,7 @@ impl GooseAcpAgent {
         let session = GooseAcpSession {
             agent: AgentHandle::Loading(agent_rx),
             internal_session_id: internal_session_id.clone(),
-            tool_requests: replay_tool_requests,
+            tool_calls: replay_tool_calls,
             cancel_token: None,
             pending_working_dir: None,
         };
@@ -1915,7 +1953,28 @@ impl GooseAcpAgent {
             }
 
             match event {
-                Ok(goose::agents::AgentEvent::Message(message)) => {
+                Ok(goose::agents::AgentEvent::Message(mut message)) => {
+                    // Stamp tool-call durations before persisting so the
+                    // values survive session restore replay.
+                    {
+                        let sessions = self.sessions.lock().await;
+                        if let Some(session) = sessions.get(&thread_id) {
+                            for content_item in &mut message.content {
+                                if let goose::conversation::message::MessageContent::ToolResponse(
+                                    ref mut tool_response,
+                                ) = content_item
+                                {
+                                    if tool_response.duration_ms.is_none() {
+                                        tool_response.duration_ms = session
+                                            .tool_calls
+                                            .get(&tool_response.id)
+                                            .map(|t| t.started_at.elapsed().as_millis() as u64);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     self.thread_manager
                         .append_message(&thread_id, Some(&internal_session_id), &message)
                         .await
@@ -2294,7 +2353,7 @@ impl GooseAcpAgent {
         let session = GooseAcpSession {
             agent: AgentHandle::Loading(agent_rx),
             internal_session_id: internal_session_id.clone(),
-            tool_requests: HashMap::new(),
+            tool_calls: HashMap::new(),
             cancel_token: None,
             pending_working_dir: None,
         };
