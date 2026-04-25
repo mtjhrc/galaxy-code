@@ -12,10 +12,6 @@ use rmcp::model::Content;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
-use tokio::io::AsyncBufReadExt;
-use tokio::io::BufReader;
-use tokio_stream::wrappers::SplitStream;
-use tokio_stream::StreamExt;
 
 use crate::subprocess::SubprocessExt;
 
@@ -419,15 +415,42 @@ async fn run_command(
         .take()
         .ok_or_else(|| "Failed to capture stderr".to_string())?;
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let output_task = tokio::spawn(collect_tagged_lines(child_stdout, child_stderr, tx));
-    let abort_handle = output_task.abort_handle();
+    // Collect output from stdout and stderr concurrently with the process
+    // wait. Each read call uses a small buffer so output is forwarded to
+    // the frontend in real-time chunks (not line-buffered).
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(bool, String)>();
+
+    // Spawn chunk-based readers for stdout and stderr.
+    let stdout_tx = tx.clone();
+    let stdout_task =
+        tokio::spawn(async move { read_chunks_to_channel(child_stdout, false, stdout_tx).await });
+    let stderr_tx = tx.clone();
+    let stderr_task =
+        tokio::spawn(async move { read_chunks_to_channel(child_stderr, true, stderr_tx).await });
+    drop(tx); // Drop the original sender so rx closes when both tasks finish.
+
+    // Spawn a forwarding task that drains the channel, streams chunks to
+    // the frontend, and collects all output for the final result.
+    let output_stream_clone = output_stream.cloned();
+    let collector_task = tokio::spawn(async move {
+        let mut lines = Vec::new();
+        while let Some((is_stderr, chunk)) = rx.recv().await {
+            if let Some(ref stream) = output_stream_clone {
+                let _ = stream.send(chunk.clone());
+            }
+            // Split chunk into lines for the existing line-based result format.
+            for line in chunk.lines() {
+                lines.push((is_stderr, line.to_string()));
+            }
+        }
+        lines
+    });
 
     let mut timed_out = false;
     let exit_code = if let Some(timeout_secs) = timeout_secs.filter(|value| *value > 0) {
         match tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()).await {
             Ok(wait_result) => wait_result
-                .map_err(|error| format!("Failed waiting on shell command: {}", error))?
+                .map_err(|error| format!("Failed waiting on shell command: {error}"))?
                 .code(),
             Err(_) => {
                 timed_out = true;
@@ -440,45 +463,44 @@ async fn run_command(
         child
             .wait()
             .await
-            .map_err(|error| format!("Failed waiting on shell command: {}", error))?
+            .map_err(|error| format!("Failed waiting on shell command: {error}"))?
             .code()
     };
 
     const OUTPUT_DRAIN_TIMEOUT_MILLIS: u64 = 500;
     let mut output_collection_error = None;
+
+    // Wait for the read tasks to finish (they should complete shortly
+    // after the process exits since the pipes close).
+    let stdout_abort = stdout_task.abort_handle();
+    let stderr_abort = stderr_task.abort_handle();
     let output_truncated = match tokio::time::timeout(
         Duration::from_millis(OUTPUT_DRAIN_TIMEOUT_MILLIS),
-        output_task,
+        async {
+            let _ = stdout_task.await;
+            let _ = stderr_task.await;
+        },
     )
     .await
     {
-        Ok(Ok(Ok(()))) => false,
-        Ok(Ok(Err(e))) => {
-            output_collection_error = Some(format!("Failed to collect shell output: {}", e));
-            false
-        }
-        Ok(Err(e)) => {
-            output_collection_error = Some(format!("Failed to collect shell output: {}", e));
-            false
-        }
+        Ok(()) => false,
         Err(_) => {
             tracing::debug!(
                     "output drain timed out after {OUTPUT_DRAIN_TIMEOUT_MILLIS}ms (backgrounded process?)"
                 );
-            abort_handle.abort();
+            stdout_abort.abort();
+            stderr_abort.abort();
             true
         }
     };
 
-    rx.close();
-    let mut lines = Vec::new();
-    while let Some(item) = rx.recv().await {
-        // Stream each output line to the frontend as it arrives.
-        if let Some(stream) = &output_stream {
-            let _ = stream.send(item.1.clone());
+    let lines = match collector_task.await {
+        Ok(lines) => lines,
+        Err(e) => {
+            output_collection_error = Some(format!("Failed to collect shell output: {e}"));
+            Vec::new()
         }
-        lines.push(item);
-    }
+    };
 
     Ok(ExecutionOutput {
         lines,
@@ -586,21 +608,30 @@ fn split_lines(lines: &[(bool, String)]) -> (String, String, String) {
     (stdout, stderr, interleaved)
 }
 
-/// Collect lines from stdout and stderr and send `(is_stderr, line)` tuples to `tx`.
-async fn collect_tagged_lines(
-    stdout: tokio::process::ChildStdout,
-    stderr: tokio::process::ChildStderr,
+/// Read raw chunks from an async reader and send them to a channel.
+///
+/// Uses a 1024-byte buffer so output arrives in real-time chunks, not
+/// line-buffered. If the process produces partial output (e.g. a prompt
+/// without a trailing newline), the chunk is forwarded immediately.
+async fn read_chunks_to_channel<R: tokio::io::AsyncRead + Unpin>(
+    mut reader: R,
+    is_stderr: bool,
     tx: tokio::sync::mpsc::UnboundedSender<(bool, String)>,
-) -> Result<(), std::io::Error> {
-    let stdout_lines = SplitStream::new(BufReader::new(stdout).split(b'\n')).map(|l| (false, l));
-    let stderr_lines = SplitStream::new(BufReader::new(stderr).split(b'\n')).map(|l| (true, l));
-    let mut merged = stdout_lines.merge(stderr_lines);
-
-    while let Some((is_stderr, line)) = merged.next().await {
-        let line = line?;
-        let _ = tx.send((is_stderr, String::from_utf8_lossy(&line).into_owned()));
+) {
+    use tokio::io::AsyncReadExt;
+    let mut buf = [0u8; 1024];
+    loop {
+        match reader.read(&mut buf).await {
+            Ok(0) => break,
+            Ok(n) => {
+                let chunk = String::from_utf8_lossy(&buf[..n]).into_owned();
+                if tx.send((is_stderr, chunk)).is_err() {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
     }
-    Ok(())
 }
 
 /// Build a human-readable truncation notice with platform-appropriate commands.
