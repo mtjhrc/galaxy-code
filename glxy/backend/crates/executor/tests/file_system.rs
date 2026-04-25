@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use anyhow::Result;
-use galaxy_code_exec_server::CopyOptions;
-use galaxy_code_exec_server::CreateDirectoryOptions;
-use galaxy_code_exec_server::Environment;
-use galaxy_code_exec_server::ExecutorFileSystem;
-use galaxy_code_exec_server::ReadDirectoryEntry;
-use galaxy_code_exec_server::RemoveOptions;
+use galaxy_code_executor::CopyOptions;
+use galaxy_code_executor::CreateDirectoryOptions;
+use galaxy_code_executor::Environment;
+use galaxy_code_executor::ExecutorFileSystem;
+use galaxy_code_executor::ReadDirectoryEntry;
+use galaxy_code_executor::RemoveOptions;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;

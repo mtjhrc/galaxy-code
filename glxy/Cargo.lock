@@ -4426,7 +4426,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-exec-server"
+name = "galaxy-code-execpolicy"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "galaxy-code-utils-absolute-path",
+ "multimap",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "shlex",
+ "starlark",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "galaxy-code-executor"
 version = "0.0.0"
 dependencies = [
  "anyhow",
@@ -4448,23 +4465,6 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tracing",
-]
-
-[[package]]
-name = "galaxy-code-execpolicy"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "galaxy-code-utils-absolute-path",
- "multimap",
- "pretty_assertions",
- "serde",
- "serde_json",
- "shlex",
- "starlark",
- "tempfile",
- "thiserror 2.0.18",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
-# galaxy-code-exec-server
+# galaxy-code-executor
 
-`galaxy-code-exec-server` is a small standalone JSON-RPC server for spawning
+`galaxy-code-executor` is a small standalone JSON-RPC server for spawning
 and controlling subprocesses through `galaxy-code-utils-pty`.
 
 This PR intentionally lands only the standalone binary, client, wire protocol,
@@ -9,7 +9,7 @@ implemented in follow-up PRs.
 
 It currently provides:
 
-- a standalone binary: `galaxy-code-exec-server`
+- a standalone binary: `galaxy-code-executor`
 - a Rust client: `ExecServerClient`
 - a small protocol module with shared request/response types
 

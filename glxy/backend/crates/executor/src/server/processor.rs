@@ -28,7 +28,7 @@ pub(crate) async fn run_connection(connection: JsonRpcConnection) {
             let json_message = match encode_server_message(message) {
                 Ok(json_message) => json_message,
                 Err(err) => {
-                    warn!("failed to serialize exec-server outbound message: {err}");
+                    warn!("failed to serialize executor outbound message: {err}");
                     break;
                 }
             };
@@ -42,7 +42,7 @@ pub(crate) async fn run_connection(connection: JsonRpcConnection) {
     while let Some(event) = incoming_rx.recv().await {
         match event {
             JsonRpcConnectionEvent::MalformedMessage { reason } => {
-                warn!("ignoring malformed exec-server message: {reason}");
+                warn!("ignoring malformed executor message: {reason}");
                 if outgoing_tx
                     .send(RpcServerOutboundMessage::Error {
                         request_id: galaxy_code_acp_protocol::RequestId::Integer(-1),
@@ -65,7 +65,7 @@ pub(crate) async fn run_connection(connection: JsonRpcConnection) {
                         .send(RpcServerOutboundMessage::Error {
                             request_id: request.id,
                             error: method_not_found(format!(
-                                "exec-server stub does not implement `{}` yet",
+                                "executor stub does not implement `{}` yet",
                                 request.method
                             )),
                         })
@@ -79,26 +79,26 @@ pub(crate) async fn run_connection(connection: JsonRpcConnection) {
                     let Some(route) = router.notification_route(notification.method.as_str())
                     else {
                         warn!(
-                            "closing exec-server connection after unexpected notification: {}",
+                            "closing executor connection after unexpected notification: {}",
                             notification.method
                         );
                         break;
                     };
                     if let Err(err) = route(handler.clone(), notification).await {
-                        warn!("closing exec-server connection after protocol error: {err}");
+                        warn!("closing executor connection after protocol error: {err}");
                         break;
                     }
                 }
                 galaxy_code_acp_protocol::JSONRPCMessage::Response(response) => {
                     warn!(
-                        "closing exec-server connection after unexpected client response: {:?}",
+                        "closing executor connection after unexpected client response: {:?}",
                         response.id
                     );
                     break;
                 }
                 galaxy_code_acp_protocol::JSONRPCMessage::Error(error) => {
                     warn!(
-                        "closing exec-server connection after unexpected client error: {:?}",
+                        "closing executor connection after unexpected client error: {:?}",
                         error.id
                     );
                     break;
@@ -106,7 +106,7 @@ pub(crate) async fn run_connection(connection: JsonRpcConnection) {
             },
             JsonRpcConnectionEvent::Disconnected { reason } => {
                 if let Some(reason) = reason {
-                    debug!("exec-server connection disconnected: {reason}");
+                    debug!("executor connection disconnected: {reason}");
                 }
                 break;
             }

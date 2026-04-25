@@ -41,7 +41,7 @@ impl Drop for ExecServerHarness {
 }
 
 pub(crate) async fn exec_server() -> anyhow::Result<ExecServerHarness> {
-    let binary = cargo_bin("galaxy-code-exec-server")?;
+    let binary = cargo_bin("galaxy-code-executor")?;
     let mut child = Command::new(binary);
     child.args(["--listen", "ws://127.0.0.1:0"]);
     child.stdin(Stdio::null());
@@ -116,7 +116,7 @@ impl ExecServerHarness {
             let now = Instant::now();
             if now >= deadline {
                 return Err(anyhow!(
-                    "timed out waiting for matching exec-server event after {EVENT_TIMEOUT:?}"
+                    "timed out waiting for matching executor event after {EVENT_TIMEOUT:?}"
                 ));
             }
             let remaining = deadline.duration_since(now);
@@ -145,8 +145,8 @@ impl ExecServerHarness {
         loop {
             let frame = timeout(timeout_duration, self.websocket.next())
                 .await
-                .map_err(|_| anyhow!("timed out waiting for exec-server websocket event"))?
-                .ok_or_else(|| anyhow!("exec-server websocket closed"))??;
+                .map_err(|_| anyhow!("timed out waiting for executor websocket event"))?
+                .ok_or_else(|| anyhow!("executor websocket closed"))??;
 
             match frame {
                 Message::Text(text) => {
@@ -155,7 +155,7 @@ impl ExecServerHarness {
                 Message::Binary(bytes) => {
                     return Ok(serde_json::from_slice(bytes.as_ref())?);
                 }
-                Message::Close(_) => return Err(anyhow!("exec-server websocket closed")),
+                Message::Close(_) => return Err(anyhow!("executor websocket closed")),
                 Message::Ping(_) | Message::Pong(_) => {}
                 _ => {}
             }
@@ -192,7 +192,7 @@ async fn read_listen_url_from_stdout(child: &mut Child) -> anyhow::Result<String
     let stdout = child
         .stdout
         .take()
-        .ok_or_else(|| anyhow!("failed to capture exec-server stdout"))?;
+        .ok_or_else(|| anyhow!("failed to capture executor stdout"))?;
     let mut lines = BufReader::new(stdout).lines();
     let deadline = Instant::now() + CONNECT_TIMEOUT;
 
@@ -200,14 +200,14 @@ async fn read_listen_url_from_stdout(child: &mut Child) -> anyhow::Result<String
         let now = Instant::now();
         if now >= deadline {
             return Err(anyhow!(
-                "timed out waiting for exec-server listen URL on stdout after {CONNECT_TIMEOUT:?}"
+                "timed out waiting for executor listen URL on stdout after {CONNECT_TIMEOUT:?}"
             ));
         }
         let remaining = deadline.duration_since(now);
         let line = timeout(remaining, lines.next_line())
             .await
-            .map_err(|_| anyhow!("timed out waiting for exec-server stdout"))??
-            .ok_or_else(|| anyhow!("exec-server stdout closed before emitting listen URL"))?;
+            .map_err(|_| anyhow!("timed out waiting for executor stdout"))??
+            .ok_or_else(|| anyhow!("executor stdout closed before emitting listen URL"))?;
         let listen_url = line.trim();
         if listen_url.starts_with("ws://") {
             return Ok(listen_url.to_string());

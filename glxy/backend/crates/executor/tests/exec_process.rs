@@ -5,13 +5,13 @@ mod common;
 use std::sync::Arc;
 
 use anyhow::Result;
-use galaxy_code_exec_server::Environment;
-use galaxy_code_exec_server::ExecBackend;
-use galaxy_code_exec_server::ExecParams;
-use galaxy_code_exec_server::ExecProcess;
-use galaxy_code_exec_server::ProcessId;
-use galaxy_code_exec_server::ReadResponse;
-use galaxy_code_exec_server::StartedExecProcess;
+use galaxy_code_executor::Environment;
+use galaxy_code_executor::ExecBackend;
+use galaxy_code_executor::ExecParams;
+use galaxy_code_executor::ExecProcess;
+use galaxy_code_executor::ProcessId;
+use galaxy_code_executor::ReadResponse;
+use galaxy_code_executor::StartedExecProcess;
 use pretty_assertions::assert_eq;
 use test_case::test_case;
 use tokio::sync::watch;
@@ -231,7 +231,7 @@ async fn remote_exec_process_reports_transport_disconnect() -> Result<()> {
     let server = context
         .server
         .as_mut()
-        .expect("remote context should include exec-server harness");
+        .expect("remote context should include executor harness");
     server.shutdown().await?;
 
     let mut wake_rx = session.process.subscribe_wake();
@@ -241,7 +241,7 @@ async fn remote_exec_process_reports_transport_disconnect() -> Result<()> {
         .failure
         .expect("disconnect should surface as a failure");
     assert!(
-        message.starts_with("exec-server transport disconnected"),
+        message.starts_with("executor transport disconnected"),
         "unexpected failure message: {message}"
     );
     assert!(

@@ -134,41 +134,41 @@ pub struct ExecServerClient {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExecServerError {
-    #[error("failed to spawn exec-server: {0}")]
+    #[error("failed to spawn executor: {0}")]
     Spawn(#[source] std::io::Error),
-    #[error("timed out connecting to exec-server websocket `{url}` after {timeout:?}")]
+    #[error("timed out connecting to executor websocket `{url}` after {timeout:?}")]
     WebSocketConnectTimeout { url: String, timeout: Duration },
-    #[error("failed to connect to exec-server websocket `{url}`: {source}")]
+    #[error("failed to connect to executor websocket `{url}`: {source}")]
     WebSocketConnect {
         url: String,
         #[source]
         source: tokio_tungstenite::tungstenite::Error,
     },
-    #[error("timed out connecting to exec-server unix socket `{path}` after {timeout:?}")]
+    #[error("timed out connecting to executor unix socket `{path}` after {timeout:?}")]
     UnixConnectTimeout {
         path: std::path::PathBuf,
         timeout: Duration,
     },
-    #[error("failed to connect to exec-server unix socket `{path}`: {source}")]
+    #[error("failed to connect to executor unix socket `{path}`: {source}")]
     UnixConnect {
         path: std::path::PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("timed out waiting for exec-server initialize handshake after {timeout:?}")]
+    #[error("timed out waiting for executor initialize handshake after {timeout:?}")]
     InitializeTimedOut { timeout: Duration },
-    #[error("exec-server transport closed")]
+    #[error("executor transport closed")]
     Closed,
-    #[error("failed to serialize or deserialize exec-server JSON: {0}")]
+    #[error("failed to serialize or deserialize executor JSON: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("exec-server protocol error: {0}")]
+    #[error("executor protocol error: {0}")]
     Protocol(String),
-    #[error("exec-server rejected request ({code}): {message}")]
+    #[error("executor rejected request ({code}): {message}")]
     Server { code: i64, message: String },
 }
 
 impl ExecServerClient {
-    /// Connect to an exec-server over a Unix domain socket.
+    /// Connect to an executor over a Unix domain socket.
     ///
     /// Messages are newline-delimited JSON-RPC over the raw byte stream.
     pub async fn connect_unix(
@@ -194,7 +194,7 @@ impl ExecServerClient {
             JsonRpcConnection::from_stream(
                 reader,
                 writer,
-                format!("exec-server unix {}", socket_path.display()),
+                format!("executor unix {}", socket_path.display()),
             ),
             ExecServerClientConnectOptions {
                 client_name: args.client_name,
@@ -223,7 +223,7 @@ impl ExecServerClient {
         Self::connect(
             JsonRpcConnection::from_websocket(
                 stream,
-                format!("exec-server websocket {websocket_url}"),
+                format!("executor websocket {websocket_url}"),
             ),
             args.into(),
         )
@@ -414,7 +414,7 @@ impl ExecServerClient {
                             {
                                 fail_all_sessions(
                                     &inner,
-                                    format!("exec-server notification handling failed: {err}"),
+                                    format!("executor notification handling failed: {err}"),
                                 )
                                 .await;
                                 return;
@@ -613,8 +613,8 @@ impl Inner {
 
 fn disconnected_message(reason: Option<&str>) -> String {
     match reason {
-        Some(reason) => format!("exec-server transport disconnected: {reason}"),
-        None => "exec-server transport disconnected".to_string(),
+        Some(reason) => format!("executor transport disconnected: {reason}"),
+        None => "executor transport disconnected".to_string(),
     }
 }
 
@@ -667,7 +667,7 @@ async fn handle_server_notification(
             }
         }
         other => {
-            debug!("ignoring unknown exec-server notification: {other}");
+            debug!("ignoring unknown executor notification: {other}");
         }
     }
     Ok(())
@@ -762,7 +762,7 @@ mod tests {
             JsonRpcConnection::from_stream(
                 client_stdout,
                 client_stdin,
-                "test-exec-server-client".to_string(),
+                "test-executor-client".to_string(),
             ),
             ExecServerClientConnectOptions::default(),
         )

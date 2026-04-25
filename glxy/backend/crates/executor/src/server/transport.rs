@@ -78,7 +78,7 @@ async fn run_websocket_listener(
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let listener = TcpListener::bind(bind_address).await?;
     let local_addr = listener.local_addr()?;
-    tracing::info!("galaxy-code-exec-server listening on ws://{local_addr}");
+    tracing::info!("executor listening on ws://{local_addr}");
     println!("ws://{local_addr}");
 
     loop {
@@ -88,14 +88,12 @@ async fn run_websocket_listener(
                 Ok(websocket) => {
                     run_connection(JsonRpcConnection::from_websocket(
                         websocket,
-                        format!("exec-server websocket {peer_addr}"),
+                        format!("executor websocket {peer_addr}"),
                     ))
                     .await;
                 }
                 Err(err) => {
-                    warn!(
-                        "failed to accept exec-server websocket connection from {peer_addr}: {err}"
-                    );
+                    warn!("failed to accept executor websocket connection from {peer_addr}: {err}");
                 }
             }
         });
@@ -111,15 +109,12 @@ async fn run_unix_listener(
     }
 
     let listener = UnixListener::bind(socket_path)?;
-    tracing::info!(
-        "galaxy-code-exec-server listening on unix://{}",
-        socket_path.display()
-    );
+    tracing::info!("executor listening on unix://{}", socket_path.display());
     println!("unix://{}", socket_path.display());
 
     loop {
         let (stream, _peer_addr) = listener.accept().await?;
-        let label = format!("exec-server unix {}", socket_path.display());
+        let label = format!("executor unix {}", socket_path.display());
         let (reader, writer) = stream.into_split();
         tokio::spawn(async move {
             run_connection(JsonRpcConnection::from_stream(reader, writer, label)).await;

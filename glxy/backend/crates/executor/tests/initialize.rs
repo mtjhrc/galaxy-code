@@ -5,8 +5,8 @@ mod common;
 use common::exec_server::exec_server;
 use galaxy_code_acp_protocol::JSONRPCMessage;
 use galaxy_code_acp_protocol::JSONRPCResponse;
-use galaxy_code_exec_server::InitializeParams;
-use galaxy_code_exec_server::InitializeResponse;
+use galaxy_code_executor::InitializeParams;
+use galaxy_code_executor::InitializeResponse;
 use pretty_assertions::assert_eq;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -16,7 +16,7 @@ async fn exec_server_accepts_initialize() -> anyhow::Result<()> {
         .send_request(
             "initialize",
             serde_json::to_value(InitializeParams {
-                client_name: "exec-server-test".to_string(),
+                client_name: "executor-test".to_string(),
             })?,
         )
         .await?;

@@ -156,7 +156,7 @@ fn map_remote_error(error: ExecServerError) -> io::Error {
         }
         ExecServerError::Server { message, .. } => io::Error::other(message),
         ExecServerError::Closed => {
-            io::Error::new(io::ErrorKind::BrokenPipe, "exec-server transport closed")
+            io::Error::new(io::ErrorKind::BrokenPipe, "executor transport closed")
         }
         _ => io::Error::other(error.to_string()),
     }

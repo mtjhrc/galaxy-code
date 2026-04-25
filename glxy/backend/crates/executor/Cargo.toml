@@ -1,5 +1,5 @@
 [package]
-name = "galaxy-code-exec-server"
+name = "galaxy-code-executor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,8 +8,8 @@ license.workspace = true
 doctest = false
 
 [[bin]]
-name = "galaxy-code-exec-server"
-path = "src/bin/galaxy-code-exec-server.rs"
+name = "galaxy-code-executor"
+path = "src/bin/galaxy-code-executor.rs"
 
 [lints]
 workspace = true
