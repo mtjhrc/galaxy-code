@@ -4321,6 +4321,7 @@ dependencies = [
  "clap",
  "galaxy-code-arg0",
  "galaxy-code-core",
+ "galaxy-code-executor",
  "galaxy-code-protocol",
  "galaxy-code-state",
  "galaxy-code-tui",

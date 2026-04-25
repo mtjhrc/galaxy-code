@@ -21,6 +21,7 @@ clap = { workspace = true, features = ["derive"] }
 goose-acp = { path = "../../backend/crates/goose-acp", default-features = false, features = ["rustls-tls"] }
 goose-cli = { path = "../../backend/crates/goose-cli", default-features = false, features = ["rustls-tls"] }
 galaxy-code-arg0 = { workspace = true }
+galaxy-code-executor = { workspace = true }
 galaxy-code-core = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-utils-home-dir = { workspace = true }

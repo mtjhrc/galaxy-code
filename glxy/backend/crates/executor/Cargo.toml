@@ -7,10 +7,6 @@ license.workspace = true
 [lib]
 doctest = false
 
-[[bin]]
-name = "galaxy-code-executor"
-path = "src/bin/galaxy-code-executor.rs"
-
 [lints]
 workspace = true
 

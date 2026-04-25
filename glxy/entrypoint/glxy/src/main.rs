@@ -25,8 +25,11 @@ struct TopCli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Run the ACP backend over a Unix domain socket.
-    Backend(BackendCli),
+    /// Run the session server (LLM orchestration, sessions) over a Unix domain socket.
+    Session(SessionCli),
+
+    /// Run the executor (command execution + filesystem) over a socket.
+    Executor(ExecutorCli),
 
     /// Run the interactive setup flow.
     Setup,
@@ -36,14 +39,25 @@ enum Command {
 }
 
 #[derive(Args, Debug)]
-struct BackendCli {
+struct SessionCli {
     /// Listen on a Unix domain socket.
     #[arg(long = "socket", value_name = "PATH")]
     socket: PathBuf,
 
-    /// Additional Goose builtins to enable.
+    /// Additional builtins to enable.
     #[arg(long = "with-builtin", value_name = "NAME", value_delimiter = ',')]
     builtins: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+struct ExecutorCli {
+    /// Transport endpoint URL. Supported: `ws://IP:PORT`, `unix:///path`.
+    #[arg(
+        long = "listen",
+        value_name = "URL",
+        default_value = galaxy_code_executor::DEFAULT_LISTEN_URL
+    )]
+    listen: String,
 }
 
 #[derive(Args, Debug)]
@@ -78,11 +92,20 @@ fn main() -> anyhow::Result<()> {
         let top_cli = TopCli::parse();
 
         match top_cli.command {
-            Some(Command::Backend(backend)) => {
-                if let Err(err) = goose_cli::logging::setup_logging(Some("backend")) {
+            Some(Command::Session(session)) => {
+                if let Err(err) = goose_cli::logging::setup_logging(Some("session")) {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
-                goose_acp::server::run_socket(backend.socket, backend.builtins).await?;
+                goose_acp::server::run_socket(session.socket, session.builtins).await?;
+                Ok(())
+            }
+            Some(Command::Executor(executor)) => {
+                if let Err(err) = goose_cli::logging::setup_logging(Some("executor")) {
+                    eprintln!("Warning: Failed to initialize logging: {err}");
+                }
+                galaxy_code_executor::run_main_with_listen_url(&executor.listen)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
                 Ok(())
             }
             Some(Command::Setup) => {
