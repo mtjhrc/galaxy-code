@@ -499,7 +499,7 @@ mod tests {
     async fn rpc_client_matches_out_of_order_responses_by_request_id() {
         let (client_stdin, server_reader) = tokio::io::duplex(4096);
         let (mut server_writer, client_stdout) = tokio::io::duplex(4096);
-        let (client, _events_rx) = RpcClient::new(JsonRpcConnection::from_stdio(
+        let (client, _events_rx) = RpcClient::new(JsonRpcConnection::from_stream(
             client_stdout,
             client_stdin,
             "test-rpc".to_string(),

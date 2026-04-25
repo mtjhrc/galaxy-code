@@ -144,6 +144,17 @@ pub enum ExecServerError {
         #[source]
         source: tokio_tungstenite::tungstenite::Error,
     },
+    #[error("timed out connecting to exec-server unix socket `{path}` after {timeout:?}")]
+    UnixConnectTimeout {
+        path: std::path::PathBuf,
+        timeout: Duration,
+    },
+    #[error("failed to connect to exec-server unix socket `{path}`: {source}")]
+    UnixConnect {
+        path: std::path::PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("timed out waiting for exec-server initialize handshake after {timeout:?}")]
     InitializeTimedOut { timeout: Duration },
     #[error("exec-server transport closed")]
@@ -157,6 +168,42 @@ pub enum ExecServerError {
 }
 
 impl ExecServerClient {
+    /// Connect to an exec-server over a Unix domain socket.
+    ///
+    /// Messages are newline-delimited JSON-RPC over the raw byte stream.
+    pub async fn connect_unix(
+        args: crate::client_api::UnixExecServerConnectArgs,
+    ) -> Result<Self, ExecServerError> {
+        let socket_path = args.socket_path.clone();
+        let stream = timeout(
+            args.connect_timeout,
+            tokio::net::UnixStream::connect(&socket_path),
+        )
+        .await
+        .map_err(|_| ExecServerError::UnixConnectTimeout {
+            path: socket_path.clone(),
+            timeout: args.connect_timeout,
+        })?
+        .map_err(|source| ExecServerError::UnixConnect {
+            path: socket_path.clone(),
+            source,
+        })?;
+
+        let (reader, writer) = stream.into_split();
+        Self::connect(
+            JsonRpcConnection::from_stream(
+                reader,
+                writer,
+                format!("exec-server unix {}", socket_path.display()),
+            ),
+            ExecServerClientConnectOptions {
+                client_name: args.client_name,
+                initialize_timeout: args.initialize_timeout,
+            },
+        )
+        .await
+    }
+
     pub async fn connect_websocket(
         args: RemoteExecServerConnectArgs,
     ) -> Result<Self, ExecServerError> {
@@ -712,7 +759,7 @@ mod tests {
         });
 
         let client = ExecServerClient::connect(
-            JsonRpcConnection::from_stdio(
+            JsonRpcConnection::from_stream(
                 client_stdout,
                 client_stdin,
                 "test-exec-server-client".to_string(),

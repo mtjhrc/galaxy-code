@@ -1,32 +1,42 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use pretty_assertions::assert_eq;
 
 use super::DEFAULT_LISTEN_URL;
+use super::ListenAddress;
 use super::parse_listen_url;
 
 #[test]
 fn parse_listen_url_accepts_default_websocket_url() {
-    let bind_address =
-        parse_listen_url(DEFAULT_LISTEN_URL).expect("default listen URL should parse");
+    let addr = parse_listen_url(DEFAULT_LISTEN_URL).expect("default listen URL should parse");
     assert_eq!(
-        bind_address,
-        "127.0.0.1:0"
-            .parse::<SocketAddr>()
-            .expect("valid socket address")
+        addr,
+        ListenAddress::WebSocket(
+            "127.0.0.1:0"
+                .parse::<SocketAddr>()
+                .expect("valid socket address")
+        )
     );
 }
 
 #[test]
 fn parse_listen_url_accepts_websocket_url() {
-    let bind_address =
-        parse_listen_url("ws://127.0.0.1:1234").expect("websocket listen URL should parse");
+    let addr = parse_listen_url("ws://127.0.0.1:1234").expect("websocket listen URL should parse");
     assert_eq!(
-        bind_address,
-        "127.0.0.1:1234"
-            .parse::<SocketAddr>()
-            .expect("valid socket address")
+        addr,
+        ListenAddress::WebSocket(
+            "127.0.0.1:1234"
+                .parse::<SocketAddr>()
+                .expect("valid socket address")
+        )
     );
+}
+
+#[test]
+fn parse_listen_url_accepts_unix_url() {
+    let addr = parse_listen_url("unix:///tmp/exec.sock").expect("unix listen URL should parse");
+    assert_eq!(addr, ListenAddress::Unix(PathBuf::from("/tmp/exec.sock")));
 }
 
 #[test]
@@ -45,6 +55,6 @@ fn parse_listen_url_rejects_unsupported_url() {
         parse_listen_url("http://127.0.0.1:1234").expect_err("unsupported scheme should fail");
     assert_eq!(
         err.to_string(),
-        "unsupported --listen URL `http://127.0.0.1:1234`; expected `ws://IP:PORT`"
+        "unsupported --listen URL `http://127.0.0.1:1234`; expected `ws://IP:PORT` or `unix:///path`"
     );
 }
