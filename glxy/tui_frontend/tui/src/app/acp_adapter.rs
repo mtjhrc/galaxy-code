@@ -10,14 +10,14 @@ use super::App;
 use super::default_exec_approval_decisions;
 use crate::acp_session::AcpSession;
 
-use crate::acp_session::status_account_display_from_auth_mode;
 use crate::app_event::AppEvent;
 use crate::bottom_pane::ApprovalRequest;
 use crate::exec_command::split_command_string;
 use galaxy_code_acp_client::AcpEvent;
 use galaxy_code_acp_client::GooseAcpPermissionRequest;
-use galaxy_code_acp_protocol::AuthMode;
+use galaxy_code_acp_client::TurnLifecycleEvent;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
+#[cfg(test)]
 use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::ServerRequest;
 #[cfg(test)]
@@ -119,9 +119,12 @@ impl App {
                 self.refresh_mcp_startup_expected_servers_from_config();
                 self.chat_widget.finish_mcp_startup_after_lag();
             }
-            AcpEvent::ServerNotification(notification) => {
-                self.handle_acp_notification(acp_session, notification)
+            AcpEvent::SessionNotification(notification) => {
+                self.handle_session_notification(acp_session, notification)
                     .await;
+            }
+            AcpEvent::TurnLifecycle(event) => {
+                self.handle_turn_lifecycle(event).await;
             }
             AcpEvent::ServerRequest(request) => {
                 self.handle_acp_request(acp_session, request).await;
@@ -137,71 +140,38 @@ impl App {
         }
     }
 
-    async fn handle_acp_notification(
+    async fn handle_session_notification(
         &mut self,
         _acp_session: &AcpSession,
-        notification: ServerNotification,
+        notification: sacp::schema::SessionNotification,
     ) {
-        match &notification {
-            ServerNotification::ServerRequestResolved(notification) => {
-                self.pending_acp_requests
-                    .resolve_notification(&notification.request_id);
-            }
-            ServerNotification::McpServerStatusUpdated(_) => {
-                self.refresh_mcp_startup_expected_servers_from_config();
-            }
-            ServerNotification::AccountRateLimitsUpdated(notification) => {
-                let snapshot = serde_json::to_value(&notification.rate_limits)
-                    .ok()
-                    .and_then(|v| serde_json::from_value(v).ok());
-                self.chat_widget.on_rate_limit_snapshot(snapshot);
-                return;
-            }
-            ServerNotification::AccountUpdated(notification) => {
-                self.chat_widget.update_account_state(
-                    status_account_display_from_auth_mode(
-                        notification.auth_mode,
-                        notification.plan_type,
-                    ),
-                    notification.plan_type,
-                    matches!(
-                        notification.auth_mode,
-                        Some(AuthMode::Chatgpt) | Some(AuthMode::ChatgptAuthTokens)
-                    ),
-                );
-                return;
-            }
-            _ => {}
-        }
-
-        match server_notification_thread_target(&notification) {
-            ServerNotificationThreadTarget::Thread(thread_id) => {
+        let session_id = notification.session_id.0.to_string();
+        match ThreadId::from_string(&session_id) {
+            Ok(thread_id) => {
                 let result = if self.primary_thread_id == Some(thread_id)
                     || self.primary_thread_id.is_none()
                 {
-                    self.enqueue_primary_thread_notification(notification).await
+                    self.enqueue_primary_session_notification(notification)
+                        .await
                 } else {
-                    self.enqueue_thread_notification(thread_id, notification)
+                    self.enqueue_session_notification(thread_id, notification)
                         .await
                 };
-
                 if let Err(err) = result {
-                    tracing::warn!("failed to enqueue ACP notification: {err}");
+                    tracing::warn!("failed to enqueue session notification: {err}");
                 }
-                return;
             }
-            ServerNotificationThreadTarget::InvalidThreadId(thread_id) => {
-                tracing::warn!(
-                    thread_id,
-                    "ignoring ACP notification with invalid thread_id"
-                );
-                return;
+            Err(_) => {
+                tracing::warn!(session_id, "ignoring notification with invalid session_id");
             }
-            ServerNotificationThreadTarget::Global => {}
         }
+    }
 
-        self.chat_widget
-            .handle_server_notification(notification, /*replay_kind*/ None);
+    async fn handle_turn_lifecycle(&mut self, event: TurnLifecycleEvent) {
+        let result = self.enqueue_primary_turn_lifecycle(event).await;
+        if let Err(err) = result {
+            tracing::warn!("failed to enqueue turn lifecycle event: {err}");
+        }
     }
 
     async fn handle_acp_request(&mut self, acp_session: &AcpSession, request: ServerRequest) {
@@ -355,102 +325,6 @@ fn server_request_thread_id(request: &ServerRequest) -> Option<ThreadId> {
             ThreadId::from_string(&params.thread_id).ok()
         }
         ServerRequest::ChatgptAuthTokensRefresh { .. } => None,
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum ServerNotificationThreadTarget {
-    Thread(ThreadId),
-    InvalidThreadId(String),
-    Global,
-}
-
-fn server_notification_thread_target(
-    notification: &ServerNotification,
-) -> ServerNotificationThreadTarget {
-    let thread_id = match notification {
-        ServerNotification::Error(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::ThreadStarted(notification) => Some(notification.thread.id.as_str()),
-        ServerNotification::ThreadStatusChanged(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ThreadArchived(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::ThreadUnarchived(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::ThreadClosed(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::ThreadNameUpdated(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ThreadTokenUsageUpdated(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::TurnStarted(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::HookStarted(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::TurnCompleted(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::HookCompleted(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::TurnDiffUpdated(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::TurnPlanUpdated(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::ItemStarted(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::ItemGuardianApprovalReviewStarted(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ItemGuardianApprovalReviewCompleted(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ItemCompleted(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::RawResponseItemCompleted(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::AgentMessageDelta(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::PlanDelta(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::CommandExecutionOutputDelta(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::TerminalInteraction(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::FileChangeOutputDelta(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ServerRequestResolved(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::McpToolCallProgress(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ReasoningSummaryTextDelta(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ReasoningSummaryPartAdded(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ReasoningTextDelta(notification) => {
-            Some(notification.thread_id.as_str())
-        }
-        ServerNotification::ContextCompacted(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::ModelRerouted(notification) => Some(notification.thread_id.as_str()),
-        ServerNotification::SkillsChanged(_)
-        | ServerNotification::McpServerStatusUpdated(_)
-        | ServerNotification::McpServerOauthLoginCompleted(_)
-        | ServerNotification::AccountUpdated(_)
-        | ServerNotification::AccountRateLimitsUpdated(_)
-        | ServerNotification::AppListUpdated(_)
-        | ServerNotification::DeprecationNotice(_)
-        | ServerNotification::ConfigWarning(_)
-        | ServerNotification::CommandExecOutputDelta(_)
-        | ServerNotification::FsChanged(_)
-        | ServerNotification::WindowsWorldWritableWarning(_)
-        | ServerNotification::WindowsSandboxSetupCompleted(_)
-        | ServerNotification::AccountLoginCompleted(_) => None,
-    };
-
-    match thread_id {
-        Some(thread_id) => match ThreadId::from_string(thread_id) {
-            Ok(thread_id) => ServerNotificationThreadTarget::Thread(thread_id),
-            Err(_) => ServerNotificationThreadTarget::InvalidThreadId(thread_id.to_string()),
-        },
-        None => ServerNotificationThreadTarget::Global,
     }
 }
 

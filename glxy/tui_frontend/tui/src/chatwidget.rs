@@ -6187,6 +6187,104 @@ impl ChatWidget {
         }
     }
 
+    pub(crate) fn handle_session_notification(
+        &mut self,
+        notification: sacp::schema::SessionNotification,
+        replay_kind: Option<ReplayKind>,
+    ) {
+        match notification.update {
+            sacp::schema::SessionUpdate::AgentMessageChunk(chunk) => {
+                if let sacp::schema::ContentBlock::Text(text) = chunk.content {
+                    self.on_agent_message_delta(text.text);
+                }
+            }
+            sacp::schema::SessionUpdate::AgentThoughtChunk(chunk) => {
+                if self.config.show_raw_agent_reasoning
+                    && let sacp::schema::ContentBlock::Text(text) = chunk.content
+                {
+                    self.on_agent_reasoning_delta(text.text);
+                }
+            }
+            sacp::schema::SessionUpdate::UserMessageChunk(chunk) => {
+                if let sacp::schema::ContentBlock::Text(text) = chunk.content {
+                    let item = galaxy_code_acp_protocol::ThreadItem::UserMessage {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        content: vec![galaxy_code_acp_protocol::UserInput::Text {
+                            text: text.text,
+                            text_elements: Vec::new(),
+                        }],
+                    };
+                    self.handle_thread_item(
+                        item,
+                        notification.session_id.0.to_string(),
+                        match replay_kind {
+                            Some(rk) => ThreadItemRenderSource::Replay(rk),
+                            None => ThreadItemRenderSource::Live,
+                        },
+                    );
+                }
+            }
+            sacp::schema::SessionUpdate::ToolCall(tool_call) => {
+                self.on_exec_command_begin(ExecCommandBeginEvent {
+                    call_id: tool_call.tool_call_id.0.to_string(),
+                    process_id: None,
+                    turn_id: notification.session_id.0.to_string(),
+                    command: split_command_string(&tool_call.title),
+                    cwd: std::path::PathBuf::from("."),
+                    parsed_cmd: Vec::new(),
+                    source: galaxy_code_protocol::protocol::ExecCommandSource::Agent,
+                    interaction_input: None,
+                });
+            }
+            sacp::schema::SessionUpdate::ToolCallUpdate(update) => {
+                let output = update
+                    .fields
+                    .raw_output
+                    .as_ref()
+                    .and_then(|value| value.as_str().map(ToOwned::to_owned))
+                    .or_else(|| update.fields.title.clone())
+                    .unwrap_or_default();
+                self.on_exec_command_output_delta(ExecCommandOutputDeltaEvent {
+                    call_id: update.tool_call_id.0.to_string(),
+                    stream: galaxy_code_protocol::protocol::ExecOutputStream::Stdout,
+                    chunk: output.into_bytes(),
+                });
+            }
+            sacp::schema::SessionUpdate::Plan(plan) => {
+                self.on_plan_delta(format!("{plan:?}"));
+            }
+            sacp::schema::SessionUpdate::CurrentModeUpdate(_)
+            | sacp::schema::SessionUpdate::ConfigOptionUpdate(_)
+            | sacp::schema::SessionUpdate::AvailableCommandsUpdate(_)
+            | sacp::schema::SessionUpdate::SessionInfoUpdate(_) => {}
+            _ => {}
+        }
+    }
+
+    pub(crate) fn handle_turn_lifecycle(
+        &mut self,
+        event: galaxy_code_acp_client::TurnLifecycleEvent,
+        replay_kind: Option<ReplayKind>,
+    ) {
+        match event {
+            galaxy_code_acp_client::TurnLifecycleEvent::Started(_turn) => {
+                self.last_non_retry_error = None;
+                if replay_kind.is_none() {
+                    self.on_task_started();
+                }
+            }
+            galaxy_code_acp_client::TurnLifecycleEvent::Completed(turn) => {
+                self.handle_turn_completed_notification(
+                    galaxy_code_acp_protocol::TurnCompletedNotification {
+                        thread_id: String::new(),
+                        turn,
+                    },
+                    replay_kind,
+                );
+            }
+        }
+    }
+
     pub(crate) fn handle_thread_rolled_back(&mut self) {
         self.last_copyable_output = None;
         self.pending_turn_copyable_output = None;

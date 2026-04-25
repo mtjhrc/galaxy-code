@@ -13,18 +13,38 @@ pub use crate::goose::GooseAcpRequestHandle;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::Result as JsonRpcResult;
-use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::ServerRequest;
+use galaxy_code_acp_protocol::Turn;
 
 pub const DEFAULT_IN_PROCESS_CHANNEL_CAPACITY: usize = 64;
 
+/// TUI-synthesized turn lifecycle events.
+///
+/// These are NOT SACP protocol messages — they are produced by the TUI's
+/// `send_prompt` method to bracket the prompt request/response cycle.
+/// The backend does not send these; the TUI creates them so the ChatWidget
+/// knows when a turn starts and ends.
+#[derive(Debug, Clone)]
+pub enum TurnLifecycleEvent {
+    Started(Turn),
+    Completed(Turn),
+}
+
 #[derive(Debug, Clone)]
 pub enum AcpEvent {
-    Lagged { skipped: usize },
-    ServerNotification(ServerNotification),
+    Lagged {
+        skipped: usize,
+    },
+    /// A real SACP notification from the backend (agent message chunks,
+    /// tool calls, user message replay, etc.).
+    SessionNotification(sacp::schema::SessionNotification),
+    /// A TUI-synthesized turn lifecycle event (turn started / completed).
+    TurnLifecycle(TurnLifecycleEvent),
     PermissionRequest(GooseAcpPermissionRequest),
     ServerRequest(ServerRequest),
-    Disconnected { message: String },
+    Disconnected {
+        message: String,
+    },
 }
 
 /// Error returned when a typed SACP request fails.
@@ -93,8 +113,8 @@ impl AcpRequestHandle {
         }
     }
 
-    /// Access the event sender for injecting synthetic notifications (e.g.
-    /// TurnStarted / TurnCompleted) from the TUI side.
+    /// Access the event sender for injecting synthetic events (e.g.
+    /// TurnLifecycle) from the TUI side.
     pub fn event_tx(&self) -> &tokio::sync::mpsc::Sender<AcpEvent> {
         match self {
             Self::Goose(handle) => handle.event_tx(),

@@ -52,6 +52,7 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use galaxy_code_acp_client::AcpRequestHandle;
 use galaxy_code_acp_client::GooseAcpPermissionDecision;
+use galaxy_code_acp_client::TurnLifecycleEvent;
 
 use galaxy_code_acp_protocol::McpServerStatus;
 use galaxy_code_acp_protocol::PluginInstallResponse;
@@ -60,10 +61,7 @@ use galaxy_code_acp_protocol::PluginReadParams;
 use galaxy_code_acp_protocol::PluginReadResponse;
 use galaxy_code_acp_protocol::PluginUninstallResponse;
 use galaxy_code_acp_protocol::RequestId;
-use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::ServerRequest;
-
-use galaxy_code_acp_protocol::ThreadItem;
 
 use galaxy_code_acp_protocol::Turn;
 use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
@@ -204,22 +202,29 @@ fn review_decision_to_acp_permission_decision(
 ///
 /// Only `ItemStarted` and `ItemCompleted` notifications with a `CollabAgentToolCall` item carry
 /// receiver thread ids. All other notification variants return `None`.
-fn collab_receiver_thread_ids(notification: &ServerNotification) -> Option<&[String]> {
+#[cfg(test)]
+fn collab_receiver_thread_ids(
+    notification: &galaxy_code_acp_protocol::ServerNotification,
+) -> Option<&[String]> {
     match notification {
-        ServerNotification::ItemStarted(notification) => match &notification.item {
-            ThreadItem::CollabAgentToolCall {
-                receiver_thread_ids,
-                ..
-            } => Some(receiver_thread_ids),
-            _ => None,
-        },
-        ServerNotification::ItemCompleted(notification) => match &notification.item {
-            ThreadItem::CollabAgentToolCall {
-                receiver_thread_ids,
-                ..
-            } => Some(receiver_thread_ids),
-            _ => None,
-        },
+        galaxy_code_acp_protocol::ServerNotification::ItemStarted(notification) => {
+            match &notification.item {
+                ThreadItem::CollabAgentToolCall {
+                    receiver_thread_ids,
+                    ..
+                } => Some(receiver_thread_ids),
+                _ => None,
+            }
+        }
+        galaxy_code_acp_protocol::ServerNotification::ItemCompleted(notification) => {
+            match &notification.item {
+                ThreadItem::CollabAgentToolCall {
+                    receiver_thread_ids,
+                    ..
+                } => Some(receiver_thread_ids),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -332,7 +337,8 @@ struct ThreadEventSnapshot {
 
 #[derive(Debug, Clone)]
 enum ThreadBufferedEvent {
-    Notification(ServerNotification),
+    SessionNotification(sacp::schema::SessionNotification),
+    TurnLifecycle(TurnLifecycleEvent),
     Request(ServerRequest),
     HistoryEntryResponse(GetHistoryEntryResponseEvent),
 }
@@ -351,12 +357,7 @@ struct ThreadEventStore {
 
 impl ThreadEventStore {
     fn event_survives_session_refresh(event: &ThreadBufferedEvent) -> bool {
-        matches!(
-            event,
-            ThreadBufferedEvent::Request(_)
-                | ThreadBufferedEvent::Notification(ServerNotification::HookStarted(_))
-                | ThreadBufferedEvent::Notification(ServerNotification::HookCompleted(_))
-        )
+        matches!(event, ThreadBufferedEvent::Request(_))
     }
 
     fn new(capacity: usize) -> Self {
@@ -398,25 +399,33 @@ impl ThreadEventStore {
         self.turns = turns;
     }
 
-    fn push_notification(&mut self, notification: ServerNotification) {
-        self.pending_interactive_replay
-            .note_server_notification(&notification);
-        match &notification {
-            ServerNotification::TurnStarted(turn) => {
-                self.active_turn_id = Some(turn.turn.id.clone());
+    fn push_session_notification(&mut self, notification: sacp::schema::SessionNotification) {
+        self.buffer
+            .push_back(ThreadBufferedEvent::SessionNotification(notification));
+        if self.buffer.len() > self.capacity
+            && let Some(removed) = self.buffer.pop_front()
+            && let ThreadBufferedEvent::Request(request) = &removed
+        {
+            self.pending_interactive_replay
+                .note_evicted_server_request(request);
+        }
+    }
+
+    fn push_turn_lifecycle(&mut self, event: TurnLifecycleEvent) {
+        match &event {
+            TurnLifecycleEvent::Started(turn) => {
+                self.active_turn_id = Some(turn.id.clone());
             }
-            ServerNotification::TurnCompleted(turn) => {
-                if self.active_turn_id.as_deref() == Some(turn.turn.id.as_str()) {
+            TurnLifecycleEvent::Completed(turn) => {
+                if self.active_turn_id.as_deref() == Some(turn.id.as_str()) {
                     self.active_turn_id = None;
                 }
+                self.pending_interactive_replay
+                    .note_turn_completed(&turn.id);
             }
-            ServerNotification::ThreadClosed(_) => {
-                self.active_turn_id = None;
-            }
-            _ => {}
         }
         self.buffer
-            .push_back(ThreadBufferedEvent::Notification(notification));
+            .push_back(ThreadBufferedEvent::TurnLifecycle(event));
         if self.buffer.len() > self.capacity
             && let Some(removed) = self.buffer.pop_front()
             && let ThreadBufferedEvent::Request(request) = &removed
@@ -460,7 +469,8 @@ impl ThreadEventStore {
                     ThreadBufferedEvent::Request(request) => self
                         .pending_interactive_replay
                         .should_replay_snapshot_request(request),
-                    ThreadBufferedEvent::Notification(_)
+                    ThreadBufferedEvent::SessionNotification(_)
+                    | ThreadBufferedEvent::TurnLifecycle(_)
                     | ThreadBufferedEvent::HistoryEntryResponse(_) => true,
                 })
                 .cloned()
@@ -1703,14 +1713,11 @@ impl App {
         self.chat_widget.set_pending_thread_approvals(threads);
     }
 
-    async fn enqueue_thread_notification(
+    async fn enqueue_session_notification(
         &mut self,
         thread_id: ThreadId,
-        notification: ServerNotification,
+        notification: sacp::schema::SessionNotification,
     ) -> Result<()> {
-        let inferred_session = self
-            .infer_session_for_thread_notification(thread_id, &notification)
-            .await;
         let (sender, store) = {
             let channel = self.ensure_thread_channel(thread_id);
             (channel.sender.clone(), Arc::clone(&channel.store))
@@ -1718,21 +1725,51 @@ impl App {
 
         let should_send = {
             let mut guard = store.lock().await;
-            if guard.session.is_none()
-                && let Some(session) = inferred_session
-            {
-                guard.session = Some(session);
-            }
-            guard.push_notification(notification.clone());
+            guard.push_session_notification(notification.clone());
             guard.active
         };
 
         if should_send {
-            match sender.try_send(ThreadBufferedEvent::Notification(notification)) {
+            match sender.try_send(ThreadBufferedEvent::SessionNotification(notification)) {
                 Ok(()) => {}
                 Err(TrySendError::Full(event)) => {
                     tokio::spawn(async move {
                         if let Err(err) = sender.send(event).await {
+                            tracing::warn!("thread {thread_id} event channel closed: {err}");
+                        }
+                    });
+                }
+                Err(TrySendError::Closed(_)) => {
+                    tracing::warn!("thread {thread_id} event channel closed");
+                }
+            }
+        }
+        self.refresh_pending_thread_approvals().await;
+        Ok(())
+    }
+
+    async fn enqueue_turn_lifecycle(
+        &mut self,
+        thread_id: ThreadId,
+        event: TurnLifecycleEvent,
+    ) -> Result<()> {
+        let (sender, store) = {
+            let channel = self.ensure_thread_channel(thread_id);
+            (channel.sender.clone(), Arc::clone(&channel.store))
+        };
+
+        let should_send = {
+            let mut guard = store.lock().await;
+            guard.push_turn_lifecycle(event.clone());
+            guard.active
+        };
+
+        if should_send {
+            match sender.try_send(ThreadBufferedEvent::TurnLifecycle(event)) {
+                Ok(()) => {}
+                Err(TrySendError::Full(ev)) => {
+                    tokio::spawn(async move {
+                        if let Err(err) = sender.send(ev).await {
                             tracing::warn!("thread {thread_id} event channel closed: {err}");
                         }
                     });
@@ -1757,10 +1794,11 @@ impl App {
     /// Failures are logged and silently ignored -- the worst outcome is that a rendered item shows
     /// a thread id instead of a human-readable name, which is the same behavior the TUI had before
     /// this change.
+    #[cfg(test)]
     async fn hydrate_collab_agent_metadata_for_notification(
         &mut self,
         _app_server: &mut AcpSession,
-        notification: &ServerNotification,
+        notification: &galaxy_code_acp_protocol::ServerNotification,
     ) {
         let Some(receiver_thread_ids) = collab_receiver_thread_ids(notification) else {
             return;
@@ -1789,30 +1827,6 @@ impl App {
                 "skipping collab receiver metadata hydration (thread/read not available via SACP)"
             );
         }
-    }
-
-    async fn infer_session_for_thread_notification(
-        &mut self,
-        thread_id: ThreadId,
-        notification: &ServerNotification,
-    ) -> Option<ThreadSessionState> {
-        let ServerNotification::ThreadStarted(notification) = notification else {
-            return None;
-        };
-        let mut session = self.primary_session_configured.clone()?;
-        session.thread_id = thread_id;
-        session.thread_name = notification.thread.name.clone();
-        session.model_provider_id = notification.thread.model_provider.clone();
-        session.cwd = notification.thread.cwd.clone();
-        let rollout_path = notification.thread.path.clone();
-        session.rollout_path = rollout_path;
-        self.upsert_agent_picker_thread(
-            thread_id,
-            notification.thread.agent_nickname.clone(),
-            notification.thread.agent_role.clone(),
-            /*is_closed*/ false,
-        );
-        Some(session)
     }
 
     async fn enqueue_thread_request(
@@ -1936,9 +1950,12 @@ impl App {
         let pending = std::mem::take(&mut self.pending_primary_events);
         for pending_event in pending {
             match pending_event {
-                ThreadBufferedEvent::Notification(notification) => {
-                    self.enqueue_thread_notification(thread_id, notification)
+                ThreadBufferedEvent::SessionNotification(notification) => {
+                    self.enqueue_session_notification(thread_id, notification)
                         .await?;
+                }
+                ThreadBufferedEvent::TurnLifecycle(event) => {
+                    self.enqueue_turn_lifecycle(thread_id, event).await?;
                 }
                 ThreadBufferedEvent::Request(request) => {
                     self.enqueue_thread_request(thread_id, request).await?;
@@ -1955,17 +1972,26 @@ impl App {
         Ok(())
     }
 
-    async fn enqueue_primary_thread_notification(
+    async fn enqueue_primary_session_notification(
         &mut self,
-        notification: ServerNotification,
+        notification: sacp::schema::SessionNotification,
     ) -> Result<()> {
         if let Some(thread_id) = self.primary_thread_id {
             return self
-                .enqueue_thread_notification(thread_id, notification)
+                .enqueue_session_notification(thread_id, notification)
                 .await;
         }
         self.pending_primary_events
-            .push_back(ThreadBufferedEvent::Notification(notification));
+            .push_back(ThreadBufferedEvent::SessionNotification(notification));
+        Ok(())
+    }
+
+    async fn enqueue_primary_turn_lifecycle(&mut self, event: TurnLifecycleEvent) -> Result<()> {
+        if let Some(thread_id) = self.primary_thread_id {
+            return self.enqueue_turn_lifecycle(thread_id, event).await;
+        }
+        self.pending_primary_events
+            .push_back(ThreadBufferedEvent::TurnLifecycle(event));
         Ok(())
     }
 
@@ -2574,11 +2600,15 @@ impl App {
     /// 1. the event is `thread/closed`;
     /// 2. the active thread differs from the primary thread;
     /// 3. the active thread is not the pending shutdown-exit thread.
+    #[cfg(test)]
     fn active_non_primary_shutdown_target(
         &self,
-        notification: &ServerNotification,
+        notification: &galaxy_code_acp_protocol::ServerNotification,
     ) -> Option<(ThreadId, ThreadId)> {
-        if !matches!(notification, ServerNotification::ThreadClosed(_)) {
+        if !matches!(
+            notification,
+            galaxy_code_acp_protocol::ServerNotification::ThreadClosed(_)
+        ) {
             return None;
         }
         let active_thread_id = self.active_thread_id?;
@@ -3719,15 +3749,15 @@ impl App {
     }
 
     fn handle_thread_event_now(&mut self, event: ThreadBufferedEvent) {
-        let needs_refresh = matches!(
-            &event,
-            ThreadBufferedEvent::Notification(ServerNotification::TurnStarted(_))
-                | ThreadBufferedEvent::Notification(ServerNotification::ThreadTokenUsageUpdated(_))
-        );
+        let needs_refresh = matches!(&event, ThreadBufferedEvent::TurnLifecycle(_));
         match event {
-            ThreadBufferedEvent::Notification(notification) => {
+            ThreadBufferedEvent::SessionNotification(notification) => {
                 self.chat_widget
-                    .handle_server_notification(notification, /*replay_kind*/ None);
+                    .handle_session_notification(notification, /*replay_kind*/ None);
+            }
+            ThreadBufferedEvent::TurnLifecycle(event) => {
+                self.chat_widget
+                    .handle_turn_lifecycle(event, /*replay_kind*/ None);
             }
             ThreadBufferedEvent::Request(request) => {
                 self.chat_widget
@@ -3744,9 +3774,12 @@ impl App {
 
     fn handle_thread_event_replay(&mut self, event: ThreadBufferedEvent) {
         match event {
-            ThreadBufferedEvent::Notification(notification) => self
+            ThreadBufferedEvent::SessionNotification(notification) => self
                 .chat_widget
-                .handle_server_notification(notification, Some(ReplayKind::ThreadSnapshot)),
+                .handle_session_notification(notification, Some(ReplayKind::ThreadSnapshot)),
+            ThreadBufferedEvent::TurnLifecycle(event) => self
+                .chat_widget
+                .handle_turn_lifecycle(event, Some(ReplayKind::ThreadSnapshot)),
             ThreadBufferedEvent::Request(request) => self
                 .chat_widget
                 .handle_server_request(request, Some(ReplayKind::ThreadSnapshot)),
@@ -3764,58 +3797,14 @@ impl App {
     async fn handle_active_thread_event(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AcpSession,
+        _app_server: &mut AcpSession,
         event: ThreadBufferedEvent,
     ) -> Result<()> {
-        // Capture this before any potential thread switch: we only want to clear
-        // the exit marker when the currently active thread acknowledges shutdown.
-        let pending_shutdown_exit_completed = matches!(
-            &event,
-            ThreadBufferedEvent::Notification(ServerNotification::ThreadClosed(_))
-        ) && self.pending_shutdown_exit_thread_id
-            == self.active_thread_id;
-
-        // Processing order matters:
-        //
-        // 1. handle unexpected non-primary shutdown failover first;
-        // 2. clear pending exit marker for matching shutdown;
-        // 3. forward the event through normal handling.
-        //
-        // This preserves the mental model that user-requested exits do not trigger
-        // failover, while true sub-agent deaths still do.
-        if let ThreadBufferedEvent::Notification(notification) = &event
-            && let Some((closed_thread_id, primary_thread_id)) =
-                self.active_non_primary_shutdown_target(notification)
-        {
-            self.mark_agent_picker_thread_closed(closed_thread_id);
-            self.select_agent_thread(tui, app_server, primary_thread_id)
-                .await?;
-            if self.active_thread_id == Some(primary_thread_id) {
-                self.chat_widget.add_info_message(
-                    format!(
-                        "Agent thread {closed_thread_id} closed. Switched back to main thread."
-                    ),
-                    /*hint*/ None,
-                );
-            } else {
-                self.clear_active_thread().await;
-                self.chat_widget.add_error_message(format!(
-                    "Agent thread {closed_thread_id} closed. Failed to switch back to main thread {primary_thread_id}.",
-                ));
-            }
-            return Ok(());
-        }
-
-        if pending_shutdown_exit_completed {
-            // Clear only after seeing the shutdown completion for the tracked
-            // thread, so unrelated shutdowns cannot consume this marker.
-            self.pending_shutdown_exit_thread_id = None;
-        }
-        if let ThreadBufferedEvent::Notification(notification) = &event {
-            self.hydrate_collab_agent_metadata_for_notification(app_server, notification)
-                .await;
-        }
-
+        // Thread closure / failover was previously signalled via
+        // ServerNotification::ThreadClosed. In the SACP world the backend no
+        // longer emits that notification over the session stream, so there is
+        // nothing to detect here. The pending-shutdown marker is cleared via
+        // AcpEvent::Disconnected instead.
         self.handle_thread_event_now(event);
         if self.backtrack_render_pending {
             tui.frame_requester().schedule_frame();
@@ -4630,16 +4619,16 @@ mod tests {
             .insert(thread_id, ThreadEventChannel::new(/*capacity*/ 1));
         app.set_thread_active(thread_id, /*active*/ true).await;
 
-        let event = thread_closed_notification(thread_id);
+        let event =
+            TurnLifecycleEvent::Started(test_turn("turn-1", TurnStatus::InProgress, Vec::new()));
 
-        app.enqueue_thread_notification(thread_id, event.clone())
-            .await?;
+        app.enqueue_turn_lifecycle(thread_id, event.clone()).await?;
         time::timeout(
             Duration::from_millis(50),
-            app.enqueue_thread_notification(thread_id, event),
+            app.enqueue_turn_lifecycle(thread_id, event),
         )
         .await
-        .expect("enqueue_thread_notification blocked on a full channel")?;
+        .expect("enqueue_turn_lifecycle blocked on a full channel")?;
 
         let mut rx = app
             .thread_event_channels
@@ -4774,8 +4763,12 @@ mod tests {
             ThreadEventSnapshot {
                 session: None,
                 turns: Vec::new(),
-                events: vec![ThreadBufferedEvent::Notification(
-                    turn_completed_notification(thread_id, "turn-1", TurnStatus::Completed),
+                events: vec![ThreadBufferedEvent::TurnLifecycle(
+                    TurnLifecycleEvent::Completed(test_turn(
+                        "turn-1",
+                        TurnStatus::Completed,
+                        Vec::new(),
+                    )),
                 )],
                 input_state: Some(input_state),
             },
@@ -4827,8 +4820,12 @@ mod tests {
             ThreadEventSnapshot {
                 session: None,
                 turns: Vec::new(),
-                events: vec![ThreadBufferedEvent::Notification(
-                    turn_completed_notification(thread_id, "turn-1", TurnStatus::Completed),
+                events: vec![ThreadBufferedEvent::TurnLifecycle(
+                    TurnLifecycleEvent::Completed(test_turn(
+                        "turn-1",
+                        TurnStatus::Completed,
+                        Vec::new(),
+                    )),
                 )],
                 input_state: Some(input_state),
             },
@@ -5000,14 +4997,16 @@ mod tests {
                 session: None,
                 turns: Vec::new(),
                 events: vec![
-                    ThreadBufferedEvent::Notification(turn_completed_notification(
-                        thread_id,
+                    ThreadBufferedEvent::TurnLifecycle(TurnLifecycleEvent::Completed(test_turn(
                         "turn-0",
                         TurnStatus::Completed,
-                    )),
-                    ThreadBufferedEvent::Notification(turn_started_notification(
-                        thread_id, "turn-1",
-                    )),
+                        Vec::new(),
+                    ))),
+                    ThreadBufferedEvent::TurnLifecycle(TurnLifecycleEvent::Started(test_turn(
+                        "turn-1",
+                        TurnStatus::InProgress,
+                        Vec::new(),
+                    ))),
                 ],
                 input_state: Some(input_state),
             },
@@ -5271,8 +5270,12 @@ mod tests {
             ThreadEventSnapshot {
                 session: None,
                 turns: Vec::new(),
-                events: vec![ThreadBufferedEvent::Notification(
-                    turn_completed_notification(thread_id, "turn-1", TurnStatus::Interrupted),
+                events: vec![ThreadBufferedEvent::TurnLifecycle(
+                    TurnLifecycleEvent::Completed(test_turn(
+                        "turn-1",
+                        TurnStatus::Interrupted,
+                        Vec::new(),
+                    )),
                 )],
                 input_state: Some(input_state),
             },
@@ -5291,23 +5294,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn token_usage_update_refreshes_status_line_with_runtime_context_window() {
+    async fn turn_lifecycle_event_marks_task_running() {
         let mut app = make_test_app().await;
-        app.chat_widget
-            .setup_status_line(vec![crate::bottom_pane::StatusLineItem::ContextWindowSize]);
+        let thread_id = ThreadId::new();
+        let session = test_thread_session(thread_id, PathBuf::from("/tmp/project"));
+        app.chat_widget.handle_thread_session(session);
 
-        assert_eq!(app.chat_widget.status_line_text(), None);
+        assert!(!app.chat_widget.is_task_running_for_test());
 
-        app.handle_thread_event_now(ThreadBufferedEvent::Notification(token_usage_notification(
-            ThreadId::new(),
-            "turn-1",
-            Some(950_000),
-        )));
+        // A TurnLifecycle::Started event should mark the task as running.
+        app.handle_thread_event_now(ThreadBufferedEvent::TurnLifecycle(
+            TurnLifecycleEvent::Started(test_turn("turn-1", TurnStatus::InProgress, Vec::new())),
+        ));
 
-        assert_eq!(
-            app.chat_widget.status_line_text(),
-            Some("950K window".into())
-        );
+        assert!(app.chat_widget.is_task_running_for_test());
     }
 
     #[tokio::test]
@@ -6502,9 +6502,13 @@ guardian_approval = true
             &["Robie [explorer]".to_string()]
         );
 
-        app.enqueue_thread_notification(
+        app.enqueue_turn_lifecycle(
             agent_thread_id,
-            turn_completed_notification(agent_thread_id, "turn-approval", TurnStatus::Completed),
+            TurnLifecycleEvent::Completed(test_turn(
+                "turn-approval",
+                TurnStatus::Completed,
+                Vec::new(),
+            )),
         )
         .await?;
 
@@ -6512,181 +6516,6 @@ guardian_approval = true
             app.chat_widget.pending_thread_approvals().is_empty(),
             "turn completion should clear inactive-thread approval badge immediately"
         );
-
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn inactive_thread_started_notification_initializes_replay_session() -> Result<()> {
-        let mut app = make_test_app().await;
-        let temp_dir = tempdir()?;
-        let main_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000101").expect("valid thread");
-        let agent_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000202").expect("valid thread");
-        let primary_session = ThreadSessionState {
-            approval_policy: AskForApproval::OnRequest,
-            sandbox_policy: SandboxPolicy::new_workspace_write_policy(),
-            ..test_thread_session(main_thread_id, PathBuf::from("/tmp/main"))
-        };
-
-        app.primary_thread_id = Some(main_thread_id);
-        app.active_thread_id = Some(main_thread_id);
-        app.primary_session_configured = Some(primary_session.clone());
-        app.thread_event_channels.insert(
-            main_thread_id,
-            ThreadEventChannel::new_with_session(
-                /*capacity*/ 4,
-                primary_session.clone(),
-                Vec::new(),
-            ),
-        );
-
-        let rollout_path = temp_dir.path().join("agent-rollout.jsonl");
-        let turn_context = TurnContextItem {
-            turn_id: None,
-            trace_id: None,
-            cwd: PathBuf::from("/tmp/agent"),
-            current_date: None,
-            timezone: None,
-            approval_policy: primary_session.approval_policy,
-            sandbox_policy: primary_session.sandbox_policy.clone(),
-            network: None,
-            model: "gpt-agent".to_string(),
-            personality: None,
-            collaboration_mode: None,
-            effort: primary_session.reasoning_effort,
-            summary: app.config.model_reasoning_summary.unwrap_or_default(),
-            user_instructions: None,
-            developer_instructions: None,
-            final_output_json_schema: None,
-            truncation_policy: None,
-        };
-        let rollout = RolloutLine {
-            timestamp: "t0".to_string(),
-            item: RolloutItem::TurnContext(turn_context),
-        };
-        std::fs::write(
-            &rollout_path,
-            format!("{}\n", serde_json::to_string(&rollout)?),
-        )?;
-        app.enqueue_thread_notification(
-            agent_thread_id,
-            ServerNotification::ThreadStarted(ThreadStartedNotification {
-                thread: Thread {
-                    id: agent_thread_id.to_string(),
-                    forked_from_id: None,
-                    preview: "agent thread".to_string(),
-                    ephemeral: false,
-                    model_provider: "agent-provider".to_string(),
-                    created_at: 1,
-                    updated_at: 2,
-                    status: galaxy_code_acp_protocol::ThreadStatus::Idle,
-                    path: Some(rollout_path.clone()),
-                    cwd: PathBuf::from("/tmp/agent"),
-                    cli_version: "0.0.0".to_string(),
-                    source: galaxy_code_acp_protocol::SessionSource::Unknown,
-                    agent_nickname: Some("Robie".to_string()),
-                    agent_role: Some("explorer".to_string()),
-                    git_info: None,
-                    name: Some("agent thread".to_string()),
-                    turns: Vec::new(),
-                },
-            }),
-        )
-        .await?;
-
-        let store = app
-            .thread_event_channels
-            .get(&agent_thread_id)
-            .expect("agent thread channel")
-            .store
-            .lock()
-            .await;
-        let session = store.session.clone().expect("inferred session");
-        drop(store);
-
-        assert_eq!(session.thread_id, agent_thread_id);
-        assert_eq!(session.thread_name, Some("agent thread".to_string()));
-        assert_eq!(session.model, "gpt-agent");
-        assert_eq!(session.model_provider_id, "agent-provider");
-        assert_eq!(session.approval_policy, primary_session.approval_policy);
-        assert_eq!(session.cwd, PathBuf::from("/tmp/agent"));
-        assert_eq!(session.rollout_path, Some(rollout_path));
-        assert_eq!(
-            app.agent_navigation.get(&agent_thread_id),
-            Some(&AgentPickerThreadEntry {
-                agent_nickname: Some("Robie".to_string()),
-                agent_role: Some("explorer".to_string()),
-                is_closed: false,
-            })
-        );
-
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn inactive_thread_started_notification_preserves_primary_model_when_path_missing()
-    -> Result<()> {
-        let mut app = make_test_app().await;
-        let main_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000301").expect("valid thread");
-        let agent_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000302").expect("valid thread");
-        let primary_session = ThreadSessionState {
-            approval_policy: AskForApproval::OnRequest,
-            sandbox_policy: SandboxPolicy::new_workspace_write_policy(),
-            ..test_thread_session(main_thread_id, PathBuf::from("/tmp/main"))
-        };
-
-        app.primary_thread_id = Some(main_thread_id);
-        app.active_thread_id = Some(main_thread_id);
-        app.primary_session_configured = Some(primary_session.clone());
-        app.thread_event_channels.insert(
-            main_thread_id,
-            ThreadEventChannel::new_with_session(
-                /*capacity*/ 4,
-                primary_session.clone(),
-                Vec::new(),
-            ),
-        );
-
-        app.enqueue_thread_notification(
-            agent_thread_id,
-            ServerNotification::ThreadStarted(ThreadStartedNotification {
-                thread: Thread {
-                    id: agent_thread_id.to_string(),
-                    forked_from_id: None,
-                    preview: "agent thread".to_string(),
-                    ephemeral: false,
-                    model_provider: "agent-provider".to_string(),
-                    created_at: 1,
-                    updated_at: 2,
-                    status: galaxy_code_acp_protocol::ThreadStatus::Idle,
-                    path: None,
-                    cwd: PathBuf::from("/tmp/agent"),
-                    cli_version: "0.0.0".to_string(),
-                    source: galaxy_code_acp_protocol::SessionSource::Unknown,
-                    agent_nickname: Some("Robie".to_string()),
-                    agent_role: Some("explorer".to_string()),
-                    git_info: None,
-                    name: Some("agent thread".to_string()),
-                    turns: Vec::new(),
-                },
-            }),
-        )
-        .await?;
-
-        let store = app
-            .thread_event_channels
-            .get(&agent_thread_id)
-            .expect("agent thread channel")
-            .store
-            .lock()
-            .await;
-        let session = store.session.clone().expect("inferred session");
-
-        assert_eq!(session.model, primary_session.model);
 
         Ok(())
     }
@@ -7250,22 +7079,25 @@ guardian_approval = true
         let mut store = ThreadEventStore::new(/*capacity*/ 8);
         assert_eq!(store.active_turn_id(), None);
 
-        let thread_id = ThreadId::new();
-        store.push_notification(turn_started_notification(thread_id, "turn-1"));
+        store.push_turn_lifecycle(TurnLifecycleEvent::Started(test_turn(
+            "turn-1",
+            TurnStatus::InProgress,
+            Vec::new(),
+        )));
         assert_eq!(store.active_turn_id(), Some("turn-1"));
 
-        store.push_notification(turn_completed_notification(
-            thread_id,
+        store.push_turn_lifecycle(TurnLifecycleEvent::Completed(test_turn(
             "turn-2",
             TurnStatus::Completed,
-        ));
+            Vec::new(),
+        )));
         assert_eq!(store.active_turn_id(), Some("turn-1"));
 
-        store.push_notification(turn_completed_notification(
-            thread_id,
+        store.push_turn_lifecycle(TurnLifecycleEvent::Completed(test_turn(
             "turn-1",
             TurnStatus::Interrupted,
-        ));
+            Vec::new(),
+        )));
         assert_eq!(store.active_turn_id(), None);
     }
 
@@ -7290,8 +7122,11 @@ guardian_approval = true
     #[test]
     fn thread_event_store_clear_active_turn_id_resets_cached_turn() {
         let mut store = ThreadEventStore::new(/*capacity*/ 8);
-        let thread_id = ThreadId::new();
-        store.push_notification(turn_started_notification(thread_id, "turn-1"));
+        store.push_turn_lifecycle(TurnLifecycleEvent::Started(test_turn(
+            "turn-1",
+            TurnStatus::InProgress,
+            Vec::new(),
+        )));
 
         store.clear_active_turn_id();
 
@@ -7299,58 +7134,20 @@ guardian_approval = true
     }
 
     #[test]
-    fn thread_event_store_rebase_preserves_resolved_request_state() {
-        let thread_id = ThreadId::new();
+    fn thread_event_store_rebase_clears_session_notifications() {
         let mut store = ThreadEventStore::new(/*capacity*/ 8);
-        store.push_request(exec_approval_request(
-            thread_id,
-            "turn-approval",
-            "call-approval",
-            /*approval_id*/ None,
-        ));
-        store.push_notification(ServerNotification::ServerRequestResolved(
-            galaxy_code_acp_protocol::ServerRequestResolvedNotification {
-                request_id: AppServerRequestId::Integer(1),
-                thread_id: thread_id.to_string(),
-            },
-        ));
+        store.push_turn_lifecycle(TurnLifecycleEvent::Started(test_turn(
+            "turn-1",
+            TurnStatus::InProgress,
+            Vec::new(),
+        )));
 
         store.rebase_buffer_after_session_refresh();
 
+        // Session events (turn lifecycle, session notifications) are dropped by rebase
+        // since they aren't request-type events that survive session refresh.
         let snapshot = store.snapshot();
         assert!(snapshot.events.is_empty());
-        assert_eq!(store.has_pending_thread_approvals(), false);
-    }
-
-    #[test]
-    fn thread_event_store_rebase_preserves_hook_notifications() {
-        let thread_id = ThreadId::new();
-        let mut store = ThreadEventStore::new(/*capacity*/ 8);
-        store.push_notification(hook_started_notification(thread_id, "turn-hook"));
-        store.push_notification(hook_completed_notification(thread_id, "turn-hook"));
-
-        store.rebase_buffer_after_session_refresh();
-
-        let snapshot = store.snapshot();
-        let hook_notifications = snapshot
-            .events
-            .into_iter()
-            .map(|event| match event {
-                ThreadBufferedEvent::Notification(notification) => {
-                    serde_json::to_value(notification).expect("hook notification should serialize")
-                }
-                other => panic!("expected buffered hook notification, saw: {other:?}"),
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            hook_notifications,
-            vec![
-                serde_json::to_value(hook_started_notification(thread_id, "turn-hook"))
-                    .expect("hook notification should serialize"),
-                serde_json::to_value(hook_completed_notification(thread_id, "turn-hook"))
-                    .expect("hook notification should serialize"),
-            ]
-        );
     }
 
     fn next_user_turn_op(op_rx: &mut tokio::sync::mpsc::UnboundedReceiver<Op>) -> Op {
@@ -8158,79 +7955,6 @@ guardian_approval = true
     }
 
     #[tokio::test]
-    async fn replace_chat_widget_reseeds_collab_agent_metadata_for_replay() {
-        let (mut app, mut app_event_rx, _op_rx) = make_test_app_with_channels().await;
-        let receiver_thread_id =
-            ThreadId::from_string("019cff70-2599-75e2-af72-b958ce5dc1cc").expect("valid thread");
-        app.agent_navigation.upsert(
-            receiver_thread_id,
-            Some("Robie".to_string()),
-            Some("explorer".to_string()),
-            /*is_closed*/ false,
-        );
-
-        let replacement = ChatWidget::new_with_app_event(ChatWidgetInit {
-            config: app.config.clone(),
-            frame_requester: crate::tui::FrameRequester::test_dummy(),
-            app_event_tx: app.app_event_tx.clone(),
-            initial_user_message: None,
-            enhanced_keys_supported: app.enhanced_keys_supported,
-            has_chatgpt_account: app.chat_widget.has_chatgpt_account(),
-            available_models: app.chat_widget.available_models().to_vec(),
-            is_first_run: false,
-            status_account_display: app.chat_widget.status_account_display().cloned(),
-            initial_plan_type: app.chat_widget.current_plan_type(),
-            model: None,
-            startup_tooltip_override: None,
-            status_line_invalid_items_warned: app.status_line_invalid_items_warned.clone(),
-            terminal_title_invalid_items_warned: app.terminal_title_invalid_items_warned.clone(),
-        });
-        app.replace_chat_widget(replacement);
-
-        app.replay_thread_snapshot(
-            ThreadEventSnapshot {
-                session: None,
-                turns: Vec::new(),
-                events: vec![ThreadBufferedEvent::Notification(
-                    ServerNotification::ItemStarted(
-                        galaxy_code_acp_protocol::ItemStartedNotification {
-                            thread_id: "thread-1".to_string(),
-                            turn_id: "turn-1".to_string(),
-                            item: ThreadItem::CollabAgentToolCall {
-                                id: "wait-1".to_string(),
-                                tool: galaxy_code_acp_protocol::CollabAgentTool::Wait,
-                                status:
-                                    galaxy_code_acp_protocol::CollabAgentToolCallStatus::InProgress,
-                                sender_thread_id: ThreadId::new().to_string(),
-                                receiver_thread_ids: vec![receiver_thread_id.to_string()],
-                                prompt: None,
-                                model: None,
-                                reasoning_effort: None,
-                                agents_states: HashMap::new(),
-                            },
-                        },
-                    ),
-                )],
-                input_state: None,
-            },
-            /*resume_restored_queue*/ false,
-        );
-
-        let mut saw_named_wait = false;
-        while let Ok(event) = app_event_rx.try_recv() {
-            if let AppEvent::InsertHistoryCell(cell) = event {
-                let transcript = lines_to_single_string(&cell.transcript_lines(/*width*/ 80));
-                saw_named_wait |= transcript.contains("Robie [explorer]");
-            }
-        }
-
-        assert!(
-            saw_named_wait,
-            "expected replayed wait item to keep agent name"
-        );
-    }
-
-    #[tokio::test]
     async fn refreshed_snapshot_session_persists_resumed_turns() {
         let mut app = make_test_app().await;
         let thread_id = ThreadId::new();
@@ -8351,13 +8075,12 @@ guardian_approval = true
         let (tx, rx) = mpsc::channel(8);
         app.active_thread_id = Some(thread_id);
         app.active_thread_rx = Some(rx);
-        tx.send(ThreadBufferedEvent::Notification(
-            ServerNotification::ConfigWarning(ConfigWarningNotification {
-                summary: "stale warning".to_string(),
-                details: None,
-                path: None,
-                range: None,
-            }),
+        tx.send(ThreadBufferedEvent::TurnLifecycle(
+            TurnLifecycleEvent::Started(test_turn(
+                "stale-turn",
+                TurnStatus::InProgress,
+                Vec::new(),
+            )),
         ))
         .await
         .expect("event should queue");

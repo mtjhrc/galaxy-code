@@ -12,12 +12,9 @@ use crate::AcpEvent;
 use crate::SacpRequestError;
 use galaxy_code_acp_protocol::CommandExecutionApprovalDecision;
 use galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse;
-use galaxy_code_acp_protocol::CommandExecutionSource;
-use galaxy_code_acp_protocol::CommandExecutionStatus;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::Result as JsonRpcResult;
-use galaxy_code_acp_protocol::ServerNotification;
 use sacp::Client;
 use sacp::ConnectionTo;
 use sacp::schema::InitializeRequest;
@@ -29,7 +26,6 @@ use sacp::schema::RequestPermissionRequest;
 use sacp::schema::RequestPermissionResponse;
 use sacp::schema::SelectedPermissionOutcome;
 use sacp::schema::SessionNotification;
-use sacp::schema::SessionUpdate;
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
@@ -125,23 +121,17 @@ pub struct GooseAcpClient {
     worker_handle: tokio::task::JoinHandle<()>,
 }
 
-/// Minimal state kept in the worker for notification translation only.
-///
-/// The TUI owns session orchestration; this state exists so that
-/// `acp_event_for_session_update` can fill in `turn_id` / `cwd` fields
-/// on notifications coming from the SACP server.
-#[derive(Default)]
-pub(crate) struct GooseSessionState {
-    pub(crate) current_session_id: Option<String>,
-    pub(crate) current_turn_id: Option<String>,
-    pub(crate) current_cwd: Option<PathBuf>,
-    pending_permissions: HashMap<String, PendingPermissionRequest>,
-}
-
 struct PendingPermissionRequest {
     request: RequestPermissionRequest,
     response_tx: oneshot::Sender<RequestPermissionResponse>,
 }
+
+/// Pending permission requests, keyed by request ID string.
+///
+/// This is the only mutable state the worker needs — permission requests
+/// arrive as SACP `RequestPermissionRequest` and must be held until the
+/// TUI resolves them.
+type PendingPermissions = Arc<tokio::sync::Mutex<HashMap<String, PendingPermissionRequest>>>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PermissionDecision {
@@ -227,155 +217,13 @@ fn request_error(message: impl Into<String>) -> IoError {
     IoError::new(ErrorKind::InvalidInput, message.into())
 }
 
-/// Translate a SACP `SessionNotification` into the `ServerNotification` the TUI
-/// currently consumes.
-///
-/// This translation layer exists because the TUI's `ChatWidget` is wired to
-/// `ServerNotification` variants. Eliminating this is tracked as a follow-up
-/// cleanup task.
-fn acp_event_for_session_update(
-    state: &GooseSessionState,
-    notification: &SessionNotification,
-) -> Option<AcpEvent> {
-    let thread_id = notification.session_id.0.to_string();
-    let turn_id = state
-        .current_turn_id
-        .clone()
-        .unwrap_or_else(|| thread_id.clone());
-    let item_id = match &notification.update {
-        SessionUpdate::ToolCall(tool_call) => tool_call.tool_call_id.0.to_string(),
-        SessionUpdate::ToolCallUpdate(update) => update.tool_call_id.0.to_string(),
-        _ => Uuid::new_v4().to_string(),
-    };
-
-    let event = match &notification.update {
-        SessionUpdate::AgentMessageChunk(chunk) => {
-            let delta = match &chunk.content {
-                sacp::schema::ContentBlock::Text(text) => text.text.clone(),
-                _ => String::new(),
-            };
-            Some(ServerNotification::AgentMessageDelta(
-                galaxy_code_acp_protocol::AgentMessageDeltaNotification {
-                    thread_id,
-                    turn_id,
-                    item_id,
-                    delta,
-                },
-            ))
-        }
-        SessionUpdate::AgentThoughtChunk(chunk) => {
-            let delta = match &chunk.content {
-                sacp::schema::ContentBlock::Text(text) => text.text.clone(),
-                _ => String::new(),
-            };
-            Some(ServerNotification::ReasoningTextDelta(
-                galaxy_code_acp_protocol::ReasoningTextDeltaNotification {
-                    thread_id,
-                    turn_id,
-                    item_id,
-                    delta,
-                    content_index: 0,
-                },
-            ))
-        }
-        SessionUpdate::Plan(plan) => Some(ServerNotification::PlanDelta(
-            galaxy_code_acp_protocol::PlanDeltaNotification {
-                thread_id,
-                turn_id,
-                item_id,
-                delta: format!("{plan:?}"),
-            },
-        )),
-        SessionUpdate::ToolCall(tool_call) => Some(ServerNotification::ItemStarted(
-            galaxy_code_acp_protocol::ItemStartedNotification {
-                thread_id,
-                turn_id,
-                item: galaxy_code_acp_protocol::ThreadItem::CommandExecution {
-                    id: item_id,
-                    command: tool_call.title.clone(),
-                    cwd: state
-                        .current_cwd
-                        .clone()
-                        .unwrap_or_else(|| PathBuf::from(".")),
-                    process_id: None,
-                    source: CommandExecutionSource::Agent,
-                    status: CommandExecutionStatus::InProgress,
-                    command_actions: Vec::new(),
-                    aggregated_output: None,
-                    exit_code: None,
-                    duration_ms: None,
-                },
-            },
-        )),
-        SessionUpdate::ToolCallUpdate(update) => {
-            let delta = update
-                .fields
-                .raw_output
-                .as_ref()
-                .and_then(|value| value.as_str().map(ToOwned::to_owned))
-                .or_else(|| update.fields.title.clone())
-                .unwrap_or_default();
-            Some(ServerNotification::CommandExecutionOutputDelta(
-                galaxy_code_acp_protocol::CommandExecutionOutputDeltaNotification {
-                    thread_id,
-                    turn_id,
-                    item_id,
-                    delta,
-                },
-            ))
-        }
-        SessionUpdate::CurrentModeUpdate(update) => Some(ServerNotification::ThreadStatusChanged(
-            galaxy_code_acp_protocol::ThreadStatusChangedNotification {
-                thread_id,
-                status: galaxy_code_acp_protocol::ThreadStatus::Active {
-                    active_flags: if update.current_mode_id.0.as_ref().is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![galaxy_code_acp_protocol::ThreadActiveFlag::WaitingOnApproval]
-                    },
-                },
-            },
-        )),
-        // FIXME: this entire function is a translation layer between SACP
-        // SessionUpdate and the legacy ServerNotification enum. It violates
-        // the critical project rule against compatibility layers between
-        // internal components. The TUI should consume SessionNotification
-        // directly. Tracked in acp-protocol-cleanup.md.
-        SessionUpdate::UserMessageChunk(chunk) => {
-            let text = match &chunk.content {
-                sacp::schema::ContentBlock::Text(text) => text.text.clone(),
-                _ => String::new(),
-            };
-            Some(ServerNotification::ItemCompleted(
-                galaxy_code_acp_protocol::ItemCompletedNotification {
-                    thread_id,
-                    turn_id,
-                    item: galaxy_code_acp_protocol::ThreadItem::UserMessage {
-                        id: item_id,
-                        content: vec![galaxy_code_acp_protocol::UserInput::Text {
-                            text,
-                            text_elements: Vec::new(),
-                        }],
-                    },
-                },
-            ))
-        }
-        SessionUpdate::ConfigOptionUpdate(_)
-        | SessionUpdate::AvailableCommandsUpdate(_)
-        | SessionUpdate::SessionInfoUpdate(_) => None,
-        _ => None,
-    }?;
-
-    Some(AcpEvent::ServerNotification(event))
-}
-
 async fn resolve_pending_permission(
-    state: &Arc<tokio::sync::Mutex<GooseSessionState>>,
+    pending_permissions: &PendingPermissions,
     request_id: RequestId,
     result: JsonRpcResult,
 ) -> IoResult<()> {
-    let mut guard = state.lock().await;
-    let Some(pending) = guard.pending_permissions.remove(&request_id.to_string()) else {
+    let mut guard = pending_permissions.lock().await;
+    let Some(pending) = guard.remove(&request_id.to_string()) else {
         return Err(request_error(format!(
             "unknown goose permission request `{request_id}`"
         )));
@@ -396,12 +244,12 @@ async fn resolve_pending_permission(
 }
 
 async fn resolve_pending_permission_with_decision(
-    state: &Arc<tokio::sync::Mutex<GooseSessionState>>,
+    pending_permissions: &PendingPermissions,
     request_id: RequestId,
     decision: GooseAcpPermissionDecision,
 ) -> IoResult<()> {
-    let mut guard = state.lock().await;
-    let Some(pending) = guard.pending_permissions.remove(&request_id.to_string()) else {
+    let mut guard = pending_permissions.lock().await;
+    let Some(pending) = guard.remove(&request_id.to_string()) else {
         return Err(request_error(format!(
             "unknown goose permission request `{request_id}`"
         )));
@@ -418,12 +266,12 @@ async fn resolve_pending_permission_with_decision(
 }
 
 async fn reject_pending_permission(
-    state: &Arc<tokio::sync::Mutex<GooseSessionState>>,
+    pending_permissions: &PendingPermissions,
     request_id: RequestId,
     error: JSONRPCErrorError,
 ) -> IoResult<()> {
-    let mut guard = state.lock().await;
-    let Some(pending) = guard.pending_permissions.remove(&request_id.to_string()) else {
+    let mut guard = pending_permissions.lock().await;
+    let Some(pending) = guard.remove(&request_id.to_string()) else {
         return Err(request_error(format!(
             "unknown goose permission request `{request_id}`"
         )));
@@ -466,9 +314,8 @@ impl GooseAcpClient {
         let transport = sacp::ByteStreams::new(write_stream.compat_write(), read_stream.compat());
         let (command_tx, mut command_rx) = mpsc::channel::<GooseClientCommand>(channel_capacity);
         let (event_tx, event_rx) = mpsc::channel::<AcpEvent>(channel_capacity);
-        let state: Arc<tokio::sync::Mutex<GooseSessionState>> =
-            Arc::new(tokio::sync::Mutex::new(GooseSessionState::default()));
-        let state_for_builder = state.clone();
+        let pending_permissions: PendingPermissions =
+            Arc::new(tokio::sync::Mutex::new(HashMap::new()));
         let client_name = args.client_name.clone();
         let event_tx_for_client = event_tx.clone();
 
@@ -479,13 +326,14 @@ impl GooseAcpClient {
                 .on_receive_notification(
                     {
                         let event_tx = event_tx.clone();
-                        let state = state_for_builder.clone();
+                        // Forward SACP SessionNotification directly — no
+                        // translation layer.
                         async move |notification: SessionNotification, _cx| {
-                            let state = state.lock().await;
-                            if let Some(event) = acp_event_for_session_update(&state, &notification)
-                                && let Err(err) = event_tx.send(event).await
+                            if let Err(err) = event_tx
+                                .send(AcpEvent::SessionNotification(notification))
+                                .await
                             {
-                                warn!("failed to forward goose session notification: {err}");
+                                warn!("failed to forward session notification: {err}");
                             }
                             Ok(())
                         }
@@ -495,13 +343,13 @@ impl GooseAcpClient {
                 .on_receive_request(
                     {
                         let event_tx = event_tx.clone();
-                        let state = state.clone();
+                        let pending_permissions = pending_permissions.clone();
                         async move |request: RequestPermissionRequest, responder, _cx| {
                             let request_id = RequestId::String(Uuid::new_v4().to_string());
                             let (response_tx, response_rx) = oneshot::channel();
                             {
-                                let mut guard = state.lock().await;
-                                guard.pending_permissions.insert(
+                                let mut guard = pending_permissions.lock().await;
+                                guard.insert(
                                     request_id.to_string(),
                                     PendingPermissionRequest {
                                         request: request.clone(),
@@ -509,16 +357,11 @@ impl GooseAcpClient {
                                     },
                                 );
                                 let thread_id = request.session_id.0.to_string();
-                                guard.current_session_id = Some(thread_id.clone());
-                                let turn_id = guard
-                                    .current_turn_id
-                                    .clone()
-                                    .unwrap_or_else(|| thread_id.clone());
                                 let event =
                                     AcpEvent::PermissionRequest(GooseAcpPermissionRequest {
                                         request_id: request_id.clone(),
-                                        thread_id,
-                                        turn_id,
+                                        thread_id: thread_id.clone(),
+                                        turn_id: thread_id,
                                         item_id: request.tool_call.tool_call_id.0.to_string(),
                                         title: request.tool_call.fields.title.clone(),
                                         raw_input: request.tool_call.fields.raw_input.clone(),
@@ -576,8 +419,12 @@ impl GooseAcpClient {
                                 result,
                                 response_tx,
                             } => {
-                                let result =
-                                    resolve_pending_permission(&state, request_id, result).await;
+                                let result = resolve_pending_permission(
+                                    &pending_permissions,
+                                    request_id,
+                                    result,
+                                )
+                                .await;
                                 let _ = response_tx.send(result);
                             }
                             GooseClientCommand::ResolvePermissionRequest {
@@ -586,7 +433,9 @@ impl GooseAcpClient {
                                 response_tx,
                             } => {
                                 let result = resolve_pending_permission_with_decision(
-                                    &state, request_id, decision,
+                                    &pending_permissions,
+                                    request_id,
+                                    decision,
                                 )
                                 .await;
                                 let _ = response_tx.send(result);
@@ -596,8 +445,12 @@ impl GooseAcpClient {
                                 error,
                                 response_tx,
                             } => {
-                                let result =
-                                    reject_pending_permission(&state, request_id, error).await;
+                                let result = reject_pending_permission(
+                                    &pending_permissions,
+                                    request_id,
+                                    error,
+                                )
+                                .await;
                                 let _ = response_tx.send(result);
                             }
                             GooseClientCommand::Shutdown { response_tx } => {
@@ -782,7 +635,7 @@ impl GooseAcpRequestHandle {
             .map_err(SacpRequestError::Sacp)
     }
 
-    /// Access the event sender for injecting synthetic notifications.
+    /// Access the event sender for injecting synthetic events.
     pub fn event_tx(&self) -> &mpsc::Sender<AcpEvent> {
         &self.event_tx
     }

@@ -285,6 +285,13 @@ impl PendingInteractiveReplayState {
         }
     }
 
+    pub(super) fn note_turn_completed(&mut self, turn_id: &str) {
+        self.clear_exec_approval_turn(turn_id);
+        self.clear_patch_approval_turn(turn_id);
+        self.clear_request_permissions_turn(turn_id);
+        self.clear_request_user_input_turn(turn_id);
+    }
+
     pub(super) fn note_evicted_server_request(&mut self, request: &ServerRequest) {
         match request {
             ServerRequest::CommandExecutionRequestApproval { params, .. } => {
@@ -577,6 +584,7 @@ fn acp_request_id_to_mcp_request_id(
 mod tests {
     use super::super::ThreadBufferedEvent;
     use super::super::ThreadEventStore;
+    use galaxy_code_acp_client::TurnLifecycleEvent;
     use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
     use galaxy_code_acp_protocol::FileChangeRequestApprovalParams;
     use galaxy_code_acp_protocol::McpElicitationObjectType;
@@ -584,13 +592,9 @@ mod tests {
     use galaxy_code_acp_protocol::McpServerElicitationRequest;
     use galaxy_code_acp_protocol::McpServerElicitationRequestParams;
     use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
-    use galaxy_code_acp_protocol::ServerNotification;
     use galaxy_code_acp_protocol::ServerRequest;
-    use galaxy_code_acp_protocol::ServerRequestResolvedNotification;
-    use galaxy_code_acp_protocol::ThreadClosedNotification;
     use galaxy_code_acp_protocol::ToolRequestUserInputParams;
     use galaxy_code_acp_protocol::Turn;
-    use galaxy_code_acp_protocol::TurnCompletedNotification;
     use galaxy_code_acp_protocol::TurnStatus;
     use galaxy_code_protocol::protocol::Op;
     use galaxy_code_protocol::protocol::ReviewDecision;
@@ -670,28 +674,12 @@ mod tests {
         }
     }
 
-    fn turn_completed(turn_id: &str) -> ServerNotification {
-        ServerNotification::TurnCompleted(TurnCompletedNotification {
-            thread_id: "thread-1".to_string(),
-            turn: Turn {
-                id: turn_id.to_string(),
-                items: Vec::new(),
-                status: TurnStatus::Completed,
-                error: None,
-            },
-        })
-    }
-
-    fn thread_closed() -> ServerNotification {
-        ServerNotification::ThreadClosed(ThreadClosedNotification {
-            thread_id: "thread-1".to_string(),
-        })
-    }
-
-    fn request_resolved(request_id: AppServerRequestId) -> ServerNotification {
-        ServerNotification::ServerRequestResolved(ServerRequestResolvedNotification {
-            thread_id: "thread-1".to_string(),
-            request_id,
+    fn turn_completed(turn_id: &str) -> TurnLifecycleEvent {
+        TurnLifecycleEvent::Completed(Turn {
+            id: turn_id.to_string(),
+            items: Vec::new(),
+            status: TurnStatus::Completed,
+            error: None,
         })
     }
 
@@ -731,25 +719,6 @@ mod tests {
     }
 
     #[test]
-    fn thread_event_snapshot_drops_resolved_request_user_input_after_server_resolution() {
-        let mut store = ThreadEventStore::new(/*capacity*/ 8);
-        store.push_request(request_user_input_request("call-1", "turn-1"));
-
-        store.push_notification(request_resolved(AppServerRequestId::Integer(1)));
-
-        let snapshot = store.snapshot();
-        assert!(
-            snapshot.events.iter().all(|event| {
-                !matches!(
-                    event,
-                    ThreadBufferedEvent::Request(ServerRequest::ToolRequestUserInput { .. })
-                )
-            }),
-            "server-resolved request_user_input prompt should not replay on thread switch"
-        );
-    }
-
-    #[test]
     fn thread_event_snapshot_drops_resolved_exec_approval_after_outbound_approval_id() {
         let mut store = ThreadEventStore::new(/*capacity*/ 8);
         store.push_request(exec_approval_request(
@@ -768,31 +737,6 @@ mod tests {
         assert!(
             snapshot.events.is_empty(),
             "resolved exec approval prompt should not replay on thread switch"
-        );
-    }
-
-    #[test]
-    fn thread_event_snapshot_drops_resolved_exec_approval_after_server_resolution() {
-        let mut store = ThreadEventStore::new(/*capacity*/ 8);
-        store.push_request(exec_approval_request(
-            "call-1",
-            Some("approval-1"),
-            "turn-1",
-        ));
-
-        store.push_notification(request_resolved(AppServerRequestId::Integer(2)));
-
-        let snapshot = store.snapshot();
-        assert!(
-            snapshot.events.iter().all(|event| {
-                !matches!(
-                    event,
-                    ThreadBufferedEvent::Request(
-                        ServerRequest::CommandExecutionRequestApproval { .. }
-                    )
-                )
-            }),
-            "server-resolved exec approval prompt should not replay on thread switch"
         );
     }
 
@@ -867,7 +811,7 @@ mod tests {
             "turn-1",
         ));
         store.push_request(patch_approval_request("patch-call-1", "turn-1"));
-        store.push_notification(turn_completed("turn-1"));
+        store.push_turn_lifecycle(turn_completed("turn-1"));
 
         let snapshot = store.snapshot();
         assert!(snapshot.events.iter().all(|event| {
@@ -926,21 +870,5 @@ mod tests {
         store.push_request(request_user_input_request("call-1", "turn-1"));
 
         assert_eq!(store.has_pending_thread_approvals(), false);
-    }
-
-    #[test]
-    fn thread_event_snapshot_drops_pending_requests_when_thread_closes() {
-        let mut store = ThreadEventStore::new(/*capacity*/ 8);
-        store.push_request(exec_approval_request(
-            "call-1", /*approval_id*/ None, "turn-1",
-        ));
-        store.push_notification(thread_closed());
-
-        assert!(store.snapshot().events.iter().all(|event| {
-            !matches!(
-                event,
-                ThreadBufferedEvent::Request(ServerRequest::CommandExecutionRequestApproval { .. })
-            )
-        }));
     }
 }

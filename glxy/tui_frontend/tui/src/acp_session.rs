@@ -8,13 +8,11 @@ use galaxy_code_acp_client::AcpEvent;
 use galaxy_code_acp_client::AcpRequestHandle;
 use galaxy_code_acp_client::GooseAcpPermissionDecision;
 use galaxy_code_acp_client::SacpRequestError;
+use galaxy_code_acp_client::TurnLifecycleEvent;
 use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::RequestId;
-use galaxy_code_acp_protocol::ServerNotification;
 use galaxy_code_acp_protocol::Turn;
-use galaxy_code_acp_protocol::TurnCompletedNotification;
-use galaxy_code_acp_protocol::TurnStartedNotification;
 use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
 use galaxy_code_core::config::Config;
 
@@ -275,15 +273,12 @@ impl AcpSession {
         // Build the turn object for notifications.
         let turn = turn_from_inputs(&items);
 
-        // Send TurnStarted notification.
+        // Send TurnStarted lifecycle event.
         let _ = handle
             .event_tx()
-            .send(AcpEvent::ServerNotification(
-                ServerNotification::TurnStarted(TurnStartedNotification {
-                    thread_id: session_id.clone(),
-                    turn: turn.clone(),
-                }),
-            ))
+            .send(AcpEvent::TurnLifecycle(TurnLifecycleEvent::Started(
+                turn.clone(),
+            )))
             .await;
 
         // Build the SACP prompt request.
@@ -302,7 +297,7 @@ impl AcpSession {
         // Spawn the prompt as an async task — it may take minutes.
         let turn_for_task = turn.clone();
         let event_tx = handle.event_tx().clone();
-        let session_id_for_task = session_id;
+        let _session_id_for_task = session_id;
         tokio::spawn(async move {
             let completion_result: std::result::Result<Turn, SacpRequestError> = async {
                 let prompt_response: PromptResponse =
@@ -322,15 +317,12 @@ impl AcpSession {
             match completion_result {
                 Ok(completed_turn) => {
                     if let Err(err) = event_tx
-                        .send(AcpEvent::ServerNotification(
-                            ServerNotification::TurnCompleted(TurnCompletedNotification {
-                                thread_id: session_id_for_task.clone(),
-                                turn: completed_turn,
-                            }),
-                        ))
+                        .send(AcpEvent::TurnLifecycle(TurnLifecycleEvent::Completed(
+                            completed_turn,
+                        )))
                         .await
                     {
-                        warn!("failed to forward turn completion notification: {err}");
+                        warn!("failed to forward turn completion: {err}");
                     }
                 }
                 Err(err) => {
@@ -344,15 +336,12 @@ impl AcpSession {
                         ..turn_for_task.clone()
                     };
                     if let Err(send_err) = event_tx
-                        .send(AcpEvent::ServerNotification(
-                            ServerNotification::TurnCompleted(TurnCompletedNotification {
-                                thread_id: session_id_for_task,
-                                turn: failed_turn,
-                            }),
-                        ))
+                        .send(AcpEvent::TurnLifecycle(TurnLifecycleEvent::Completed(
+                            failed_turn,
+                        )))
                         .await
                     {
-                        warn!("failed to forward turn failure notification: {send_err}");
+                        warn!("failed to forward turn failure: {send_err}");
                     }
                 }
             }
