@@ -28,6 +28,8 @@ members = [
     "backend/crates/core",
 
     "backend/crates/executor",
+    "backend/crates/executor-protocol",
+    "backend/crates/executor-client",
     "backend/crates/execpolicy",
     "backend/crates/features",
     "backend/crates/feedback",
@@ -103,6 +105,8 @@ galaxy-code-connectors = { path = "backend/crates/connectors" }
 galaxy-code-core = { path = "backend/crates/core" }
 
 galaxy-code-executor = { path = "backend/crates/executor" }
+galaxy-code-executor-protocol = { path = "backend/crates/executor-protocol" }
+galaxy-code-executor-client = { path = "backend/crates/executor-client" }
 galaxy-code-execpolicy = { path = "backend/crates/execpolicy" }
 galaxy-code-api = { path = "backend/crates/galaxy-code-api" }
 galaxy-code-client = { path = "backend/crates/galaxy-code-client" }

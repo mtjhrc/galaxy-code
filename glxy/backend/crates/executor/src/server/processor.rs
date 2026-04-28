@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
+use galaxy_code_executor_protocol::CHANNEL_CAPACITY;
+use galaxy_code_executor_protocol::JsonRpcConnection;
+use galaxy_code_executor_protocol::JsonRpcConnectionEvent;
 use tokio::sync::mpsc;
 use tracing::debug;
 use tracing::warn;
 
-use crate::connection::CHANNEL_CAPACITY;
-use crate::connection::JsonRpcConnection;
-use crate::connection::JsonRpcConnectionEvent;
 use crate::rpc::RpcNotificationSender;
 use crate::rpc::RpcServerOutboundMessage;
 use crate::rpc::encode_server_message;

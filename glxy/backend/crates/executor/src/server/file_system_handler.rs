@@ -19,10 +19,9 @@ use galaxy_code_acp_protocol::FsWriteFileParams;
 use galaxy_code_acp_protocol::FsWriteFileResponse;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 
-use crate::CopyOptions;
-use crate::CreateDirectoryOptions;
-use crate::ExecutorFileSystem;
-use crate::RemoveOptions;
+use crate::file_system::CopyOptions;
+use crate::file_system::CreateDirectoryOptions;
+use crate::file_system::RemoveOptions;
 use crate::local_file_system::LocalFileSystem;
 use crate::rpc::internal_error;
 use crate::rpc::invalid_request;

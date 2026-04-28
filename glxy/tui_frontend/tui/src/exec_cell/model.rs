@@ -139,6 +139,29 @@ impl ExecCell {
         self.calls.iter()
     }
 
+    /// Build a `CommandOutput` from whatever was streamed via `rawOutput`
+    /// for the given call. Used when the completion update omits `content`
+    /// (per the ACP spec, absent fields mean "no change").
+    pub(crate) fn build_output_from_streamed(
+        &self,
+        call_id: &str,
+        exit_code: i32,
+    ) -> CommandOutput {
+        let aggregated = self
+            .calls
+            .iter()
+            .rev()
+            .find(|c| c.call_id == call_id)
+            .and_then(|c| c.output.as_ref())
+            .map(|o| o.aggregated_output.clone())
+            .unwrap_or_default();
+        CommandOutput {
+            exit_code,
+            formatted_output: aggregated.clone(),
+            aggregated_output: aggregated,
+        }
+    }
+
     pub(crate) fn append_output(&mut self, call_id: &str, chunk: &str) -> bool {
         if chunk.is_empty() {
             return false;

@@ -5,9 +5,9 @@ mod common;
 use common::exec_server::exec_server;
 use galaxy_code_acp_protocol::JSONRPCMessage;
 use galaxy_code_acp_protocol::JSONRPCResponse;
-use galaxy_code_executor::ExecResponse;
-use galaxy_code_executor::InitializeParams;
-use galaxy_code_executor::ProcessId;
+use galaxy_code_executor_protocol::ExecResponse;
+use galaxy_code_executor_protocol::InitializeParams;
+use galaxy_code_executor_protocol::ProcessId;
 use pretty_assertions::assert_eq;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -2,15 +2,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use galaxy_code_executor_protocol::ExecParams;
+use galaxy_code_executor_protocol::InitializeResponse;
+use galaxy_code_executor_protocol::ProcessId;
+use galaxy_code_executor_protocol::TerminateParams;
+use galaxy_code_executor_protocol::TerminateResponse;
 use pretty_assertions::assert_eq;
 use tokio::sync::mpsc;
 
 use super::ExecServerHandler;
-use crate::ProcessId;
-use crate::protocol::ExecParams;
-use crate::protocol::InitializeResponse;
-use crate::protocol::TerminateParams;
-use crate::protocol::TerminateResponse;
 use crate::rpc::RpcNotificationSender;
 
 fn exec_params(process_id: &str) -> ExecParams {

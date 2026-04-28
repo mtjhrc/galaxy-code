@@ -4,44 +4,43 @@ mod common;
 
 use std::os::unix::fs::symlink;
 use std::process::Command;
-use std::sync::Arc;
 
 use anyhow::Context;
 use anyhow::Result;
-use galaxy_code_executor::CopyOptions;
-use galaxy_code_executor::CreateDirectoryOptions;
-use galaxy_code_executor::Environment;
-use galaxy_code_executor::ExecutorFileSystem;
-use galaxy_code_executor::ReadDirectoryEntry;
-use galaxy_code_executor::RemoveOptions;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use galaxy_code_acp_protocol::FsCopyParams;
+use galaxy_code_acp_protocol::FsCreateDirectoryParams;
+use galaxy_code_acp_protocol::FsGetMetadataParams;
+use galaxy_code_acp_protocol::FsReadDirectoryParams;
+use galaxy_code_acp_protocol::FsReadFileParams;
+use galaxy_code_acp_protocol::FsRemoveParams;
+use galaxy_code_acp_protocol::FsWriteFileParams;
+use galaxy_code_executor_client::ExecServerClient;
+use galaxy_code_executor_client::RemoteExecServerConnectArgs;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
-use test_case::test_case;
 
 use common::exec_server::ExecServerHarness;
 use common::exec_server::exec_server;
 
 struct FileSystemContext {
-    file_system: Arc<dyn ExecutorFileSystem>,
-    _server: Option<ExecServerHarness>,
+    client: ExecServerClient,
+    _server: ExecServerHarness,
 }
 
-async fn create_file_system_context(use_remote: bool) -> Result<FileSystemContext> {
-    if use_remote {
-        let server = exec_server().await?;
-        let environment = Environment::create(Some(server.websocket_url().to_string())).await?;
-        Ok(FileSystemContext {
-            file_system: environment.get_filesystem(),
-            _server: Some(server),
-        })
-    } else {
-        let environment = Environment::create(/*exec_server_url*/ None).await?;
-        Ok(FileSystemContext {
-            file_system: environment.get_filesystem(),
-            _server: None,
-        })
-    }
+async fn create_file_system_context() -> Result<FileSystemContext> {
+    let server = exec_server().await?;
+    let client = ExecServerClient::connect_websocket(RemoteExecServerConnectArgs::new(
+        server.websocket_url().to_string(),
+        "executor-test".to_string(),
+    ))
+    .await?;
+    Ok(FileSystemContext {
+        client,
+        _server: server,
+    })
 }
 
 fn absolute_path(path: std::path::PathBuf) -> AbsolutePathBuf {
@@ -56,34 +55,31 @@ fn absolute_path(path: std::path::PathBuf) -> AbsolutePathBuf {
     }
 }
 
-#[test_case(false ; "local")]
-#[test_case(true ; "remote")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn file_system_get_metadata_returns_expected_fields(use_remote: bool) -> Result<()> {
-    let context = create_file_system_context(use_remote).await?;
-    let file_system = context.file_system;
+async fn file_system_get_metadata_returns_expected_fields() -> Result<()> {
+    let context = create_file_system_context().await?;
 
     let tmp = TempDir::new()?;
     let file_path = tmp.path().join("note.txt");
     std::fs::write(&file_path, "hello")?;
 
-    let metadata = file_system
-        .get_metadata(&absolute_path(file_path))
+    let response = context
+        .client
+        .fs_get_metadata(FsGetMetadataParams {
+            path: absolute_path(file_path),
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
-    assert_eq!(metadata.is_directory, false);
-    assert_eq!(metadata.is_file, true);
-    assert!(metadata.modified_at_ms > 0);
+        .context("fs_get_metadata")?;
+    assert_eq!(response.is_directory, false);
+    assert_eq!(response.is_file, true);
+    assert!(response.modified_at_ms > 0);
 
     Ok(())
 }
 
-#[test_case(false ; "local")]
-#[test_case(true ; "remote")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn file_system_methods_cover_surface_area(use_remote: bool) -> Result<()> {
-    let context = create_file_system_context(use_remote).await?;
-    let file_system = context.file_system;
+async fn file_system_methods_cover_surface_area() -> Result<()> {
+    let context = create_file_system_context().await?;
 
     let tmp = TempDir::new()?;
     let source_dir = tmp.path().join("source");
@@ -93,164 +89,161 @@ async fn file_system_methods_cover_surface_area(use_remote: bool) -> Result<()> 
     let copied_dir = tmp.path().join("copied");
     let copied_file = tmp.path().join("copy.txt");
 
-    file_system
-        .create_directory(
-            &absolute_path(nested_dir.clone()),
-            CreateDirectoryOptions { recursive: true },
-        )
+    context
+        .client
+        .fs_create_directory(FsCreateDirectoryParams {
+            path: absolute_path(nested_dir.clone()),
+            recursive: Some(true),
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
+        .context("create_directory")?;
 
-    file_system
-        .write_file(
-            &absolute_path(nested_file.clone()),
-            b"hello from trait".to_vec(),
-        )
+    context
+        .client
+        .fs_write_file(FsWriteFileParams {
+            path: absolute_path(nested_file.clone()),
+            data_base64: STANDARD.encode(b"hello from trait"),
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
-    file_system
-        .write_file(
-            &absolute_path(source_file.clone()),
-            b"hello from source root".to_vec(),
-        )
+        .context("write nested file")?;
+    context
+        .client
+        .fs_write_file(FsWriteFileParams {
+            path: absolute_path(source_file),
+            data_base64: STANDARD.encode(b"hello from source root"),
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
+        .context("write source file")?;
 
-    let nested_file_contents = file_system
-        .read_file(&absolute_path(nested_file.clone()))
+    let read_response = context
+        .client
+        .fs_read_file(FsReadFileParams {
+            path: absolute_path(nested_file.clone()),
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
+        .context("read nested file")?;
+    let nested_file_contents = STANDARD.decode(read_response.data_base64)?;
     assert_eq!(nested_file_contents, b"hello from trait");
 
-    file_system
-        .copy(
-            &absolute_path(nested_file),
-            &absolute_path(copied_file.clone()),
-            CopyOptions { recursive: false },
-        )
+    context
+        .client
+        .fs_copy(FsCopyParams {
+            source_path: absolute_path(nested_file),
+            destination_path: absolute_path(copied_file.clone()),
+            recursive: false,
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
+        .context("copy file")?;
     assert_eq!(std::fs::read_to_string(copied_file)?, "hello from trait");
 
-    file_system
-        .copy(
-            &absolute_path(source_dir.clone()),
-            &absolute_path(copied_dir.clone()),
-            CopyOptions { recursive: true },
-        )
+    context
+        .client
+        .fs_copy(FsCopyParams {
+            source_path: absolute_path(source_dir.clone()),
+            destination_path: absolute_path(copied_dir.clone()),
+            recursive: true,
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
+        .context("copy dir")?;
     assert_eq!(
         std::fs::read_to_string(copied_dir.join("nested").join("note.txt"))?,
         "hello from trait"
     );
 
-    let mut entries = file_system
-        .read_directory(&absolute_path(source_dir))
+    let dir_response = context
+        .client
+        .fs_read_directory(FsReadDirectoryParams {
+            path: absolute_path(source_dir),
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
+        .context("read_directory")?;
+    let mut entries = dir_response.entries;
     entries.sort_by(|left, right| left.file_name.cmp(&right.file_name));
-    assert_eq!(
-        entries,
-        vec![
-            ReadDirectoryEntry {
-                file_name: "nested".to_string(),
-                is_directory: true,
-                is_file: false,
-            },
-            ReadDirectoryEntry {
-                file_name: "root.txt".to_string(),
-                is_directory: false,
-                is_file: true,
-            },
-        ]
-    );
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].file_name, "nested");
+    assert_eq!(entries[0].is_directory, true);
+    assert_eq!(entries[0].is_file, false);
+    assert_eq!(entries[1].file_name, "root.txt");
+    assert_eq!(entries[1].is_directory, false);
+    assert_eq!(entries[1].is_file, true);
 
-    file_system
-        .remove(
-            &absolute_path(copied_dir.clone()),
-            RemoveOptions {
-                recursive: true,
-                force: true,
-            },
-        )
+    context
+        .client
+        .fs_remove(FsRemoveParams {
+            path: absolute_path(copied_dir.clone()),
+            recursive: Some(true),
+            force: Some(true),
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
+        .context("remove")?;
     assert!(!copied_dir.exists());
 
     Ok(())
 }
 
-#[test_case(false ; "local")]
-#[test_case(true ; "remote")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn file_system_copy_rejects_directory_without_recursive(use_remote: bool) -> Result<()> {
-    let context = create_file_system_context(use_remote).await?;
-    let file_system = context.file_system;
+async fn file_system_copy_rejects_directory_without_recursive() -> Result<()> {
+    let context = create_file_system_context().await?;
 
     let tmp = TempDir::new()?;
     let source_dir = tmp.path().join("source");
     std::fs::create_dir_all(&source_dir)?;
 
-    let error = file_system
-        .copy(
-            &absolute_path(source_dir),
-            &absolute_path(tmp.path().join("dest")),
-            CopyOptions { recursive: false },
-        )
+    let error = context
+        .client
+        .fs_copy(FsCopyParams {
+            source_path: absolute_path(source_dir),
+            destination_path: absolute_path(tmp.path().join("dest")),
+            recursive: false,
+        })
         .await;
     let error = match error {
-        Ok(()) => panic!("copy should fail"),
+        Ok(_) => panic!("copy should fail"),
         Err(error) => error,
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    assert_eq!(
-        error.to_string(),
-        "fs/copy requires recursive: true when sourcePath is a directory"
+    assert!(
+        error
+            .to_string()
+            .contains("fs/copy requires recursive: true when sourcePath is a directory"),
+        "unexpected error: {error}"
     );
 
     Ok(())
 }
 
-#[test_case(false ; "local")]
-#[test_case(true ; "remote")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn file_system_copy_rejects_copying_directory_into_descendant(
-    use_remote: bool,
-) -> Result<()> {
-    let context = create_file_system_context(use_remote).await?;
-    let file_system = context.file_system;
+async fn file_system_copy_rejects_copying_directory_into_descendant() -> Result<()> {
+    let context = create_file_system_context().await?;
 
     let tmp = TempDir::new()?;
     let source_dir = tmp.path().join("source");
     std::fs::create_dir_all(source_dir.join("nested"))?;
 
-    let error = file_system
-        .copy(
-            &absolute_path(source_dir.clone()),
-            &absolute_path(source_dir.join("nested").join("copy")),
-            CopyOptions { recursive: true },
-        )
+    let error = context
+        .client
+        .fs_copy(FsCopyParams {
+            source_path: absolute_path(source_dir.clone()),
+            destination_path: absolute_path(source_dir.join("nested").join("copy")),
+            recursive: true,
+        })
         .await;
     let error = match error {
-        Ok(()) => panic!("copy should fail"),
+        Ok(_) => panic!("copy should fail"),
         Err(error) => error,
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    assert_eq!(
-        error.to_string(),
-        "fs/copy cannot copy a directory to itself or one of its descendants"
+    assert!(
+        error
+            .to_string()
+            .contains("fs/copy cannot copy a directory to itself or one of its descendants"),
+        "unexpected error: {error}"
     );
 
     Ok(())
 }
 
-#[test_case(false ; "local")]
-#[test_case(true ; "remote")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn file_system_copy_preserves_symlinks_in_recursive_copy(use_remote: bool) -> Result<()> {
-    let context = create_file_system_context(use_remote).await?;
-    let file_system = context.file_system;
+async fn file_system_copy_preserves_symlinks_in_recursive_copy() -> Result<()> {
+    let context = create_file_system_context().await?;
 
     let tmp = TempDir::new()?;
     let source_dir = tmp.path().join("source");
@@ -259,14 +252,15 @@ async fn file_system_copy_preserves_symlinks_in_recursive_copy(use_remote: bool)
     std::fs::create_dir_all(&nested_dir)?;
     symlink("nested", source_dir.join("nested-link"))?;
 
-    file_system
-        .copy(
-            &absolute_path(source_dir),
-            &absolute_path(copied_dir.clone()),
-            CopyOptions { recursive: true },
-        )
+    context
+        .client
+        .fs_copy(FsCopyParams {
+            source_path: absolute_path(source_dir),
+            destination_path: absolute_path(copied_dir.clone()),
+            recursive: true,
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
+        .context("copy")?;
 
     let copied_link = copied_dir.join("nested-link");
     let metadata = std::fs::symlink_metadata(&copied_link)?;
@@ -279,14 +273,9 @@ async fn file_system_copy_preserves_symlinks_in_recursive_copy(use_remote: bool)
     Ok(())
 }
 
-#[test_case(false ; "local")]
-#[test_case(true ; "remote")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn file_system_copy_ignores_unknown_special_files_in_recursive_copy(
-    use_remote: bool,
-) -> Result<()> {
-    let context = create_file_system_context(use_remote).await?;
-    let file_system = context.file_system;
+async fn file_system_copy_ignores_unknown_special_files_in_recursive_copy() -> Result<()> {
+    let context = create_file_system_context().await?;
 
     let tmp = TempDir::new()?;
     let source_dir = tmp.path().join("source");
@@ -304,14 +293,15 @@ async fn file_system_copy_ignores_unknown_special_files_in_recursive_copy(
         );
     }
 
-    file_system
-        .copy(
-            &absolute_path(source_dir),
-            &absolute_path(copied_dir.clone()),
-            CopyOptions { recursive: true },
-        )
+    context
+        .client
+        .fs_copy(FsCopyParams {
+            source_path: absolute_path(source_dir),
+            destination_path: absolute_path(copied_dir.clone()),
+            recursive: true,
+        })
         .await
-        .with_context(|| format!("mode={use_remote}"))?;
+        .context("copy")?;
 
     assert_eq!(
         std::fs::read_to_string(copied_dir.join("note.txt"))?,
@@ -322,12 +312,9 @@ async fn file_system_copy_ignores_unknown_special_files_in_recursive_copy(
     Ok(())
 }
 
-#[test_case(false ; "local")]
-#[test_case(true ; "remote")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn file_system_copy_rejects_standalone_fifo_source(use_remote: bool) -> Result<()> {
-    let context = create_file_system_context(use_remote).await?;
-    let file_system = context.file_system;
+async fn file_system_copy_rejects_standalone_fifo_source() -> Result<()> {
+    let context = create_file_system_context().await?;
 
     let tmp = TempDir::new()?;
     let fifo_path = tmp.path().join("named-pipe");
@@ -340,21 +327,23 @@ async fn file_system_copy_rejects_standalone_fifo_source(use_remote: bool) -> Re
         );
     }
 
-    let error = file_system
-        .copy(
-            &absolute_path(fifo_path),
-            &absolute_path(tmp.path().join("copied")),
-            CopyOptions { recursive: false },
-        )
+    let error = context
+        .client
+        .fs_copy(FsCopyParams {
+            source_path: absolute_path(fifo_path),
+            destination_path: absolute_path(tmp.path().join("copied")),
+            recursive: false,
+        })
         .await;
     let error = match error {
-        Ok(()) => panic!("copy should fail"),
+        Ok(_) => panic!("copy should fail"),
         Err(error) => error,
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    assert_eq!(
-        error.to_string(),
-        "fs/copy only supports regular files, directories, and symlinks"
+    assert!(
+        error
+            .to_string()
+            .contains("fs/copy only supports regular files, directories, and symlinks"),
+        "unexpected error: {error}"
     );
 
     Ok(())

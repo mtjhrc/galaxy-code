@@ -11,16 +11,20 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
-pub(crate) const CHANNEL_CAPACITY: usize = 128;
+pub const CHANNEL_CAPACITY: usize = 128;
 
 #[derive(Debug)]
-pub(crate) enum JsonRpcConnectionEvent {
+pub enum JsonRpcConnectionEvent {
     Message(JSONRPCMessage),
     MalformedMessage { reason: String },
     Disconnected { reason: Option<String> },
 }
 
-pub(crate) struct JsonRpcConnection {
+/// Bidirectional JSON-RPC transport over any async byte stream or WebSocket.
+///
+/// Both the executor server and client use this type to frame newline-delimited
+/// JSON-RPC messages over Unix domain sockets, stdio, or WebSocket connections.
+pub struct JsonRpcConnection {
     outgoing_tx: mpsc::Sender<JSONRPCMessage>,
     incoming_rx: mpsc::Receiver<JsonRpcConnectionEvent>,
     task_handles: Vec<tokio::task::JoinHandle<()>>,
@@ -29,7 +33,7 @@ pub(crate) struct JsonRpcConnection {
 impl JsonRpcConnection {
     /// Create a connection from any async byte stream (Unix domain socket,
     /// stdio, duplex pipe, etc.). Messages are newline-delimited JSON.
-    pub(crate) fn from_stream<R, W>(reader: R, writer: W, connection_label: String) -> Self
+    pub fn from_stream<R, W>(reader: R, writer: W, connection_label: String) -> Self
     where
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
@@ -109,7 +113,7 @@ impl JsonRpcConnection {
         }
     }
 
-    pub(crate) fn from_websocket<S>(stream: WebSocketStream<S>, connection_label: String) -> Self
+    pub fn from_websocket<S>(stream: WebSocketStream<S>, connection_label: String) -> Self
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
@@ -227,7 +231,7 @@ impl JsonRpcConnection {
         }
     }
 
-    pub(crate) fn into_parts(
+    pub fn into_parts(
         self,
     ) -> (
         mpsc::Sender<JSONRPCMessage>,

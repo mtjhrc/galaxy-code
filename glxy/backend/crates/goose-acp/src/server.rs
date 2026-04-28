@@ -216,6 +216,7 @@ pub struct GooseAcpAgent {
     permission_manager: Arc<PermissionManager>,
     goose_mode: GooseMode,
     disable_session_naming: bool,
+    executor_client: Option<galaxy_code_executor_client::ExecServerClient>,
 }
 
 fn extract_timeout_from_meta(meta: &Option<Meta>) -> Option<u64> {
@@ -751,6 +752,7 @@ impl GooseAcpAgent {
         config_dir: std::path::PathBuf,
         goose_mode: GooseMode,
         disable_session_naming: bool,
+        executor_client: Option<galaxy_code_executor_client::ExecServerClient>,
     ) -> Result<Self> {
         let session_manager = Arc::new(SessionManager::new(data_dir));
         let thread_manager = Arc::new(goose::session::ThreadManager::new(
@@ -770,6 +772,7 @@ impl GooseAcpAgent {
             permission_manager,
             goose_mode,
             disable_session_naming,
+            executor_client,
         })
     }
 
@@ -817,6 +820,7 @@ impl GooseAcpAgent {
         let client_terminal = self.client_terminal.get().copied().unwrap_or(false);
         let provider_factory = Arc::clone(&self.provider_factory);
         let disable_session_naming = self.disable_session_naming;
+        let executor_client = self.executor_client.clone();
 
         tokio::spawn(async move {
             let result: Result<(), String> = async {
@@ -836,22 +840,33 @@ impl GooseAcpAgent {
                     .unwrap_or_default();
                 extensions.extend(builtins.iter().map(|b| builtin_to_extension_config(b)));
 
-                let acp_developer = if (client_fs_capabilities.read_text_file
-                    || client_fs_capabilities.write_text_file
-                    || client_terminal)
-                    && extensions.iter().any(|e| e.name() == "developer")
-                {
+                let acp_developer = if extensions.iter().any(|e| e.name() == "developer") {
                     let context = agent.extension_manager.get_context().clone();
                     match DeveloperClient::new(context) {
                         Ok(dev_client) => {
-                            let client: Arc<dyn McpClientTrait> = Arc::new(AcpTools {
-                                inner: Arc::new(dev_client),
-                                cx: cx.clone(),
-                                session_id: session_id.clone(),
-                                fs_read: client_fs_capabilities.read_text_file,
-                                fs_write: client_fs_capabilities.write_text_file,
-                                terminal: client_terminal,
-                            });
+                            let client: Arc<dyn McpClientTrait> =
+                                if let Some(ref executor) = executor_client {
+                                    Arc::new(crate::executor_tools::ExecutorTools {
+                                        inner: Arc::new(dev_client),
+                                        executor: executor.clone(),
+                                        cx: cx.clone(),
+                                        session_id: session_id.clone(),
+                                    })
+                                } else if client_fs_capabilities.read_text_file
+                                    || client_fs_capabilities.write_text_file
+                                    || client_terminal
+                                {
+                                    Arc::new(AcpTools {
+                                        inner: Arc::new(dev_client),
+                                        cx: cx.clone(),
+                                        session_id: session_id.clone(),
+                                        fs_read: client_fs_capabilities.read_text_file,
+                                        fs_write: client_fs_capabilities.write_text_file,
+                                        terminal: client_terminal,
+                                    })
+                                } else {
+                                    Arc::new(dev_client) as Arc<dyn McpClientTrait>
+                                };
                             let dev_ext = extensions.iter().find(|e| e.name() == "developer");
                             let available_tools = dev_ext
                                 .and_then(|e| match e {
@@ -2118,7 +2133,7 @@ impl GooseAcpAgent {
         thread_id: &SessionId,
     ) -> Result<(SessionNotification, Vec<SessionConfigOption>), sacp::Error> {
         let internal_id = self.internal_session_id(&thread_id.0).await?;
-        let session = self
+        let _session = self
             .session_manager
             .get_session(&internal_id, false)
             .await
@@ -3018,19 +3033,43 @@ pub async fn run(builtins: Vec<String>) -> Result<()> {
             builtins,
             data_dir: Paths::data_dir(),
             config_dir: Paths::config_dir(),
+            executor_client: None,
         });
     let agent = server.create_agent().await?;
     serve(agent, incoming, outgoing).await
 }
 
 #[cfg(unix)]
-pub async fn run_socket(socket_path: std::path::PathBuf, builtins: Vec<String>) -> Result<()> {
+pub async fn run_socket(
+    socket_path: std::path::PathBuf,
+    builtins: Vec<String>,
+    executor_socket: Option<std::path::PathBuf>,
+) -> Result<()> {
     register_builtin_extensions(goose_mcp::BUILTIN_EXTENSIONS.clone());
+
+    let executor_client = if let Some(ref path) = executor_socket {
+        let client = galaxy_code_executor_client::ExecServerClient::connect_unix(
+            galaxy_code_executor_client::UnixExecServerConnectArgs {
+                socket_path: path.clone(),
+                client_name: "session-server".to_string(),
+                connect_timeout: std::time::Duration::from_secs(10),
+                initialize_timeout: std::time::Duration::from_secs(10),
+            },
+        )
+        .await
+        .map_err(|e| anyhow::anyhow!("failed to connect to executor at {}: {e}", path.display()))?;
+        tracing::info!(path = %path.display(), "connected to executor");
+        Some(client)
+    } else {
+        None
+    };
+
     let server =
         crate::server_factory::AcpServer::new(crate::server_factory::AcpServerFactoryConfig {
             builtins,
             data_dir: Paths::data_dir(),
             config_dir: Paths::config_dir(),
+            executor_client,
         });
     // Do not expose the socket until ACP agent initialization (including
     // backend/session state setup) has completed.

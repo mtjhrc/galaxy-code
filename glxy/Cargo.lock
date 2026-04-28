@@ -4448,12 +4448,11 @@ name = "galaxy-code-executor"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "arc-swap",
- "async-trait",
  "base64 0.22.1",
- "clap",
  "futures",
  "galaxy-code-acp-protocol",
+ "galaxy-code-executor-client",
+ "galaxy-code-executor-protocol",
  "galaxy-code-utils-absolute-path",
  "galaxy-code-utils-cargo-bin",
  "galaxy-code-utils-pty",
@@ -4461,11 +4460,38 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "test-case",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+]
+
+[[package]]
+name = "galaxy-code-executor-client"
+version = "0.0.0"
+dependencies = [
+ "arc-swap",
+ "galaxy-code-acp-protocol",
+ "galaxy-code-executor-protocol",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
  "thiserror 2.0.18",
  "tokio",
  "tokio-tungstenite",
  "tracing",
+]
+
+[[package]]
+name = "galaxy-code-executor-protocol"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures",
+ "galaxy-code-acp-protocol",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -5729,9 +5755,13 @@ dependencies = [
  "async-stream",
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "fs-err",
  "futures",
  "galaxy-code-acp-protocol",
+ "galaxy-code-executor-client",
+ "galaxy-code-executor-protocol",
+ "galaxy-code-utils-absolute-path",
  "goose",
  "goose-acp-macros",
  "goose-mcp",

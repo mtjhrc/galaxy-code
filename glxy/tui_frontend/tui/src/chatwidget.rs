@@ -6249,28 +6249,28 @@ impl ChatWidget {
                             | sacp::schema::ToolCallStatus::Failed
                     );
                     if is_completed {
-                        // Extract output text from the ToolCallContent blocks.
-                        // This is the authoritative output from the backend DB —
-                        // it works for both live execution and session restore.
-                        let content_text: String = update
-                            .fields
-                            .content
-                            .as_deref()
-                            .unwrap_or(&[])
-                            .iter()
-                            .filter_map(|c| match c {
-                                sacp::schema::ToolCallContent::Content(content) => {
-                                    match &content.content {
-                                        sacp::schema::ContentBlock::Text(t) => {
-                                            Some(t.text.as_str())
+                        // Per the ACP spec, absent fields in ToolCallUpdate
+                        // mean "no change." Only use content from this update
+                        // if it is explicitly present; otherwise keep whatever
+                        // was streamed via rawOutput.
+                        let content_text: Option<String> =
+                            update.fields.content.as_deref().map(|blocks| {
+                                blocks
+                                    .iter()
+                                    .filter_map(|c| match c {
+                                        sacp::schema::ToolCallContent::Content(content) => {
+                                            match &content.content {
+                                                sacp::schema::ContentBlock::Text(t) => {
+                                                    Some(t.text.as_str())
+                                                }
+                                                _ => None,
+                                            }
                                         }
                                         _ => None,
-                                    }
-                                }
-                                _ => None,
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n");
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            });
 
                         // Read the server-authoritative duration from _meta.
                         // Falls back to the local timer if _meta is absent
@@ -6282,11 +6282,6 @@ impl ChatWidget {
                             .and_then(|v| v.as_u64());
 
                         let exit_code = if is_failed { 1 } else { 0 };
-                        let output = CommandOutput {
-                            exit_code,
-                            aggregated_output: content_text.clone(),
-                            formatted_output: content_text,
-                        };
 
                         if let Some(cell) = self
                             .active_cell
@@ -6296,13 +6291,22 @@ impl ChatWidget {
                             let duration = if let Some(ms) = server_duration_ms {
                                 std::time::Duration::from_millis(ms)
                             } else {
-                                // Fallback: use local timer from when the
-                                // ToolCall notification arrived.
                                 cell.calls
                                     .iter()
                                     .find(|c| c.call_id == call_id)
                                     .and_then(|c| c.start_time.map(|t| t.elapsed()))
                                     .unwrap_or(std::time::Duration::ZERO)
+                            };
+                            let output = if let Some(text) = content_text {
+                                CommandOutput {
+                                    exit_code,
+                                    aggregated_output: text.clone(),
+                                    formatted_output: text,
+                                }
+                            } else {
+                                // No content in the completion update — keep
+                                // the output that was streamed via rawOutput.
+                                cell.build_output_from_streamed(&call_id, exit_code)
                             };
                             cell.complete_call(&call_id, output, duration);
                             self.bump_active_cell_revision();

@@ -2,12 +2,12 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::path::PathBuf;
 
+use galaxy_code_executor_protocol::JsonRpcConnection;
 use tokio::net::TcpListener;
 use tokio::net::UnixListener;
 use tokio_tungstenite::accept_async;
 use tracing::warn;
 
-use crate::connection::JsonRpcConnection;
 use crate::server::processor::run_connection;
 
 pub const DEFAULT_LISTEN_URL: &str = "ws://127.0.0.1:0";

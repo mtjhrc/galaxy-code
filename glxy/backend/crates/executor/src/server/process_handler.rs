@@ -1,15 +1,15 @@
 use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_executor_protocol::ExecParams;
+use galaxy_code_executor_protocol::ExecResponse;
+use galaxy_code_executor_protocol::InitializeResponse;
+use galaxy_code_executor_protocol::ReadParams;
+use galaxy_code_executor_protocol::ReadResponse;
+use galaxy_code_executor_protocol::TerminateParams;
+use galaxy_code_executor_protocol::TerminateResponse;
+use galaxy_code_executor_protocol::WriteParams;
+use galaxy_code_executor_protocol::WriteResponse;
 
 use crate::local_process::LocalProcess;
-use crate::protocol::ExecParams;
-use crate::protocol::ExecResponse;
-use crate::protocol::InitializeResponse;
-use crate::protocol::ReadParams;
-use crate::protocol::ReadResponse;
-use crate::protocol::TerminateParams;
-use crate::protocol::TerminateResponse;
-use crate::protocol::WriteParams;
-use crate::protocol::WriteResponse;
 use crate::rpc::RpcNotificationSender;
 
 #[derive(Clone)]

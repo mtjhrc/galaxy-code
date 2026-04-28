@@ -11,17 +11,13 @@ doctest = false
 workspace = true
 
 [dependencies]
-arc-swap = { workspace = true }
-async-trait = { workspace = true }
 base64 = { workspace = true }
-clap = { workspace = true, features = ["derive"] }
 galaxy-code-acp-protocol = { workspace = true }
+galaxy-code-executor-protocol = { workspace = true }
 galaxy-code-utils-absolute-path = { workspace = true }
 galaxy-code-utils-pty = { workspace = true }
-futures = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true, features = [
     "fs",
     "io-std",
@@ -38,7 +34,8 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+futures = { workspace = true }
+galaxy-code-executor-client = { workspace = true }
 galaxy-code-utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
-test-case = "3.3.1"

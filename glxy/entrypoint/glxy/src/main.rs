@@ -44,6 +44,10 @@ struct SessionCli {
     #[arg(long = "socket", value_name = "PATH")]
     socket: PathBuf,
 
+    /// Connect to an executor on this Unix domain socket.
+    #[arg(long = "executor-socket", value_name = "PATH")]
+    executor_socket: Option<PathBuf>,
+
     /// Additional builtins to enable.
     #[arg(long = "with-builtin", value_name = "NAME", value_delimiter = ',')]
     builtins: Vec<String>,
@@ -96,7 +100,12 @@ fn main() -> anyhow::Result<()> {
                 if let Err(err) = goose_cli::logging::setup_logging(Some("session")) {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
-                goose_acp::server::run_socket(session.socket, session.builtins).await?;
+                goose_acp::server::run_socket(
+                    session.socket,
+                    session.builtins,
+                    session.executor_socket,
+                )
+                .await?;
                 Ok(())
             }
             Some(Command::Executor(executor)) => {

@@ -1,28 +1,25 @@
-use async_trait::async_trait;
-use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
+
+use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use tokio::io;
 
-use crate::CopyOptions;
-use crate::CreateDirectoryOptions;
-use crate::ExecutorFileSystem;
-use crate::FileMetadata;
-use crate::FileSystemResult;
-use crate::ReadDirectoryEntry;
-use crate::RemoveOptions;
+use crate::file_system::CopyOptions;
+use crate::file_system::CreateDirectoryOptions;
+use crate::file_system::FileMetadata;
+use crate::file_system::ReadDirectoryEntry;
+use crate::file_system::RemoveOptions;
 
 const MAX_READ_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone, Default)]
 pub(crate) struct LocalFileSystem;
 
-#[async_trait]
-impl ExecutorFileSystem for LocalFileSystem {
-    async fn read_file(&self, path: &AbsolutePathBuf) -> FileSystemResult<Vec<u8>> {
+impl LocalFileSystem {
+    pub(crate) async fn read_file(&self, path: &AbsolutePathBuf) -> io::Result<Vec<u8>> {
         let metadata = tokio::fs::metadata(path.as_path()).await?;
         if metadata.len() > MAX_READ_FILE_BYTES {
             return Err(io::Error::new(
@@ -33,15 +30,19 @@ impl ExecutorFileSystem for LocalFileSystem {
         tokio::fs::read(path.as_path()).await
     }
 
-    async fn write_file(&self, path: &AbsolutePathBuf, contents: Vec<u8>) -> FileSystemResult<()> {
+    pub(crate) async fn write_file(
+        &self,
+        path: &AbsolutePathBuf,
+        contents: Vec<u8>,
+    ) -> io::Result<()> {
         tokio::fs::write(path.as_path(), contents).await
     }
 
-    async fn create_directory(
+    pub(crate) async fn create_directory(
         &self,
         path: &AbsolutePathBuf,
         options: CreateDirectoryOptions,
-    ) -> FileSystemResult<()> {
+    ) -> io::Result<()> {
         if options.recursive {
             tokio::fs::create_dir_all(path.as_path()).await?;
         } else {
@@ -50,7 +51,7 @@ impl ExecutorFileSystem for LocalFileSystem {
         Ok(())
     }
 
-    async fn get_metadata(&self, path: &AbsolutePathBuf) -> FileSystemResult<FileMetadata> {
+    pub(crate) async fn get_metadata(&self, path: &AbsolutePathBuf) -> io::Result<FileMetadata> {
         let metadata = tokio::fs::metadata(path.as_path()).await?;
         Ok(FileMetadata {
             is_directory: metadata.is_dir(),
@@ -60,10 +61,10 @@ impl ExecutorFileSystem for LocalFileSystem {
         })
     }
 
-    async fn read_directory(
+    pub(crate) async fn read_directory(
         &self,
         path: &AbsolutePathBuf,
-    ) -> FileSystemResult<Vec<ReadDirectoryEntry>> {
+    ) -> io::Result<Vec<ReadDirectoryEntry>> {
         let mut entries = Vec::new();
         let mut read_dir = tokio::fs::read_dir(path.as_path()).await?;
         while let Some(entry) = read_dir.next_entry().await? {
@@ -77,7 +78,11 @@ impl ExecutorFileSystem for LocalFileSystem {
         Ok(entries)
     }
 
-    async fn remove(&self, path: &AbsolutePathBuf, options: RemoveOptions) -> FileSystemResult<()> {
+    pub(crate) async fn remove(
+        &self,
+        path: &AbsolutePathBuf,
+        options: RemoveOptions,
+    ) -> io::Result<()> {
         match tokio::fs::symlink_metadata(path.as_path()).await {
             Ok(metadata) => {
                 let file_type = metadata.file_type();
@@ -97,15 +102,15 @@ impl ExecutorFileSystem for LocalFileSystem {
         }
     }
 
-    async fn copy(
+    pub(crate) async fn copy(
         &self,
         source_path: &AbsolutePathBuf,
         destination_path: &AbsolutePathBuf,
         options: CopyOptions,
-    ) -> FileSystemResult<()> {
+    ) -> io::Result<()> {
         let source_path = source_path.to_path_buf();
         let destination_path = destination_path.to_path_buf();
-        tokio::task::spawn_blocking(move || -> FileSystemResult<()> {
+        tokio::task::spawn_blocking(move || -> io::Result<()> {
             let metadata = std::fs::symlink_metadata(source_path.as_path())?;
             let file_type = metadata.file_type();
 

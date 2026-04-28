@@ -9,6 +9,7 @@ pub struct AcpServerFactoryConfig {
     pub builtins: Vec<String>,
     pub data_dir: std::path::PathBuf,
     pub config_dir: std::path::PathBuf,
+    pub executor_client: Option<galaxy_code_executor_client::ExecServerClient>,
 }
 
 pub struct AcpServer {
@@ -46,6 +47,7 @@ impl AcpServer {
             self.config.config_dir.clone(),
             goose_mode,
             disable_session_naming,
+            self.config.executor_client.clone(),
         )
         .await?;
         info!("Created new ACP agent");

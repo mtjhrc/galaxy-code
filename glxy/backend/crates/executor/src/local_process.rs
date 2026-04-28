@@ -5,8 +5,26 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_executor_protocol::EXEC_CLOSED_METHOD;
+use galaxy_code_executor_protocol::EXEC_EXITED_METHOD;
+use galaxy_code_executor_protocol::EXEC_OUTPUT_DELTA_METHOD;
+use galaxy_code_executor_protocol::ExecClosedNotification;
+use galaxy_code_executor_protocol::ExecExitedNotification;
+use galaxy_code_executor_protocol::ExecOutputDeltaNotification;
+use galaxy_code_executor_protocol::ExecOutputStream;
+use galaxy_code_executor_protocol::ExecParams;
+use galaxy_code_executor_protocol::ExecResponse;
+use galaxy_code_executor_protocol::InitializeResponse;
+use galaxy_code_executor_protocol::ProcessId;
+use galaxy_code_executor_protocol::ProcessOutputChunk;
+use galaxy_code_executor_protocol::ReadParams;
+use galaxy_code_executor_protocol::ReadResponse;
+use galaxy_code_executor_protocol::TerminateParams;
+use galaxy_code_executor_protocol::TerminateResponse;
+use galaxy_code_executor_protocol::WriteParams;
+use galaxy_code_executor_protocol::WriteResponse;
+use galaxy_code_executor_protocol::WriteStatus;
 use galaxy_code_utils_pty::ExecCommandSession;
 use galaxy_code_utils_pty::TerminalSize;
 use tokio::sync::Mutex;
@@ -14,27 +32,6 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 
-use crate::ExecBackend;
-use crate::ExecProcess;
-use crate::ExecServerError;
-use crate::ProcessId;
-use crate::StartedExecProcess;
-use crate::protocol::EXEC_CLOSED_METHOD;
-use crate::protocol::ExecClosedNotification;
-use crate::protocol::ExecExitedNotification;
-use crate::protocol::ExecOutputDeltaNotification;
-use crate::protocol::ExecOutputStream;
-use crate::protocol::ExecParams;
-use crate::protocol::ExecResponse;
-use crate::protocol::InitializeResponse;
-use crate::protocol::ProcessOutputChunk;
-use crate::protocol::ReadParams;
-use crate::protocol::ReadResponse;
-use crate::protocol::TerminateParams;
-use crate::protocol::TerminateResponse;
-use crate::protocol::WriteParams;
-use crate::protocol::WriteResponse;
-use crate::protocol::WriteStatus;
 use crate::rpc::RpcNotificationSender;
 use crate::rpc::RpcServerOutboundMessage;
 use crate::rpc::internal_error;
@@ -83,12 +80,6 @@ struct Inner {
 #[derive(Clone)]
 pub(crate) struct LocalProcess {
     inner: Arc<Inner>,
-}
-
-struct LocalExecProcess {
-    process_id: ProcessId,
-    backend: LocalProcess,
-    wake_tx: watch::Sender<u64>,
 }
 
 impl Default for LocalProcess {
@@ -162,10 +153,7 @@ impl LocalProcess {
         Ok(())
     }
 
-    async fn start_process(
-        &self,
-        params: ExecParams,
-    ) -> Result<(ExecResponse, watch::Sender<u64>), JSONRPCErrorError> {
+    pub(crate) async fn exec(&self, params: ExecParams) -> Result<ExecResponse, JSONRPCErrorError> {
         self.require_initialized_for("exec")?;
         let process_id = params.process_id.clone();
         let (program, args) = params
@@ -264,13 +252,7 @@ impl LocalProcess {
             output_notify,
         ));
 
-        Ok((ExecResponse { process_id }, wake_tx))
-    }
-
-    pub(crate) async fn exec(&self, params: ExecParams) -> Result<ExecResponse, JSONRPCErrorError> {
-        self.start_process(params)
-            .await
-            .map(|(response, _)| response)
+        Ok(ExecResponse { process_id })
     }
 
     pub(crate) async fn exec_read(
@@ -411,101 +393,6 @@ impl LocalProcess {
     }
 }
 
-#[async_trait]
-impl ExecBackend for LocalProcess {
-    async fn start(&self, params: ExecParams) -> Result<StartedExecProcess, ExecServerError> {
-        let (response, wake_tx) = self
-            .start_process(params)
-            .await
-            .map_err(map_handler_error)?;
-        Ok(StartedExecProcess {
-            process: Arc::new(LocalExecProcess {
-                process_id: response.process_id,
-                backend: self.clone(),
-                wake_tx,
-            }),
-        })
-    }
-}
-
-#[async_trait]
-impl ExecProcess for LocalExecProcess {
-    fn process_id(&self) -> &ProcessId {
-        &self.process_id
-    }
-
-    fn subscribe_wake(&self) -> watch::Receiver<u64> {
-        self.wake_tx.subscribe()
-    }
-
-    async fn read(
-        &self,
-        after_seq: Option<u64>,
-        max_bytes: Option<usize>,
-        wait_ms: Option<u64>,
-    ) -> Result<ReadResponse, ExecServerError> {
-        self.backend
-            .read(&self.process_id, after_seq, max_bytes, wait_ms)
-            .await
-    }
-
-    async fn write(&self, chunk: Vec<u8>) -> Result<WriteResponse, ExecServerError> {
-        self.backend.write(&self.process_id, chunk).await
-    }
-
-    async fn terminate(&self) -> Result<(), ExecServerError> {
-        self.backend.terminate(&self.process_id).await
-    }
-}
-
-impl LocalProcess {
-    async fn read(
-        &self,
-        process_id: &ProcessId,
-        after_seq: Option<u64>,
-        max_bytes: Option<usize>,
-        wait_ms: Option<u64>,
-    ) -> Result<ReadResponse, ExecServerError> {
-        self.exec_read(ReadParams {
-            process_id: process_id.clone(),
-            after_seq,
-            max_bytes,
-            wait_ms,
-        })
-        .await
-        .map_err(map_handler_error)
-    }
-
-    async fn write(
-        &self,
-        process_id: &ProcessId,
-        chunk: Vec<u8>,
-    ) -> Result<WriteResponse, ExecServerError> {
-        self.exec_write(WriteParams {
-            process_id: process_id.clone(),
-            chunk: chunk.into(),
-        })
-        .await
-        .map_err(map_handler_error)
-    }
-
-    async fn terminate(&self, process_id: &ProcessId) -> Result<(), ExecServerError> {
-        self.terminate_process(TerminateParams {
-            process_id: process_id.clone(),
-        })
-        .await
-        .map_err(map_handler_error)?;
-        Ok(())
-    }
-}
-
-fn map_handler_error(error: JSONRPCErrorError) -> ExecServerError {
-    ExecServerError::Server {
-        code: error.code,
-        message: error.message,
-    }
-}
-
 async fn stream_output(
     process_id: ProcessId,
     stream: ExecOutputStream,
@@ -548,7 +435,7 @@ async fn stream_output(
         output_notify.notify_waiters();
         if inner
             .notifications
-            .notify(crate::protocol::EXEC_OUTPUT_DELTA_METHOD, &notification)
+            .notify(EXEC_OUTPUT_DELTA_METHOD, &notification)
             .await
             .is_err()
         {
@@ -586,7 +473,7 @@ async fn watch_exit(
     if let Some(notification) = notification
         && inner
             .notifications
-            .notify(crate::protocol::EXEC_EXITED_METHOD, &notification)
+            .notify(EXEC_EXITED_METHOD, &notification)
             .await
             .is_err()
     {

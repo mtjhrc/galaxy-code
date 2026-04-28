@@ -18,50 +18,49 @@ use galaxy_code_acp_protocol::FsRemoveResponse;
 use galaxy_code_acp_protocol::FsWriteFileParams;
 use galaxy_code_acp_protocol::FsWriteFileResponse;
 use galaxy_code_acp_protocol::JSONRPCNotification;
+use galaxy_code_executor_protocol::EXEC_CLOSED_METHOD;
+use galaxy_code_executor_protocol::EXEC_EXITED_METHOD;
+use galaxy_code_executor_protocol::EXEC_METHOD;
+use galaxy_code_executor_protocol::EXEC_OUTPUT_DELTA_METHOD;
+use galaxy_code_executor_protocol::EXEC_READ_METHOD;
+use galaxy_code_executor_protocol::EXEC_TERMINATE_METHOD;
+use galaxy_code_executor_protocol::EXEC_WRITE_METHOD;
+use galaxy_code_executor_protocol::ExecClosedNotification;
+use galaxy_code_executor_protocol::ExecExitedNotification;
+use galaxy_code_executor_protocol::ExecOutputDeltaNotification;
+use galaxy_code_executor_protocol::ExecParams;
+use galaxy_code_executor_protocol::ExecResponse;
+use galaxy_code_executor_protocol::FS_COPY_METHOD;
+use galaxy_code_executor_protocol::FS_CREATE_DIRECTORY_METHOD;
+use galaxy_code_executor_protocol::FS_GET_METADATA_METHOD;
+use galaxy_code_executor_protocol::FS_READ_DIRECTORY_METHOD;
+use galaxy_code_executor_protocol::FS_READ_FILE_METHOD;
+use galaxy_code_executor_protocol::FS_REMOVE_METHOD;
+use galaxy_code_executor_protocol::FS_WRITE_FILE_METHOD;
+use galaxy_code_executor_protocol::INITIALIZE_METHOD;
+use galaxy_code_executor_protocol::INITIALIZED_METHOD;
+use galaxy_code_executor_protocol::InitializeParams;
+use galaxy_code_executor_protocol::InitializeResponse;
+use galaxy_code_executor_protocol::JsonRpcConnection;
+use galaxy_code_executor_protocol::ProcessId;
+use galaxy_code_executor_protocol::ReadParams;
+use galaxy_code_executor_protocol::ReadResponse;
+use galaxy_code_executor_protocol::TerminateParams;
+use galaxy_code_executor_protocol::TerminateResponse;
+use galaxy_code_executor_protocol::WriteParams;
+use galaxy_code_executor_protocol::WriteResponse;
 use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio::sync::watch;
-
 use tokio::time::timeout;
 use tokio_tungstenite::connect_async;
 use tracing::debug;
 
-use crate::ProcessId;
 use crate::client_api::ExecServerClientConnectOptions;
 use crate::client_api::RemoteExecServerConnectArgs;
-use crate::connection::JsonRpcConnection;
-use crate::protocol::EXEC_CLOSED_METHOD;
-use crate::protocol::EXEC_EXITED_METHOD;
-use crate::protocol::EXEC_METHOD;
-use crate::protocol::EXEC_OUTPUT_DELTA_METHOD;
-use crate::protocol::EXEC_READ_METHOD;
-use crate::protocol::EXEC_TERMINATE_METHOD;
-use crate::protocol::EXEC_WRITE_METHOD;
-use crate::protocol::ExecClosedNotification;
-use crate::protocol::ExecExitedNotification;
-use crate::protocol::ExecOutputDeltaNotification;
-use crate::protocol::ExecParams;
-use crate::protocol::ExecResponse;
-use crate::protocol::FS_COPY_METHOD;
-use crate::protocol::FS_CREATE_DIRECTORY_METHOD;
-use crate::protocol::FS_GET_METADATA_METHOD;
-use crate::protocol::FS_READ_DIRECTORY_METHOD;
-use crate::protocol::FS_READ_FILE_METHOD;
-use crate::protocol::FS_REMOVE_METHOD;
-use crate::protocol::FS_WRITE_FILE_METHOD;
-use crate::protocol::INITIALIZE_METHOD;
-use crate::protocol::INITIALIZED_METHOD;
-use crate::protocol::InitializeParams;
-use crate::protocol::InitializeResponse;
-use crate::protocol::ReadParams;
-use crate::protocol::ReadResponse;
-use crate::protocol::TerminateParams;
-use crate::protocol::TerminateResponse;
-use crate::protocol::WriteParams;
-use crate::protocol::WriteResponse;
-use crate::rpc::RpcCallError;
-use crate::rpc::RpcClient;
-use crate::rpc::RpcClientEvent;
+use crate::rpc_client::RpcCallError;
+use crate::rpc_client::RpcClient;
+use crate::rpc_client::RpcClientEvent;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -95,13 +94,13 @@ impl RemoteExecServerConnectArgs {
     }
 }
 
-pub(crate) struct SessionState {
+pub struct SessionState {
     wake_tx: watch::Sender<u64>,
     failure: Mutex<Option<String>>,
 }
 
 #[derive(Clone)]
-pub(crate) struct Session {
+pub struct Session {
     client: ExecServerClient,
     process_id: ProcessId,
     state: Arc<SessionState>,
@@ -109,14 +108,7 @@ pub(crate) struct Session {
 
 struct Inner {
     client: RpcClient,
-    // The remote transport delivers one shared notification stream for every
-    // process on the connection. Keep a local process_id -> session registry so
-    // we can turn those connection-global notifications into process wakeups
-    // without making notifications the source of truth for output delivery.
     sessions: ArcSwap<HashMap<ProcessId, Arc<SessionState>>>,
-    // ArcSwap makes reads cheap on the hot notification path, but writes still
-    // need serialization so concurrent register/remove operations do not
-    // overwrite each other's copy-on-write updates.
     sessions_write_lock: Mutex<()>,
     reader_task: tokio::task::JoinHandle<()>,
 }
@@ -378,7 +370,7 @@ impl ExecServerClient {
             .map_err(Into::into)
     }
 
-    pub(crate) async fn register_session(
+    pub async fn register_session(
         &self,
         process_id: &ProcessId,
     ) -> Result<Session, ExecServerError> {
@@ -393,7 +385,7 @@ impl ExecServerClient {
         })
     }
 
-    pub(crate) async fn unregister_session(&self, process_id: &ProcessId) {
+    pub async fn unregister_session(&self, process_id: &ProcessId) {
         self.inner.remove_session(process_id).await;
     }
 
@@ -475,7 +467,7 @@ impl SessionState {
         }
     }
 
-    pub(crate) fn subscribe(&self) -> watch::Receiver<u64> {
+    pub fn subscribe(&self) -> watch::Receiver<u64> {
         self.wake_tx.subscribe()
     }
 
@@ -516,15 +508,15 @@ impl SessionState {
 }
 
 impl Session {
-    pub(crate) fn process_id(&self) -> &ProcessId {
+    pub fn process_id(&self) -> &ProcessId {
         &self.process_id
     }
 
-    pub(crate) fn subscribe_wake(&self) -> watch::Receiver<u64> {
+    pub fn subscribe_wake(&self) -> watch::Receiver<u64> {
         self.state.subscribe()
     }
 
-    pub(crate) async fn read(
+    pub async fn read(
         &self,
         after_seq: Option<u64>,
         max_bytes: Option<usize>,
@@ -554,16 +546,16 @@ impl Session {
         }
     }
 
-    pub(crate) async fn write(&self, chunk: Vec<u8>) -> Result<WriteResponse, ExecServerError> {
+    pub async fn write(&self, chunk: Vec<u8>) -> Result<WriteResponse, ExecServerError> {
         self.client.write(&self.process_id, chunk).await
     }
 
-    pub(crate) async fn terminate(&self) -> Result<(), ExecServerError> {
+    pub async fn terminate(&self) -> Result<(), ExecServerError> {
         self.client.terminate(&self.process_id).await?;
         Ok(())
     }
 
-    pub(crate) async fn unregister(&self) {
+    pub async fn unregister(&self) {
         self.client.unregister_session(&self.process_id).await;
     }
 }
@@ -659,8 +651,6 @@ async fn handle_server_notification(
         EXEC_CLOSED_METHOD => {
             let params: ExecClosedNotification =
                 serde_json::from_value(notification.params.unwrap_or(Value::Null))?;
-            // Closed is the terminal lifecycle event for this process, so drop
-            // the routing entry before forwarding it.
             let session = inner.remove_session(&params.process_id).await;
             if let Some(session) = session {
                 session.note_change(params.seq);
@@ -678,6 +668,16 @@ mod tests {
     use galaxy_code_acp_protocol::JSONRPCMessage;
     use galaxy_code_acp_protocol::JSONRPCNotification;
     use galaxy_code_acp_protocol::JSONRPCResponse;
+    use galaxy_code_executor_protocol::EXEC_EXITED_METHOD;
+    use galaxy_code_executor_protocol::EXEC_OUTPUT_DELTA_METHOD;
+    use galaxy_code_executor_protocol::ExecExitedNotification;
+    use galaxy_code_executor_protocol::ExecOutputDeltaNotification;
+    use galaxy_code_executor_protocol::ExecOutputStream;
+    use galaxy_code_executor_protocol::INITIALIZE_METHOD;
+    use galaxy_code_executor_protocol::INITIALIZED_METHOD;
+    use galaxy_code_executor_protocol::InitializeResponse;
+    use galaxy_code_executor_protocol::JsonRpcConnection;
+    use galaxy_code_executor_protocol::ProcessId;
     use pretty_assertions::assert_eq;
     use tokio::io::AsyncBufReadExt;
     use tokio::io::AsyncWrite;
@@ -690,16 +690,6 @@ mod tests {
 
     use super::ExecServerClient;
     use super::ExecServerClientConnectOptions;
-    use crate::ProcessId;
-    use crate::connection::JsonRpcConnection;
-    use crate::protocol::EXEC_EXITED_METHOD;
-    use crate::protocol::EXEC_OUTPUT_DELTA_METHOD;
-    use crate::protocol::ExecExitedNotification;
-    use crate::protocol::ExecOutputDeltaNotification;
-    use crate::protocol::ExecOutputStream;
-    use crate::protocol::INITIALIZE_METHOD;
-    use crate::protocol::INITIALIZED_METHOD;
-    use crate::protocol::InitializeResponse;
 
     async fn read_jsonrpc_line<R>(lines: &mut tokio::io::Lines<BufReader<R>>) -> JSONRPCMessage
     where
