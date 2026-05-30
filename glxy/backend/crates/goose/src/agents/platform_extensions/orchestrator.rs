@@ -379,6 +379,8 @@ impl OrchestratorClient {
             .to_string();
 
         let raw_path = PathBuf::from(&working_dir);
+        // Resolve relative paths against the parent session's working directory.
+        // Path validation (existence, is-directory) is the executor's responsibility.
         let path = if raw_path.is_absolute() {
             raw_path
         } else {
@@ -390,14 +392,6 @@ impl OrchestratorClient {
                 .unwrap_or_else(|| PathBuf::from("."));
             base.join(&raw_path)
         };
-
-        let path = path
-            .canonicalize()
-            .map_err(|e| format!("Invalid working directory '{}': {}", working_dir, e))?;
-
-        if !path.is_dir() {
-            return Err(format!("'{}' is not a directory", working_dir));
-        }
 
         let mode = GooseMode::default();
 

@@ -1,12 +1,8 @@
-pub mod analyze;
 pub mod chatrecall;
 pub mod ext_manager;
 pub mod orchestrator;
-pub mod skills;
-pub mod summarize;
 pub mod summon;
 pub mod todo;
-pub mod tom;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,6 +20,8 @@ pub struct Source {
     pub path: PathBuf,
     pub content: String,
     pub supporting_files: Vec<PathBuf>,
+    /// Optional model override specified in the agent/recipe definition.
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,20 +82,6 @@ pub static PLATFORM_EXTENSIONS: Lazy<HashMap<&'static str, PlatformExtensionDef>
         let mut map = HashMap::new();
 
         map.insert(
-            analyze::EXTENSION_NAME,
-            PlatformExtensionDef {
-                name: analyze::EXTENSION_NAME,
-                display_name: "Analyze",
-                description:
-                    "Analyze code structure with tree-sitter: directory overviews, file details, symbol call graphs",
-                default_enabled: true,
-                unprefixed_tools: true,
-                hidden: false,
-                client_factory: |ctx| Box::new(analyze::AnalyzeClient::new(ctx).unwrap()),
-            },
-        );
-
-        map.insert(
             todo::EXTENSION_NAME,
             PlatformExtensionDef {
                 name: todo::EXTENSION_NAME,
@@ -153,19 +137,6 @@ pub static PLATFORM_EXTENSIONS: Lazy<HashMap<&'static str, PlatformExtensionDef>
         );
 
         map.insert(
-            summarize::EXTENSION_NAME,
-            PlatformExtensionDef {
-                name: summarize::EXTENSION_NAME,
-                display_name: "Summarize",
-                description: "Load files/directories and get an LLM summary in a single call",
-                default_enabled: false,
-                unprefixed_tools: false,
-                hidden: false,
-                client_factory: |ctx| Box::new(summarize::SummarizeClient::new(ctx).unwrap()),
-            },
-        );
-
-        map.insert(
             orchestrator::EXTENSION_NAME,
             PlatformExtensionDef {
                 name: orchestrator::EXTENSION_NAME,
@@ -176,33 +147,6 @@ pub static PLATFORM_EXTENSIONS: Lazy<HashMap<&'static str, PlatformExtensionDef>
                 unprefixed_tools: false,
                 hidden: true,
                 client_factory: |ctx| Box::new(orchestrator::OrchestratorClient::new(ctx).unwrap()),
-            },
-        );
-
-        map.insert(
-            tom::EXTENSION_NAME,
-            PlatformExtensionDef {
-                name: tom::EXTENSION_NAME,
-                display_name: "Top Of Mind",
-                description:
-                    "Inject custom context into every turn via GOOSE_MOIM_MESSAGE_TEXT and GOOSE_MOIM_MESSAGE_FILE environment variables",
-                default_enabled: true,
-                unprefixed_tools: false,
-                hidden: false,
-                client_factory: |ctx| Box::new(tom::TomClient::new(ctx).unwrap()),
-            },
-        );
-
-        map.insert(
-            skills::EXTENSION_NAME,
-            PlatformExtensionDef {
-                name: skills::EXTENSION_NAME,
-                display_name: "Skills",
-                description: "Discover and provide skill instructions from filesystem and builtins",
-                default_enabled: true,
-                unprefixed_tools: true,
-                hidden: false,
-                client_factory: |ctx| Box::new(skills::SkillsClient::new(ctx).unwrap()),
             },
         );
 

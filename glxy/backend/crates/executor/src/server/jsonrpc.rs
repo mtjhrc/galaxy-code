@@ -29,6 +29,14 @@ pub(crate) fn method_not_found(message: String) -> JSONRPCErrorError {
     }
 }
 
+pub(crate) fn internal_error(message: String) -> JSONRPCErrorError {
+    JSONRPCErrorError {
+        code: -32603,
+        data: None,
+        message,
+    }
+}
+
 pub(crate) fn response_message(
     request_id: RequestId,
     result: Result<Value, JSONRPCErrorError>,

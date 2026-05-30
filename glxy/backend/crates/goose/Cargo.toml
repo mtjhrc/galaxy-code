@@ -57,6 +57,7 @@ native-tls = [
 ]
 
 [dependencies]
+galaxy-code-executor = { workspace = true }
 lru = "0.16"
 rmcp = { version = "=1.2.0", features = [
     "client",

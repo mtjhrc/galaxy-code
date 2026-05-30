@@ -141,44 +141,16 @@ impl Agent {
         )))
     }
 
-    async fn handle_skills_command(&self, session_id: &str) -> Result<Option<Message>> {
-        use super::platform_extensions::skills::list_installed_skills;
-        use super::platform_extensions::SourceKind;
-
-        let working_dir = self
-            .config
-            .session_manager
-            .get_session(session_id, false)
-            .await
-            .ok()
-            .map(|s| s.working_dir);
-        let sources = list_installed_skills(working_dir.as_deref());
-        let skills: Vec<_> = sources
-            .iter()
-            .filter(|s| matches!(s.kind, SourceKind::Skill | SourceKind::BuiltinSkill))
-            .collect();
-
-        let mut output = String::new();
-        if skills.is_empty() {
-            output.push_str("No skills installed.\n\n");
-            output.push_str("Skills are loaded from SKILL.md files in:\n");
-            output.push_str("  - ~/.agents/skills/ (global)\n");
-            output.push_str("  - .agents/skills/ (in current project)\n");
-        } else {
-            output.push_str(&format!("**Installed skills ({}):**\n\n", skills.len()));
-            for skill in &skills {
-                let kind_label = if skill.kind == SourceKind::BuiltinSkill {
-                    " *(builtin)*"
-                } else {
-                    ""
-                };
-                output.push_str(&format!(
-                    "- **{}**{}: {}\n",
-                    skill.name, kind_label, skill.description
-                ));
-            }
-        }
-
+    async fn handle_skills_command(&self, _session_id: &str) -> Result<Option<Message>> {
+        let output = "Skills are discovered by the executor and injected into the system prompt \
+                      at session start.\n\n\
+                      Skills are loaded from **SKILL.md** files in:\n\
+                      - `.agents/skills/` (in current project)\n\
+                      - `.goose/skills/` (in current project)\n\
+                      - `~/.agents/skills/` (global)\n\n\
+                      Use the `list_skills` tool to see available skills, \
+                      or ask the agent to use a skill by name."
+            .to_string();
         Ok(Some(Message::assistant().with_text(output)))
     }
 

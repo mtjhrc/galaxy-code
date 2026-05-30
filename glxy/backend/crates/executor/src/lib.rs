@@ -3,6 +3,7 @@ mod local_file_system;
 mod local_process;
 mod rpc;
 mod server;
+pub mod tools;
 
 pub use server::DEFAULT_LISTEN_URL;
 pub use server::ExecServerListenUrlParseError;

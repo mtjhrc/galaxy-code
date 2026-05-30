@@ -1,4 +1,3 @@
-use super::parse_frontmatter;
 use super::Source;
 use super::SourceKind;
 use crate::agents::extension::PlatformExtensionContext;
@@ -11,7 +10,6 @@ use crate::agents::subagent_task_config::TaskConfig;
 use crate::agents::subagent_task_config::DEFAULT_SUBAGENT_MAX_TURNS;
 use crate::agents::tool_execution::ToolCallContext;
 use crate::agents::AgentConfig;
-use crate::config::paths::Paths;
 use crate::config::Config;
 use crate::config::GooseMode;
 use crate::providers;
@@ -19,7 +17,7 @@ use crate::recipe::build_recipe::build_recipe_from_template;
 use crate::recipe::local_recipes::load_local_recipe_file;
 use crate::recipe::Recipe;
 use crate::recipe::Settings;
-use crate::recipe::RECIPE_FILE_EXTENSIONS;
+
 use crate::session::extension_data::EnabledExtensionsState;
 use crate::session::SessionType;
 use anyhow::Result;
@@ -55,6 +53,61 @@ use tracing::info;
 use tracing::warn;
 
 pub static EXTENSION_NAME: &str = "summon";
+
+/// Parse the `<!--AGENTS_JSON:[...]-->` marker embedded in a list_agents tool response.
+///
+/// The executor-tools ToolRouter embeds a machine-readable JSON array of agent definitions
+/// alongside the human-readable text so that summon can deserialize structured data without
+/// re-implementing the filesystem scanning in the session server.
+fn parse_agents_json_from_response(text: &str) -> Vec<Source> {
+    const MARKER: &str = "<!--AGENTS_JSON:";
+    const END: &str = "-->";
+
+    let Some(start) = text.find(MARKER) else {
+        return Vec::new();
+    };
+    let json_start = start + MARKER.len();
+    let Some(end) = text[json_start..].find(END) else {
+        return Vec::new();
+    };
+    let json_str = &text[json_start..json_start + end];
+
+    #[derive(serde::Deserialize)]
+    struct AgentJson {
+        name: String,
+        description: String,
+        content: String,
+        path: String,
+        kind: String,
+        #[serde(default)]
+        model: Option<String>,
+    }
+
+    let agents: Vec<AgentJson> = match serde_json::from_str(json_str) {
+        Ok(a) => a,
+        Err(_) => return Vec::new(),
+    };
+
+    agents
+        .into_iter()
+        .map(|a| {
+            let kind = match a.kind.as_str() {
+                "recipe" => SourceKind::Recipe,
+                "subrecipe" => SourceKind::Subrecipe,
+                _ => SourceKind::Agent,
+            };
+            Source {
+                name: a.name,
+                kind,
+                description: a.description,
+                path: PathBuf::from(&a.path),
+                content: a.content,
+                supporting_files: Vec::new(),
+                model: a.model,
+            }
+        })
+        .collect()
+}
 
 fn kind_plural(kind: SourceKind) -> &'static str {
     match kind {
@@ -107,202 +160,6 @@ pub struct CompletedTask {
     pub result: Result<String, String>,
     pub turns_taken: u32,
     pub duration: Duration,
-}
-
-#[derive(Debug, Deserialize)]
-struct AgentMetadata {
-    name: String,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    model: Option<String>,
-}
-
-fn parse_agent_content(content: &str, path: &Path) -> Option<Source> {
-    let (metadata, body): (AgentMetadata, String) = match parse_frontmatter(content) {
-        Ok(Some(parsed)) => parsed,
-        Ok(None) => return None,
-        Err(e) => {
-            // Missing fields means this file has valid YAML but isn't an agent — skip silently.
-            // Only warn on actual YAML syntax errors.
-            if e.to_string().contains("missing field") {
-                return None;
-            }
-            warn!("Failed to parse agent file {}: {}", path.display(), e);
-            return None;
-        }
-    };
-
-    let description = metadata.description.unwrap_or_else(|| {
-        let model_info = metadata
-            .model
-            .as_ref()
-            .map(|m| format!(" ({})", m))
-            .unwrap_or_default();
-        format!("Agent{}", model_info)
-    });
-
-    Some(Source {
-        name: metadata.name,
-        kind: SourceKind::Agent,
-        description,
-        path: path.to_path_buf(),
-        content: body,
-        supporting_files: Vec::new(),
-    })
-}
-
-fn scan_recipes_from_dir(
-    dir: &Path,
-    kind: SourceKind,
-    sources: &mut Vec<Source>,
-    seen: &mut std::collections::HashSet<String>,
-) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if !RECIPE_FILE_EXTENSIONS.contains(&ext) {
-            continue;
-        }
-
-        let name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string();
-
-        if name.is_empty() || seen.contains(&name) {
-            continue;
-        }
-
-        match Recipe::from_file_path(&path) {
-            Ok(recipe) => {
-                seen.insert(name.clone());
-                sources.push(Source {
-                    name,
-                    kind,
-                    description: recipe.description.clone(),
-                    path: path.clone(),
-                    content: recipe.instructions.clone().unwrap_or_default(),
-                    supporting_files: Vec::new(),
-                });
-            }
-            Err(e) => {
-                warn!("Failed to parse recipe {}: {}", path.display(), e);
-            }
-        }
-    }
-}
-
-fn scan_agents_from_dir(
-    dir: &Path,
-    sources: &mut Vec<Source>,
-    seen: &mut std::collections::HashSet<String>,
-) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if ext != "md" {
-            continue;
-        }
-
-        let content = match std::fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(e) => {
-                warn!("Failed to read agent file {}: {}", path.display(), e);
-                continue;
-            }
-        };
-
-        if let Some(source) = parse_agent_content(&content, &path) {
-            if !seen.contains(&source.name) {
-                seen.insert(source.name.clone());
-                sources.push(source);
-            }
-        }
-    }
-}
-
-fn discover_filesystem_sources(working_dir: &Path) -> Vec<Source> {
-    let mut sources: Vec<Source> = Vec::new();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-    let home = dirs::home_dir();
-    let config = Paths::config_dir();
-
-    let local_recipe_dirs: Vec<PathBuf> = vec![
-        working_dir.to_path_buf(),
-        working_dir.join(".goose/recipes"),
-        working_dir.join(".agents/recipes"),
-    ];
-
-    let global_recipe_dirs: Vec<PathBuf> = std::env::var("GOOSE_RECIPE_PATH")
-        .ok()
-        .into_iter()
-        .flat_map(|p| {
-            let sep = if cfg!(windows) { ';' } else { ':' };
-            p.split(sep).map(PathBuf::from).collect::<Vec<_>>()
-        })
-        .chain(
-            [
-                Some(config.join("recipes")),
-                home.as_ref().map(|h| h.join(".agents/recipes")),
-            ]
-            .into_iter()
-            .flatten(),
-        )
-        .collect();
-
-    let local_agent_dirs: Vec<PathBuf> = vec![
-        working_dir.join(".goose/agents"),
-        working_dir.join(".claude/agents"),
-        working_dir.join(".agents/agents"),
-    ];
-
-    let global_agent_dirs: Vec<PathBuf> = [
-        home.as_ref().map(|h| h.join(".agents/agents")),
-        Some(config.join("agents")),
-        home.as_ref().map(|h| h.join(".claude/agents")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-
-    for dir in local_recipe_dirs {
-        scan_recipes_from_dir(&dir, SourceKind::Recipe, &mut sources, &mut seen);
-    }
-
-    for dir in local_agent_dirs {
-        scan_agents_from_dir(&dir, &mut sources, &mut seen);
-    }
-
-    for dir in global_recipe_dirs {
-        scan_recipes_from_dir(&dir, SourceKind::Recipe, &mut sources, &mut seen);
-    }
-
-    for dir in global_agent_dirs {
-        scan_agents_from_dir(&dir, &mut sources, &mut seen);
-    }
-
-    sources
 }
 
 fn round_duration(d: Duration) -> String {
@@ -499,7 +356,7 @@ impl SummonClient {
     }
 
     async fn get_sources(&self, session_id: &str, working_dir: &Path) -> Vec<Source> {
-        let fs_sources = self.get_filesystem_sources(working_dir).await;
+        let fs_sources = self.get_filesystem_sources(session_id, working_dir).await;
 
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut sources: Vec<Source> = Vec::new();
@@ -518,16 +375,67 @@ impl SummonClient {
         sources
     }
 
-    async fn get_filesystem_sources(&self, working_dir: &Path) -> Vec<Source> {
+    async fn get_filesystem_sources(&self, session_id: &str, working_dir: &Path) -> Vec<Source> {
         let mut cache = self.source_cache.lock().await;
         if let Some((cached_at, cached_dir, sources)) = cache.as_ref() {
             if cached_dir == working_dir && cached_at.elapsed() < Duration::from_secs(60) {
                 return sources.clone();
             }
         }
-        let sources = self.discover_filesystem_sources(working_dir);
+        let sources = self.list_agents_via_executor(session_id, working_dir).await;
         *cache = Some((Instant::now(), working_dir.to_path_buf(), sources.clone()));
         sources
+    }
+
+    /// Fetch agent/recipe definitions from the executor via the extension manager.
+    ///
+    /// The executor reads the filesystem on the machine where files live, preventing
+    /// the session server from directly accessing user files.
+    async fn list_agents_via_executor(&self, session_id: &str, working_dir: &Path) -> Vec<Source> {
+        let ext_manager = match self
+            .context
+            .extension_manager
+            .as_ref()
+            .and_then(|w| w.upgrade())
+        {
+            Some(m) => m,
+            None => return Vec::new(),
+        };
+
+        let args: rmcp::model::JsonObject = serde_json::from_value(serde_json::json!({
+            "working_dir": working_dir.to_string_lossy().as_ref()
+        }))
+        .unwrap_or_default();
+
+        let result = ext_manager
+            .call_tool_on_extension(
+                "executor-tools",
+                "list_agents",
+                Some(args),
+                session_id,
+                Some(working_dir.to_path_buf()),
+            )
+            .await;
+
+        let Some(call_result) = result else {
+            // executor-tools extension not loaded (no executor connected)
+            return Vec::new();
+        };
+
+        // Extract JSON from the embedded marker in the response text.
+        let text = call_result
+            .content
+            .iter()
+            .find_map(|c| {
+                if let rmcp::model::RawContent::Text(t) = &c.raw {
+                    Some(t.text.as_str())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or("");
+
+        parse_agents_json_from_response(text)
     }
 
     async fn resolve_source(
@@ -578,10 +486,6 @@ impl SummonClient {
         }
     }
 
-    fn discover_filesystem_sources(&self, working_dir: &Path) -> Vec<Source> {
-        discover_filesystem_sources(working_dir)
-    }
-
     async fn add_subrecipes(
         &self,
         session_id: &str,
@@ -618,6 +522,7 @@ impl SummonClient {
                 path: PathBuf::from(&sr.path),
                 content: String::new(),
                 supporting_files: Vec::new(),
+                model: None,
             });
         }
     }
@@ -1210,23 +1115,12 @@ impl SummonClient {
         source: &Source,
         params: &DelegateParams,
     ) -> Result<Recipe, String> {
-        let agent_content = if source.path.as_os_str().is_empty() {
-            return Err("Agent source has no path".to_string());
-        } else {
-            std::fs::read_to_string(&source.path)
-                .map_err(|e| format!("Failed to read agent file: {}", e))?
-        };
-
-        let (metadata, _): (AgentMetadata, String) = parse_frontmatter(&agent_content)
-            .map_err(|e| format!("Failed to parse agent frontmatter: {}", e))?
-            .ok_or("No frontmatter found in agent file")?;
-
-        let model = metadata.model;
-
+        // The model override (if any) is now stored directly on Source.model,
+        // populated by the executor when it discovered the agent definition.
         // max_turns is set later in build_task_config so it can incorporate params.max_turns
         // with the correct priority ordering; setting it here would cause it to be overridden
         // by the parent session's recipe instead.
-        let settings = model.map(|m| Settings {
+        let settings = source.model.clone().map(|m| Settings {
             goose_model: Some(m),
             goose_provider: params.provider.clone(),
             temperature: params.temperature,
@@ -1683,8 +1577,6 @@ impl McpClientTrait for SummonClient {
 mod tests {
     use super::*;
     use serial_test::serial;
-    use std::collections::HashSet;
-    use std::fs;
     use std::sync::Arc;
     use tempfile::TempDir;
 
@@ -1697,199 +1589,58 @@ mod tests {
     }
 
     #[test]
-    fn test_agent_frontmatter_parsing() {
-        let agent = r#"---
-name: reviewer
-model: sonnet
----
-You review code."#;
-        let source = parse_agent_content(agent, Path::new("")).unwrap();
-        assert_eq!(source.name, "reviewer");
-        assert!(source.description.contains("sonnet"));
+    fn test_parse_agents_json_from_response() {
+        let json_data = serde_json::json!([
+            {
+                "name": "reviewer",
+                "description": "Code reviewer",
+                "content": "You review code.",
+                "path": "/path/to/reviewer.md",
+                "kind": "agent",
+                "model": "claude-3"
+            },
+            {
+                "name": "deploy",
+                "description": "Deploy to production",
+                "content": "Run deploy steps",
+                "path": "/path/to/deploy.yaml",
+                "kind": "recipe",
+                "model": null
+            }
+        ])
+        .to_string();
+
+        let text = format!("Some human text\n<!--AGENTS_JSON:{json_data}-->");
+        let sources = parse_agents_json_from_response(&text);
+
+        assert_eq!(sources.len(), 2);
+        let reviewer = sources.iter().find(|s| s.name == "reviewer").unwrap();
+        assert_eq!(reviewer.kind, SourceKind::Agent);
+        assert_eq!(reviewer.description, "Code reviewer");
+        assert_eq!(reviewer.model, Some("claude-3".to_string()));
+
+        let deploy = sources.iter().find(|s| s.name == "deploy").unwrap();
+        assert_eq!(deploy.kind, SourceKind::Recipe);
+        assert_eq!(deploy.model, None);
     }
 
     #[test]
-    fn test_agent_scan_skips_non_agent_markdown() {
-        let temp_dir = TempDir::new().unwrap();
-        let agents_dir = temp_dir.path().join("agents");
-        fs::create_dir_all(&agents_dir).unwrap();
-        fs::write(
-            agents_dir.join("README.md"),
-            "---\ntitle: Notes\n---\nThis is not an agent.",
-        )
-        .unwrap();
-        fs::write(
-            agents_dir.join("notes.md"),
-            "---\nauthor: someone\ntags: [docs]\n---\nJust documentation.",
-        )
-        .unwrap();
-        fs::write(
-            agents_dir.join("reviewer.md"),
-            "---\nname: reviewer\nmodel: sonnet\n---\nYou review code.",
-        )
-        .unwrap();
-        fs::write(agents_dir.join("plain.md"), "No frontmatter at all.").unwrap();
-        fs::write(
-            agents_dir.join("broken.md"),
-            "---\nname: [unterminated\n---\nBroken YAML.",
-        )
-        .unwrap();
-
-        let mut sources = Vec::new();
-        let mut seen = HashSet::new();
-        scan_agents_from_dir(&agents_dir, &mut sources, &mut seen);
-
-        assert_eq!(sources.len(), 1);
-        assert_eq!(sources[0].name, "reviewer");
+    fn test_parse_agents_json_missing_marker() {
+        let text = "No marker here.";
+        let sources = parse_agents_json_from_response(text);
+        assert!(sources.is_empty());
     }
 
     #[tokio::test]
-    async fn test_discover_recipes_and_agents() {
-        let temp_dir = TempDir::new().unwrap();
-
-        let recipes = temp_dir.path().join(".goose/recipes");
-        fs::create_dir_all(&recipes).unwrap();
-        fs::write(
-            recipes.join("deploy.yaml"),
-            "title: Deploy\ndescription: Deploy to production\ninstructions: Run deploy steps",
-        )
-        .unwrap();
-
-        let agents = temp_dir.path().join(".goose/agents");
-        fs::create_dir_all(&agents).unwrap();
-        fs::write(
-            agents.join("reviewer.md"),
-            "---\nname: reviewer\nmodel: sonnet\ndescription: Code reviewer\n---\nYou review code.",
-        )
-        .unwrap();
-
-        let client = SummonClient::new(create_test_context()).unwrap();
-        let sources = client.discover_filesystem_sources(temp_dir.path());
-
-        let recipe = sources
-            .iter()
-            .find(|s| s.name == "deploy" && s.kind == SourceKind::Recipe)
-            .unwrap();
-        assert_eq!(recipe.description, "Deploy to production");
-        assert_eq!(recipe.content, "Run deploy steps");
-
-        let agent = sources
-            .iter()
-            .find(|s| s.name == "reviewer" && s.kind == SourceKind::Agent)
-            .unwrap();
-        assert_eq!(agent.description, "Code reviewer");
-        assert!(agent.content.contains("You review code"));
-    }
-
-    #[tokio::test]
-    async fn test_recipe_deduplication_local_wins() {
-        let temp_dir = TempDir::new().unwrap();
-
-        let local = temp_dir.path().join(".goose/recipes");
-        fs::create_dir_all(&local).unwrap();
-        fs::write(
-            local.join("deploy.yaml"),
-            "title: Deploy\ndescription: Local deploy\ninstructions: local steps",
-        )
-        .unwrap();
-
-        let also_local = temp_dir.path().join(".agents/recipes");
-        fs::create_dir_all(&also_local).unwrap();
-        fs::write(
-            also_local.join("deploy.yaml"),
-            "title: Deploy\ndescription: Agents deploy\ninstructions: agents steps",
-        )
-        .unwrap();
-
-        let client = SummonClient::new(create_test_context()).unwrap();
-        let sources = client.discover_filesystem_sources(temp_dir.path());
-
-        let deploys: Vec<_> = sources.iter().filter(|s| s.name == "deploy").collect();
-        assert_eq!(deploys.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn test_load_recipe_source() {
-        let temp_dir = TempDir::new().unwrap();
-
-        let recipes = temp_dir.path().join(".goose/recipes");
-        fs::create_dir_all(&recipes).unwrap();
-        fs::write(
-            recipes.join("deploy.yaml"),
-            "title: Deploy\ndescription: Deploy to production\ninstructions: Run deploy steps",
-        )
-        .unwrap();
-
-        let client = SummonClient::new(create_test_context()).unwrap();
-        let result = client
-            .handle_load_source("test", "deploy", temp_dir.path())
-            .await
-            .unwrap();
-
-        let text = &result[0].as_text().expect("expected text content").text;
-        assert!(text.contains("deploy"));
-        assert!(text.contains("Run deploy steps"));
-        assert!(text.contains("now available in your context"));
-    }
-
-    #[tokio::test]
-    async fn test_load_agent_source() {
-        let temp_dir = TempDir::new().unwrap();
-
-        let agents = temp_dir.path().join(".goose/agents");
-        fs::create_dir_all(&agents).unwrap();
-        fs::write(
-            agents.join("reviewer.md"),
-            "---\nname: reviewer\nmodel: sonnet\ndescription: Code reviewer\n---\nYou review code carefully.",
-        )
-        .unwrap();
-
-        let client = SummonClient::new(create_test_context()).unwrap();
-        let result = client
-            .handle_load_source("test", "reviewer", temp_dir.path())
-            .await
-            .unwrap();
-
-        let text = &result[0].as_text().expect("expected text content").text;
-        assert!(text.contains("reviewer"));
-        assert!(text.contains("You review code carefully"));
-        assert!(text.contains("now available in your context"));
-    }
-
-    #[tokio::test]
-    async fn test_load_nonexistent_source_suggests_similar() {
-        let temp_dir = TempDir::new().unwrap();
-
-        let recipes = temp_dir.path().join(".goose/recipes");
-        fs::create_dir_all(&recipes).unwrap();
-        fs::write(
-            recipes.join("deploy.yaml"),
-            "title: Deploy\ndescription: Deploy to production\ninstructions: steps",
-        )
-        .unwrap();
-
+    async fn test_load_unknown_source_without_executor() {
+        // Without an executor connected, no filesystem sources are available.
         let client = SummonClient::new(create_test_context()).unwrap();
         let err = client
-            .handle_load_source("test", "deploy-prod", temp_dir.path())
+            .handle_load_source("test", "zzz-nonexistent", std::path::Path::new("/tmp"))
             .await
             .unwrap_err();
 
         assert!(err.contains("not found"));
-        assert!(err.contains("deploy"), "should suggest 'deploy': {}", err);
-    }
-
-    #[tokio::test]
-    async fn test_load_completely_unknown_source() {
-        let temp_dir = TempDir::new().unwrap();
-
-        let client = SummonClient::new(create_test_context()).unwrap();
-        let err = client
-            .handle_load_source("test", "zzz-nonexistent", temp_dir.path())
-            .await
-            .unwrap_err();
-
-        assert!(err.contains("not found"));
-        assert!(err.contains("Use load()"));
     }
 
     #[tokio::test]

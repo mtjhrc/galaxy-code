@@ -7,6 +7,8 @@ use galaxy_code_acp_protocol::FsReadDirectoryParams;
 use galaxy_code_acp_protocol::FsReadFileParams;
 use galaxy_code_acp_protocol::FsRemoveParams;
 use galaxy_code_acp_protocol::FsWriteFileParams;
+use galaxy_code_executor_protocol::ANALYZE_METHOD;
+use galaxy_code_executor_protocol::AnalyzeParams;
 use galaxy_code_executor_protocol::EXEC_METHOD;
 use galaxy_code_executor_protocol::EXEC_READ_METHOD;
 use galaxy_code_executor_protocol::EXEC_TERMINATE_METHOD;
@@ -22,6 +24,10 @@ use galaxy_code_executor_protocol::FS_WRITE_FILE_METHOD;
 use galaxy_code_executor_protocol::INITIALIZE_METHOD;
 use galaxy_code_executor_protocol::INITIALIZED_METHOD;
 use galaxy_code_executor_protocol::InitializeParams;
+use galaxy_code_executor_protocol::LIST_AGENTS_METHOD;
+use galaxy_code_executor_protocol::LIST_SKILLS_METHOD;
+use galaxy_code_executor_protocol::ListAgentsParams;
+use galaxy_code_executor_protocol::ListSkillsParams;
 use galaxy_code_executor_protocol::ReadParams;
 use galaxy_code_executor_protocol::TerminateParams;
 use galaxy_code_executor_protocol::WriteParams;
@@ -105,6 +111,24 @@ pub(crate) fn build_router() -> RpcRouter<ExecServerHandler> {
         FS_COPY_METHOD,
         |handler: Arc<ExecServerHandler>, params: FsCopyParams| async move {
             handler.fs_copy(params).await
+        },
+    );
+    router.request(
+        ANALYZE_METHOD,
+        |handler: Arc<ExecServerHandler>, params: AnalyzeParams| async move {
+            handler.tools_analyze(params).await
+        },
+    );
+    router.request(
+        LIST_SKILLS_METHOD,
+        |handler: Arc<ExecServerHandler>, params: ListSkillsParams| async move {
+            handler.tools_list_skills(params).await
+        },
+    );
+    router.request(
+        LIST_AGENTS_METHOD,
+        |handler: Arc<ExecServerHandler>, params: ListAgentsParams| async move {
+            handler.tools_list_agents(params).await
         },
     );
     router

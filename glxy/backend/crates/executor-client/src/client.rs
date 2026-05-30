@@ -18,6 +18,9 @@ use galaxy_code_acp_protocol::FsRemoveResponse;
 use galaxy_code_acp_protocol::FsWriteFileParams;
 use galaxy_code_acp_protocol::FsWriteFileResponse;
 use galaxy_code_acp_protocol::JSONRPCNotification;
+use galaxy_code_executor_protocol::ANALYZE_METHOD;
+use galaxy_code_executor_protocol::AnalyzeParams;
+use galaxy_code_executor_protocol::AnalyzeResponse;
 use galaxy_code_executor_protocol::EXEC_CLOSED_METHOD;
 use galaxy_code_executor_protocol::EXEC_EXITED_METHOD;
 use galaxy_code_executor_protocol::EXEC_METHOD;
@@ -42,6 +45,12 @@ use galaxy_code_executor_protocol::INITIALIZED_METHOD;
 use galaxy_code_executor_protocol::InitializeParams;
 use galaxy_code_executor_protocol::InitializeResponse;
 use galaxy_code_executor_protocol::JsonRpcConnection;
+use galaxy_code_executor_protocol::LIST_AGENTS_METHOD;
+use galaxy_code_executor_protocol::LIST_SKILLS_METHOD;
+use galaxy_code_executor_protocol::ListAgentsParams;
+use galaxy_code_executor_protocol::ListAgentsResponse;
+use galaxy_code_executor_protocol::ListSkillsParams;
+use galaxy_code_executor_protocol::ListSkillsResponse;
 use galaxy_code_executor_protocol::ProcessId;
 use galaxy_code_executor_protocol::ReadParams;
 use galaxy_code_executor_protocol::ReadResponse;
@@ -366,6 +375,36 @@ impl ExecServerClient {
         self.inner
             .client
             .call(FS_COPY_METHOD, &params)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn analyze(&self, params: AnalyzeParams) -> Result<AnalyzeResponse, ExecServerError> {
+        self.inner
+            .client
+            .call(ANALYZE_METHOD, &params)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn list_skills(
+        &self,
+        params: ListSkillsParams,
+    ) -> Result<ListSkillsResponse, ExecServerError> {
+        self.inner
+            .client
+            .call(LIST_SKILLS_METHOD, &params)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn list_agents(
+        &self,
+        params: ListAgentsParams,
+    ) -> Result<ListAgentsResponse, ExecServerError> {
+        self.inner
+            .client
+            .call(LIST_AGENTS_METHOD, &params)
             .await
             .map_err(Into::into)
     }

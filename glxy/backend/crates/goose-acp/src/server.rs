@@ -807,16 +807,58 @@ impl GooseAcpAgent {
                         bundled: Some(true),
                         available_tools: Vec::new(),
                     };
+                    let tool_router_mcp: Arc<dyn goose::agents::mcp_client::McpClientTrait> =
+                        tool_router;
                     agent
                         .extension_manager
                         .add_client(
                             crate::tool_router::EXTENSION_NAME.to_string(),
                             ext_config,
-                            tool_router,
+                            tool_router_mcp,
                             None,
                             None,
                         )
                         .await;
+                }
+
+                // Inject available skills from the executor into the system prompt.
+                // The executor reads SKILL.md files from the correct machine (itself),
+                // avoiding the security violation of the old session-server skills extension.
+                {
+                    use galaxy_code_executor_protocol::ListSkillsParams;
+
+                    let default_executor = executor_registry.read().await.default_executor();
+                    if let Some(exec_handle) = default_executor {
+                        let working_dir = goose_session.working_dir.clone();
+                        match exec_handle
+                            .client
+                            .list_skills(ListSkillsParams { working_dir })
+                            .await
+                        {
+                            Ok(resp) if !resp.skills.is_empty() => {
+                                let mut prompt = String::from(
+                                    "\n\nYou have these skills at your disposal, \
+                                     when it is clear they can help you solve a problem \
+                                     or you are asked to use them:",
+                                );
+                                let mut skills = resp.skills;
+                                skills.sort_by(|a, b| a.name.cmp(&b.name));
+                                for skill in &skills {
+                                    prompt.push_str(&format!(
+                                        "\n• {} - {}",
+                                        skill.name, skill.description
+                                    ));
+                                }
+                                agent
+                                    .extend_system_prompt("executor-skills".to_string(), prompt)
+                                    .await;
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                warn!(error = %e, "Failed to fetch skills from executor");
+                            }
+                        }
+                    }
                 }
 
                 // Apply any working directory that was set while we were loading.

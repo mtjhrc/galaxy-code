@@ -24,7 +24,7 @@ pub fn format_structure(
     let depth_str = if depth == 0 {
         "unlimited".to_string()
     } else {
-        format!("depth={}", depth)
+        format!("depth={depth}")
     };
     let _ = writeln!(
         out,
@@ -38,7 +38,7 @@ pub fn format_structure(
 
     let skipped = total_files.saturating_sub(analyses.len());
     if skipped > 0 {
-        let _ = writeln!(out, "({} files skipped: no parser)", skipped);
+        let _ = writeln!(out, "({skipped} files skipped: no parser)");
     }
 
     let mut lang_loc: HashMap<&str, usize> = HashMap::new();
@@ -54,7 +54,7 @@ pub fn format_structure(
             .iter()
             .map(|(lang, loc)| {
                 let pct = (*loc as f64 / total_loc as f64 * 100.0) as u32;
-                format!("{} {}%", lang, pct)
+                format!("{lang} {pct}%")
             })
             .collect();
         let _ = writeln!(out, "{}", parts.join(" | "));
@@ -153,12 +153,12 @@ pub fn format_semantic(analysis: &FileAnalysis, root: &Path) -> String {
 
 fn format_symbol_list(out: &mut String, prefix: &str, items: &[String]) {
     if items.len() > MULTILINE_THRESHOLD {
-        let _ = writeln!(out, "{}", prefix);
+        let _ = writeln!(out, "{prefix}");
         for item in items {
-            let _ = writeln!(out, "  {}", item);
+            let _ = writeln!(out, "  {item}");
         }
     } else {
-        let _ = write!(out, "{} ", prefix);
+        let _ = write!(out, "{prefix} ");
         out.push_str(&items.join(" "));
         out.push('\n');
     }
@@ -179,10 +179,7 @@ pub fn format_focused(
     let depth1_out = graph.outgoing(symbol, 1);
 
     if defs.is_empty() && depth1_in.is_empty() && depth1_out.is_empty() {
-        return format!(
-            "Symbol '{}' not found in {} analyzed files.\n",
-            symbol, files_analyzed
-        );
+        return format!("Symbol '{symbol}' not found in {files_analyzed} analyzed files.\n");
     }
 
     let incoming = graph.incoming(symbol, follow_depth);
@@ -227,7 +224,7 @@ pub fn format_focused(
     format_chain_group(&mut out, "OUT", &out_prod, root);
     format_chain_group(&mut out, "OUT (tests)", &out_test, root);
 
-    let _ = writeln!(out, "{} files analyzed", files_analyzed);
+    let _ = writeln!(out, "{files_analyzed} files analyzed");
 
     out
 }
@@ -255,7 +252,7 @@ fn format_chain_group(out: &mut String, label: &str, chains: &[Chain], root: &Pa
         .collect();
     formatted.sort();
 
-    let _ = writeln!(out, "{}:", label);
+    let _ = writeln!(out, "{label}:");
     let mut i = 0;
     while i < formatted.len() {
         let chain = &formatted[i];
@@ -276,7 +273,7 @@ fn format_chain_group(out: &mut String, label: &str, chains: &[Chain], root: &Pa
             let _ = writeln!(out, "  {}", prefix.join(" → "));
             for entry in &formatted[i..group_end] {
                 if let Some(tail) = entry.last() {
-                    let _ = writeln!(out, "    → {}", tail);
+                    let _ = writeln!(out, "    → {tail}");
                 }
             }
         } else {
@@ -439,7 +436,7 @@ fn render_tree(out: &mut String, nodes: &[TreeNode], indent: usize) {
     for node in nodes {
         match node {
             TreeNode::Dir { name, children } => {
-                let _ = writeln!(out, "{}{}/", prefix, name);
+                let _ = writeln!(out, "{prefix}{name}/");
                 render_tree(out, children, indent + 1);
             }
             TreeNode::File {
@@ -448,9 +445,9 @@ fn render_tree(out: &mut String, nodes: &[TreeNode], indent: usize) {
                 funcs,
                 classes,
             } => {
-                let _ = write!(out, "{}{} [{}L, {}F", prefix, name, loc, funcs);
+                let _ = write!(out, "{prefix}{name} [{loc}L, {funcs}F");
                 if *classes > 0 {
-                    let _ = write!(out, ", {}C", classes);
+                    let _ = write!(out, ", {classes}C");
                 }
                 out.push_str("]\n");
             }

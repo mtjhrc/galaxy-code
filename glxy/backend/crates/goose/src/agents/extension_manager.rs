@@ -1655,6 +1655,28 @@ impl ExtensionManager {
             .map(|ext| ext.get_client())
     }
 
+    /// Call a tool on a specific named extension, returning the raw JSON result content.
+    ///
+    /// Used internally by platform extensions that need to delegate filesystem operations
+    /// to executor-side tools (e.g. summon calling executor-tools/list_agents).
+    /// Returns `None` if the extension is not loaded, otherwise returns the tool result.
+    pub async fn call_tool_on_extension(
+        &self,
+        extension_name: &str,
+        tool_name: &str,
+        arguments: Option<rmcp::model::JsonObject>,
+        session_id: &str,
+        working_dir: Option<std::path::PathBuf>,
+    ) -> Option<rmcp::model::CallToolResult> {
+        let client = self.get_server_client(extension_name).await?;
+        let ctx =
+            super::tool_execution::ToolCallContext::new(session_id.to_string(), working_dir, None);
+        client
+            .call_tool(&ctx, tool_name, arguments, CancellationToken::new())
+            .await
+            .ok()
+    }
+
     pub async fn collect_moim(
         &self,
         session_id: &str,

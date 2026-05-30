@@ -13,9 +13,15 @@ use galaxy_code_acp_protocol::FsRemoveResponse;
 use galaxy_code_acp_protocol::FsWriteFileParams;
 use galaxy_code_acp_protocol::FsWriteFileResponse;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_executor_protocol::AnalyzeParams;
+use galaxy_code_executor_protocol::AnalyzeResponse;
 use galaxy_code_executor_protocol::ExecParams;
 use galaxy_code_executor_protocol::ExecResponse;
 use galaxy_code_executor_protocol::InitializeResponse;
+use galaxy_code_executor_protocol::ListAgentsParams;
+use galaxy_code_executor_protocol::ListAgentsResponse;
+use galaxy_code_executor_protocol::ListSkillsParams;
+use galaxy_code_executor_protocol::ListSkillsResponse;
 use galaxy_code_executor_protocol::ReadParams;
 use galaxy_code_executor_protocol::ReadResponse;
 use galaxy_code_executor_protocol::TerminateParams;
@@ -26,11 +32,13 @@ use galaxy_code_executor_protocol::WriteResponse;
 use crate::rpc::RpcNotificationSender;
 use crate::server::file_system_handler::FileSystemHandler;
 use crate::server::process_handler::ProcessHandler;
+use crate::server::tools_handler::ToolsHandler;
 
 #[derive(Clone)]
 pub(crate) struct ExecServerHandler {
     process: ProcessHandler,
     file_system: FileSystemHandler,
+    tools: ToolsHandler,
 }
 
 impl ExecServerHandler {
@@ -38,6 +46,7 @@ impl ExecServerHandler {
         Self {
             process: ProcessHandler::new(notifications),
             file_system: FileSystemHandler::default(),
+            tools: ToolsHandler,
         }
     }
 
@@ -132,6 +141,30 @@ impl ExecServerHandler {
     ) -> Result<FsCopyResponse, JSONRPCErrorError> {
         self.process.require_initialized_for("filesystem")?;
         self.file_system.copy(params).await
+    }
+
+    pub(crate) async fn tools_analyze(
+        &self,
+        params: AnalyzeParams,
+    ) -> Result<AnalyzeResponse, JSONRPCErrorError> {
+        self.process.require_initialized_for("tools")?;
+        self.tools.analyze(params).await
+    }
+
+    pub(crate) async fn tools_list_skills(
+        &self,
+        params: ListSkillsParams,
+    ) -> Result<ListSkillsResponse, JSONRPCErrorError> {
+        self.process.require_initialized_for("tools")?;
+        self.tools.list_skills(params).await
+    }
+
+    pub(crate) async fn tools_list_agents(
+        &self,
+        params: ListAgentsParams,
+    ) -> Result<ListAgentsResponse, JSONRPCErrorError> {
+        self.process.require_initialized_for("tools")?;
+        self.tools.list_agents(params).await
     }
 }
 

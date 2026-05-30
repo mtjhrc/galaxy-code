@@ -1,10 +1,11 @@
-//! CLI wrapper for the analyze platform extension.
+//! CLI wrapper for the code analysis tool.
 //! Usage: cargo run -p goose --bin analyze_cli -- <path> [--focus <symbol>] [--depth <n>] [--follow <n>] [--force]
 
 use clap::Parser;
-use goose::agents::platform_extensions::analyze::format;
-use goose::agents::platform_extensions::analyze::graph;
-use goose::agents::platform_extensions::analyze::AnalyzeClient;
+use galaxy_code_executor::tools::analyze::format;
+use galaxy_code_executor::tools::analyze::graph;
+use galaxy_code_executor::tools::analyze::parser::Parser as AstParser;
+use ignore::WalkBuilder;
 use rayon::prelude::*;
 use std::path::PathBuf;
 
@@ -27,6 +28,27 @@ struct Cli {
     force: bool,
 }
 
+fn collect_files(dir: &std::path::Path, max_depth: u32) -> Vec<PathBuf> {
+    let mut builder = WalkBuilder::new(dir);
+    if max_depth > 0 {
+        builder.max_depth(Some(max_depth as usize));
+    }
+    builder
+        .build()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_some_and(|ft| ft.is_file()))
+        .map(|e| e.into_path())
+        .collect()
+}
+
+fn analyze_file(
+    path: &std::path::Path,
+) -> Option<galaxy_code_executor::tools::analyze::parser::FileAnalysis> {
+    let source = std::fs::read_to_string(path).ok()?;
+    let parser = AstParser::new();
+    parser.analyze_file(path, &source)
+}
+
 fn main() {
     let cli = Cli::parse();
     let path = if cli.path.is_absolute() {
@@ -41,16 +63,12 @@ fn main() {
     }
 
     let output = if let Some(ref symbol) = cli.focus {
-        // Focused mode: symbol call graph
         let files = if path.is_file() {
             vec![path.clone()]
         } else {
-            AnalyzeClient::collect_files(&path, cli.depth)
+            collect_files(&path, cli.depth)
         };
-        let analyses: Vec<_> = files
-            .par_iter()
-            .filter_map(|f| AnalyzeClient::analyze_file(f))
-            .collect();
+        let analyses: Vec<_> = files.par_iter().filter_map(|f| analyze_file(f)).collect();
         let root = if path.is_file() {
             path.parent().unwrap_or(&path)
         } else {
@@ -59,8 +77,7 @@ fn main() {
         let g = graph::CallGraph::build(&analyses);
         format::format_focused(symbol, &g, cli.follow, analyses.len(), root)
     } else if path.is_file() {
-        // Semantic mode: single file details
-        match AnalyzeClient::analyze_file(&path) {
+        match analyze_file(&path) {
             Some(analysis) => {
                 let root = path.parent().unwrap_or(&path);
                 format::format_semantic(&analysis, root)
@@ -74,13 +91,9 @@ fn main() {
             }
         }
     } else {
-        // Structure mode: directory overview
-        let files = AnalyzeClient::collect_files(&path, cli.depth);
+        let files = collect_files(&path, cli.depth);
         let total_files = files.len();
-        let analyses: Vec<_> = files
-            .par_iter()
-            .filter_map(|f| AnalyzeClient::analyze_file(f))
-            .collect();
+        let analyses: Vec<_> = files.par_iter().filter_map(|f| analyze_file(f)).collect();
         format::format_structure(&analyses, &path, cli.depth, total_files)
     };
 

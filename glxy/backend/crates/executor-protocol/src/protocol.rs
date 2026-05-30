@@ -24,6 +24,11 @@ pub const FS_READ_DIRECTORY_METHOD: &str = "fs/readDirectory";
 pub const FS_REMOVE_METHOD: &str = "fs/remove";
 pub const FS_COPY_METHOD: &str = "fs/copy";
 
+// Tool methods — high-level analysis and discovery tools executed by the executor.
+pub const ANALYZE_METHOD: &str = "tools/analyze";
+pub const LIST_SKILLS_METHOD: &str = "tools/listSkills";
+pub const LIST_AGENTS_METHOD: &str = "tools/listAgents";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ByteChunk(#[serde(with = "base64_bytes")] pub Vec<u8>);
@@ -161,6 +166,107 @@ pub struct ExecExitedNotification {
 pub struct ExecClosedNotification {
     pub process_id: ProcessId,
     pub seq: u64,
+}
+
+// ---------------------------------------------------------------------------
+// Analyze tool
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzeParams {
+    /// File or directory path to analyze.
+    pub path: PathBuf,
+    /// Symbol name to focus on (triggers call graph mode).
+    pub focus: Option<String>,
+    /// Directory recursion depth limit (0 = unlimited).
+    #[serde(default = "default_max_depth")]
+    pub max_depth: u32,
+    /// Call graph traversal depth (0 = definitions only).
+    #[serde(default = "default_follow_depth")]
+    pub follow_depth: u32,
+    /// Allow large outputs without size warning.
+    #[serde(default)]
+    pub force: bool,
+}
+
+fn default_max_depth() -> u32 {
+    3
+}
+
+fn default_follow_depth() -> u32 {
+    2
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzeResponse {
+    pub content: String,
+    /// True if the analysis encountered an error.
+    pub is_error: bool,
+}
+
+// ---------------------------------------------------------------------------
+// list_skills tool
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListSkillsParams {
+    pub working_dir: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillInfo {
+    pub name: String,
+    pub description: String,
+    /// Full skill body (after frontmatter).
+    pub content: String,
+    /// Path to the skill directory (empty string for built-in skills).
+    pub path: String,
+    /// Whether this is a built-in skill shipped with the executor binary.
+    pub builtin: bool,
+    /// Relative paths of supporting files inside the skill directory.
+    pub supporting_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListSkillsResponse {
+    pub skills: Vec<SkillInfo>,
+}
+
+// ---------------------------------------------------------------------------
+// list_agents tool
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListAgentsParams {
+    pub working_dir: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentInfo {
+    pub name: String,
+    pub description: String,
+    /// Full file content of the agent/recipe definition.
+    pub content: String,
+    /// Source file path.
+    pub path: String,
+    /// Kind: "recipe", "agent", "subrecipe"
+    pub kind: String,
+    /// Optional model override specified in the agent definition.
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListAgentsResponse {
+    pub agents: Vec<AgentInfo>,
 }
 
 mod base64_bytes {

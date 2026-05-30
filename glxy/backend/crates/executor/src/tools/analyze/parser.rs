@@ -6,8 +6,8 @@ use tree_sitter::Query;
 use tree_sitter::QueryCursor;
 use tree_sitter::StreamingIterator;
 
-use super::languages::lang_for_ext;
 use super::languages::LangInfo;
+use super::languages::lang_for_ext;
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -179,8 +179,8 @@ fn extract_classes(
 
                 let fields = extract_class_detail(cap.node, source, info);
                 let detail = match (&inheritance, &fields) {
-                    (Some(inh), Some(f)) => Some(format!("({}) {}", inh, f)),
-                    (Some(inh), None) => Some(format!("({})", inh)),
+                    (Some(inh), Some(f)) => Some(format!("({inh}) {f}")),
+                    (Some(inh), None) => Some(format!("({inh})")),
                     (None, Some(f)) => Some(f.clone()),
                     (None, None) => None,
                 };
@@ -221,21 +221,18 @@ fn extract_inheritance(lang_name: &str, class_node: &tree_sitter::Node, source: 
         // class_declaration → class_heritage → extends_clause → type_identifier
         // interface_declaration → extends_type_clause → type_identifier
         "typescript" | "tsx" => {
-            if let Some(heritage) = find_child_by_kind(class_node, "class_heritage") {
-                if let Some(extends_clause) = find_child_by_kind(&heritage, "extends_clause") {
-                    if let Some(ti) = find_descendant_by_kind(&extends_clause, "type_identifier")
-                        .or_else(|| find_descendant_by_kind(&extends_clause, "identifier"))
-                    {
-                        return node_text(source, &ti).to_string();
-                    }
-                }
-            }
-            if let Some(extends_clause) = find_child_by_kind(class_node, "extends_type_clause") {
-                if let Some(ti) = find_descendant_by_kind(&extends_clause, "type_identifier")
+            if let Some(heritage) = find_child_by_kind(class_node, "class_heritage")
+                && let Some(extends_clause) = find_child_by_kind(&heritage, "extends_clause")
+                && let Some(ti) = find_descendant_by_kind(&extends_clause, "type_identifier")
                     .or_else(|| find_descendant_by_kind(&extends_clause, "identifier"))
-                {
-                    return node_text(source, &ti).to_string();
-                }
+            {
+                return node_text(source, &ti).to_string();
+            }
+            if let Some(extends_clause) = find_child_by_kind(class_node, "extends_type_clause")
+                && let Some(ti) = find_descendant_by_kind(&extends_clause, "type_identifier")
+                    .or_else(|| find_descendant_by_kind(&extends_clause, "identifier"))
+            {
+                return node_text(source, &ti).to_string();
             }
             String::new()
         }
@@ -260,19 +257,17 @@ fn extract_inheritance(lang_name: &str, class_node: &tree_sitter::Node, source: 
         // Java: class Foo extends Bar implements Baz { ... }
         // class_declaration → superclass → type_identifier
         "java" => {
-            if let Some(superclass) = find_child_by_kind(class_node, "superclass") {
-                if let Some(ti) = find_descendant_by_kind(&superclass, "type_identifier")
+            if let Some(superclass) = find_child_by_kind(class_node, "superclass")
+                && let Some(ti) = find_descendant_by_kind(&superclass, "type_identifier")
                     .or_else(|| find_descendant_by_kind(&superclass, "identifier"))
-                {
-                    return node_text(source, &ti).to_string();
-                }
+            {
+                return node_text(source, &ti).to_string();
             }
-            if let Some(extends) = find_child_by_kind(class_node, "extends_interfaces") {
-                if let Some(ti) = find_descendant_by_kind(&extends, "type_identifier")
+            if let Some(extends) = find_child_by_kind(class_node, "extends_interfaces")
+                && let Some(ti) = find_descendant_by_kind(&extends, "type_identifier")
                     .or_else(|| find_descendant_by_kind(&extends, "identifier"))
-                {
-                    return node_text(source, &ti).to_string();
-                }
+            {
+                return node_text(source, &ti).to_string();
             }
             String::new()
         }
@@ -280,26 +275,23 @@ fn extract_inheritance(lang_name: &str, class_node: &tree_sitter::Node, source: 
         // Kotlin: class Foo : Bar(), Baz { ... }
         // class_declaration → delegation_specifiers → delegation_specifier → user_type → type_identifier
         "kotlin" => {
-            if let Some(specs) = find_child_by_kind(class_node, "delegation_specifiers") {
-                if let Some(spec) = find_child_by_kind(&specs, "delegation_specifier") {
-                    // Try user_type → type_identifier first
-                    if let Some(ut) = find_child_by_kind(&spec, "user_type") {
-                        if let Some(ti) = find_descendant_by_kind(&ut, "type_identifier")
-                            .or_else(|| find_descendant_by_kind(&ut, "identifier"))
-                        {
-                            return node_text(source, &ti).to_string();
-                        }
-                    }
-                    // Fallback: constructor_invocation → user_type
-                    if let Some(ci) = find_child_by_kind(&spec, "constructor_invocation") {
-                        if let Some(ut) = find_child_by_kind(&ci, "user_type") {
-                            if let Some(ti) = find_descendant_by_kind(&ut, "type_identifier")
-                                .or_else(|| find_descendant_by_kind(&ut, "identifier"))
-                            {
-                                return node_text(source, &ti).to_string();
-                            }
-                        }
-                    }
+            if let Some(specs) = find_child_by_kind(class_node, "delegation_specifiers")
+                && let Some(spec) = find_child_by_kind(&specs, "delegation_specifier")
+            {
+                // Try user_type → type_identifier first
+                if let Some(ut) = find_child_by_kind(&spec, "user_type")
+                    && let Some(ti) = find_descendant_by_kind(&ut, "type_identifier")
+                        .or_else(|| find_descendant_by_kind(&ut, "identifier"))
+                {
+                    return node_text(source, &ti).to_string();
+                }
+                // Fallback: constructor_invocation → user_type
+                if let Some(ci) = find_child_by_kind(&spec, "constructor_invocation")
+                    && let Some(ut) = find_child_by_kind(&ci, "user_type")
+                    && let Some(ti) = find_descendant_by_kind(&ut, "type_identifier")
+                        .or_else(|| find_descendant_by_kind(&ut, "identifier"))
+                {
+                    return node_text(source, &ti).to_string();
                 }
             }
             String::new()
@@ -323,10 +315,10 @@ fn extract_inheritance(lang_name: &str, class_node: &tree_sitter::Node, source: 
         // class_declaration → inheritance_specifier → type_identifier
         "swift" => {
             if let Some(inh) = find_child_by_kind(class_node, "inheritance_specifier") {
-                if let Some(ti) = find_descendant_by_kind(&inh, "user_type") {
-                    if let Some(id) = find_descendant_by_kind(&ti, "type_identifier") {
-                        return node_text(source, &id).to_string();
-                    }
+                if let Some(ti) = find_descendant_by_kind(&inh, "user_type")
+                    && let Some(id) = find_descendant_by_kind(&ti, "type_identifier")
+                {
+                    return node_text(source, &id).to_string();
                 }
                 if let Some(ti) = find_descendant_by_kind(&inh, "type_identifier") {
                     return node_text(source, &ti).to_string();
@@ -343,11 +335,11 @@ fn extract_inheritance(lang_name: &str, class_node: &tree_sitter::Node, source: 
             }
             let mut has_for = false;
             for i in 0..class_node.child_count() {
-                if let Some(child) = class_node.child(i) {
-                    if node_text(source, &child) == "for" {
-                        has_for = true;
-                        break;
-                    }
+                if let Some(child) = class_node.child(i)
+                    && node_text(source, &child) == "for"
+                {
+                    has_for = true;
+                    break;
                 }
             }
             if !has_for {
@@ -370,7 +362,7 @@ fn extract_inheritance(lang_name: &str, class_node: &tree_sitter::Node, source: 
                 }
             }
             if !trait_name.is_empty() {
-                return format!("impl {}", trait_name);
+                return format!("impl {trait_name}");
             }
             String::new()
         }
@@ -406,21 +398,21 @@ fn find_enclosing_class(node: tree_sitter::Node, source: &str, info: &LangInfo) 
             }
             // Go method_declaration: func (r *ReceiverType) Method() — extract receiver type
             if parent.kind() == "method_declaration" {
-                if let Some(params) = find_child_by_kind(&parent, "parameter_list") {
-                    if let Some(ti) = find_descendant_by_kind(&params, "type_identifier") {
-                        return Some(node_text(source, &ti).to_string());
-                    }
+                if let Some(params) = find_child_by_kind(&parent, "parameter_list")
+                    && let Some(ti) = find_descendant_by_kind(&params, "type_identifier")
+                {
+                    return Some(node_text(source, &ti).to_string());
                 }
                 return None;
             }
             // For Go type_declaration, look inside type_spec
             if parent.kind() == "type_declaration" {
                 for i in 0..parent.child_count() {
-                    if let Some(child) = parent.child(i) {
-                        if child.kind() == "type_spec" {
-                            return find_child_by_kind(&child, "type_identifier")
-                                .map(|n| node_text(source, &n).to_string());
-                        }
+                    if let Some(child) = parent.child(i)
+                        && child.kind() == "type_spec"
+                    {
+                        return find_child_by_kind(&child, "type_identifier")
+                            .map(|n| node_text(source, &n).to_string());
                     }
                 }
                 return None;
@@ -472,7 +464,7 @@ fn extract_fn_signature_from_node(fn_node: tree_sitter::Node, source: &str) -> O
             parts.push_str(raw);
         } else {
             let count = raw.matches(',').count() + 1;
-            parts.push_str(&format!("({} args)", count));
+            parts.push_str(&format!("({count} args)"));
         }
     } else {
         parts.push_str("()");
@@ -561,23 +553,23 @@ fn collect_field_names(
     out: &mut Vec<String>,
 ) {
     for i in 0..node.child_count() {
-        if let Some(child) = node.child(i) {
-            if field_kinds.contains(&child.kind()) {
-                // Java/Kotlin: field name is inside variable_declarator, not a direct child.
-                // e.g. (field_declaration type: (type_identifier) declarator: (variable_declarator name: (identifier)))
-                if let Some(vd) = find_child_by_kind(&child, "variable_declarator") {
-                    if let Some(n) = find_child_by_kind(&vd, "identifier") {
-                        out.push(node_text(source, &n).to_string());
-                        continue;
-                    }
-                }
-                // Default: direct child lookup (Rust, Go, etc.)
-                let name_kinds = &["field_identifier", "identifier", "type_identifier"];
-                for nk in name_kinds {
-                    if let Some(n) = find_child_by_kind(&child, nk) {
-                        out.push(node_text(source, &n).to_string());
-                        break;
-                    }
+        if let Some(child) = node.child(i)
+            && field_kinds.contains(&child.kind())
+        {
+            // Java/Kotlin: field name is inside variable_declarator, not a direct child.
+            // e.g. (field_declaration type: (type_identifier) declarator: (variable_declarator name: (identifier)))
+            if let Some(vd) = find_child_by_kind(&child, "variable_declarator")
+                && let Some(n) = find_child_by_kind(&vd, "identifier")
+            {
+                out.push(node_text(source, &n).to_string());
+                continue;
+            }
+            // Default: direct child lookup (Rust, Go, etc.)
+            let name_kinds = &["field_identifier", "identifier", "type_identifier"];
+            for nk in name_kinds {
+                if let Some(n) = find_child_by_kind(&child, nk) {
+                    out.push(node_text(source, &n).to_string());
+                    break;
                 }
             }
         }
@@ -601,10 +593,10 @@ fn find_descendant_by_kind<'a>(
         return Some(*node);
     }
     for i in 0..node.child_count() {
-        if let Some(child) = node.child(i) {
-            if let Some(found) = find_descendant_by_kind(&child, kind) {
-                return Some(found);
-            }
+        if let Some(child) = node.child(i)
+            && let Some(found) = find_descendant_by_kind(&child, kind)
+        {
+            return Some(found);
         }
     }
     None
@@ -756,7 +748,7 @@ fn truncate(s: &str, max: usize) -> String {
         .find(|&i| s.is_char_boundary(i))
         .unwrap_or(0);
     let prefix = s.get(..end).unwrap_or("");
-    format!("{}...", prefix)
+    format!("{prefix}...")
 }
 
 fn node_text<'a>(source: &'a str, node: &tree_sitter::Node) -> &'a str {
