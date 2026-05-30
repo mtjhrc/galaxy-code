@@ -7,7 +7,7 @@ members = [
     "backend/crates/goose-cli",
     "backend/crates/goose-mcp",
     "backend/crates/goose-sdk",
-    "backend/crates/goose-server",
+
     "backend/crates/goose-test",
     "backend/crates/goose-test-support",
 
