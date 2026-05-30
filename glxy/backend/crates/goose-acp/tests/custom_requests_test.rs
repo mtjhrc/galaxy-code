@@ -5,7 +5,6 @@ use common_tests::fixtures::run_test;
 use common_tests::fixtures::send_custom;
 use common_tests::fixtures::server::AcpServerConnection;
 use common_tests::fixtures::Connection;
-use common_tests::fixtures::PermissionDecision;
 use common_tests::fixtures::Session;
 use common_tests::fixtures::SessionData;
 use common_tests::fixtures::TestConnectionConfig;
@@ -15,9 +14,7 @@ use goose::providers::base::Provider;
 use goose::providers::errors::ProviderError;
 use goose_acp::server::AcpProviderFactory;
 use goose_test_support::EnforceSessionId;
-use goose_test_support::IgnoreSessionId;
 use std::sync::Arc;
-use std::sync::Mutex;
 
 use common_tests::fixtures::OpenAiFixture;
 
@@ -269,5 +266,3 @@ fn test_custom_unknown_method() {
         assert!(result.is_err(), "expected method_not_found error");
     });
 }
-
-

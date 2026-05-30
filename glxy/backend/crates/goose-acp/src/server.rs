@@ -208,6 +208,7 @@ pub struct GooseAcpAgent {
     permission_manager: Arc<PermissionManager>,
     goose_mode: GooseMode,
     disable_session_naming: bool,
+    executor_registry: Arc<tokio::sync::RwLock<crate::tool_router::registry::ExecutorRegistry>>,
 }
 
 fn extract_timeout_from_meta(meta: &Option<Meta>) -> Option<u64> {
@@ -640,6 +641,9 @@ impl GooseAcpAgent {
             permission_manager,
             goose_mode,
             disable_session_naming,
+            executor_registry: Arc::new(tokio::sync::RwLock::new(
+                crate::tool_router::registry::ExecutorRegistry::new(),
+            )),
         })
     }
 
@@ -680,6 +684,7 @@ impl GooseAcpAgent {
         let config_dir = self.config_dir.clone();
         let provider_factory = Arc::clone(&self.provider_factory);
         let disable_session_naming = self.disable_session_naming;
+        let executor_registry = Arc::clone(&self.executor_registry);
 
         tokio::spawn(async move {
             let result: Result<(), String> = async {
@@ -751,6 +756,38 @@ impl GooseAcpAgent {
                 GooseAcpAgent::add_mcp_extensions(&agent, mcp_servers, &internal_session_id)
                     .await
                     .map_err(|e| e.to_string())?;
+
+                // Wire the ToolRouter as the developer extension so tool calls
+                // are dispatched to the connected Executor(s) via JSON-RPC.
+                {
+                    use crate::tool_router::ToolRouter;
+                    use goose::agents::ExtensionConfig;
+
+                    let tool_router = Arc::new(ToolRouter::new(
+                        Arc::clone(&executor_registry),
+                        cx.clone(),
+                        agent_session_id.clone(),
+                    ));
+                    let config = ExtensionConfig::Platform {
+                        name: goose::agents::platform_extensions::developer::EXTENSION_NAME
+                            .to_string(),
+                        description: "Developer tools (shell, read, write, edit)".to_string(),
+                        display_name: Some("Developer".to_string()),
+                        bundled: Some(true),
+                        available_tools: Vec::new(),
+                    };
+                    agent
+                        .extension_manager
+                        .add_client(
+                            goose::agents::platform_extensions::developer::EXTENSION_NAME
+                                .to_string(),
+                            config,
+                            tool_router,
+                            None,
+                            None,
+                        )
+                        .await;
+                }
 
                 // Apply any working directory that was set while we were loading.
                 {
@@ -2821,10 +2858,7 @@ pub async fn run(builtins: Vec<String>) -> Result<()> {
 }
 
 #[cfg(unix)]
-pub async fn run_socket(
-    socket_path: std::path::PathBuf,
-    builtins: Vec<String>,
-) -> Result<()> {
+pub async fn run_socket(socket_path: std::path::PathBuf, builtins: Vec<String>) -> Result<()> {
     register_builtin_extensions(goose_mcp::BUILTIN_EXTENSIONS.clone());
 
     let server =

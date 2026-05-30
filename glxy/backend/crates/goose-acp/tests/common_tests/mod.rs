@@ -12,7 +12,6 @@ use fixtures::OpenAiFixture;
 use fixtures::PermissionDecision;
 use fixtures::Session;
 use fixtures::SessionData;
-use fixtures::TerminalCall;
 use fixtures::TerminalFixture;
 use fixtures::TestConnectionConfig;
 use fs_err as fs;
@@ -30,7 +29,6 @@ use sacp::schema::ModelId;
 use sacp::schema::SessionInfo;
 use sacp::schema::SessionModeId;
 use sacp::schema::ToolCallStatus;
-use sacp::schema::ToolKind;
 use sqlx::sqlite::SqlitePoolOptions;
 use std::sync::Arc;
 

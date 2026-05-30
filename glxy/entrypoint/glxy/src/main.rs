@@ -96,11 +96,7 @@ fn main() -> anyhow::Result<()> {
                 if let Err(err) = goose_cli::logging::setup_logging(Some("session")) {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
-                goose_acp::server::run_socket(
-                    session.socket,
-                    session.builtins,
-                )
-                .await?;
+                goose_acp::server::run_socket(session.socket, session.builtins).await?;
                 Ok(())
             }
             Some(Command::Executor(executor)) => {

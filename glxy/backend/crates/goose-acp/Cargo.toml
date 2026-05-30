@@ -19,6 +19,12 @@ native-tls = ["goose/native-tls", "goose-mcp/native-tls"]
 [dependencies]
 goose = { path = "../goose", default-features = false }
 goose-mcp = { path = "../goose-mcp", default-features = false }
+galaxy-code-executor-client = { workspace = true }
+galaxy-code-executor-protocol = { workspace = true }
+galaxy-code-acp-protocol = { workspace = true }
+galaxy-code-utils-absolute-path = { workspace = true }
+base64 = { workspace = true }
+thiserror = { workspace = true }
 rmcp = { version = "=1.2.0", features = ["schemars", "auth"] }
 sacp = { git = "https://github.com/agentclientprotocol/symposium-acp", rev = "14086c9", features = ["unstable"] }
 agent-client-protocol-schema = { version = "0.11", features = ["unstable"] }
@@ -48,6 +54,7 @@ goose-sdk = { path = "../goose-sdk" }
 
 [dev-dependencies]
 async-trait = "0.1"
+pretty_assertions = { workspace = true }
 goose-test-support = { path = "../goose-test-support" }
 wiremock = "0.6"
 tempfile = "3"
