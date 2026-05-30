@@ -561,19 +561,7 @@ impl McpClientTrait for ToolRouter {
             }
 
             "list_skills" => {
-                #[derive(Debug, serde::Deserialize)]
-                struct ListSkillsToolParams {
-                    working_dir: String,
-                    #[allow(dead_code)]
-                    executor: Option<String>,
-                }
-                let params: ListSkillsToolParams = match parse_args(arguments) {
-                    Ok(p) => p,
-                    Err(e) => return Ok(error_result(format!("Error: {e}"))),
-                };
-                let working_dir = resolve_path(&params.working_dir, ctx.working_dir.as_deref());
-                let rpc_params = ListSkillsParams { working_dir };
-                match handle.client.list_skills(rpc_params).await {
+                match handle.client.list_skills(ListSkillsParams {}).await {
                     Ok(resp) if resp.skills.is_empty() => CallToolResult::success(vec![
                         Content::text("No skills found.").with_priority(0.0),
                     ]),
@@ -599,19 +587,7 @@ impl McpClientTrait for ToolRouter {
             }
 
             "list_agents" => {
-                #[derive(Debug, serde::Deserialize)]
-                struct ListAgentsToolParams {
-                    working_dir: String,
-                    #[allow(dead_code)]
-                    executor: Option<String>,
-                }
-                let params: ListAgentsToolParams = match parse_args(arguments) {
-                    Ok(p) => p,
-                    Err(e) => return Ok(error_result(format!("Error: {e}"))),
-                };
-                let working_dir = resolve_path(&params.working_dir, ctx.working_dir.as_deref());
-                let rpc_params = ListAgentsParams { working_dir };
-                match handle.client.list_agents(rpc_params).await {
+                match handle.client.list_agents(ListAgentsParams {}).await {
                     Ok(resp) if resp.agents.is_empty() => CallToolResult::success(vec![
                         Content::text("No agents or recipes found.").with_priority(0.0),
                     ]),

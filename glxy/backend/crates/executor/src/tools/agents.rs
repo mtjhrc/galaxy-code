@@ -10,25 +10,19 @@ use tracing::warn;
 
 const RECIPE_FILE_EXTENSIONS: &[&str] = &["yaml", "yml", "json"];
 
-pub fn run_list_agents(params: ListAgentsParams) -> ListAgentsResponse {
-    let agents = discover_sources(&params.working_dir);
+pub fn run_list_agents(_params: ListAgentsParams) -> ListAgentsResponse {
+    let agents = discover_sources();
     ListAgentsResponse { agents }
 }
 
-fn discover_sources(working_dir: &Path) -> Vec<AgentInfo> {
+fn discover_sources() -> Vec<AgentInfo> {
     let mut agents = Vec::new();
     let mut seen = HashSet::new();
 
     let home = dirs::home_dir();
     let config_dir = dirs::config_dir();
 
-    let local_recipe_dirs: Vec<PathBuf> = vec![
-        working_dir.to_path_buf(),
-        working_dir.join(".goose/recipes"),
-        working_dir.join(".agents/recipes"),
-    ];
-
-    let global_recipe_dirs: Vec<PathBuf> = std::env::var("GOOSE_RECIPE_PATH")
+    let recipe_dirs: Vec<PathBuf> = std::env::var("GOOSE_RECIPE_PATH")
         .ok()
         .into_iter()
         .flat_map(|p| {
@@ -45,31 +39,18 @@ fn discover_sources(working_dir: &Path) -> Vec<AgentInfo> {
         )
         .collect();
 
-    let local_agent_dirs: Vec<PathBuf> = vec![
-        working_dir.join(".goose/agents"),
-        working_dir.join(".claude/agents"),
-        working_dir.join(".agents/agents"),
-    ];
-
-    let global_agent_dirs: Vec<PathBuf> = [
+    let agent_dirs: Vec<PathBuf> = [
         home.as_ref().map(|h| h.join(".agents/agents")),
         config_dir.as_ref().map(|c| c.join("glxy/agents")),
-        home.as_ref().map(|h| h.join(".claude/agents")),
     ]
     .into_iter()
     .flatten()
     .collect();
 
-    for dir in local_recipe_dirs {
+    for dir in recipe_dirs {
         scan_recipes_from_dir(&dir, "recipe", &mut agents, &mut seen);
     }
-    for dir in local_agent_dirs {
-        scan_agents_from_dir(&dir, &mut agents, &mut seen);
-    }
-    for dir in global_recipe_dirs {
-        scan_recipes_from_dir(&dir, "recipe", &mut agents, &mut seen);
-    }
-    for dir in global_agent_dirs {
+    for dir in agent_dirs {
         scan_agents_from_dir(&dir, &mut agents, &mut seen);
     }
 

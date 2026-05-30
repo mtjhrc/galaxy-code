@@ -702,10 +702,7 @@ impl GooseAcpAgent {
                         let sid = sid_str.clone();
                         async move {
                             let name = ext.name().to_string();
-                            match ext_manager
-                                .add_extension(ext, None, None, sid.as_deref())
-                                .await
-                            {
+                            match ext_manager.add_extension(ext, None, sid.as_deref()).await {
                                 Ok(_) => info!(extension = %name, "extension loaded"),
                                 Err(e) => {
                                     warn!(extension = %name, error = %e, "extension load failed")
@@ -829,12 +826,7 @@ impl GooseAcpAgent {
 
                     let default_executor = executor_registry.read().await.default_executor();
                     if let Some(exec_handle) = default_executor {
-                        let working_dir = goose_session.working_dir.clone();
-                        match exec_handle
-                            .client
-                            .list_skills(ListSkillsParams { working_dir })
-                            .await
-                        {
+                        match exec_handle.client.list_skills(ListSkillsParams {}).await {
                             Ok(resp) if !resp.skills.is_empty() => {
                                 let mut prompt = String::from(
                                     "\n\nYou have these skills at your disposal, \

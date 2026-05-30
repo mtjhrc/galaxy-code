@@ -34,7 +34,6 @@ use rmcp::model::ServerNotification;
 use rmcp::model::Tool;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::AtomicU64;
@@ -193,7 +192,7 @@ fn is_session_id(s: &str) -> bool {
 pub struct SummonClient {
     info: InitializeResult,
     context: PlatformExtensionContext,
-    source_cache: Mutex<Option<(Instant, PathBuf, Vec<Source>)>>,
+    source_cache: Mutex<Option<(Instant, Vec<Source>)>>,
     background_tasks: Mutex<HashMap<String, BackgroundTask>>,
     completed_tasks: Mutex<HashMap<String, CompletedTask>>,
     notification_subscribers: Arc<Mutex<Vec<mpsc::Sender<ServerNotification>>>>,
@@ -345,18 +344,8 @@ impl SummonClient {
         )
     }
 
-    async fn get_working_dir(&self, session_id: &str) -> PathBuf {
-        self.context
-            .session_manager
-            .get_session(session_id, false)
-            .await
-            .ok()
-            .map(|s| s.working_dir)
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
-    }
-
-    async fn get_sources(&self, session_id: &str, working_dir: &Path) -> Vec<Source> {
-        let fs_sources = self.get_filesystem_sources(session_id, working_dir).await;
+    async fn get_sources(&self, session_id: &str) -> Vec<Source> {
+        let fs_sources = self.get_filesystem_sources(session_id).await;
 
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut sources: Vec<Source> = Vec::new();
@@ -375,15 +364,15 @@ impl SummonClient {
         sources
     }
 
-    async fn get_filesystem_sources(&self, session_id: &str, working_dir: &Path) -> Vec<Source> {
+    async fn get_filesystem_sources(&self, session_id: &str) -> Vec<Source> {
         let mut cache = self.source_cache.lock().await;
-        if let Some((cached_at, cached_dir, sources)) = cache.as_ref() {
-            if cached_dir == working_dir && cached_at.elapsed() < Duration::from_secs(60) {
+        if let Some((cached_at, sources)) = cache.as_ref() {
+            if cached_at.elapsed() < Duration::from_secs(60) {
                 return sources.clone();
             }
         }
-        let sources = self.list_agents_via_executor(session_id, working_dir).await;
-        *cache = Some((Instant::now(), working_dir.to_path_buf(), sources.clone()));
+        let sources = self.list_agents_via_executor(session_id).await;
+        *cache = Some((Instant::now(), sources.clone()));
         sources
     }
 
@@ -391,7 +380,7 @@ impl SummonClient {
     ///
     /// The executor reads the filesystem on the machine where files live, preventing
     /// the session server from directly accessing user files.
-    async fn list_agents_via_executor(&self, session_id: &str, working_dir: &Path) -> Vec<Source> {
+    async fn list_agents_via_executor(&self, session_id: &str) -> Vec<Source> {
         let ext_manager = match self
             .context
             .extension_manager
@@ -402,19 +391,8 @@ impl SummonClient {
             None => return Vec::new(),
         };
 
-        let args: rmcp::model::JsonObject = serde_json::from_value(serde_json::json!({
-            "working_dir": working_dir.to_string_lossy().as_ref()
-        }))
-        .unwrap_or_default();
-
         let result = ext_manager
-            .call_tool_on_extension(
-                "executor-tools",
-                "list_agents",
-                Some(args),
-                session_id,
-                Some(working_dir.to_path_buf()),
-            )
+            .call_tool_on_extension("executor-tools", "list_agents", None, session_id, None)
             .await;
 
         let Some(call_result) = result else {
@@ -438,13 +416,8 @@ impl SummonClient {
         parse_agents_json_from_response(text)
     }
 
-    async fn resolve_source(
-        &self,
-        session_id: &str,
-        name: &str,
-        working_dir: &Path,
-    ) -> Result<Option<Source>, String> {
-        let sources = self.get_sources(session_id, working_dir).await;
+    async fn resolve_source(&self, session_id: &str, name: &str) -> Result<Option<Source>, String> {
+        let sources = self.get_sources(session_id).await;
 
         if let Some(mut source) = sources.iter().find(|s| s.name == name).cloned() {
             if source.kind == SourceKind::Subrecipe && source.content.is_empty() {
@@ -569,11 +542,9 @@ impl SummonClient {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
 
-        let working_dir = self.get_working_dir(session_id).await;
-
         if source_name.is_none() {
             return self
-                .handle_load_discovery(session_id, &working_dir)
+                .handle_load_discovery(session_id)
                 .await
                 .map(CallToolResult::success);
         }
@@ -590,7 +561,7 @@ impl SummonClient {
             return Ok(CallToolResult::success(content).with_meta(Some(meta)));
         }
 
-        self.handle_load_source(session_id, name, &working_dir)
+        self.handle_load_source(session_id, name)
             .await
             .map(CallToolResult::success)
     }
@@ -724,17 +695,13 @@ impl SummonClient {
         Err(format!("Task '{}' not found.", task_id))
     }
 
-    async fn handle_load_discovery(
-        &self,
-        session_id: &str,
-        working_dir: &Path,
-    ) -> Result<Vec<Content>, String> {
+    async fn handle_load_discovery(&self, session_id: &str) -> Result<Vec<Content>, String> {
         {
             let mut cache = self.source_cache.lock().await;
             *cache = None;
         }
 
-        let sources = self.get_sources(session_id, working_dir).await;
+        let sources = self.get_sources(session_id).await;
         let completed = self.completed_tasks.lock().await;
 
         if sources.is_empty() && completed.is_empty() {
@@ -742,8 +709,8 @@ impl SummonClient {
                 "No sources available for load/delegate.\n\n\
                  Sources are discovered from:\n\
                  • Current recipe's sub_recipes\n\
-                 • .agents/recipes/, .agents/agents/ (project-level)\n\
-                 • ~/.agents/agents/ (global)\n\
+                 • ~/.agents/recipes/, ~/.agents/agents/\n\
+                 • ~/.config/glxy/recipes/, ~/.config/glxy/agents/\n\
                  • GOOSE_RECIPE_PATH directories",
             )]);
         }
@@ -791,9 +758,8 @@ impl SummonClient {
         &self,
         session_id: &str,
         name: &str,
-        working_dir: &Path,
     ) -> Result<Vec<Content>, String> {
-        let source = self.resolve_source(session_id, name, working_dir).await?;
+        let source = self.resolve_source(session_id, name).await?;
 
         match source {
             Some(source) => {
@@ -807,7 +773,7 @@ impl SummonClient {
                 Ok(vec![Content::text(output)])
             }
             None => {
-                let sources = self.get_sources(session_id, working_dir).await;
+                let sources = self.get_sources(session_id).await;
 
                 let suggestions: Vec<&str> = sources
                     .iter()
@@ -875,9 +841,7 @@ impl SummonClient {
         }
 
         let working_dir = session.working_dir.clone();
-        let recipe = self
-            .build_delegate_recipe(&params, session_id, &working_dir)
-            .await?;
+        let recipe = self.build_delegate_recipe(&params, session_id).await?;
 
         let task_config = self
             .build_task_config(&params, &recipe, &session)
@@ -969,10 +933,9 @@ impl SummonClient {
         &self,
         params: &DelegateParams,
         session_id: &str,
-        working_dir: &Path,
     ) -> Result<Recipe, String> {
         if let Some(source_name) = &params.source {
-            self.build_source_recipe(source_name, params, session_id, working_dir)
+            self.build_source_recipe(source_name, params, session_id)
                 .await
         } else {
             self.build_adhoc_recipe(params)
@@ -999,10 +962,9 @@ impl SummonClient {
         source_name: &str,
         params: &DelegateParams,
         session_id: &str,
-        working_dir: &Path,
     ) -> Result<Recipe, String> {
         let source = self
-            .resolve_source(session_id, source_name, working_dir)
+            .resolve_source(session_id, source_name)
             .await?
             .ok_or_else(|| format!("Source '{}' not found", source_name))?;
 
@@ -1337,9 +1299,7 @@ impl SummonClient {
             .map_err(|e| format!("Failed to get session: {}", e))?;
 
         let working_dir = session.working_dir.clone();
-        let recipe = self
-            .build_delegate_recipe(&params, session_id, &working_dir)
-            .await?;
+        let recipe = self.build_delegate_recipe(&params, session_id).await?;
 
         let task_config = self
             .build_task_config(&params, &recipe, &session)
@@ -1578,7 +1538,6 @@ mod tests {
     use super::*;
     use serial_test::serial;
     use std::sync::Arc;
-    use tempfile::TempDir;
 
     fn create_test_context() -> PlatformExtensionContext {
         PlatformExtensionContext {
@@ -1636,7 +1595,7 @@ mod tests {
         // Without an executor connected, no filesystem sources are available.
         let client = SummonClient::new(create_test_context()).unwrap();
         let err = client
-            .handle_load_source("test", "zzz-nonexistent", std::path::Path::new("/tmp"))
+            .handle_load_source("test", "zzz-nonexistent")
             .await
             .unwrap_err();
 
@@ -1825,7 +1784,6 @@ mod tests {
     #[tokio::test]
     async fn test_async_task_result_lifecycle() {
         let client = SummonClient::new(create_test_context()).unwrap();
-        let temp_dir = TempDir::new().unwrap();
 
         let result = client.handle_load_task_result("20260204_999", false).await;
         assert!(result.is_err());
@@ -1919,10 +1877,7 @@ mod tests {
         assert!(moim.contains(r#"use load("20260204_2") to get result"#));
         assert!(moim.contains(r#"use load("20260204_3") to get result"#));
 
-        let discovery = client
-            .handle_load_discovery("test", temp_dir.path())
-            .await
-            .unwrap();
+        let discovery = client.handle_load_discovery("test").await.unwrap();
         let discovery_text = extract_text(&discovery[0]);
         assert!(discovery_text.contains("Completed Tasks (awaiting retrieval)"));
         assert!(discovery_text.contains("20260204_2"));

@@ -212,9 +212,7 @@ pub struct AnalyzeResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ListSkillsParams {
-    pub working_dir: PathBuf,
-}
+pub struct ListSkillsParams {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -243,9 +241,7 @@ pub struct ListSkillsResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ListAgentsParams {
-    pub working_dir: PathBuf,
-}
+pub struct ListAgentsParams {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

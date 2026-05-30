@@ -14,35 +14,27 @@ struct SkillMetadata {
     description: String,
 }
 
-pub fn run_list_skills(params: ListSkillsParams) -> ListSkillsResponse {
-    let skills = discover_skills(&params.working_dir);
+pub fn run_list_skills(_params: ListSkillsParams) -> ListSkillsResponse {
+    let skills = discover_skills();
     ListSkillsResponse { skills }
 }
 
-fn discover_skills(working_dir: &Path) -> Vec<SkillInfo> {
+fn discover_skills() -> Vec<SkillInfo> {
     let mut skills = Vec::new();
     let mut seen = HashSet::new();
 
     let home = dirs::home_dir();
     let config_dir = dirs::config_dir();
 
-    let local_dirs = [
-        working_dir.join(".goose/skills"),
-        working_dir.join(".claude/skills"),
-        working_dir.join(".agents/skills"),
-    ];
-
-    let global_dirs: Vec<PathBuf> = [
+    let dirs: Vec<PathBuf> = [
         home.as_ref().map(|h| h.join(".agents/skills")),
         config_dir.as_ref().map(|c| c.join("glxy/skills")),
-        home.as_ref().map(|h| h.join(".claude/skills")),
-        home.as_ref().map(|h| h.join(".config/agents/skills")),
     ]
     .into_iter()
     .flatten()
     .collect();
 
-    for dir in local_dirs.iter().chain(global_dirs.iter()) {
+    for dir in &dirs {
         skills.extend(scan_skills_from_dir(dir, &mut seen));
     }
 
