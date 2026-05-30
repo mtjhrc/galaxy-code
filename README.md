@@ -39,10 +39,6 @@ communicating over Unix domain sockets:
 ### Key design rules
 
 - The **Executor executes commands on the machine it runs on** — it never proxies to another machine. To run commands on a remote host, run a `glxy executor` there and forward its socket to the Session Server (e.g. via SSH tunnel). The Session Server can connect to multiple Executors on different machines simultaneously.
-- The **Session Server never executes commands itself** — it is a pure router. All tool execution goes through a connected Executor.
-- The **TUI never reads backend config** and the **backend never reads TUI config** — config is communicated over ACP if needed.
-- **No hardcoded model names** outside of tests.
-- **No compatibility shims** between internal components — we fork everything and fix the API directly.
 
 ### Protocols
 
