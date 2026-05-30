@@ -103,6 +103,20 @@ impl AcpRequestHandle {
         }
     }
 
+    /// Send a raw JSON-RPC request by method name without a typed request struct.
+    ///
+    /// Use this when the calling crate cannot take a compile-time dependency on
+    /// the `sacp` git crate (e.g. the TUI uses the workspace path alias).
+    pub async fn send_raw_request(
+        &self,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, SacpRequestError> {
+        match self {
+            Self::Goose(handle) => handle.send_raw_request(method, params).await,
+        }
+    }
+
     /// Send a fire-and-forget SACP notification to the backend.
     pub async fn send_sacp_notification<N>(&self, notification: N) -> Result<(), SacpRequestError>
     where

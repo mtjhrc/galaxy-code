@@ -770,6 +770,7 @@ impl GooseAcpAgent {
                     for handle in global.all() {
                         session_reg.add(ExecutorHandle {
                             name: handle.name.clone(),
+                            uri: handle.uri.clone(),
                             client: handle.client.clone(),
                             fs_router: FsRouter {
                                 acp: acp_backend.clone(),
@@ -2638,6 +2639,72 @@ impl GooseAcpAgent {
             .await
             .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
+    }
+
+    #[custom_method(ExecutorConnectRequest)]
+    async fn on_executor_connect(
+        &self,
+        req: ExecutorConnectRequest,
+    ) -> Result<ExecutorConnectResponse, sacp::Error> {
+        use crate::tool_router::config::connect_executor;
+        use crate::tool_router::config::ExecutorDef;
+        use crate::tool_router::fs_router::FsRouter;
+        use crate::tool_router::registry::ExecutorHandle;
+
+        let def = ExecutorDef {
+            name: req.name.clone(),
+            uri: req.uri.clone(),
+            mounts: vec![],
+        };
+        let client = connect_executor(&def)
+            .await
+            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+        let handle = ExecutorHandle {
+            name: req.name.clone(),
+            uri: req.uri.clone(),
+            client,
+            fs_router: FsRouter::executor_only(),
+        };
+        self.executor_registry.write().await.add(handle);
+        info!(name = %req.name, uri = %req.uri, "executor connected");
+        Ok(ExecutorConnectResponse {
+            name: req.name,
+            uri: req.uri,
+        })
+    }
+
+    #[custom_method(ExecutorDisconnectRequest)]
+    async fn on_executor_disconnect(
+        &self,
+        req: ExecutorDisconnectRequest,
+    ) -> Result<ExecutorDisconnectResponse, sacp::Error> {
+        let removed = self.executor_registry.write().await.remove(&req.name);
+        if removed.is_none() {
+            return Err(
+                sacp::Error::invalid_params().data(format!("no executor named '{}'", req.name))
+            );
+        }
+        info!(name = %req.name, "executor disconnected");
+        Ok(ExecutorDisconnectResponse { name: req.name })
+    }
+
+    #[custom_method(ExecutorListRequest)]
+    async fn on_executor_list(
+        &self,
+        _req: ExecutorListRequest,
+    ) -> Result<ExecutorListResponse, sacp::Error> {
+        let reg = self.executor_registry.read().await;
+        let names = reg.names();
+        let executors = reg
+            .all()
+            .into_iter()
+            .map(|h| ExecutorInfo {
+                default: names.first().is_some_and(|n| n == &h.name),
+                name: h.name.clone(),
+                uri: h.uri.clone(),
+            })
+            .collect();
+        Ok(ExecutorListResponse { executors })
     }
 }
 

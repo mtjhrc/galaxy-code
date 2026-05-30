@@ -50,6 +50,12 @@ pub enum SlashCommand {
     TestApproval,
     #[strum(serialize = "subagents")]
     MultiAgents,
+    /// Connect a new executor: /connect <name> <uri>
+    Connect,
+    /// Disconnect a named executor: /disconnect <name>
+    Disconnect,
+    /// List connected executors.
+    Executors,
 }
 
 impl SlashCommand {
@@ -90,6 +96,9 @@ impl SlashCommand {
             SlashCommand::Logout => "log out of GalaxyCode",
             SlashCommand::Rollout => "print the rollout file path",
             SlashCommand::TestApproval => "test approval request",
+            SlashCommand::Connect => "connect an executor: /connect <name> <uri>",
+            SlashCommand::Disconnect => "disconnect an executor: /disconnect <name>",
+            SlashCommand::Executors => "list connected executors",
         }
     }
 
@@ -103,7 +112,12 @@ impl SlashCommand {
     pub fn supports_inline_args(self) -> bool {
         matches!(
             self,
-            SlashCommand::Review | SlashCommand::Rename | SlashCommand::Plan | SlashCommand::Fast
+            SlashCommand::Review
+                | SlashCommand::Rename
+                | SlashCommand::Plan
+                | SlashCommand::Fast
+                | SlashCommand::Connect
+                | SlashCommand::Disconnect
         )
     }
 
@@ -145,6 +159,7 @@ impl SlashCommand {
             SlashCommand::Statusline => false,
             SlashCommand::Theme => false,
             SlashCommand::Title => false,
+            SlashCommand::Connect | SlashCommand::Disconnect | SlashCommand::Executors => true,
         }
     }
 

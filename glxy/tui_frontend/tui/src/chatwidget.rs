@@ -5069,6 +5069,17 @@ impl ChatWidget {
             SlashCommand::Mcp => {
                 self.add_mcp_output();
             }
+            SlashCommand::Executors => {
+                self.app_event_tx.send(AppEvent::ExecutorList);
+            }
+            SlashCommand::Connect => {
+                self.add_error_message(
+                    "Usage: /connect <name> <uri>  (e.g. /connect sandbox unixstream:///tmp/exec.sock)".to_string(),
+                );
+            }
+            SlashCommand::Disconnect => {
+                self.add_error_message("Usage: /disconnect <name>".to_string());
+            }
             SlashCommand::Apps => {
                 self.add_connectors_output();
             }
@@ -5232,6 +5243,28 @@ impl ChatWidget {
                     user_facing_hint: None,
                 }));
                 self.bottom_pane.drain_pending_submission_state();
+            }
+            SlashCommand::Connect => {
+                let mut parts = trimmed.splitn(2, char::is_whitespace);
+                let name = parts.next().unwrap_or("").trim().to_string();
+                let uri = parts.next().unwrap_or("").trim().to_string();
+                if name.is_empty() || uri.is_empty() {
+                    self.add_error_message(
+                        "Usage: /connect <name> <uri>  (e.g. /connect sandbox unixstream:///tmp/exec.sock)".to_string(),
+                    );
+                } else {
+                    self.app_event_tx
+                        .send(AppEvent::ExecutorConnect { name, uri });
+                }
+            }
+            SlashCommand::Disconnect => {
+                let name = trimmed.to_string();
+                if name.is_empty() {
+                    self.add_error_message("Usage: /disconnect <name>".to_string());
+                } else {
+                    self.app_event_tx
+                        .send(AppEvent::ExecutorDisconnect { name });
+                }
             }
             _ => self.dispatch_command(cmd),
         }

@@ -118,6 +118,7 @@ pub(crate) async fn build_registry(
         };
         registry.add(ExecutorHandle {
             name: def.name.clone(),
+            uri: def.uri.clone(),
             client,
             fs_router,
         });

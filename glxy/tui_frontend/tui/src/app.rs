@@ -1340,6 +1340,113 @@ impl App {
         });
     }
 
+    fn executor_connect(&mut self, app_server: &AcpSession, name: String, uri: String) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result = request_handle
+                .send_raw_request(
+                    "_glxy/executor/connect",
+                    serde_json::json!({ "name": name, "uri": uri }),
+                )
+                .await
+                .map(|v| {
+                    let n = v["name"].as_str().unwrap_or("executor");
+                    format!("Connected executor '{n}'.")
+                })
+                .map_err(|e| e.to_string());
+            app_event_tx.send(AppEvent::ExecutorConnectResult { result });
+        });
+    }
+
+    fn handle_executor_connect_result(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(msg) => self.chat_widget.add_info_message(msg, None),
+            Err(err) => self
+                .chat_widget
+                .add_error_message(format!("/connect failed: {err}")),
+        }
+    }
+
+    fn executor_disconnect(&mut self, app_server: &AcpSession, name: String) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result = request_handle
+                .send_raw_request(
+                    "_glxy/executor/disconnect",
+                    serde_json::json!({ "name": name }),
+                )
+                .await
+                .map(|v| {
+                    let n = v["name"].as_str().unwrap_or("executor");
+                    format!("Disconnected executor '{n}'.")
+                })
+                .map_err(|e| e.to_string());
+            app_event_tx.send(AppEvent::ExecutorDisconnectResult { result });
+        });
+    }
+
+    fn handle_executor_disconnect_result(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(msg) => self.chat_widget.add_info_message(msg, None),
+            Err(err) => self
+                .chat_widget
+                .add_error_message(format!("/disconnect failed: {err}")),
+        }
+    }
+
+    fn executor_list(&mut self, app_server: &AcpSession) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result = request_handle
+                .send_raw_request("_glxy/executor/list", serde_json::json!({}))
+                .await
+                .map(|v| {
+                    v["executors"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|e| {
+                            let name = e["name"].as_str().unwrap_or("").to_string();
+                            let uri = e["uri"].as_str().unwrap_or("").to_string();
+                            let default = e["default"].as_bool().unwrap_or(false);
+                            (name, uri, default)
+                        })
+                        .collect()
+                })
+                .map_err(|e| e.to_string());
+            app_event_tx.send(AppEvent::ExecutorListResult { result });
+        });
+    }
+
+    fn handle_executor_list_result(&mut self, result: Result<Vec<(String, String, bool)>, String>) {
+        match result {
+            Err(err) => self
+                .chat_widget
+                .add_error_message(format!("/executors failed: {err}")),
+            Ok(executors) if executors.is_empty() => self
+                .chat_widget
+                .add_info_message("No executors connected.".to_string(), None),
+            Ok(executors) => {
+                let lines: Vec<String> = executors
+                    .into_iter()
+                    .map(|(name, uri, default)| {
+                        if default {
+                            format!("  {name} (default)  {uri}")
+                        } else {
+                            format!("  {name}  {uri}")
+                        }
+                    })
+                    .collect();
+                self.chat_widget
+                    .add_info_message(format!("Executors:\n{}", lines.join("\n")), None);
+            }
+        }
+    }
+
     fn refresh_rate_limits(&mut self, app_server: &AcpSession, request_id: u64) {
         let request_handle = app_server.request_handle();
         let app_event_tx = self.app_event_tx.clone();
@@ -3405,6 +3512,24 @@ impl App {
             }
             AppEvent::McpInventoryLoaded { result } => {
                 self.handle_mcp_inventory_result(result);
+            }
+            AppEvent::ExecutorConnect { name, uri } => {
+                self.executor_connect(app_server, name, uri);
+            }
+            AppEvent::ExecutorConnectResult { result } => {
+                self.handle_executor_connect_result(result);
+            }
+            AppEvent::ExecutorDisconnect { name } => {
+                self.executor_disconnect(app_server, name);
+            }
+            AppEvent::ExecutorDisconnectResult { result } => {
+                self.handle_executor_disconnect_result(result);
+            }
+            AppEvent::ExecutorList => {
+                self.executor_list(app_server);
+            }
+            AppEvent::ExecutorListResult { result } => {
+                self.handle_executor_list_result(result);
             }
             AppEvent::RefreshRateLimits { request_id } => {
                 self.refresh_rate_limits(app_server, request_id);

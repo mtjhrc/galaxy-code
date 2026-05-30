@@ -9,6 +9,8 @@ use super::fs_router::FsRouter;
 pub struct ExecutorHandle {
     /// Unique name used as identifier and display label.
     pub name: String,
+    /// URI this executor was connected to (e.g. `unixstream:///path`).
+    pub uri: String,
     /// JSON-RPC client connected to this executor.
     pub client: ExecServerClient,
     /// Filesystem routing rules for this executor (built from mounts config).

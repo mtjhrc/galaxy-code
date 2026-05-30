@@ -611,6 +611,22 @@ impl GooseAcpRequestHandle {
         })
     }
 
+    /// Send a raw JSON-RPC request by method name, bypassing typed request structs.
+    ///
+    /// Useful when the caller is in a crate that cannot take a compile-time
+    /// dependency on the `sacp` git crate (e.g. the TUI crate, which uses
+    /// the workspace path alias for sacp while goose-sdk uses the git dep).
+    pub async fn send_raw_request(
+        &self,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, SacpRequestError> {
+        let untyped = sacp::UntypedMessage::new(method, params).map_err(|e| {
+            SacpRequestError::Sacp(sacp::Error::internal_error().data(e.to_string()))
+        })?;
+        self.send_sacp_request(untyped).await
+    }
+
     /// Send a fire-and-forget SACP notification to the backend.
     pub async fn send_sacp_notification<N>(&self, notification: N) -> Result<(), SacpRequestError>
     where

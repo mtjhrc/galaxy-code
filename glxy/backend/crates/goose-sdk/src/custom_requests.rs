@@ -259,3 +259,57 @@ pub struct ImportSessionResponse {
 /// Empty success response for operations that return no data.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
 pub struct EmptyResponse {}
+
+/// Connect a new executor to the session server.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/executor/connect", response = ExecutorConnectResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorConnectRequest {
+    /// Name to assign to this executor.
+    pub name: String,
+    /// URI of the executor socket. Supported: `unixstream:///path`.
+    pub uri: String,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorConnectResponse {
+    pub name: String,
+    pub uri: String,
+}
+
+/// Disconnect a named executor from the session server.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/executor/disconnect", response = ExecutorDisconnectResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorDisconnectRequest {
+    /// Name of the executor to disconnect.
+    pub name: String,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorDisconnectResponse {
+    pub name: String,
+}
+
+/// List all currently connected executors.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/executor/list", response = ExecutorListResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorListRequest {}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorListResponse {
+    pub executors: Vec<ExecutorInfo>,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorInfo {
+    pub name: String,
+    pub uri: String,
+    /// True for the first-registered executor (used when no `executor=` param given).
+    pub default: bool,
+}

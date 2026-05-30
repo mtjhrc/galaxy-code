@@ -383,6 +383,32 @@ pub(crate) enum AppEvent {
     SyntaxThemeSelected {
         name: String,
     },
+
+    /// Connect a new executor to the session server.
+    ExecutorConnect {
+        name: String,
+        uri: String,
+    },
+    /// Result of an executor connect attempt.
+    ExecutorConnectResult {
+        result: Result<String, String>,
+    },
+
+    /// Disconnect a named executor from the session server.
+    ExecutorDisconnect {
+        name: String,
+    },
+    /// Result of an executor disconnect attempt.
+    ExecutorDisconnectResult {
+        result: Result<String, String>,
+    },
+
+    /// Fetch the list of connected executors.
+    ExecutorList,
+    /// Result of fetching the executor list.
+    ExecutorListResult {
+        result: Result<Vec<(String, String, bool)>, String>,
+    },
 }
 
 /// The exit strategy requested by the UI layer.
