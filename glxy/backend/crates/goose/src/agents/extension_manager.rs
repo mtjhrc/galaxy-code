@@ -23,7 +23,6 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
-use tempfile::tempdir;
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
@@ -33,7 +32,6 @@ use tokio_util::sync::CancellationToken;
 use tracing::error;
 use tracing::warn;
 
-use super::container::Container;
 use super::extension::ExtensionConfig;
 use super::extension::ExtensionError;
 use super::extension::ExtensionInfo;
@@ -270,7 +268,6 @@ async fn child_process_client(
     timeout: &Option<u64>,
     provider: SharedProvider,
     working_dir: &PathBuf,
-    docker_container: Option<String>,
     client_name: String,
     capabilities: GooseMcpClientCapabilities,
 ) -> ExtensionResult<McpClient> {
@@ -303,11 +300,10 @@ async fn child_process_client(
         Ok::<String, std::io::Error>(String::from_utf8_lossy(&all_stderr).into())
     });
 
-    let client_result = McpClient::connect_with_container(
+    let client_result = McpClient::connect(
         transport,
         Duration::from_secs(resolve_timeout(*timeout)),
         provider,
-        docker_container,
         client_name,
         capabilities,
         working_dir.clone(),
@@ -576,7 +572,6 @@ impl ExtensionManager {
         self: &Arc<Self>,
         config: ExtensionConfig,
         working_dir: Option<PathBuf>,
-        container: Option<&Container>,
         session_id: Option<&str>,
     ) -> ExtensionResult<()> {
         let sanitized_name = config.key();
@@ -597,19 +592,12 @@ impl ExtensionManager {
             );
         }
 
-        let mut temp_dir = None;
-
         let effective_working_dir = working_dir
             .clone()
             .or_else(|| std::env::var("GOOSE_WORKING_DIR").ok().map(PathBuf::from))
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
 
         let client: Box<dyn McpClientTrait> = match &config {
-            ExtensionConfig::Sse { .. } => {
-                return Err(ExtensionError::ConfigError(
-                    "SSE is unsupported, migrate to streamable_http".to_string(),
-                ));
-            }
             ExtensionConfig::StreamableHttp {
                 uri,
                 timeout,
@@ -664,66 +652,32 @@ impl ExtensionManager {
                     }
                     (def.client_factory)(context)
                 } else {
-                    // Builtin MCP server extension
+                    // Builtin MCP server extension: run in-process via duplex pipe
                     let timeout_secs = resolve_timeout(timeout);
                     let extension_fn =
                         get_builtin_extension(normalized_name.as_str()).ok_or_else(|| {
                             ExtensionError::ConfigError(format!("Unknown extension: {}", name))
                         })?;
 
-                    if let Some(container) = container {
-                        let container_id = container.id();
-                        tracing::info!(
-                            container = %container_id,
-                            builtin = %name,
-                            "Starting builtin extension inside Docker container"
-                        );
-                        let command = Command::new("docker").configure(|command| {
-                            command
-                                .arg("exec")
-                                .arg("-i")
-                                .arg(container_id)
-                                .arg("goose")
-                                .arg("mcp")
-                                .arg(&normalized_name);
-                        });
+                    let (server_read, client_write) = tokio::io::duplex(65536);
+                    let (client_read, server_write) = tokio::io::duplex(65536);
+                    extension_fn(server_read, server_write);
 
-                        let capabilities = GooseMcpClientCapabilities {
-                            mcpui: self.capabilities.mcpui,
-                        };
+                    let capabilities = GooseMcpClientCapabilities {
+                        mcpui: self.capabilities.mcpui,
+                    };
 
-                        let client = child_process_client(
-                            command,
-                            &Some(timeout_secs),
+                    Box::new(
+                        McpClient::connect(
+                            (client_read, client_write),
+                            Duration::from_secs(timeout_secs),
                             self.provider.clone(),
-                            &effective_working_dir,
-                            Some(container_id.to_string()),
                             self.client_name.clone(),
                             capabilities,
+                            effective_working_dir.clone(),
                         )
-                        .await?;
-                        Box::new(client)
-                    } else {
-                        let (server_read, client_write) = tokio::io::duplex(65536);
-                        let (client_read, server_write) = tokio::io::duplex(65536);
-                        extension_fn(server_read, server_write);
-
-                        let capabilities = GooseMcpClientCapabilities {
-                            mcpui: self.capabilities.mcpui,
-                        };
-
-                        Box::new(
-                            McpClient::connect(
-                                (client_read, client_write),
-                                Duration::from_secs(timeout_secs),
-                                self.provider.clone(),
-                                self.client_name.clone(),
-                                capabilities,
-                                effective_working_dir.clone(),
-                            )
-                            .await?,
-                        )
-                    }
+                        .await?,
+                    )
                 }
             }
             ExtensionConfig::Stdio {
@@ -745,79 +699,23 @@ impl ExtensionManager {
                 // Check for malicious packages before launching the process
                 extension_malware_check::deny_if_malicious_cmd_args(cmd, args).await?;
 
-                let command = if let Some(container) = container {
-                    let container_id = container.id();
-                    tracing::info!(
-                        container = %container_id,
-                        cmd = %cmd,
-                        "Starting stdio extension inside Docker container"
-                    );
-                    Command::new("docker").configure(|command| {
-                        command.arg("exec").arg("-i");
-                        for (key, value) in &all_envs {
-                            command.arg("-e").arg(format!("{}={}", key, value));
-                        }
-                        command.arg(container_id);
-                        command.arg(cmd);
-                        command.args(args);
-                    })
-                } else {
-                    let cmd = resolve_command(cmd);
-                    Command::new(cmd).configure(|command| {
-                        command.args(args).envs(all_envs);
-                    })
-                };
-
-                let capabilities = GooseMcpClientCapabilities {
-                    mcpui: self.capabilities.mcpui,
-                };
-                let client = child_process_client(
-                    command,
-                    timeout,
-                    self.provider.clone(),
-                    &effective_working_dir,
-                    container.map(|c| c.id().to_string()),
-                    self.client_name.clone(),
-                    capabilities,
-                )
-                .await?;
-                Box::new(client)
-            }
-            ExtensionConfig::InlinePython {
-                name,
-                code,
-                timeout,
-                dependencies,
-                ..
-            } => {
-                let dir = tempdir()?;
-                let file_path = dir.path().join(format!("{}.py", name));
-                temp_dir = Some(dir);
-                std::fs::write(&file_path, code)?;
-
-                let command = Command::new("uvx").configure(|command| {
-                    command.arg("--with").arg("mcp");
-                    dependencies.iter().flatten().for_each(|dep| {
-                        command.arg("--with").arg(dep);
-                    });
-                    command.arg("python").arg(file_path.to_str().unwrap());
+                let cmd = resolve_command(cmd);
+                let command = Command::new(cmd).configure(|command| {
+                    command.args(args).envs(all_envs);
                 });
 
                 let capabilities = GooseMcpClientCapabilities {
                     mcpui: self.capabilities.mcpui,
                 };
-
                 let client = child_process_client(
                     command,
                     timeout,
                     self.provider.clone(),
                     &effective_working_dir,
-                    container.map(|c| c.id().to_string()),
                     self.client_name.clone(),
                     capabilities,
                 )
                 .await?;
-
                 Box::new(client)
             }
             ExtensionConfig::Frontend { .. } => {
@@ -837,7 +735,7 @@ impl ExtensionManager {
                 resolved_config,
                 Arc::from(client),
                 server_info,
-                temp_dir,
+                None,
             ),
         );
         drop(extensions);
@@ -1599,12 +1497,10 @@ impl ExtensionManager {
                             description
                         }
                     }
-                    ExtensionConfig::Sse { .. } => "SSE extension (unsupported)",
                     ExtensionConfig::Platform { description, .. }
                     | ExtensionConfig::StreamableHttp { description, .. }
                     | ExtensionConfig::Stdio { description, .. }
-                    | ExtensionConfig::Frontend { description, .. }
-                    | ExtensionConfig::InlinePython { description, .. } => description,
+                    | ExtensionConfig::Frontend { description, .. } => description,
                 };
                 disabled_extensions.push(format!("- {} - {}", config.name(), description));
             }
@@ -2306,7 +2202,7 @@ mod tests {
         assert_eq!(em.extensions.lock().await.len(), 1);
 
         // Calling add_extension with the same config must be a no-op (Ok, count unchanged).
-        let result = em.add_extension(config, None, None, None).await;
+        let result = em.add_extension(config, None, None).await;
         assert!(result.is_ok(), "identical config should be a no-op");
         assert_eq!(
             em.extensions.lock().await.len(),
@@ -2354,7 +2250,7 @@ mod tests {
         // add_extension with changed config attempts to create a new client (fails here
         // because Frontend configs cannot be added as server extensions), but must preserve
         // the old extension so the session isn't left without it.
-        let result = em.add_extension(config_b, None, None, None).await;
+        let result = em.add_extension(config_b, None, None).await;
         assert!(result.is_err(), "Frontend add_extension must return Err");
         assert_eq!(
             em.extensions.lock().await.len(),

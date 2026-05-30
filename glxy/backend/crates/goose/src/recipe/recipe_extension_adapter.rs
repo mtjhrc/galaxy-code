@@ -79,18 +79,6 @@ enum RecipeExtensionConfigInternal {
         #[serde(default)]
         available_tools: Vec<String>,
     },
-    #[serde(rename = "inline_python")]
-    InlinePython {
-        name: String,
-        #[serde(default)]
-        description: Option<String>,
-        code: String,
-        timeout: Option<u64>,
-        #[serde(default)]
-        dependencies: Option<Vec<String>>,
-        #[serde(default)]
-        available_tools: Vec<String>,
-    },
 }
 
 macro_rules! map_recipe_extensions {
@@ -148,12 +136,6 @@ impl From<RecipeExtensionConfigInternal> for ExtensionConfig {
                 tools,
                 instructions,
                 bundled,
-                available_tools
-            },
-            InlinePython {
-                code,
-                timeout,
-                dependencies,
                 available_tools
             }
         )

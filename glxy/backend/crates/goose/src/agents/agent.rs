@@ -16,7 +16,6 @@ use futures::TryStreamExt;
 use tracing_futures::Instrument;
 use uuid::Uuid;
 
-use super::container::Container;
 use super::final_output_tool::FinalOutputTool;
 use super::platform_tools;
 use super::tool_confirmation_router::ToolConfirmationRouter;
@@ -189,7 +188,6 @@ pub struct Agent {
 
     pub(super) retry_manager: RetryManager,
     pub(super) tool_inspection_manager: ToolInspectionManager,
-    container: Mutex<Option<Container>>,
 
     /// Optional sender for streaming tool output lines during execution.
     /// Set by the goose-acp server before calling `reply`. Each message
@@ -297,7 +295,6 @@ impl Agent {
                 permission_manager,
                 provider.clone(),
             ),
-            container: Mutex::new(None),
             tool_output_tx: Mutex::new(None),
         }
     }
@@ -522,15 +519,6 @@ impl Agent {
             Some(provider) => Ok(Arc::clone(provider)),
             None => Err(anyhow!("Provider not set")),
         }
-    }
-
-    /// When set, all stdio extensions will be started via `docker exec` in the specified container.
-    pub async fn set_container(&self, container: Option<Container>) {
-        *self.container.lock().await = container.clone();
-    }
-
-    pub async fn container(&self) -> Option<Container> {
-        self.container.lock().await.clone()
     }
 
     /// Check if a tool is a frontend tool
@@ -824,8 +812,7 @@ impl Agent {
 
     /// Load multiple extensions in parallel, persisting state once at the end.
     ///
-    /// Unlike `add_extension`, this avoids per-extension persistence and acquires
-    /// the container lock once upfront to prevent serialisation of the parallel futures.
+    /// Unlike `add_extension`, this avoids per-extension persistence.
     pub async fn add_extensions_bulk(
         self: &Arc<Self>,
         extensions: Vec<ExtensionConfig>,
@@ -843,20 +830,18 @@ impl Agent {
                 None
             }
         };
-        let container = self.container.lock().await.clone();
 
         let extension_futures = extensions
             .into_iter()
             .map(|config| {
                 let ext_manager = Arc::clone(&self.extension_manager);
                 let working_dir = working_dir.clone();
-                let container = container.clone();
                 let sid = session_id.to_string();
 
                 async move {
                     let name = config.name().to_string();
                     match ext_manager
-                        .add_extension(config, working_dir, container.as_ref(), Some(&sid))
+                        .add_extension(config, working_dir, Some(&sid))
                         .await
                     {
                         Ok(_) => ExtensionLoadResult {
@@ -932,14 +917,8 @@ impl Agent {
                 }
             }
             _ => {
-                let container = self.container.lock().await;
                 self.extension_manager
-                    .add_extension(
-                        extension.clone(),
-                        working_dir,
-                        container.as_ref(),
-                        Some(session_id),
-                    )
+                    .add_extension(extension.clone(), working_dir, Some(session_id))
                     .await?;
             }
         }

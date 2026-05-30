@@ -174,7 +174,6 @@ The `extensions` field allows you to specify which Model Context Protocol (MCP) 
 - **`platform`**: Platform extensions that run in the agent process
 - **`streamable_http`**: Streamable HTTP client with URI endpoint
 - **`frontend`**: Frontend-provided tools called through the frontend
-- **`inline_python`**: Inline Python code executed using uvx. Requires `code` field; optional `dependencies` for packages.
 
 #### Example Extensions Configuration
 
@@ -210,16 +209,6 @@ extensions:
     timeout: 60
     description: "GitHub MCP extension for repository operations"
     
-  - type: inline_python
-    name: data_processor
-    code: |
-      import pandas as pd
-      print("Processing data...")
-    dependencies:
-      - pandas
-      - numpy
-    timeout: 120
-    description: "Process data using pandas"
 ```
 
   </TabItem>
@@ -254,14 +243,6 @@ extensions:
       "timeout": 60,
       "description": "GitHub MCP extension for repository operations"
     },
-    {
-      "type": "inline_python",
-      "name": "data_processor",
-      "code": "import pandas as pd\nprint(\"Processing data...\")",
-      "dependencies": ["pandas", "numpy"],
-      "timeout": 120,
-      "description": "Process data using pandas"
-    }
   ]
 }
 ```

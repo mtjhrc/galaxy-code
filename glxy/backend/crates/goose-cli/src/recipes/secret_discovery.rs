@@ -58,12 +58,6 @@ fn extract_secrets_from_extensions(
             ExtensionConfig::Builtin { name, .. } => (name, &Vec::new()),
             ExtensionConfig::Platform { name, .. } => (name, &Vec::new()),
             ExtensionConfig::Frontend { name, .. } => (name, &Vec::new()),
-            ExtensionConfig::InlinePython { name, .. } => (name, &Vec::new()),
-            // SSE is unsupported - skip
-            ExtensionConfig::Sse { name, .. } => {
-                tracing::warn!(name = %name, "SSE is unsupported, skipping");
-                continue;
-            }
         };
 
         for key in env_keys {

@@ -147,24 +147,7 @@ pub fn get_enabled_extensions_with_config(config: &Config) -> Vec<ExtensionConfi
 }
 
 pub fn get_warnings() -> Vec<String> {
-    let raw: Mapping = Config::global()
-        .get_param(EXTENSIONS_CONFIG_KEY)
-        .unwrap_or_default();
-
-    let mut warnings = Vec::new();
-    for (k, v) in raw {
-        if let (serde_yaml::Value::String(key), Ok(entry)) =
-            (k, serde_yaml::from_value::<ExtensionEntry>(v))
-        {
-            if matches!(entry.config, ExtensionConfig::Sse { .. }) {
-                warnings.push(format!(
-                    "'{}': SSE is unsupported, migrate to streamable_http",
-                    key
-                ));
-            }
-        }
-    }
-    warnings
+    Vec::new()
 }
 
 pub fn resolve_extensions_for_new_session(

@@ -203,7 +203,7 @@ impl ExtensionManagerClient {
         };
 
         extension_manager
-            .add_extension(config, None, None, None)
+            .add_extension(config, None, None)
             .await
             .map(|_| {
                 vec![Content::text(format!(

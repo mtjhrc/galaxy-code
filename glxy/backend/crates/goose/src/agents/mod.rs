@@ -1,5 +1,4 @@
 mod agent;
-pub mod container;
 pub mod execute_commands;
 pub mod extension;
 pub mod extension_malware_check;
@@ -27,7 +26,6 @@ pub use agent::AgentConfig;
 pub use agent::AgentEvent;
 pub use agent::ExtensionLoadResult;
 pub use agent::GoosePlatform;
-pub use container::Container;
 pub use execute_commands::COMPACT_TRIGGERS;
 pub use extension::ExtensionConfig;
 pub use extension::ExtensionError;
