@@ -25,8 +25,7 @@ communicating over Unix domain sockets:
  │                                         │ UDS / JSON-RPC  │
  │                                  ┌──────┴──────┐          │
  │                                  │  Executor   │          │
- │                                  │  (always    │          │
- │                                  │   local)    │          │
+ │                                  │             │          │
  │                                  └─────────────┘          │
  └─────────────────────────────────────────────────────────────┘
 ```
@@ -35,11 +34,11 @@ communicating over Unix domain sockets:
 |---|---|---|
 | `glxy` | TUI Frontend | Renders chat UI, forwards input to Session Server via ACP |
 | `glxy session` | Session Server | Drives LLM turn loop, manages sessions (SQLite), routes tool calls |
-| `glxy executor` | Executor | Executes shell commands and filesystem ops — always local |
+| `glxy executor` | Executor | Executes shell commands and filesystem ops on the machine it runs on |
 
 ### Key design rules
 
-- The **Executor is always local** — it runs on the same machine where commands execute. Remote execution is done by running a separate `glxy executor` on the remote machine and forwarding its socket (e.g. via SSH tunnel).
+- The **Executor executes commands on the machine it runs on** — it never proxies to another machine. To run commands on a remote host, run a `glxy executor` there and forward its socket to the Session Server (e.g. via SSH tunnel). The Session Server can connect to multiple Executors on different machines simultaneously.
 - The **Session Server never executes commands itself** — it is a pure router. All tool execution goes through a connected Executor.
 - The **TUI never reads backend config** and the **backend never reads TUI config** — config is communicated over ACP if needed.
 - **No hardcoded model names** outside of tests.
