@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use crate::agents::platform_extensions::developer;
-use crate::agents::ExtensionConfig;
 use crate::config::Config;
 use crate::conversation::message::Message;
 use crate::model::ModelConfig;
@@ -19,8 +17,6 @@ pub async fn run(agent: &crate::agents::Agent, session_id: &str) -> anyhow::Resu
     if let Some(msg) = ensure_working_provider(agent, session_id).await? {
         return Ok(msg);
     }
-
-    ensure_developer_extension(agent, session_id).await;
 
     let info = SystemInfo::collect();
     let extensions = agent.list_extensions().await;
@@ -117,26 +113,6 @@ async fn ensure_working_provider(
          No working provider found. Run `goose configure` to set one up.",
         preamble,
     ))))
-}
-
-async fn ensure_developer_extension(agent: &crate::agents::Agent, session_id: &str) {
-    if agent
-        .extension_manager
-        .is_extension_enabled(developer::EXTENSION_NAME)
-        .await
-    {
-        return;
-    }
-    let config = ExtensionConfig::Platform {
-        name: developer::EXTENSION_NAME.to_string(),
-        description: "Write and edit files, and execute shell commands".to_string(),
-        display_name: Some("Developer".to_string()),
-        bundled: None,
-        available_tools: vec![],
-    };
-    if let Err(e) = agent.add_extension(config, session_id).await {
-        tracing::warn!("Doctor: failed to load developer extension: {}", e);
-    }
 }
 
 async fn save_and_set(

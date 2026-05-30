@@ -1,6 +1,7 @@
 pub(crate) mod backend;
 pub mod config;
 pub(crate) mod fs_router;
+pub(crate) mod params;
 pub mod registry;
 
 use std::sync::Arc;
@@ -9,13 +10,13 @@ use async_trait::async_trait;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use goose::agents::mcp_client::Error as McpError;
 use goose::agents::mcp_client::McpClientTrait;
-use goose::agents::platform_extensions::developer::edit::string_replace;
-use goose::agents::platform_extensions::developer::edit::FileEditParams;
-use goose::agents::platform_extensions::developer::edit::FileWriteParams;
-use goose::agents::platform_extensions::developer::shell::ShellParams;
-use goose::agents::platform_extensions::developer::DeveloperClient;
-use goose::agents::platform_extensions::developer::EXTENSION_NAME;
 use goose::agents::ToolCallContext;
+use params::parse_args;
+use params::resolve_path;
+use params::string_replace;
+use params::FileEditParams;
+use params::FileWriteParams;
+use params::ShellParams;
 use rmcp::model::CallToolResult;
 use rmcp::model::Content;
 use rmcp::model::Implementation;
@@ -50,8 +51,11 @@ use backend::ToolBackend;
 use backend::ToolBackendError;
 use registry::ExecutorRegistry;
 
+/// Extension name under which the ToolRouter is registered in the agent.
+pub(crate) const EXTENSION_NAME: &str = "executor-tools";
+
 /// `ToolRouter` is the single `McpClientTrait` implementation used by the
-/// session server for all developer tools. It reads from the live
+/// session server for all tool calls. It reads from the live
 /// `ExecutorRegistry` on every call so hot-plugged executors are immediately
 /// visible.
 pub(crate) struct ToolRouter {
@@ -133,10 +137,6 @@ struct ExecutorParam {
     executor: Option<String>,
 }
 
-fn parse_args<T: serde::de::DeserializeOwned>(arguments: Option<JsonObject>) -> Result<T, String> {
-    DeveloperClient::parse_args(arguments)
-}
-
 fn error_result(msg: impl std::fmt::Display) -> CallToolResult {
     CallToolResult::error(vec![Content::text(msg.to_string()).with_priority(0.0)])
 }
@@ -150,10 +150,6 @@ fn resolve_executor_param(arguments: &Option<JsonObject>) -> Option<String> {
     args.get("executor")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-}
-
-fn resolve_path(path_str: &str, working_dir: Option<&std::path::Path>) -> std::path::PathBuf {
-    goose::agents::platform_extensions::developer::edit::resolve_path(path_str, working_dir)
 }
 
 fn to_absolute(path: &std::path::Path) -> Result<AbsolutePathBuf, String> {

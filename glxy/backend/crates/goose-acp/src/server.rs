@@ -789,11 +789,10 @@ impl GooseAcpAgent {
                     Arc::new(tokio::sync::RwLock::new(session_reg))
                 };
 
-                // Wire the ToolRouter as the developer extension so tool calls
-                // are dispatched to the connected Executor(s) via JSON-RPC.
+                // Wire the ToolRouter so tool calls are dispatched to connected
+                // Executor(s) via JSON-RPC.
                 {
                     use crate::tool_router::ToolRouter;
-                    use goose::agents::platform_extensions::developer::EXTENSION_NAME;
                     use goose::agents::ExtensionConfig;
 
                     let tool_router = Arc::new(ToolRouter::new(
@@ -802,16 +801,16 @@ impl GooseAcpAgent {
                         agent_session_id.clone(),
                     ));
                     let ext_config = ExtensionConfig::Platform {
-                        name: EXTENSION_NAME.to_string(),
-                        description: "Developer tools (shell, read, write, edit)".to_string(),
-                        display_name: Some("Developer".to_string()),
+                        name: crate::tool_router::EXTENSION_NAME.to_string(),
+                        description: "Shell and filesystem tools routed to executor(s)".to_string(),
+                        display_name: Some("Executor Tools".to_string()),
                         bundled: Some(true),
                         available_tools: Vec::new(),
                     };
                     agent
                         .extension_manager
                         .add_client(
-                            EXTENSION_NAME.to_string(),
+                            crate::tool_router::EXTENSION_NAME.to_string(),
                             ext_config,
                             tool_router,
                             None,

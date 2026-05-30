@@ -1,7 +1,6 @@
 pub mod analyze;
 pub mod apps;
 pub mod chatrecall;
-pub mod developer;
 pub mod ext_manager;
 pub mod orchestrator;
 pub mod skills;
@@ -178,19 +177,6 @@ pub static PLATFORM_EXTENSIONS: Lazy<HashMap<&'static str, PlatformExtensionDef>
                 unprefixed_tools: false,
                 hidden: false,
                 client_factory: |ctx| Box::new(summarize::SummarizeClient::new(ctx).unwrap()),
-            },
-        );
-
-        map.insert(
-            developer::EXTENSION_NAME,
-            PlatformExtensionDef {
-                name: developer::EXTENSION_NAME,
-                display_name: "Developer",
-                description: "Write and edit files, and execute shell commands",
-                default_enabled: true,
-                unprefixed_tools: true,
-                hidden: false,
-                client_factory: |ctx| Box::new(developer::DeveloperClient::new(ctx).unwrap()),
             },
         );
 

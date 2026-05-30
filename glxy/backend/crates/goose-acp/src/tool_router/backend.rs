@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use super::params::ShellParams;
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -11,7 +12,6 @@ use galaxy_code_executor_client::ExecServerError;
 use galaxy_code_executor_protocol::ExecParams;
 use galaxy_code_executor_protocol::ProcessId;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
-use goose::agents::platform_extensions::developer::shell::ShellParams;
 use goose::agents::ToolCallContext;
 use rmcp::model::CallToolResult;
 use rmcp::model::Content;
