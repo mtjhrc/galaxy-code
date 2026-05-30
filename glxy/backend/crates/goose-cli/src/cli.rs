@@ -1097,17 +1097,10 @@ async fn handle_serve_command(host: String, port: u16, builtins: Vec<String>) ->
     use std::sync::Arc;
     use tracing::info;
 
-    let builtins = if builtins.is_empty() {
-        vec!["developer".to_string()]
-    } else {
-        builtins
-    };
-
     let server = Arc::new(AcpServer::new(AcpServerFactoryConfig {
         builtins,
         data_dir: Paths::data_dir(),
         config_dir: Paths::config_dir(),
-        executor_client: None,
     }));
     let router = goose_acp::transport::create_router(server);
 
@@ -1795,7 +1788,7 @@ pub async fn cli() -> anyhow::Result<()> {
         #[cfg(unix)]
         Some(Command::Acp { socket, builtins }) => {
             if let Some(socket) = socket {
-                goose_acp::server::run_socket(socket, builtins, None).await
+                goose_acp::server::run_socket(socket, builtins).await
             } else {
                 goose_acp::server::run(builtins).await
             }

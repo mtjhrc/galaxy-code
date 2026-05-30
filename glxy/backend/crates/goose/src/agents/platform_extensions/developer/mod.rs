@@ -1,6 +1,5 @@
 pub mod edit;
 pub mod shell;
-pub mod tree;
 
 use crate::agents::extension::PlatformExtensionContext;
 use crate::agents::mcp_client::Error;
@@ -29,8 +28,6 @@ use shell::ShellParams;
 use shell::ShellTool;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
-use tree::TreeParams;
-use tree::TreeTool;
 
 pub static EXTENSION_NAME: &str = "developer";
 
@@ -38,7 +35,6 @@ pub struct DeveloperClient {
     info: InitializeResult,
     shell_tool: Arc<ShellTool>,
     edit_tools: Arc<EditTools>,
-    tree_tool: Arc<TreeTool>,
 }
 
 fn developer_instructions() -> &'static str {
@@ -51,8 +47,8 @@ fn developer_instructions() -> &'static str {
             responsible for managing your context window, and to minimize unnecessary turns which
             cost the user money.
 
-            For editing software, prefer the flow of using tree to understand the codebase structure
-            and file sizes. When you need to search, prefer findstr or Select-String (via shell).
+            For editing software, prefer the flow of reading relevant files. When you need to
+            search, prefer findstr or Select-String (via shell).
             Then use type or Get-Content to gather the context you need, always reading before
             editing. Use write and edit to efficiently make changes. Test and verify as appropriate.
         "}
@@ -65,10 +61,10 @@ fn developer_instructions() -> &'static str {
             responsible for managing your context window, and to minimize unnecessary turns which
             cost the user money.
 
-            For editing software, prefer the flow of using tree to understand the codebase structure
-            and file sizes. When you need to search, prefer rg which correctly respects gitignored
-            content. Then use cat or sed to gather the context you need, always reading before editing.
-            Use write and edit to efficiently make changes. Test and verify as appropriate.
+            For editing software, prefer the flow of reading relevant files. When you need to
+            search, prefer rg which correctly respects gitignored content. Then use cat or sed to
+            gather the context you need, always reading before editing. Use write and edit to
+            efficiently make changes. Test and verify as appropriate.
         "}
     }
 }
@@ -83,7 +79,6 @@ impl DeveloperClient {
             info,
             shell_tool: Arc::new(ShellTool::new()?),
             edit_tools: Arc::new(EditTools::new()),
-            tree_tool: Arc::new(TreeTool::new()),
         })
     }
 
@@ -143,18 +138,6 @@ impl DeveloperClient {
                 Some(false),
                 Some(true),
             )),
-            Tool::new(
-                "tree".to_string(),
-                "List a directory tree with line counts. Traversal respects .gitignore rules.".to_string(),
-                Self::schema::<TreeParams>(),
-            )
-            .annotate(ToolAnnotations::from_raw(
-                Some("Tree".to_string()),
-                Some(true),
-                Some(false),
-                Some(true),
-                Some(false),
-            )),
         ]
     }
 }
@@ -204,13 +187,6 @@ impl McpClientTrait for DeveloperClient {
                 ))
                 .with_priority(0.0)])),
             },
-            "tree" => match Self::parse_args::<TreeParams>(arguments) {
-                Ok(params) => Ok(self.tree_tool.tree_with_cwd(params, working_dir)),
-                Err(error) => Ok(CallToolResult::error(vec![Content::text(format!(
-                    "Error: {error}"
-                ))
-                .with_priority(0.0)])),
-            },
             _ => Ok(CallToolResult::error(vec![Content::text(format!(
                 "Error: Unknown tool: {name}"
             ))
@@ -238,7 +214,7 @@ mod tests {
             .map(|t| t.name.to_string())
             .collect();
 
-        assert_eq!(names, vec!["write", "edit", "shell", "tree"]);
+        assert_eq!(names, vec!["write", "edit", "shell"]);
     }
 
     fn test_context(data_dir: std::path::PathBuf) -> PlatformExtensionContext {

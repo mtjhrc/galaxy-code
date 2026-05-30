@@ -213,7 +213,6 @@ pub async fn spawn_acp_server_in_process(
         data_root.to_path_buf(),
         goose_mode,
         true,
-        None,
     )
     .await
     .unwrap();
@@ -362,6 +361,11 @@ impl FsFixture {
         let errors: Vec<_> = calls.iter().filter_map(|c| c.as_ref().err()).collect();
         assert!(errors.is_empty(), "fs handler errors: {errors:?}");
     }
+
+    pub fn assert_not_called(&self) {
+        let calls = self.calls.lock().unwrap();
+        assert!(calls.is_empty(), "fs handler was called unexpectedly");
+    }
 }
 
 /// Expected terminal calls. Each variant carries (expected_input, return_value) data,
@@ -478,6 +482,14 @@ impl TerminalFixture {
         assert!(
             queue.is_empty(),
             "terminal fixture has unconsumed calls: {queue:?}"
+        );
+    }
+
+    pub fn assert_not_called(&self) {
+        let errors = self.errors.lock().unwrap();
+        assert!(
+            errors.is_empty(),
+            "terminal fixture recorded errors even though it was not expected to be called: {errors:?}"
         );
     }
 }

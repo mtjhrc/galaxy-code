@@ -1,5 +1,4 @@
 use crate::custom_requests::*;
-use crate::fs::AcpTools;
 use crate::tools::AcpAwareToolMeta;
 use anyhow::Result;
 use fs_err as fs;
@@ -7,9 +6,6 @@ use futures::future::BoxFuture;
 use goose::acp::PermissionDecision;
 use goose::acp::ACP_CURRENT_MODEL;
 use goose::agents::extension::Envs;
-use goose::agents::extension::PLATFORM_EXTENSIONS;
-use goose::agents::mcp_client::McpClientTrait;
-use goose::agents::platform_extensions::developer::DeveloperClient;
 use goose::agents::Agent;
 use goose::agents::AgentConfig;
 use goose::agents::ExtensionConfig;
@@ -55,7 +51,6 @@ use sacp::schema::ContentChunk;
 use sacp::schema::CurrentModeUpdate;
 use sacp::schema::EmbeddedResource;
 use sacp::schema::EmbeddedResourceResource;
-use sacp::schema::FileSystemCapabilities;
 use sacp::schema::ForkSessionRequest;
 use sacp::schema::ForkSessionResponse;
 use sacp::schema::ImageContent;
@@ -128,7 +123,6 @@ use strum::VariantNames;
 #[cfg(unix)]
 use tokio::net::UnixListener as TokioUnixListener;
 use tokio::sync::Mutex;
-use tokio::sync::OnceCell;
 use tokio_util::compat::TokioAsyncReadCompatExt as _;
 use tokio_util::compat::TokioAsyncWriteCompatExt as _;
 use tokio_util::sync::CancellationToken;
@@ -208,15 +202,12 @@ pub struct GooseAcpAgent {
     sessions: Arc<Mutex<HashMap<String, GooseAcpSession>>>,
     provider_factory: AcpProviderFactory,
     builtins: Vec<String>,
-    client_fs_capabilities: OnceCell<FileSystemCapabilities>,
-    client_terminal: OnceCell<bool>,
     config_dir: std::path::PathBuf,
     session_manager: Arc<SessionManager>,
     thread_manager: Arc<goose::session::ThreadManager>,
     permission_manager: Arc<PermissionManager>,
     goose_mode: GooseMode,
     disable_session_naming: bool,
-    executor_client: Option<galaxy_code_executor_client::ExecServerClient>,
 }
 
 fn extract_timeout_from_meta(meta: &Option<Meta>) -> Option<u64> {
@@ -279,10 +270,6 @@ fn create_tool_location(path: &str, line: Option<u32>) -> ToolCallLocation {
     loc
 }
 
-fn is_developer_file_tool(tool_name: &str) -> bool {
-    matches!(tool_name, "read" | "write" | "edit")
-}
-
 fn extract_locations_from_meta(
     tool_response: &goose::conversation::message::ToolResponse,
 ) -> Option<Vec<ToolCallLocation>> {
@@ -306,100 +293,11 @@ fn extract_locations_from_meta(
 }
 
 fn extract_tool_locations(
-    tool_request: &goose::conversation::message::ToolRequest,
-    tool_response: &goose::conversation::message::ToolResponse,
+    _tool_request: &goose::conversation::message::ToolRequest,
+    _tool_response: &goose::conversation::message::ToolResponse,
 ) -> Vec<ToolCallLocation> {
-    let mut locations = Vec::new();
-
-    if let Ok(tool_call) = &tool_request.tool_call {
-        if !is_developer_file_tool(tool_call.name.as_ref()) {
-            return locations;
-        }
-
-        let tool_name = tool_call.name.as_ref();
-        let path_str = tool_call
-            .arguments
-            .as_ref()
-            .and_then(|args| args.get("path"))
-            .and_then(|p| p.as_str());
-
-        if let Some(path_str) = path_str {
-            if matches!(tool_name, "read") {
-                let line = get_requested_line(tool_call.arguments.as_ref());
-                locations.push(create_tool_location(path_str, line));
-                return locations;
-            }
-
-            if matches!(tool_name, "write" | "edit") {
-                locations.push(create_tool_location(path_str, Some(1)));
-                return locations;
-            }
-
-            let command = tool_call
-                .arguments
-                .as_ref()
-                .and_then(|args| args.get("command"))
-                .and_then(|c| c.as_str());
-
-            if let Ok(result) = &tool_response.tool_result {
-                for content in &result.content {
-                    if let RawContent::Text(text_content) = &content.raw {
-                        let text = &text_content.text;
-
-                        match command {
-                            Some("view") => {
-                                let line = extract_view_line_range(text)
-                                    .map(|range| range.0 as u32)
-                                    .or(Some(1));
-                                locations.push(create_tool_location(path_str, line));
-                            }
-                            Some("str_replace") | Some("insert") => {
-                                let line = extract_first_line_number(text)
-                                    .map(|l| l as u32)
-                                    .or(Some(1));
-                                locations.push(create_tool_location(path_str, line));
-                            }
-                            Some("write") => {
-                                locations.push(create_tool_location(path_str, Some(1)));
-                            }
-                            _ => {
-                                locations.push(create_tool_location(path_str, Some(1)));
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
-
-            if locations.is_empty() {
-                locations.push(create_tool_location(path_str, Some(1)));
-            }
-        }
-    }
-
-    locations
-}
-
-fn extract_view_line_range(text: &str) -> Option<(usize, usize)> {
-    let re = regex::Regex::new(r"\(lines (\d+)-(\d+|end)\)").ok()?;
-    if let Some(caps) = re.captures(text) {
-        let start = caps.get(1)?.as_str().parse::<usize>().ok()?;
-        let end = if caps.get(2)?.as_str() == "end" {
-            start
-        } else {
-            caps.get(2)?.as_str().parse::<usize>().ok()?
-        };
-        return Some((start, end));
-    }
-    None
-}
-
-fn extract_first_line_number(text: &str) -> Option<usize> {
-    let re = regex::Regex::new(r"```[^\n]*\n(\d+):").ok()?;
-    if let Some(caps) = re.captures(text) {
-        return caps.get(1)?.as_str().parse::<usize>().ok();
-    }
-    None
+    // ToolRouter handles its own ToolCallUpdate notifications via is_acp_aware.
+    vec![]
 }
 
 fn read_resource_link(link: ResourceLink) -> Option<String> {
@@ -461,27 +359,6 @@ fn summarize_tool_call(tool_name: &str, arguments: Option<&serde_json::Value>) -
     match detail {
         Some(d) => format!("{base} · {d}"),
         None => base,
-    }
-}
-
-fn builtin_to_extension_config(name: &str) -> ExtensionConfig {
-    if let Some(def) = PLATFORM_EXTENSIONS.get(name) {
-        ExtensionConfig::Platform {
-            name: def.name.into(),
-            description: def.description.into(),
-            display_name: Some(def.display_name.into()),
-            bundled: Some(true),
-            available_tools: vec![],
-        }
-    } else {
-        ExtensionConfig::Builtin {
-            name: name.into(),
-            display_name: None,
-            timeout: None,
-            bundled: Some(true),
-            description: name.into(),
-            available_tools: vec![],
-        }
     }
 }
 
@@ -644,7 +521,6 @@ async fn build_eager_config(
 
 async fn build_live_config(
     provider_factory: &AcpProviderFactory,
-    builtins: &[String],
     config_dir: &std::path::Path,
     resolved: &Result<(String, goose::model::ModelConfig), String>,
     mode_state: &SessionModeState,
@@ -654,15 +530,10 @@ async fn build_live_config(
     };
 
     let config_path = config_dir.join(CONFIG_YAML_NAME);
-    let mut extensions = Config::new(&config_path, "goose")
+    let extensions = Config::new(&config_path, "goose")
         .ok()
         .map(|config| get_enabled_extensions_with_config(&config))
         .unwrap_or_default();
-    extensions.extend(
-        builtins
-            .iter()
-            .map(|builtin| builtin_to_extension_config(builtin)),
-    );
 
     match provider_factory(provider_name.clone(), model_config.clone(), extensions).await {
         Ok(provider) => match build_model_state(&*provider).await {
@@ -752,7 +623,6 @@ impl GooseAcpAgent {
         config_dir: std::path::PathBuf,
         goose_mode: GooseMode,
         disable_session_naming: bool,
-        executor_client: Option<galaxy_code_executor_client::ExecServerClient>,
     ) -> Result<Self> {
         let session_manager = Arc::new(SessionManager::new(data_dir));
         let thread_manager = Arc::new(goose::session::ThreadManager::new(
@@ -764,15 +634,12 @@ impl GooseAcpAgent {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             provider_factory,
             builtins,
-            client_fs_capabilities: OnceCell::new(),
-            client_terminal: OnceCell::new(),
             config_dir,
             session_manager,
             thread_manager,
             permission_manager,
             goose_mode,
             disable_session_naming,
-            executor_client,
         })
     }
 
@@ -811,16 +678,8 @@ impl GooseAcpAgent {
         let session_manager = Arc::clone(&self.session_manager);
         let permission_manager = Arc::clone(&self.permission_manager);
         let config_dir = self.config_dir.clone();
-        let builtins = self.builtins.clone();
-        let client_fs_capabilities = self
-            .client_fs_capabilities
-            .get()
-            .cloned()
-            .unwrap_or_default();
-        let client_terminal = self.client_terminal.get().copied().unwrap_or(false);
         let provider_factory = Arc::clone(&self.provider_factory);
         let disable_session_naming = self.disable_session_naming;
-        let executor_client = self.executor_client.clone();
 
         tokio::spawn(async move {
             let result: Result<(), String> = async {
@@ -834,73 +693,12 @@ impl GooseAcpAgent {
                 )));
 
                 let config_path = config_dir.join(CONFIG_YAML_NAME);
-                let mut extensions = Config::new(&config_path, "goose")
+                let extensions = Config::new(&config_path, "goose")
                     .ok()
                     .map(|c| get_enabled_extensions_with_config(&c))
                     .unwrap_or_default();
-                extensions.extend(builtins.iter().map(|b| builtin_to_extension_config(b)));
 
-                let acp_developer = if extensions.iter().any(|e| e.name() == "developer") {
-                    let context = agent.extension_manager.get_context().clone();
-                    match DeveloperClient::new(context) {
-                        Ok(dev_client) => {
-                            let client: Arc<dyn McpClientTrait> =
-                                if let Some(ref executor) = executor_client {
-                                    Arc::new(crate::executor_tools::ExecutorTools {
-                                        inner: Arc::new(dev_client),
-                                        executor: executor.clone(),
-                                        cx: cx.clone(),
-                                        session_id: session_id.clone(),
-                                    })
-                                } else if client_fs_capabilities.read_text_file
-                                    || client_fs_capabilities.write_text_file
-                                    || client_terminal
-                                {
-                                    Arc::new(AcpTools {
-                                        inner: Arc::new(dev_client),
-                                        cx: cx.clone(),
-                                        session_id: session_id.clone(),
-                                        fs_read: client_fs_capabilities.read_text_file,
-                                        fs_write: client_fs_capabilities.write_text_file,
-                                        terminal: client_terminal,
-                                    })
-                                } else {
-                                    Arc::new(dev_client) as Arc<dyn McpClientTrait>
-                                };
-                            let dev_ext = extensions.iter().find(|e| e.name() == "developer");
-                            let available_tools = dev_ext
-                                .and_then(|e| match e {
-                                    ExtensionConfig::Platform {
-                                        available_tools, ..
-                                    } => Some(available_tools.clone()),
-                                    _ => None,
-                                })
-                                .unwrap_or_default();
-                            let def = &PLATFORM_EXTENSIONS["developer"];
-                            let config = ExtensionConfig::Platform {
-                                name: def.name.into(),
-                                description: def.description.into(),
-                                display_name: Some(def.display_name.into()),
-                                bundled: Some(true),
-                                available_tools,
-                            };
-                            Some((client, config))
-                        }
-                        Err(e) => {
-                            warn!(error = %e, "Failed to create developer client");
-                            None
-                        }
-                    }
-                } else {
-                    None
-                };
-
-                let skip_developer = acp_developer.is_some();
                 let sid_str = Some(agent_session_id.0.to_string());
-
-                if skip_developer {
-                    extensions.retain(|ext| ext.name() != "developer");
-                }
 
                 let ext_manager = &agent.extension_manager;
                 let extension_futures = extensions
@@ -923,14 +721,6 @@ impl GooseAcpAgent {
                     })
                     .collect::<Vec<_>>();
                 futures::future::join_all(extension_futures).await;
-
-                if let Some((client, config)) = acp_developer {
-                    let info = client.get_info().cloned();
-                    agent
-                        .extension_manager
-                        .add_client("developer".into(), config, client, info, None)
-                        .await;
-                }
 
                 // Init provider — reuse the pre-resolved name + model when
                 // available (already computed in on_new_session), otherwise
@@ -1438,11 +1228,6 @@ impl GooseAcpAgent {
     ) -> Result<InitializeResponse, sacp::Error> {
         debug!(?args, "initialize request");
 
-        let _ = self
-            .client_fs_capabilities
-            .set(args.client_capabilities.fs.clone());
-        let _ = self.client_terminal.set(args.client_capabilities.terminal);
-
         let capabilities = AgentCapabilities::new()
             .load_session(true)
             .session_capabilities(
@@ -1533,7 +1318,6 @@ impl GooseAcpAgent {
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
         let (model_state, config_options) = build_live_config(
             &self.provider_factory,
-            &self.builtins,
             &self.config_dir,
             &resolved,
             &mode_state,
@@ -1863,7 +1647,6 @@ impl GooseAcpAgent {
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
         let (model_state, config_options) = build_live_config(
             &self.provider_factory,
-            &self.builtins,
             &self.config_dir,
             &resolved,
             &mode_state,
@@ -2381,7 +2164,6 @@ impl GooseAcpAgent {
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
         let (model_state, config_options) = build_live_config(
             &self.provider_factory,
-            &self.builtins,
             &self.config_dir,
             &resolved,
             &mode_state,
@@ -3033,7 +2815,6 @@ pub async fn run(builtins: Vec<String>) -> Result<()> {
             builtins,
             data_dir: Paths::data_dir(),
             config_dir: Paths::config_dir(),
-            executor_client: None,
         });
     let agent = server.create_agent().await?;
     serve(agent, incoming, outgoing).await
@@ -3043,33 +2824,14 @@ pub async fn run(builtins: Vec<String>) -> Result<()> {
 pub async fn run_socket(
     socket_path: std::path::PathBuf,
     builtins: Vec<String>,
-    executor_socket: Option<std::path::PathBuf>,
 ) -> Result<()> {
     register_builtin_extensions(goose_mcp::BUILTIN_EXTENSIONS.clone());
-
-    let executor_client = if let Some(ref path) = executor_socket {
-        let client = galaxy_code_executor_client::ExecServerClient::connect_unix(
-            galaxy_code_executor_client::UnixExecServerConnectArgs {
-                socket_path: path.clone(),
-                client_name: "session-server".to_string(),
-                connect_timeout: std::time::Duration::from_secs(10),
-                initialize_timeout: std::time::Duration::from_secs(10),
-            },
-        )
-        .await
-        .map_err(|e| anyhow::anyhow!("failed to connect to executor at {}: {e}", path.display()))?;
-        tracing::info!(path = %path.display(), "connected to executor");
-        Some(client)
-    } else {
-        None
-    };
 
     let server =
         crate::server_factory::AcpServer::new(crate::server_factory::AcpServerFactoryConfig {
             builtins,
             data_dir: Paths::data_dir(),
             config_dir: Paths::config_dir(),
-            executor_client,
         });
     // Do not expose the socket until ACP agent initialization (including
     // backend/session state setup) has completed.
@@ -3357,15 +3119,6 @@ print(\"hello, world\")
         get_requested_line(arguments.as_ref())
     }
 
-    #[test_case("read", true ; "read is developer file tool")]
-    #[test_case("write", true ; "write is developer file tool")]
-    #[test_case("edit", true ; "edit is developer file tool")]
-    #[test_case("shell", false ; "shell is not developer file tool")]
-    #[test_case("analyze", false ; "analyze is not developer file tool")]
-    fn test_is_developer_file_tool(tool_name: &str, expected: bool) {
-        assert_eq!(is_developer_file_tool(tool_name), expected);
-    }
-
     #[test_case(
         ToolRequest {
             id: "req_1".to_string(),
@@ -3376,65 +3129,10 @@ print(\"hello, world\")
             id: "req_1".to_string(),
             tool_result: Ok(CallToolResult::success(vec![RmcpContent::text("")])),
             metadata: None,
-        }
-        => vec![(PathBuf::from("/tmp/f.txt"), Some(5))]
-        ; "read returns requested line"
-    )]
-    #[test_case(
-        ToolRequest {
-            id: "req_1".to_string(),
-            tool_call: Ok(CallToolRequestParams::new("read").with_arguments(serde_json::json!({"path": "/tmp/f.txt"}).as_object().unwrap().clone())),
-            metadata: None, tool_meta: None,
-        },
-        ToolResponse {
-            id: "req_1".to_string(),
-            tool_result: Ok(CallToolResult::success(vec![RmcpContent::text("")])),
-            metadata: None,
-        }
-        => vec![(PathBuf::from("/tmp/f.txt"), None)]
-        ; "read without line"
-    )]
-    #[test_case(
-        ToolRequest {
-            id: "req_1".to_string(),
-            tool_call: Ok(CallToolRequestParams::new("write").with_arguments(serde_json::json!({"path": "/tmp/f.txt", "content": "hi"}).as_object().unwrap().clone())),
-            metadata: None, tool_meta: None,
-        },
-        ToolResponse {
-            id: "req_1".to_string(),
-            tool_result: Ok(CallToolResult::success(vec![RmcpContent::text("")])),
-            metadata: None,
-        }
-        => vec![(PathBuf::from("/tmp/f.txt"), Some(1))]
-        ; "write returns line 1"
-    )]
-    #[test_case(
-        ToolRequest {
-            id: "req_1".to_string(),
-            tool_call: Ok(CallToolRequestParams::new("edit").with_arguments(serde_json::json!({"path": "/tmp/f.txt", "before": "a", "after": "b"}).as_object().unwrap().clone())),
-            metadata: None, tool_meta: None,
-        },
-        ToolResponse {
-            id: "req_1".to_string(),
-            tool_result: Ok(CallToolResult::success(vec![RmcpContent::text("")])),
-            metadata: None,
-        }
-        => vec![(PathBuf::from("/tmp/f.txt"), Some(1))]
-        ; "edit returns line 1"
-    )]
-    #[test_case(
-        ToolRequest {
-            id: "req_1".to_string(),
-            tool_call: Ok(CallToolRequestParams::new("shell").with_arguments(serde_json::json!({"command": "ls"}).as_object().unwrap().clone())),
-            metadata: None, tool_meta: None,
-        },
-        ToolResponse {
-            id: "req_1".to_string(),
-            tool_result: Ok(CallToolResult::success(vec![RmcpContent::text("")])),
-            metadata: None,
+            duration_ms: None,
         }
         => Vec::<(PathBuf, Option<u32>)>::new()
-        ; "non file tool returns empty"
+        ; "locations deferred to tool router"
     )]
     fn test_extract_tool_locations(
         request: ToolRequest,
@@ -3453,6 +3151,7 @@ print(\"hello, world\")
             id: "req_1".to_string(),
             tool_result: Ok(result),
             metadata: None,
+            duration_ms: None,
         }
     }
 
