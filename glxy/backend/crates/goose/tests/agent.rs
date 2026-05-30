@@ -27,7 +27,6 @@ mod tests {
         use goose::scheduler_trait::SchedulerTrait;
         use goose::session::Session;
         use goose::session::SessionManager;
-        use std::path::PathBuf;
         use std::sync::Arc;
         use tempfile::TempDir;
 
@@ -45,21 +44,9 @@ mod tests {
 
         #[async_trait]
         impl SchedulerTrait for MockScheduler {
-            async fn add_scheduled_job(
-                &self,
-                job: ScheduledJob,
-                _copy: bool,
-            ) -> Result<(), SchedulerError> {
+            async fn add_scheduled_job(&self, job: ScheduledJob) -> Result<(), SchedulerError> {
                 let mut jobs = self.jobs.lock().await;
                 jobs.push(job);
-                Ok(())
-            }
-
-            async fn schedule_recipe(
-                &self,
-                _recipe_path: PathBuf,
-                _cron_schedule: Option<String>,
-            ) -> Result<(), SchedulerError> {
                 Ok(())
             }
 
@@ -265,84 +252,6 @@ mod tests {
     }
 
     #[cfg(test)]
-    mod retry_tests {
-        use super::*;
-        use goose::agents::types::RetryConfig;
-        use goose::agents::types::SuccessCheck;
-
-        #[tokio::test]
-        async fn test_retry_success_check_execution() -> Result<()> {
-            use goose::agents::retry::execute_success_checks;
-
-            let retry_config = RetryConfig {
-                max_retries: 3,
-                checks: vec![],
-                on_failure: None,
-                timeout_seconds: Some(30),
-                on_failure_timeout_seconds: Some(60),
-            };
-
-            let success_checks = vec![SuccessCheck::Shell {
-                command: "echo 'test'".to_string(),
-            }];
-
-            let result = execute_success_checks(&success_checks, &retry_config).await;
-            assert!(result.is_ok(), "Success check should pass");
-            assert!(result.unwrap(), "Command should succeed");
-
-            let fail_checks = vec![SuccessCheck::Shell {
-                command: "false".to_string(),
-            }];
-
-            let result = execute_success_checks(&fail_checks, &retry_config).await;
-            assert!(result.is_ok(), "Success check execution should not error");
-            assert!(!result.unwrap(), "Command should fail");
-
-            Ok(())
-        }
-
-        #[tokio::test]
-        async fn test_retry_logic_with_validation_errors() -> Result<()> {
-            let invalid_retry_config = RetryConfig {
-                max_retries: 0,
-                checks: vec![],
-                on_failure: None,
-                timeout_seconds: Some(0),
-                on_failure_timeout_seconds: None,
-            };
-
-            let validation_result = invalid_retry_config.validate();
-            assert!(
-                validation_result.is_err(),
-                "Should validate max_retries > 0"
-            );
-            assert!(validation_result
-                .unwrap_err()
-                .contains("max_retries must be greater than 0"));
-
-            Ok(())
-        }
-
-        #[tokio::test]
-        async fn test_retry_attempts_counter_reset() -> Result<()> {
-            let agent = Agent::new();
-
-            agent.reset_retry_attempts().await;
-            let initial_attempts = agent.get_retry_attempts().await;
-            assert_eq!(initial_attempts, 0);
-
-            let new_attempts = agent.increment_retry_attempts().await;
-            assert_eq!(new_attempts, 1);
-
-            agent.reset_retry_attempts().await;
-            let reset_attempts = agent.get_retry_attempts().await;
-            assert_eq!(reset_attempts, 0);
-
-            Ok(())
-        }
-    }
-
-    #[cfg(test)]
     mod max_turns_tests {
         use super::*;
         use async_trait::async_trait;
@@ -451,7 +360,6 @@ mod tests {
                 id: session.id,
                 schedule_id: None,
                 max_turns: Some(1),
-                retry_config: None,
             };
 
             let reply_stream = agent.reply(user_message, session_config, None).await?;
@@ -671,7 +579,6 @@ mod tests {
                 id: session.id.clone(),
                 schedule_id: None,
                 max_turns: Some(1),
-                retry_config: None,
             };
 
             let reply_stream = agent.reply(user_message, session_config, None).await?;
@@ -1015,7 +922,6 @@ mod tests {
                 id: session_id.clone(),
                 schedule_id: None,
                 max_turns: Some(2),
-                retry_config: None,
             };
 
             let reply_stream = agent
@@ -1065,7 +971,6 @@ mod tests {
                 id: session_id.clone(),
                 schedule_id: None,
                 max_turns: Some(2),
-                retry_config: None,
             };
 
             let reply_stream2 = agent

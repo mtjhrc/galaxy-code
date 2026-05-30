@@ -1,29 +1,24 @@
 use async_trait::async_trait;
 use chrono::DateTime;
 use chrono::Utc;
-use std::path::PathBuf;
 
 use crate::scheduler::ScheduledJob;
 use crate::scheduler::SchedulerError;
 use crate::session::Session;
 
+/// Trait for managing scheduled jobs.
+///
+/// Implementations are responsible for persisting job definitions, running them
+/// on a cron schedule, and exposing lifecycle operations such as pause/resume
+/// and on-demand execution.
 #[async_trait]
 pub trait SchedulerTrait: Send + Sync {
-    async fn add_scheduled_job(
-        &self,
-        job: ScheduledJob,
-        copy_recipe: bool,
-    ) -> Result<(), SchedulerError>;
-    async fn schedule_recipe(
-        &self,
-        recipe_path: PathBuf,
-        cron_schedule: Option<String>,
-    ) -> anyhow::Result<(), SchedulerError>;
+    async fn add_scheduled_job(&self, job: ScheduledJob) -> Result<(), SchedulerError>;
     async fn list_scheduled_jobs(&self) -> Vec<ScheduledJob>;
     async fn remove_scheduled_job(
         &self,
         id: &str,
-        remove_recipe: bool,
+        remove_source: bool,
     ) -> Result<(), SchedulerError>;
     async fn pause_schedule(&self, id: &str) -> Result<(), SchedulerError>;
     async fn unpause_schedule(&self, id: &str) -> Result<(), SchedulerError>;

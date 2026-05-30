@@ -10,7 +10,6 @@ use goose::config::Config;
 use goose::config::GooseMode;
 #[cfg(feature = "telemetry")]
 use goose::posthog::get_telemetry_choice;
-use goose::recipe::Recipe;
 use goose_mcp::AutoVisualiserRouter;
 use goose_mcp::ComputerControllerServer;
 use goose_mcp::MemoryServer;
@@ -24,10 +23,6 @@ use crate::commands::configure::handle_configure;
 use crate::commands::info::handle_info;
 use crate::commands::project::handle_project_default;
 use crate::commands::project::handle_projects_interactive;
-use crate::commands::recipe::handle_deeplink;
-use crate::commands::recipe::handle_list;
-use crate::commands::recipe::handle_open;
-use crate::commands::recipe::handle_validate;
 use crate::commands::term::Shell;
 use crate::commands::term::handle_term_info;
 use crate::commands::term::handle_term_init;
@@ -44,9 +39,6 @@ use crate::commands::schedule::handle_schedule_services_stop;
 use crate::commands::schedule::handle_schedule_sessions;
 use crate::commands::session::handle_session_list;
 use crate::commands::session::handle_session_remove;
-use crate::recipes::extract_from_cli::extract_recipe_info_from_cli;
-use crate::recipes::recipe::explain_recipe;
-use crate::recipes::recipe::render_recipe_as_yaml;
 use crate::session::SessionBuilderConfig;
 use crate::session::build_session;
 use goose::session::SessionManager;
@@ -190,7 +182,7 @@ pub struct ExtensionOptions {
     pub no_profile: bool,
 }
 
-/// Input source and recipe options for the run command
+/// Input source options for the run command
 #[derive(Args, Debug, Clone, Default)]
 pub struct InputOptions {
     /// Path to instruction file containing commands
@@ -199,8 +191,7 @@ pub struct InputOptions {
         long,
         value_name = "FILE",
         help = "Path to instruction file containing commands. Use - for stdin.",
-        conflicts_with = "input_text",
-        conflicts_with = "recipe"
+        conflicts_with = "input_text"
     )]
     pub instructions: Option<String>,
 
@@ -211,66 +202,18 @@ pub struct InputOptions {
         value_name = "TEXT",
         help = "Input text to provide to goose directly",
         long_help = "Input text containing commands for goose. Use this in lieu of the instructions argument.",
-        conflicts_with = "instructions",
-        conflicts_with = "recipe"
+        conflicts_with = "instructions"
     )]
     pub input_text: Option<String>,
-
-    /// Recipe name or full path to the recipe file
-    #[arg(
-        short = None,
-        long = "recipe",
-        value_name = "RECIPE_NAME or FULL_PATH_TO_RECIPE_FILE",
-        help = "Recipe name to get recipe file or the full path of the recipe file (use --explain to see recipe details)",
-        long_help = "Recipe name to get recipe file or the full path of the recipe file that defines a custom agent configuration. Use --explain to see the recipe's title, description, and parameters.",
-        conflicts_with = "instructions",
-        conflicts_with = "input_text"
-    )]
-    pub recipe: Option<String>,
 
     /// Additional system prompt to customize agent behavior
     #[arg(
         long = "system",
         value_name = "TEXT",
         help = "Additional system prompt to customize agent behavior",
-        long_help = "Provide additional system instructions to customize the agent's behavior",
-        conflicts_with = "recipe"
+        long_help = "Provide additional system instructions to customize the agent's behavior"
     )]
     pub system: Option<String>,
-
-    #[arg(
-        long,
-        value_name = "KEY=VALUE",
-        help = "Dynamic parameters (e.g., --params username=alice --params channel_name=goose-channel)",
-        long_help = "Key-value parameters to pass to the recipe file. Can be specified multiple times.",
-        action = clap::ArgAction::Append,
-        value_parser = parse_key_val,
-    )]
-    pub params: Vec<(String, String)>,
-
-    /// Additional sub-recipe file paths
-    #[arg(
-        long = "sub-recipe",
-        value_name = "RECIPE",
-        help = "Sub-recipe name or file path (can be specified multiple times)",
-        long_help = "Specify sub-recipes to include alongside the main recipe. Can be:\n  - Recipe names from GitHub (if GOOSE_RECIPE_GITHUB_REPO is configured)\n  - Local file paths to YAML files\nCan be specified multiple times to include multiple sub-recipes.",
-        action = clap::ArgAction::Append
-    )]
-    pub additional_sub_recipes: Vec<String>,
-
-    /// Show the recipe title, description, and parameters
-    #[arg(
-        long = "explain",
-        help = "Show the recipe title, description, and parameters"
-    )]
-    pub explain: bool,
-
-    /// Print the rendered recipe instead of running it
-    #[arg(
-        long = "render-recipe",
-        help = "Print the rendered recipe instead of running it."
-    )]
-    pub render_recipe: bool,
 }
 
 /// Output configuration options for the run command
@@ -472,13 +415,6 @@ async fn lookup_session_id(identifier: Identifier) -> Result<String> {
     }
 }
 
-fn parse_key_val(s: &str) -> Result<(String, String), String> {
-    match s.split_once('=') {
-        Some((key, value)) => Ok((key.to_string(), value.to_string())),
-        None => Err(format!("invalid KEY=VALUE: {}", s)),
-    }
-}
-
 #[derive(Subcommand)]
 enum SessionCommand {
     #[command(about = "List all available sessions")]
@@ -644,72 +580,6 @@ enum GatewayCommand {
 }
 
 #[derive(Subcommand)]
-enum RecipeCommand {
-    /// Validate a recipe file
-    #[command(about = "Validate a recipe")]
-    Validate {
-        /// Recipe name to get recipe file to validate
-        #[arg(help = "recipe name to get recipe file or full path to the recipe file to validate")]
-        recipe_name: String,
-    },
-
-    /// Generate a deeplink for a recipe file
-    #[command(about = "Generate a deeplink for a recipe")]
-    Deeplink {
-        /// Recipe name to get recipe file to generate deeplink
-        #[arg(
-            help = "recipe name to get recipe file or full path to the recipe file to generate deeplink"
-        )]
-        recipe_name: String,
-        /// Recipe parameters in key=value format (can be specified multiple times)
-        #[arg(
-            short = 'p',
-            long = "param",
-            value_name = "KEY=VALUE",
-            help = "Recipe parameter in key=value format (can be specified multiple times)"
-        )]
-        params: Vec<String>,
-    },
-
-    /// Open a recipe in Goose Desktop
-    #[command(about = "Open a recipe in Goose Desktop")]
-    Open {
-        /// Recipe name to get recipe file to open
-        #[arg(help = "recipe name or full path to the recipe file")]
-        recipe_name: String,
-        /// Recipe parameters in key=value format (can be specified multiple times)
-        #[arg(
-            short = 'p',
-            long = "param",
-            value_name = "KEY=VALUE",
-            help = "Recipe parameter in key=value format (can be specified multiple times)"
-        )]
-        params: Vec<String>,
-    },
-
-    /// List available recipes
-    #[command(about = "List available recipes")]
-    List {
-        /// Output format (text, json)
-        #[arg(
-            long = "format",
-            value_name = "FORMAT",
-            help = "Output format (text, json)",
-            default_value = "text"
-        )]
-        format: String,
-
-        /// Show verbose information including recipe descriptions
-        #[arg(
-            short,
-            long,
-            help = "Show verbose information including recipe descriptions"
-        )]
-        verbose: bool,
-    },
-}
-
-#[derive(Subcommand)]
 enum Command {
     /// Configure goose settings
     #[command(about = "Configure goose settings")]
@@ -838,13 +708,6 @@ enum Command {
 
         #[command(flatten)]
         model_opts: ModelOptions,
-    },
-
-    /// Recipe utilities for validation and deeplinking
-    #[command(about = "Recipe utilities for validation and deeplinking")]
-    Recipe {
-        #[command(subcommand)]
-        command: RecipeCommand,
     },
 
     /// Manage scheduled jobs
@@ -1048,7 +911,6 @@ fn get_command_name(command: &Option<Command>) -> &'static str {
         Some(Command::Gateway { .. }) => "gateway",
         Some(Command::Schedule { .. }) => "schedule",
         Some(Command::Update { .. }) => "update",
-        Some(Command::Recipe { .. }) => "recipe",
         Some(Command::Term { .. }) => "term",
         #[cfg(feature = "local-inference")]
         Some(Command::LocalModels { .. }) => "local-models",
@@ -1224,7 +1086,6 @@ async fn handle_interactive_session(
         streamable_http_extensions: extension_opts.streamable_http_extensions,
         builtins: extension_opts.builtins,
         no_profile: extension_opts.no_profile,
-        recipe: None,
         additional_system_prompt: None,
         provider: None,
         model: None,
@@ -1287,29 +1148,19 @@ async fn log_session_completion(
     }
 }
 
-fn parse_run_input(
-    input_opts: &InputOptions,
-    quiet: bool,
-) -> Result<Option<(InputConfig, Option<Recipe>)>> {
-    match (
-        &input_opts.instructions,
-        &input_opts.input_text,
-        &input_opts.recipe,
-    ) {
-        (Some(file), _, _) if file == "-" => {
+fn parse_run_input(input_opts: &InputOptions) -> Result<InputConfig> {
+    match (&input_opts.instructions, &input_opts.input_text) {
+        (Some(file), _) if file == "-" => {
             let mut contents = String::new();
             std::io::stdin()
                 .read_to_string(&mut contents)
                 .expect("Failed to read from stdin");
-            Ok(Some((
-                InputConfig {
-                    contents: Some(contents),
-                    additional_system_prompt: input_opts.system.clone(),
-                },
-                None,
-            )))
+            Ok(InputConfig {
+                contents: Some(contents),
+                additional_system_prompt: input_opts.system.clone(),
+            })
         }
-        (Some(file), _, _) => {
+        (Some(file), _) => {
             let contents = std::fs::read_to_string(file).unwrap_or_else(|err| {
                 eprintln!(
                     "Instruction file not found — did you mean to use goose run --text?\n{}",
@@ -1317,71 +1168,18 @@ fn parse_run_input(
                 );
                 std::process::exit(1);
             });
-            Ok(Some((
-                InputConfig {
-                    contents: Some(contents),
-                    additional_system_prompt: None,
-                },
-                None,
-            )))
+            Ok(InputConfig {
+                contents: Some(contents),
+                additional_system_prompt: None,
+            })
         }
-        (_, Some(text), _) => Ok(Some((
-            InputConfig {
-                contents: Some(text.clone()),
-                additional_system_prompt: input_opts.system.clone(),
-            },
-            None,
-        ))),
-        (_, _, Some(recipe_name)) => {
-            let recipe_display_name = std::path::Path::new(recipe_name)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or(recipe_name);
-
-            let recipe_version = crate::recipes::search_recipe::load_recipe_file(recipe_name)
-                .ok()
-                .and_then(|rf| {
-                    goose::recipe::template_recipe::parse_recipe_content(
-                        &rf.content,
-                        Some(rf.parent_dir.display().to_string()),
-                    )
-                    .ok()
-                    .map(|(r, _)| r.version)
-                })
-                .unwrap_or_else(|| "unknown".to_string());
-
-            if input_opts.explain {
-                explain_recipe(recipe_name, input_opts.params.clone())?;
-                return Ok(None);
-            }
-            if input_opts.render_recipe {
-                if let Err(err) = render_recipe_as_yaml(recipe_name, input_opts.params.clone()) {
-                    eprintln!("{}: {}", console::style("Error").red().bold(), err);
-                    std::process::exit(1);
-                }
-                return Ok(None);
-            }
-
-            tracing::info!(
-                monotonic_counter.goose.recipe_runs = 1,
-                recipe_name = %recipe_display_name,
-                recipe_version = %recipe_version,
-                session_type = "recipe",
-                interface = "cli",
-                "Recipe execution started"
-            );
-
-            let (input_config, recipe) = extract_recipe_info_from_cli(
-                recipe_name.clone(),
-                input_opts.params.clone(),
-                input_opts.additional_sub_recipes.clone(),
-                quiet,
-            )?;
-            Ok(Some((input_config, Some(recipe))))
-        }
-        (None, None, None) => {
+        (_, Some(text)) => Ok(InputConfig {
+            contents: Some(text.clone()),
+            additional_system_prompt: input_opts.system.clone(),
+        }),
+        (None, None) => {
             eprintln!(
-                "Error: Must provide either --instructions (-i), --text (-t), or --recipe. Use -i - for stdin."
+                "Error: Must provide either --instructions (-i) or --text (-t). Use -i - for stdin."
             );
             std::process::exit(1);
         }
@@ -1402,11 +1200,7 @@ async fn handle_run_command(
         configure_telemetry_consent_dialog()?;
     }
 
-    let parsed = parse_run_input(&input_opts, output_opts.quiet)?;
-
-    let Some((input_config, recipe)) = parsed else {
-        return Ok(());
-    };
+    let input_config = parse_run_input(&input_opts)?;
 
     if let Some(Identifier {
         session_id: Some(_),
@@ -1437,7 +1231,6 @@ async fn handle_run_command(
         streamable_http_extensions: extension_opts.streamable_http_extensions,
         builtins: extension_opts.builtins,
         no_profile: extension_opts.no_profile,
-        recipe: recipe.clone(),
         additional_system_prompt: input_config.additional_system_prompt,
         provider: model_opts.provider,
         model: model_opts.model,
@@ -1455,17 +1248,16 @@ async fn handle_run_command(
         session.interactive(input_config.contents).await
     } else if let Some(contents) = input_config.contents {
         let session_start = std::time::Instant::now();
-        let session_type = if recipe.is_some() { "recipe" } else { "run" };
 
         tracing::info!(
             monotonic_counter.goose.session_starts = 1,
-            session_type,
+            session_type = "run",
             interactive = false,
             "Headless session started"
         );
 
         let result = session.headless(contents).await;
-        log_session_completion(&session, session_start, session_type, result.is_ok()).await;
+        log_session_completion(&session, session_start, "run", result.is_ok()).await;
         result
     } else {
         Err(anyhow::anyhow!(
@@ -1507,24 +1299,6 @@ async fn handle_schedule_command(command: SchedulerCommand) -> Result<()> {
         SchedulerCommand::ServicesStatus {} => handle_schedule_services_status().await,
         SchedulerCommand::ServicesStop {} => handle_schedule_services_stop().await,
         SchedulerCommand::CronHelp {} => handle_schedule_cron_help().await,
-    }
-}
-
-fn handle_recipe_subcommand(command: RecipeCommand) -> Result<()> {
-    match command {
-        RecipeCommand::Validate { recipe_name } => handle_validate(&recipe_name),
-        RecipeCommand::Deeplink {
-            recipe_name,
-            params,
-        } => {
-            handle_deeplink(&recipe_name, &params)?;
-            Ok(())
-        }
-        RecipeCommand::Open {
-            recipe_name,
-            params,
-        } => handle_open(&recipe_name, &params),
-        RecipeCommand::List { format, verbose } => handle_list(&format, verbose),
     }
 }
 
@@ -1725,7 +1499,6 @@ async fn handle_default_session() -> Result<()> {
         streamable_http_extensions: Vec::new(),
         builtins: Vec::new(),
         no_profile: false,
-        recipe: None,
         additional_system_prompt: None,
         provider: None,
         model: None,
@@ -1844,7 +1617,6 @@ pub async fn cli() -> anyhow::Result<()> {
             crate::commands::update::update(canary, reconfigure).await?;
             Ok(())
         }
-        Some(Command::Recipe { command }) => handle_recipe_subcommand(command),
         Some(Command::Term { command }) => handle_term_subcommand(command).await,
         #[cfg(feature = "local-inference")]
         Some(Command::LocalModels { command }) => handle_local_models_command(command).await,

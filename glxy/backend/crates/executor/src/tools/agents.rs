@@ -8,8 +8,6 @@ use galaxy_code_executor_protocol::ListAgentsResponse;
 use serde::Deserialize;
 use tracing::warn;
 
-const RECIPE_FILE_EXTENSIONS: &[&str] = &["yaml", "yml", "json"];
-
 pub fn run_list_agents(_params: ListAgentsParams) -> ListAgentsResponse {
     let agents = discover_sources();
     ListAgentsResponse { agents }
@@ -22,23 +20,6 @@ fn discover_sources() -> Vec<AgentInfo> {
     let home = dirs::home_dir();
     let config_dir = dirs::config_dir();
 
-    let recipe_dirs: Vec<PathBuf> = std::env::var("GOOSE_RECIPE_PATH")
-        .ok()
-        .into_iter()
-        .flat_map(|p| {
-            let sep = if cfg!(windows) { ';' } else { ':' };
-            p.split(sep).map(PathBuf::from).collect::<Vec<_>>()
-        })
-        .chain(
-            [
-                config_dir.as_ref().map(|c| c.join("glxy/recipes")),
-                home.as_ref().map(|h| h.join(".agents/recipes")),
-            ]
-            .into_iter()
-            .flatten(),
-        )
-        .collect();
-
     let agent_dirs: Vec<PathBuf> = [
         home.as_ref().map(|h| h.join(".agents/agents")),
         config_dir.as_ref().map(|c| c.join("glxy/agents")),
@@ -47,90 +28,11 @@ fn discover_sources() -> Vec<AgentInfo> {
     .flatten()
     .collect();
 
-    for dir in recipe_dirs {
-        scan_recipes_from_dir(&dir, "recipe", &mut agents, &mut seen);
-    }
     for dir in agent_dirs {
         scan_agents_from_dir(&dir, &mut agents, &mut seen);
     }
 
     agents
-}
-
-// ---------------------------------------------------------------------------
-// Recipe scanning
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Deserialize)]
-struct RecipeFrontmatter {
-    #[serde(default)]
-    title: Option<String>,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    instructions: Option<String>,
-}
-
-fn scan_recipes_from_dir(
-    dir: &Path,
-    kind: &str,
-    agents: &mut Vec<AgentInfo>,
-    seen: &mut HashSet<String>,
-) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if !RECIPE_FILE_EXTENSIONS.contains(&ext) {
-            continue;
-        }
-
-        let name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string();
-
-        if name.is_empty() || seen.contains(&name) {
-            continue;
-        }
-
-        let content = match std::fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(e) => {
-                warn!("Failed to read recipe {}: {}", path.display(), e);
-                continue;
-            }
-        };
-
-        let meta: RecipeFrontmatter = serde_yaml::from_str(&content).unwrap_or(RecipeFrontmatter {
-            title: None,
-            description: None,
-            instructions: None,
-        });
-
-        let description = meta
-            .description
-            .unwrap_or_else(|| meta.title.clone().unwrap_or_default());
-
-        seen.insert(name.clone());
-        agents.push(AgentInfo {
-            name,
-            description,
-            content: meta.instructions.unwrap_or_default(),
-            path: path.to_string_lossy().into_owned(),
-            kind: kind.to_string(),
-            model: None,
-        });
-    }
 }
 
 // ---------------------------------------------------------------------------

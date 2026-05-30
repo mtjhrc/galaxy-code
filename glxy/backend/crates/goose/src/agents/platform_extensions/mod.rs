@@ -20,14 +20,12 @@ pub struct Source {
     pub path: PathBuf,
     pub content: String,
     pub supporting_files: Vec<PathBuf>,
-    /// Optional model override specified in the agent/recipe definition.
+    /// Optional model override specified in the agent definition.
     pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SourceKind {
-    Subrecipe,
-    Recipe,
     Skill,
     Agent,
     BuiltinSkill,
@@ -36,8 +34,6 @@ pub enum SourceKind {
 impl std::fmt::Display for SourceKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SourceKind::Subrecipe => write!(f, "subrecipe"),
-            SourceKind::Recipe => write!(f, "recipe"),
             SourceKind::Skill => write!(f, "skill"),
             SourceKind::Agent => write!(f, "agent"),
             SourceKind::BuiltinSkill => write!(f, "builtin skill"),

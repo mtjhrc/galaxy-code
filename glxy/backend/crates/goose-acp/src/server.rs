@@ -1809,7 +1809,6 @@ impl GooseAcpAgent {
             id: internal_session_id.clone(),
             schedule_id: None,
             max_turns: None,
-            retry_config: None,
         };
 
         // Set up a channel for streaming tool output lines from shell

@@ -332,7 +332,6 @@ impl GatewayHandler {
             id: session_id.to_string(),
             schedule_id: None,
             max_turns: Some(GATEWAY_MAX_TURNS),
-            retry_config: None,
         };
 
         let mut stream = match agent

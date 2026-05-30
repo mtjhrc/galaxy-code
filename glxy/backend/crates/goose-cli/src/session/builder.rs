@@ -11,7 +11,6 @@ use goose::config::GooseMode;
 use goose::config::get_all_extensions;
 use goose::config::resolve_extensions_for_new_session;
 use goose::providers::create;
-use goose::recipe::Recipe;
 use goose::session::EnabledExtensionsState;
 use goose::session::session_manager::SessionType;
 use rustyline::EditMode;
@@ -96,8 +95,6 @@ pub struct SessionBuilderConfig {
     /// List of builtin extension commands to add
     pub builtins: Vec<String>,
     pub no_profile: bool,
-    /// Recipe for the session
-    pub recipe: Option<Recipe>,
     /// Any additional system prompt to append to the default
     pub additional_system_prompt: Option<String>,
     /// Provider override from CLI arguments
@@ -133,7 +130,6 @@ impl Default for SessionBuilderConfig {
             streamable_http_extensions: Vec::new(),
             builtins: Vec::new(),
             no_profile: false,
-            recipe: None,
             additional_system_prompt: None,
             provider: None,
             model: None,
@@ -349,16 +345,10 @@ fn resolve_provider_and_model(
     saved_provider: Option<String>,
     saved_model_config: Option<goose::model::ModelConfig>,
 ) -> ResolvedProviderConfig {
-    let recipe_settings = session_config
-        .recipe
-        .as_ref()
-        .and_then(|r| r.settings.as_ref());
-
     let provider_name = session_config
         .provider
         .clone()
         .or(saved_provider)
-        .or_else(|| recipe_settings.and_then(|s| s.goose_provider.clone()))
         .or_else(|| config.get_goose_provider().ok())
         .unwrap_or_else(|| {
             output::render_error("No provider configured. Run 'goose configure' first.");
@@ -369,7 +359,6 @@ fn resolve_provider_and_model(
         .model
         .clone()
         .or_else(|| saved_model_config.as_ref().map(|mc| mc.model_name.clone()))
-        .or_else(|| recipe_settings.and_then(|s| s.goose_model.clone()))
         .or_else(|| config.get_goose_model().ok())
         .unwrap_or_else(|| {
             output::render_error("No model configured. Run 'goose configure' first.");
@@ -381,20 +370,14 @@ fn resolve_provider_and_model(
             .as_ref()
             .is_some_and(|mc| mc.model_name == model_name)
     {
-        let mut config = saved_model_config.unwrap();
-        if let Some(temp) = recipe_settings.and_then(|s| s.temperature) {
-            config = config.with_temperature(Some(temp));
-        }
-        config
+        saved_model_config.unwrap()
     } else {
-        let temperature = recipe_settings.and_then(|s| s.temperature);
         goose::model::ModelConfig::new(&model_name)
             .unwrap_or_else(|e| {
                 output::render_error(&format!("Failed to create model configuration: {}", e));
                 process::exit(1);
             })
             .with_canonical_limits(&provider_name)
-            .with_temperature(temperature)
     };
 
     ResolvedProviderConfig {
@@ -518,7 +501,6 @@ async fn handle_resumed_session_workdir(agent: &Agent, session_id: &str, interac
 async fn collect_extension_configs(
     agent: &Agent,
     session_config: &SessionBuilderConfig,
-    recipe: Option<&Recipe>,
     session_id: &str,
 ) -> Result<Vec<ExtensionConfig>, ExtensionError> {
     let configured_extensions: Vec<ExtensionConfig> = if session_config.resume {
@@ -531,7 +513,7 @@ async fn collect_extension_configs(
     } else if session_config.no_profile {
         Vec::new()
     } else {
-        resolve_extensions_for_new_session(recipe.and_then(|r| r.extensions.as_deref()), None)
+        resolve_extensions_for_new_session(None, None)
     };
 
     let cli_flag_extensions = parse_cli_flag_extensions(
@@ -627,12 +609,6 @@ pub async fn build_session(session_config: SessionBuilderConfig) -> CliSession {
     let resolved =
         resolve_provider_and_model(&session_config, config, saved_provider, saved_model_config);
 
-    let recipe = session_config.recipe.as_ref();
-
-    agent
-        .apply_recipe_components(recipe.and_then(|r| r.response.clone()), true)
-        .await;
-
     let session_id =
         resolve_session_id(&session_config, &session_manager, agent.config.goose_mode).await;
 
@@ -641,7 +617,7 @@ pub async fn build_session(session_config: SessionBuilderConfig) -> CliSession {
     }
 
     let extensions_for_provider =
-        match collect_extension_configs(&agent, &session_config, recipe, &session_id).await {
+        match collect_extension_configs(&agent, &session_config, &session_id).await {
             Ok(exts) => exts,
             Err(e) => {
                 output::render_error(&format!("Failed to collect extensions: {}", e));
@@ -687,17 +663,6 @@ pub async fn build_session(session_config: SessionBuilderConfig) -> CliSession {
             process::exit(1);
         });
 
-    if let Some(recipe) = session_config.recipe.clone() {
-        if let Err(e) = session_manager
-            .update(&session_id)
-            .recipe(Some(recipe))
-            .apply()
-            .await
-        {
-            tracing::warn!("Failed to store recipe on session: {}", e);
-        }
-    }
-
     // Extensions are loaded after session creation because we may change directory when resuming
     let agent_ptr = resolve_and_load_extensions(
         agent,
@@ -729,7 +694,7 @@ pub async fn build_session(session_config: SessionBuilderConfig) -> CliSession {
         session_config.scheduled_job_id.clone(),
         session_config.max_turns,
         edit_mode,
-        recipe.and_then(|r| r.retry.clone()),
+        None,
         session_config.output_format.clone(),
     )
     .await;
@@ -765,7 +730,6 @@ mod tests {
             }],
             builtins: vec!["developer".to_string()],
             no_profile: false,
-            recipe: None,
             additional_system_prompt: Some("Test prompt".to_string()),
             provider: None,
             model: None,
@@ -800,7 +764,6 @@ mod tests {
         assert!(config.streamable_http_extensions.is_empty());
         assert!(config.builtins.is_empty());
         assert!(!config.no_profile);
-        assert!(config.recipe.is_none());
         assert!(config.additional_system_prompt.is_none());
         assert!(!config.debug);
         assert!(config.max_tool_repetitions.is_none());

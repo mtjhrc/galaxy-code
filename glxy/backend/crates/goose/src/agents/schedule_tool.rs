@@ -1,8 +1,3 @@
-//! Schedule tool handlers for the goose agent
-//!
-//! This module contains all the handlers for the schedule management platform tool,
-//! including job creation, execution, monitoring, and session management.
-
 use std::sync::Arc;
 
 use crate::mcp_utils::ToolResult;
@@ -12,7 +7,6 @@ use rmcp::model::ErrorCode;
 use rmcp::model::ErrorData;
 
 use super::Agent;
-use crate::recipe::Recipe;
 use crate::scheduler_trait::SchedulerTrait;
 
 impl Agent {
@@ -83,13 +77,13 @@ impl Agent {
         scheduler: Arc<dyn SchedulerTrait>,
         arguments: serde_json::Value,
     ) -> ToolResult<Vec<Content>> {
-        let recipe_path = arguments
-            .get("recipe_path")
+        let source = arguments
+            .get("source")
             .and_then(|v| v.as_str())
             .ok_or_else(|| {
                 ErrorData::new(
                     ErrorCode::INVALID_PARAMS,
-                    "Missing 'recipe_path' parameter".to_string(),
+                    "Missing 'source' parameter".to_string(),
                     None,
                 )
             })?;
@@ -105,56 +99,19 @@ impl Agent {
                 )
             })?;
 
-        // Get the execution_mode parameter, defaulting to "background" if not provided
-        let execution_mode = arguments
-            .get("execution_mode")
-            .and_then(|v| v.as_str())
-            .unwrap_or("background");
-
-        if !std::path::Path::new(recipe_path).exists() {
+        if !source.is_empty() && !std::path::Path::new(source).exists() {
             return Err(ErrorData::new(
                 ErrorCode::INTERNAL_ERROR,
-                format!("Recipe file not found: {}", recipe_path),
+                format!("Source file not found: {}", source),
                 None,
             ));
         }
 
-        // Validate it's a valid recipe by trying to parse it
-        match std::fs::read_to_string(recipe_path) {
-            Ok(content) => {
-                if recipe_path.ends_with(".json") {
-                    serde_json::from_str::<Recipe>(&content).map_err(|e| {
-                        ErrorData::new(
-                            ErrorCode::INTERNAL_ERROR,
-                            format!("Invalid JSON recipe: {}", e),
-                            None,
-                        )
-                    })?;
-                } else {
-                    serde_yaml::from_str::<Recipe>(&content).map_err(|e| {
-                        ErrorData::new(
-                            ErrorCode::INTERNAL_ERROR,
-                            format!("Invalid YAML recipe: {}", e),
-                            None,
-                        )
-                    })?;
-                }
-            }
-            Err(e) => {
-                return Err(ErrorData::new(
-                    ErrorCode::INTERNAL_ERROR,
-                    format!("Cannot read recipe file: {}", e),
-                    None,
-                ))
-            }
-        }
-
-        // Generate unique job ID
         let job_id = format!("agent_created_{}", Utc::now().timestamp());
 
         let job = crate::scheduler::ScheduledJob {
             id: job_id.clone(),
-            source: recipe_path.to_string(),
+            source: source.to_string(),
             cron: cron_expression.to_string(),
             last_run: None,
             currently_running: false,
@@ -163,10 +120,10 @@ impl Agent {
             process_start_time: None,
         };
 
-        match scheduler.add_scheduled_job(job, true).await {
+        match scheduler.add_scheduled_job(job).await {
             Ok(()) => Ok(vec![Content::text(format!(
-                "Successfully created scheduled job '{}' for recipe '{}' with cron expression '{}' in {} mode",
-                job_id, recipe_path, cron_expression, execution_mode
+                "Successfully created scheduled job '{}' for source '{}' with cron expression '{}'",
+                job_id, source, cron_expression
             ))]),
             Err(e) => Err(ErrorData::new(
                 ErrorCode::INTERNAL_ERROR,
@@ -176,7 +133,6 @@ impl Agent {
         }
     }
 
-    /// Run a scheduled job immediately
     async fn handle_run_now(
         &self,
         scheduler: Arc<dyn SchedulerTrait>,
@@ -206,7 +162,6 @@ impl Agent {
         }
     }
 
-    /// Pause a scheduled job
     async fn handle_pause_job(
         &self,
         scheduler: Arc<dyn SchedulerTrait>,
@@ -236,7 +191,6 @@ impl Agent {
         }
     }
 
-    /// Resume a paused scheduled job
     async fn handle_unpause_job(
         &self,
         scheduler: Arc<dyn SchedulerTrait>,
@@ -266,7 +220,6 @@ impl Agent {
         }
     }
 
-    /// Delete a scheduled job
     async fn handle_delete_job(
         &self,
         scheduler: Arc<dyn SchedulerTrait>,
@@ -296,7 +249,6 @@ impl Agent {
         }
     }
 
-    /// Terminate a currently running job
     async fn handle_kill_job(
         &self,
         scheduler: Arc<dyn SchedulerTrait>,
@@ -326,7 +278,6 @@ impl Agent {
         }
     }
 
-    /// Get information about a running job
     async fn handle_inspect_job(
         &self,
         scheduler: Arc<dyn SchedulerTrait>,
@@ -363,7 +314,6 @@ impl Agent {
         }
     }
 
-    /// List execution sessions for a job
     async fn handle_list_sessions(
         &self,
         scheduler: Arc<dyn SchedulerTrait>,
@@ -420,7 +370,6 @@ impl Agent {
         }
     }
 
-    /// Get the full content (metadata and messages) of a specific session
     async fn handle_session_content(
         &self,
         arguments: serde_json::Value,
@@ -452,7 +401,6 @@ impl Agent {
             }
         };
 
-        // Format the response with metadata and messages
         let metadata_json = match serde_json::to_string_pretty(&session) {
             Ok(json) => json,
             Err(e) => {

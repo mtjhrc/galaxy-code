@@ -7,7 +7,6 @@ use crate::conversation::message::Message;
 use crate::conversation::message::MessageContent;
 use crate::conversation::Conversation;
 use crate::prompt_template::render_template;
-use crate::recipe::Recipe;
 use anyhow::anyhow;
 use anyhow::Result;
 use futures::StreamExt;
@@ -23,7 +22,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
-use tracing::info;
 
 pub type OnMessageCallback = Arc<dyn Fn(&Message) + Send + Sync>;
 
@@ -41,7 +39,7 @@ type AgentMessagesFuture =
 
 pub struct SubagentRunParams {
     pub config: AgentConfig,
-    pub recipe: Recipe,
+    pub instructions: String,
     pub task_config: TaskConfig,
     pub return_last_only: bool,
     pub session_id: String,
@@ -52,17 +50,13 @@ pub struct SubagentRunParams {
 
 pub async fn run_subagent_task(params: SubagentRunParams) -> Result<String, anyhow::Error> {
     let return_last_only = params.return_last_only;
-    let (messages, final_output) = get_agent_messages(params).await.map_err(|e| {
+    let (messages, _final_output) = get_agent_messages(params).await.map_err(|e| {
         ErrorData::new(
             ErrorCode::INTERNAL_ERROR,
             format!("Failed to execute task: {}", e),
             None,
         )
     })?;
-
-    if let Some(output) = final_output {
-        return Ok(output);
-    }
 
     Ok(extract_response_text(&messages, return_last_only))
 }
@@ -128,7 +122,7 @@ fn get_agent_messages(params: SubagentRunParams) -> AgentMessagesFuture {
     Box::pin(async move {
         let SubagentRunParams {
             config,
-            recipe,
+            instructions,
             task_config,
             session_id,
             cancellation_token,
@@ -136,12 +130,6 @@ fn get_agent_messages(params: SubagentRunParams) -> AgentMessagesFuture {
             notification_tx,
             ..
         } = params;
-
-        let system_instructions = recipe.instructions.clone().unwrap_or_default();
-        let user_task = recipe
-            .prompt
-            .clone()
-            .unwrap_or_else(|| "Begin.".to_string());
 
         let agent = Arc::new(Agent::with_config(config));
 
@@ -160,28 +148,17 @@ fn get_agent_messages(params: SubagentRunParams) -> AgentMessagesFuture {
             }
         }
 
-        let has_response_schema = recipe.response.is_some();
-        agent
-            .apply_recipe_components(recipe.response.clone(), true)
-            .await;
-
         let subagent_prompt =
-            build_subagent_prompt(&agent, &task_config, &session_id, system_instructions).await?;
+            build_subagent_prompt(&agent, &task_config, &session_id, instructions).await?;
         agent.override_system_prompt(subagent_prompt).await;
 
-        let user_message = Message::user().with_text(user_task);
+        let user_message = Message::user().with_text("Begin.");
         let mut conversation = Conversation::new_unvalidated(vec![user_message.clone()]);
 
-        if let Some(activities) = recipe.activities {
-            for activity in activities {
-                info!("Recipe activity: {}", activity);
-            }
-        }
         let session_config = SessionConfig {
             id: session_id.clone(),
             schedule_id: None,
             max_turns: task_config.max_turns.map(|v| v as u32),
-            retry_config: recipe.retry,
         };
 
         let mut stream =
@@ -224,9 +201,7 @@ fn get_agent_messages(params: SubagentRunParams) -> AgentMessagesFuture {
             }
         }
 
-        let final_output = get_final_output(&agent, has_response_schema).await;
-
-        Ok((conversation, final_output))
+        Ok((conversation, None))
     })
 }
 
@@ -259,19 +234,6 @@ async fn build_subagent_prompt(
         },
     )
     .map_err(|e| anyhow!("Failed to render subagent system prompt: {}", e))
-}
-
-async fn get_final_output(agent: &Agent, has_response_schema: bool) -> Option<String> {
-    if has_response_schema {
-        agent
-            .final_output_tool
-            .lock()
-            .await
-            .as_ref()
-            .and_then(|tool| tool.final_output.clone())
-    } else {
-        None
-    }
 }
 
 pub fn create_tool_notification(

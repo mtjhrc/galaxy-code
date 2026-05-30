@@ -13,10 +13,6 @@ use crate::agents::AgentConfig;
 use crate::config::Config;
 use crate::config::GooseMode;
 use crate::providers;
-use crate::recipe::build_recipe::build_recipe_from_template;
-use crate::recipe::local_recipes::load_local_recipe_file;
-use crate::recipe::Recipe;
-use crate::recipe::Settings;
 
 use crate::session::extension_data::EnabledExtensionsState;
 use crate::session::SessionType;
@@ -77,7 +73,6 @@ fn parse_agents_json_from_response(text: &str) -> Vec<Source> {
         description: String,
         content: String,
         path: String,
-        kind: String,
         #[serde(default)]
         model: Option<String>,
     }
@@ -89,31 +84,23 @@ fn parse_agents_json_from_response(text: &str) -> Vec<Source> {
 
     agents
         .into_iter()
-        .map(|a| {
-            let kind = match a.kind.as_str() {
-                "recipe" => SourceKind::Recipe,
-                "subrecipe" => SourceKind::Subrecipe,
-                _ => SourceKind::Agent,
-            };
-            Source {
-                name: a.name,
-                kind,
-                description: a.description,
-                path: PathBuf::from(&a.path),
-                content: a.content,
-                supporting_files: Vec::new(),
-                model: a.model,
-            }
+        .map(|a| Source {
+            name: a.name,
+            kind: SourceKind::Agent,
+            description: a.description,
+            path: PathBuf::from(&a.path),
+            content: a.content,
+            supporting_files: Vec::new(),
+            model: a.model,
         })
         .collect()
 }
 
 fn kind_plural(kind: SourceKind) -> &'static str {
     match kind {
-        SourceKind::Subrecipe => "Subrecipes",
-        SourceKind::Recipe => "Recipes",
         SourceKind::Agent => "Agents",
-        _ => "Other",
+        SourceKind::Skill => "Skills",
+        SourceKind::BuiltinSkill => "Built-in Skills",
     }
 }
 
@@ -131,8 +118,6 @@ fn truncate(s: &str, max_len: usize) -> String {
 #[derive(Debug, Default, Deserialize)]
 pub struct DelegateParams {
     pub instructions: Option<String>,
-    pub source: Option<String>,
-    pub parameters: Option<HashMap<String, serde_json::Value>>,
     pub extensions: Option<Vec<String>>,
     pub provider: Option<String>,
     pub model: Option<String>,
@@ -265,13 +250,13 @@ impl SummonClient {
         Tool::new(
             "load",
             "Load knowledge into your current context or discover available sources.\n\n\
-             Call with no arguments to list all available sources (subrecipes, recipes, agents).\n\
+             Call with no arguments to list all available sources (agents, skills).\n\
              Call with a source name to load its content into your context.\n\
              For background tasks: load(source: \"task_id\") waits for the task and returns the result.\n\
              To cancel a running task: load(source: \"task_id\", cancel: true) stops and returns output.\n\n\
              Examples:\n\
              - load() → Lists available sources\n\
-             - load(source: \"deploy\") → Loads the deploy recipe\n\
+             - load(source: \"reviewer\") → Loads the reviewer agent\n\
              - load(source: \"20260219_1\") → Waits for background task, then returns result"
                 .to_string(),
             schema.as_object().unwrap().clone(),
@@ -281,19 +266,11 @@ impl SummonClient {
     fn create_delegate_tool(&self) -> Tool {
         let schema = serde_json::json!({
             "type": "object",
+            "required": ["instructions"],
             "properties": {
                 "instructions": {
                     "type": "string",
-                    "description": "Task instructions. Required for ad-hoc tasks."
-                },
-                "source": {
-                    "type": "string",
-                    "description": "Name of a recipe or agent to run."
-                },
-                "parameters": {
-                    "type": "object",
-                    "additionalProperties": true,
-                    "description": "Parameters for the source (only valid with source)."
+                    "description": "Task instructions for the subagent."
                 },
                 "extensions": {
                     "type": "array",
@@ -315,7 +292,7 @@ impl SummonClient {
                 "max_turns": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "Maximum turns for this delegate. Overrides recipe settings.max_turns and GOOSE_SUBAGENT_MAX_TURNS."
+                    "description": "Maximum turns for this delegate. Overrides GOOSE_SUBAGENT_MAX_TURNS."
                 },
                 "async": {
                     "type": "boolean",
@@ -328,12 +305,9 @@ impl SummonClient {
         Tool::new(
             "delegate",
             "Delegate a task to a subagent that runs independently with its own context.\n\n\
-             Modes:\n\
-             1. Ad-hoc: Provide `instructions` for a custom task\n\
-             2. Source-based: Provide `source` name to run a subrecipe, recipe, or agent\n\
-             3. Combined: Pair a source with a task (e.g., source: \"deploy\", instructions: \"deploy to staging\")\n\n\
+             Provide `instructions` describing what the subagent should do.\n\n\
              Effective Delegation:\n\
-             - Delegates know only instructions + source content\n\
+             - Delegates know only what you tell them in instructions\n\
              - Delegates cannot coordinate. Same-file work = conflicts.\n\
              - Parallel: async: true, then load(taskId) to wait and get results. Single: sync.\n\n\
              Research (read-only): parallelize freely - delegates explore and report back.\n\
@@ -345,21 +319,7 @@ impl SummonClient {
     }
 
     async fn get_sources(&self, session_id: &str) -> Vec<Source> {
-        let fs_sources = self.get_filesystem_sources(session_id).await;
-
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut sources: Vec<Source> = Vec::new();
-
-        self.add_subrecipes(session_id, &mut sources, &mut seen)
-            .await;
-
-        for source in fs_sources {
-            if !seen.contains(&source.name) {
-                seen.insert(source.name.clone());
-                sources.push(source);
-            }
-        }
-
+        let mut sources = self.get_filesystem_sources(session_id).await;
         sources.sort_by(|a, b| (&a.kind, &a.name).cmp(&(&b.kind, &b.name)));
         sources
     }
@@ -376,7 +336,7 @@ impl SummonClient {
         sources
     }
 
-    /// Fetch agent/recipe definitions from the executor via the extension manager.
+    /// Fetch agent definitions from the executor via the extension manager.
     ///
     /// The executor reads the filesystem on the machine where files live, preventing
     /// the session server from directly accessing user files.
@@ -418,110 +378,7 @@ impl SummonClient {
 
     async fn resolve_source(&self, session_id: &str, name: &str) -> Result<Option<Source>, String> {
         let sources = self.get_sources(session_id).await;
-
-        if let Some(mut source) = sources.iter().find(|s| s.name == name).cloned() {
-            if source.kind == SourceKind::Subrecipe && source.content.is_empty() {
-                source.content = self.load_subrecipe_content(session_id, &source.name).await;
-            }
-            return Ok(Some(source));
-        }
-
-        Ok(None)
-    }
-
-    async fn load_subrecipe_content(&self, session_id: &str, name: &str) -> String {
-        let session = match self
-            .context
-            .session_manager
-            .get_session(session_id, false)
-            .await
-        {
-            Ok(s) => s,
-            Err(_) => return String::new(),
-        };
-
-        let sub_recipes = match session.recipe.as_ref().and_then(|r| r.sub_recipes.as_ref()) {
-            Some(sr) => sr,
-            None => return String::new(),
-        };
-
-        let sr = match sub_recipes.iter().find(|sr| sr.name == name) {
-            Some(sr) => sr,
-            None => return String::new(),
-        };
-
-        match load_local_recipe_file(&sr.path) {
-            Ok(recipe_file) => match Recipe::from_content(&recipe_file.content) {
-                Ok(recipe) => recipe.instructions.unwrap_or_default(),
-                Err(_) => recipe_file.content,
-            },
-            Err(_) => String::new(),
-        }
-    }
-
-    async fn add_subrecipes(
-        &self,
-        session_id: &str,
-        sources: &mut Vec<Source>,
-        seen: &mut std::collections::HashSet<String>,
-    ) {
-        let session = match self
-            .context
-            .session_manager
-            .get_session(session_id, false)
-            .await
-        {
-            Ok(s) => s,
-            Err(_) => return,
-        };
-
-        let sub_recipes = match session.recipe.as_ref().and_then(|r| r.sub_recipes.as_ref()) {
-            Some(sr) => sr,
-            None => return,
-        };
-
-        for sr in sub_recipes {
-            if seen.contains(&sr.name) {
-                continue;
-            }
-            seen.insert(sr.name.clone());
-
-            let description = self.build_subrecipe_description(sr).await;
-
-            sources.push(Source {
-                name: sr.name.clone(),
-                kind: SourceKind::Subrecipe,
-                description,
-                path: PathBuf::from(&sr.path),
-                content: String::new(),
-                supporting_files: Vec::new(),
-                model: None,
-            });
-        }
-    }
-
-    async fn build_subrecipe_description(&self, sr: &crate::recipe::SubRecipe) -> String {
-        if let Some(desc) = &sr.description {
-            return desc.clone();
-        }
-
-        if let Ok(recipe_file) = load_local_recipe_file(&sr.path) {
-            if let Ok(recipe) = Recipe::from_content(&recipe_file.content) {
-                let mut desc = recipe.description.clone();
-
-                if let Some(params) = &recipe.parameters {
-                    let param_names: Vec<&str> = params.iter().map(|p| p.key.as_str()).collect();
-                    if !param_names.is_empty() {
-                        let params_str = param_names.join(", ");
-                        desc = format!("{} (params: {})", desc, params_str);
-                    }
-                }
-
-                return desc;
-            }
-        }
-
-        format!("Subrecipe from {}", sr.path)
+        Ok(sources.into_iter().find(|s| s.name == name))
     }
 
     async fn handle_load(
@@ -708,10 +565,8 @@ impl SummonClient {
             return Ok(vec![Content::text(
                 "No sources available for load/delegate.\n\n\
                  Sources are discovered from:\n\
-                 • Current recipe's sub_recipes\n\
-                 • ~/.agents/recipes/, ~/.agents/agents/\n\
-                 • ~/.config/glxy/recipes/, ~/.config/glxy/agents/\n\
-                 • GOOSE_RECIPE_PATH directories",
+                 • ~/.agents/agents/\n\
+                 • ~/.config/glxy/agents/",
             )]);
         }
 
@@ -734,7 +589,11 @@ impl SummonClient {
             }
         }
 
-        for kind in [SourceKind::Subrecipe, SourceKind::Recipe, SourceKind::Agent] {
+        for kind in [
+            SourceKind::Agent,
+            SourceKind::Skill,
+            SourceKind::BuiltinSkill,
+        ] {
             let kind_sources: Vec<_> = sources.iter().filter(|s| s.kind == kind).collect();
             if !kind_sources.is_empty() {
                 output.push_str(&format!("\n{}:\n", kind_plural(kind)));
@@ -841,12 +700,7 @@ impl SummonClient {
         }
 
         let working_dir = session.working_dir.clone();
-        let recipe = self.build_delegate_recipe(&params, session_id).await?;
-
-        let task_config = self
-            .build_task_config(&params, &recipe, &session)
-            .await
-            .map_err(|e| format!("Failed to build task config: {}", e))?;
+        let (instructions, task_config) = self.build_delegate_params(&params, &session).await?;
 
         // Subagents must use Auto until get_agent_messages forwards
         // ActionRequired messages to the parent. Until then, any mode
@@ -883,7 +737,7 @@ impl SummonClient {
 
         let result = run_subagent_task(SubagentRunParams {
             config: agent_config,
-            recipe,
+            instructions,
             task_config,
             return_last_only: true,
             session_id: subagent_session.id,
@@ -912,12 +766,8 @@ impl SummonClient {
     }
 
     fn validate_delegate_params(&self, params: &DelegateParams) -> Result<(), String> {
-        if params.instructions.is_none() && params.source.is_none() {
-            return Err("Must provide 'instructions' or 'source' (or both)".to_string());
-        }
-
-        if params.parameters.is_some() && params.source.is_none() {
-            return Err("'parameters' can only be used with 'source'".to_string());
+        if params.instructions.is_none() {
+            return Err("Must provide 'instructions'".to_string());
         }
 
         if let Some(max) = params.max_turns {
@@ -929,192 +779,34 @@ impl SummonClient {
         Ok(())
     }
 
-    async fn build_delegate_recipe(
+    /// Build the instructions string and task config for a delegate call.
+    async fn build_delegate_params(
         &self,
         params: &DelegateParams,
-        session_id: &str,
-    ) -> Result<Recipe, String> {
-        if let Some(source_name) = &params.source {
-            self.build_source_recipe(source_name, params, session_id)
-                .await
-        } else {
-            self.build_adhoc_recipe(params)
-        }
-    }
-
-    fn build_adhoc_recipe(&self, params: &DelegateParams) -> Result<Recipe, String> {
-        let task = params
+        session: &crate::session::Session,
+    ) -> Result<(String, TaskConfig), String> {
+        let instructions = params
             .instructions
-            .as_ref()
-            .ok_or("Instructions required for ad-hoc task")?;
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                "Proceed with your expertise to produce a useful result.".to_string()
+            });
 
-        Recipe::builder()
-            .version("1.0.0")
-            .title("Delegated Task")
-            .description("Ad-hoc delegated task")
-            .prompt(task)
-            .build()
-            .map_err(|e| format!("Failed to build recipe: {}", e))
-    }
-
-    async fn build_source_recipe(
-        &self,
-        source_name: &str,
-        params: &DelegateParams,
-        session_id: &str,
-    ) -> Result<Recipe, String> {
-        let source = self
-            .resolve_source(session_id, source_name)
-            .await?
-            .ok_or_else(|| format!("Source '{}' not found", source_name))?;
-
-        let mut recipe = match source.kind {
-            SourceKind::Recipe | SourceKind::Subrecipe => {
-                self.build_recipe_from_source(&source, params, session_id)
-                    .await?
-            }
-            SourceKind::Agent => self.build_recipe_from_agent(&source, params)?,
-            _ => {
-                return Err(format!(
-                    "Source '{}' has kind '{}' which cannot be delegated from summon",
-                    source_name, source.kind
-                ))
-            }
-        };
-
-        if let Some(extra_instructions) = &params.instructions {
-            if recipe.prompt.is_some() {
-                let current_prompt = recipe.prompt.take().unwrap();
-                recipe.prompt = Some(format!("{}\n\n{}", current_prompt, extra_instructions));
-            } else {
-                recipe.prompt = Some(extra_instructions.clone());
-            }
-        }
-
-        Ok(recipe)
-    }
-
-    async fn build_recipe_from_source(
-        &self,
-        source: &Source,
-        params: &DelegateParams,
-        session_id: &str,
-    ) -> Result<Recipe, String> {
-        let session = self
-            .context
-            .session_manager
-            .get_session(session_id, false)
+        let task_config = self
+            .build_task_config(params, session)
             .await
-            .map_err(|e| format!("Failed to get session: {}", e))?;
+            .map_err(|e| format!("Failed to build task config: {}", e))?;
 
-        if source.kind == SourceKind::Subrecipe {
-            let sub_recipes = session.recipe.as_ref().and_then(|r| r.sub_recipes.as_ref());
-
-            if let Some(sub_recipes) = sub_recipes {
-                if let Some(sr) = sub_recipes.iter().find(|sr| sr.name == source.name) {
-                    let recipe_file = load_local_recipe_file(&sr.path).map_err(|e| {
-                        format!("Failed to load subrecipe '{}': {}", source.name, e)
-                    })?;
-
-                    let mut merged: HashMap<String, String> = HashMap::new();
-                    if let Some(values) = &sr.values {
-                        for (k, v) in values {
-                            merged.insert(k.clone(), v.clone());
-                        }
-                    }
-                    if let Some(provided_params) = &params.parameters {
-                        for (k, v) in provided_params {
-                            let value_str = match v {
-                                serde_json::Value::String(s) => s.clone(),
-                                other => other.to_string(),
-                            };
-                            merged.insert(k.clone(), value_str);
-                        }
-                    }
-                    let param_values: Vec<(String, String)> = merged.into_iter().collect();
-
-                    return build_recipe_from_template(
-                        recipe_file.content,
-                        &recipe_file.parent_dir,
-                        param_values,
-                        None::<fn(&str, &str) -> Result<String, anyhow::Error>>,
-                    )
-                    .map_err(|e| format!("Failed to build subrecipe: {}", e));
-                }
-            }
-        }
-
-        let recipe_file = load_local_recipe_file(source.path.to_str().unwrap_or(""))
-            .map_err(|e| format!("Failed to load recipe '{}': {}", source.name, e))?;
-
-        let param_values: Vec<(String, String)> = params
-            .parameters
-            .as_ref()
-            .map(|p| {
-                p.iter()
-                    .map(|(k, v)| {
-                        let value_str = match v {
-                            serde_json::Value::String(s) => s.clone(),
-                            other => other.to_string(),
-                        };
-                        (k.clone(), value_str)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        build_recipe_from_template(
-            recipe_file.content,
-            &recipe_file.parent_dir,
-            param_values,
-            None::<fn(&str, &str) -> Result<String, anyhow::Error>>,
-        )
-        .map_err(|e| format!("Failed to build recipe: {}", e))
-    }
-
-    fn build_recipe_from_agent(
-        &self,
-        source: &Source,
-        params: &DelegateParams,
-    ) -> Result<Recipe, String> {
-        // The model override (if any) is now stored directly on Source.model,
-        // populated by the executor when it discovered the agent definition.
-        // max_turns is set later in build_task_config so it can incorporate params.max_turns
-        // with the correct priority ordering; setting it here would cause it to be overridden
-        // by the parent session's recipe instead.
-        let settings = source.model.clone().map(|m| Settings {
-            goose_model: Some(m),
-            goose_provider: params.provider.clone(),
-            temperature: params.temperature,
-            max_turns: None,
-        });
-
-        let mut builder = Recipe::builder()
-            .version("1.0.0")
-            .title(format!("Agent: {}", source.name))
-            .description(source.description.clone())
-            .instructions(&source.content);
-
-        if let Some(settings) = settings {
-            builder = builder.settings(settings);
-        }
-
-        if params.instructions.is_none() {
-            builder = builder.prompt("Proceed with your expertise to produce a useful result.");
-        }
-
-        builder
-            .build()
-            .map_err(|e| format!("Failed to build recipe from agent: {}", e))
+        Ok((instructions, task_config))
     }
 
     async fn build_task_config(
         &self,
         params: &DelegateParams,
-        recipe: &Recipe,
         session: &crate::session::Session,
     ) -> Result<TaskConfig, anyhow::Error> {
-        let provider = self.resolve_provider(params, recipe, session).await?;
+        let provider = self.resolve_provider(params, session).await?;
 
         let mut extensions = EnabledExtensionsState::extensions_or_default(
             Some(&session.extension_data),
@@ -1131,7 +823,6 @@ impl SummonClient {
 
         let max_turns = params
             .max_turns
-            .or_else(|| recipe.settings.as_ref().and_then(|s| s.max_turns))
             .unwrap_or_else(|| self.resolve_max_turns(session));
 
         if max_turns == 0 || max_turns > u32::MAX as usize {
@@ -1151,18 +842,11 @@ impl SummonClient {
     async fn resolve_provider(
         &self,
         params: &DelegateParams,
-        recipe: &Recipe,
         session: &crate::session::Session,
     ) -> Result<Arc<dyn crate::providers::base::Provider>, anyhow::Error> {
         let provider_name = params
             .provider
             .clone()
-            .or_else(|| {
-                recipe
-                    .settings
-                    .as_ref()
-                    .and_then(|s| s.goose_provider.clone())
-            })
             .or_else(|| {
                 Config::global()
                     .get_param::<String>("GOOSE_SUBAGENT_PROVIDER")
@@ -1178,36 +862,21 @@ impl SummonClient {
 
         if let Some(model) = &params.model {
             model_config.model_name = model.clone();
-        } else if let Some(model) = recipe
-            .settings
-            .as_ref()
-            .and_then(|s| s.goose_model.as_ref())
-        {
-            model_config.model_name = model.clone();
         } else if let Ok(model) = Config::global().get_param::<String>("GOOSE_SUBAGENT_MODEL") {
             model_config.model_name = model;
         }
 
         if let Some(temp) = params.temperature {
             model_config = model_config.with_temperature(Some(temp));
-        } else if let Some(temp) = recipe.settings.as_ref().and_then(|s| s.temperature) {
-            model_config = model_config.with_temperature(Some(temp));
         }
 
         providers::create(&provider_name, model_config, Vec::new()).await
     }
 
-    fn resolve_max_turns(&self, session: &crate::session::Session) -> usize {
-        session
-            .recipe
-            .as_ref()
-            .and_then(|r| r.settings.as_ref())
-            .and_then(|s| s.max_turns)
-            .or_else(|| {
-                std::env::var("GOOSE_SUBAGENT_MAX_TURNS")
-                    .ok()
-                    .and_then(|v| v.parse().ok())
-            })
+    fn resolve_max_turns(&self, _session: &crate::session::Session) -> usize {
+        std::env::var("GOOSE_SUBAGENT_MAX_TURNS")
+            .ok()
+            .and_then(|v| v.parse().ok())
             .or_else(|| {
                 Config::global()
                     .get_param::<usize>("GOOSE_SUBAGENT_MAX_TURNS")
@@ -1264,13 +933,7 @@ impl SummonClient {
     }
 
     fn get_task_description(params: &DelegateParams) -> String {
-        if let Some(source) = &params.source {
-            if let Some(instructions) = &params.instructions {
-                format!("{}: {}", source, truncate(instructions, 30))
-            } else {
-                source.clone()
-            }
-        } else if let Some(instructions) = &params.instructions {
+        if let Some(instructions) = &params.instructions {
             truncate(instructions, 40)
         } else {
             "Unknown task".to_string()
@@ -1299,12 +962,7 @@ impl SummonClient {
             .map_err(|e| format!("Failed to get session: {}", e))?;
 
         let working_dir = session.working_dir.clone();
-        let recipe = self.build_delegate_recipe(&params, session_id).await?;
-
-        let task_config = self
-            .build_task_config(&params, &recipe, &session)
-            .await
-            .map_err(|e| format!("Failed to build task config: {}", e))?;
+        let (instructions, task_config) = self.build_delegate_params(&params, &session).await?;
 
         let description = truncate(&Self::get_task_description(&params), 40);
 
@@ -1360,7 +1018,7 @@ impl SummonClient {
         let handle = tokio::spawn(async move {
             run_subagent_task(SubagentRunParams {
                 config: agent_config,
-                recipe,
+                instructions,
                 task_config,
                 return_last_only: true,
                 session_id: subagent_session.id,
@@ -1563,7 +1221,7 @@ mod tests {
                 "description": "Deploy to production",
                 "content": "Run deploy steps",
                 "path": "/path/to/deploy.yaml",
-                "kind": "recipe",
+                "kind": "agent",
                 "model": null
             }
         ])
@@ -1579,7 +1237,7 @@ mod tests {
         assert_eq!(reviewer.model, Some("claude-3".to_string()));
 
         let deploy = sources.iter().find(|s| s.name == "deploy").unwrap();
-        assert_eq!(deploy.kind, SourceKind::Recipe);
+        assert_eq!(deploy.kind, SourceKind::Agent);
         assert_eq!(deploy.model, None);
     }
 
@@ -1634,27 +1292,22 @@ mod tests {
 
     #[test]
     fn test_task_description_formatting() {
-        let make_params = |source: Option<&str>, instructions: Option<&str>| DelegateParams {
-            source: source.map(String::from),
+        let make_params = |instructions: Option<&str>| DelegateParams {
             instructions: instructions.map(String::from),
             ..Default::default()
         };
 
         assert_eq!(
-            SummonClient::get_task_description(&make_params(Some("recipe"), None)),
-            "recipe"
-        );
-        assert_eq!(
-            SummonClient::get_task_description(&make_params(None, Some("do stuff"))),
+            SummonClient::get_task_description(&make_params(Some("do stuff"))),
             "do stuff"
         );
         assert_eq!(
-            SummonClient::get_task_description(&make_params(Some("r"), Some("task"))),
-            "r: task"
+            SummonClient::get_task_description(&make_params(None)),
+            "Unknown task"
         );
 
         let long = "x".repeat(100);
-        let desc = SummonClient::get_task_description(&make_params(None, Some(&long)));
+        let desc = SummonClient::get_task_description(&make_params(Some(&long)));
         assert!(desc.len() <= 43 && desc.ends_with("..."));
     }
 
@@ -1687,52 +1340,11 @@ mod tests {
 
     #[test]
     #[serial]
-    fn test_resolve_max_turns_recipe_overrides_env_var() {
-        let context = create_test_context();
-        let client = SummonClient::new(context).unwrap();
-
-        let session = crate::session::Session {
-            recipe: Some(crate::recipe::Recipe {
-                version: "1.0.0".to_string(),
-                title: String::new(),
-                description: String::new(),
-                instructions: None,
-                prompt: None,
-                extensions: None,
-                settings: Some(crate::recipe::Settings {
-                    goose_provider: None,
-                    goose_model: None,
-                    temperature: None,
-                    max_turns: Some(10),
-                }),
-                activities: None,
-                author: None,
-                parameters: None,
-                response: None,
-                sub_recipes: None,
-                retry: None,
-            }),
-            ..Default::default()
-        };
-
-        // Set env var to a different value — recipe should still win
-        std::env::set_var("GOOSE_SUBAGENT_MAX_TURNS", "99");
-        let result = client.resolve_max_turns(&session);
-        std::env::remove_var("GOOSE_SUBAGENT_MAX_TURNS");
-
-        assert_eq!(
-            result, 10,
-            "recipe settings.max_turns should take priority over env var"
-        );
-    }
-
-    #[test]
-    #[serial]
     fn test_resolve_max_turns_falls_back_to_env_var() {
         let context = create_test_context();
         let client = SummonClient::new(context).unwrap();
 
-        let session = crate::session::Session::default(); // no recipe
+        let session = crate::session::Session::default();
 
         std::env::set_var("GOOSE_SUBAGENT_MAX_TURNS", "7");
         let result = client.resolve_max_turns(&session);
@@ -1750,7 +1362,7 @@ mod tests {
         let context = create_test_context();
         let client = SummonClient::new(context).unwrap();
 
-        let session = crate::session::Session::default(); // no recipe
+        let session = crate::session::Session::default();
 
         std::env::remove_var("GOOSE_SUBAGENT_MAX_TURNS");
         let result = client.resolve_max_turns(&session);

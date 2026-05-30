@@ -5,7 +5,6 @@ use crate::conversation::Conversation;
 use crate::model::ModelConfig;
 use crate::providers::base::Provider;
 use crate::providers::base::MSG_COUNT_FOR_SESSION_NAME_GENERATION;
-use crate::recipe::Recipe;
 use crate::session::extension_data::ExtensionData;
 use anyhow::Result;
 use chrono::DateTime;
@@ -17,7 +16,6 @@ use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::Pool;
 use sqlx::Sqlite;
-use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -81,8 +79,6 @@ pub struct Session {
     pub accumulated_input_tokens: Option<i32>,
     pub accumulated_output_tokens: Option<i32>,
     pub schedule_id: Option<String>,
-    pub recipe: Option<Recipe>,
-    pub user_recipe_values: Option<HashMap<String, String>>,
     pub conversation: Option<Conversation>,
     pub message_count: usize,
     pub provider_name: Option<String>,
@@ -108,8 +104,6 @@ pub struct SessionUpdateBuilder<'a> {
     accumulated_input_tokens: Option<Option<i32>>,
     accumulated_output_tokens: Option<Option<i32>>,
     schedule_id: Option<Option<String>>,
-    recipe: Option<Option<Recipe>>,
-    user_recipe_values: Option<Option<HashMap<String, String>>>,
     provider_name: Option<Option<String>>,
     model_config: Option<Option<ModelConfig>>,
     goose_mode: Option<GooseMode>,
@@ -140,8 +134,6 @@ impl<'a> SessionUpdateBuilder<'a> {
             accumulated_input_tokens: None,
             accumulated_output_tokens: None,
             schedule_id: None,
-            recipe: None,
-            user_recipe_values: None,
             provider_name: None,
             model_config: None,
             goose_mode: None,
@@ -218,19 +210,6 @@ impl<'a> SessionUpdateBuilder<'a> {
 
     pub fn schedule_id(mut self, schedule_id: Option<String>) -> Self {
         self.schedule_id = Some(schedule_id);
-        self
-    }
-
-    pub fn recipe(mut self, recipe: Option<Recipe>) -> Self {
-        self.recipe = Some(recipe);
-        self
-    }
-
-    pub fn user_recipe_values(
-        mut self,
-        user_recipe_values: Option<HashMap<String, String>>,
-    ) -> Self {
-        self.user_recipe_values = Some(user_recipe_values);
         self
     }
 
@@ -464,8 +443,6 @@ impl Default for Session {
             accumulated_input_tokens: None,
             accumulated_output_tokens: None,
             schedule_id: None,
-            recipe: None,
-            user_recipe_values: None,
             conversation: None,
             message_count: 0,
             provider_name: None,
@@ -486,13 +463,6 @@ impl Session {
 impl sqlx::FromRow<'_, sqlx::sqlite::SqliteRow> for Session {
     fn from_row(row: &sqlx::sqlite::SqliteRow) -> Result<Self, sqlx::Error> {
         use sqlx::Row;
-
-        let recipe_json: Option<String> = row.try_get("recipe_json")?;
-        let recipe = recipe_json.and_then(|json| serde_json::from_str(&json).ok());
-
-        let user_recipe_values_json: Option<String> = row.try_get("user_recipe_values_json")?;
-        let user_recipe_values =
-            user_recipe_values_json.and_then(|json| serde_json::from_str(&json).ok());
 
         let model_config_json: Option<String> = row.try_get("model_config_json").ok().flatten();
         let model_config = model_config_json.and_then(|json| serde_json::from_str(&json).ok());
@@ -530,8 +500,6 @@ impl sqlx::FromRow<'_, sqlx::sqlite::SqliteRow> for Session {
             accumulated_input_tokens: row.try_get("accumulated_input_tokens")?,
             accumulated_output_tokens: row.try_get("accumulated_output_tokens")?,
             schedule_id: row.try_get("schedule_id")?,
-            recipe,
-            user_recipe_values,
             conversation: None,
             message_count: row.try_get("message_count").unwrap_or(0) as usize,
             provider_name: row.try_get("provider_name").ok().flatten(),
@@ -637,8 +605,6 @@ impl SessionStorage {
                 accumulated_input_tokens INTEGER,
                 accumulated_output_tokens INTEGER,
                 schedule_id TEXT,
-                recipe_json TEXT,
-                user_recipe_values_json TEXT,
                 provider_name TEXT,
                 model_config_json TEXT,
                 goose_mode TEXT NOT NULL DEFAULT 'auto',
@@ -775,16 +741,6 @@ impl SessionStorage {
     async fn import_legacy_session(pool: &Pool<Sqlite>, session: &Session) -> Result<()> {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
-        let recipe_json = match &session.recipe {
-            Some(recipe) => Some(serde_json::to_string(recipe)?),
-            None => None,
-        };
-
-        let user_recipe_values_json = match &session.user_recipe_values {
-            Some(user_recipe_values) => Some(serde_json::to_string(user_recipe_values)?),
-            None => None,
-        };
-
         let model_config_json = match &session.model_config {
             Some(model_config) => Some(serde_json::to_string(model_config)?),
             None => None,
@@ -796,9 +752,9 @@ impl SessionStorage {
             id, name, user_set_name, session_type, working_dir, created_at, updated_at, extension_data,
             total_tokens, input_tokens, output_tokens,
             accumulated_total_tokens, accumulated_input_tokens, accumulated_output_tokens,
-            schedule_id, recipe_json, user_recipe_values_json,
+            schedule_id,
             provider_name, model_config_json, goose_mode
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#,
         )
         .bind(&session.id)
@@ -816,8 +772,6 @@ impl SessionStorage {
         .bind(session.accumulated_input_tokens)
         .bind(session.accumulated_output_tokens)
         .bind(&session.schedule_id)
-        .bind(recipe_json)
-        .bind(user_recipe_values_json)
         .bind(&session.provider_name)
         .bind(model_config_json)
         .bind(session.goose_mode.to_string())
@@ -907,13 +861,11 @@ impl SessionStorage {
                 .await?;
             }
             2 => {
-                sqlx::query(
-                    r#"
-                    ALTER TABLE sessions ADD COLUMN user_recipe_values_json TEXT
-                "#,
-                )
-                .execute(&mut **tx)
-                .await?;
+                // Previously added user_recipe_values_json; column retained in schema for
+                // backward compatibility with existing databases but no longer used.
+                let _ = sqlx::query("ALTER TABLE sessions ADD COLUMN user_recipe_values_json TEXT")
+                    .execute(&mut **tx)
+                    .await;
             }
             3 => {
                 sqlx::query(
@@ -1128,7 +1080,7 @@ impl SessionStorage {
         SELECT id, working_dir, name, description, user_set_name, session_type, created_at, updated_at, extension_data,
                total_tokens, input_tokens, output_tokens,
                accumulated_total_tokens, accumulated_input_tokens, accumulated_output_tokens,
-               schedule_id, recipe_json, user_recipe_values_json,
+               schedule_id,
                provider_name, model_config_json, goose_mode, thread_id
         FROM sessions
         WHERE id = ?
@@ -1188,8 +1140,6 @@ impl SessionStorage {
             "accumulated_output_tokens"
         );
         add_update!(builder.schedule_id, "schedule_id");
-        add_update!(builder.recipe, "recipe_json");
-        add_update!(builder.user_recipe_values, "user_recipe_values_json");
         add_update!(builder.provider_name, "provider_name");
         add_update!(builder.model_config, "model_config_json");
         add_update!(builder.goose_mode, "goose_mode");
@@ -1239,16 +1189,6 @@ impl SessionStorage {
         }
         if let Some(sid) = builder.schedule_id {
             q = q.bind(sid);
-        }
-        if let Some(recipe) = builder.recipe {
-            let recipe_json = recipe.map(|r| serde_json::to_string(&r)).transpose()?;
-            q = q.bind(recipe_json);
-        }
-        if let Some(user_recipe_values) = builder.user_recipe_values {
-            let user_recipe_values_json = user_recipe_values
-                .map(|urv| serde_json::to_string(&urv))
-                .transpose()?;
-            q = q.bind(user_recipe_values_json);
         }
         if let Some(provider_name) = builder.provider_name {
             q = q.bind(provider_name);
@@ -1415,7 +1355,7 @@ impl SessionStorage {
             SELECT s.id, s.working_dir, s.name, s.description, s.user_set_name, s.session_type, s.created_at, s.updated_at, s.extension_data,
                    s.total_tokens, s.input_tokens, s.output_tokens,
                    s.accumulated_total_tokens, s.accumulated_input_tokens, s.accumulated_output_tokens,
-                   s.schedule_id, s.recipe_json, s.user_recipe_values_json,
+                   s.schedule_id,
                    s.provider_name, s.model_config_json, s.goose_mode, s.thread_id,
                    COUNT(m.id) as message_count
             FROM sessions s
@@ -1533,9 +1473,7 @@ impl SessionStorage {
             .accumulated_total_tokens(import.accumulated_total_tokens)
             .accumulated_input_tokens(import.accumulated_input_tokens)
             .accumulated_output_tokens(import.accumulated_output_tokens)
-            .schedule_id(import.schedule_id)
-            .recipe(import.recipe)
-            .user_recipe_values(import.user_recipe_values);
+            .schedule_id(import.schedule_id);
 
         if import.user_set_name {
             builder = builder.user_provided_name(import.name.clone());
@@ -1571,9 +1509,7 @@ impl SessionStorage {
         let mut builder = session_manager
             .update(&new_session.id)
             .extension_data(original_session.extension_data)
-            .schedule_id(original_session.schedule_id)
-            .recipe(original_session.recipe)
-            .user_recipe_values(original_session.user_recipe_values);
+            .schedule_id(original_session.schedule_id);
 
         // Preserve provider, model config, and goose_mode from original session
         if let Some(provider_name) = original_session.provider_name {

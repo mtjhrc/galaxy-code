@@ -4,10 +4,8 @@ use anyhow::bail;
 use goose::scheduler::ScheduledJob;
 use goose::scheduler::Scheduler;
 use goose::scheduler::SchedulerError;
-use goose::scheduler::get_default_scheduled_recipes_dir;
 use goose::scheduler::get_default_scheduler_storage_path;
 use goose::session::SessionManager;
-use std::path::Path;
 use std::sync::Arc;
 
 fn validate_cron_expression(cron: &str) -> Result<()> {
@@ -102,21 +100,7 @@ pub async fn handle_schedule_add(
 
     match scheduler.add_scheduled_job(job, true).await {
         Ok(_) => {
-            // The scheduler has copied the recipe to its internal directory.
-            // We can reconstruct the likely path for display if needed, or adjust success message.
-            let scheduled_recipes_dir = get_default_scheduled_recipes_dir()
-                .unwrap_or_else(|_| Path::new("./.goose_scheduled_recipes").to_path_buf()); // Fallback for display
-            let extension = Path::new(&recipe_source_arg)
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .unwrap_or("yaml");
-            let final_recipe_path =
-                scheduled_recipes_dir.join(format!("{}.{}", schedule_id, extension));
-
-            println!(
-                "Scheduled job '{}' added. Recipe expected at {:?}",
-                schedule_id, final_recipe_path
-            );
+            println!("Scheduled job '{}' added.", schedule_id);
             Ok(())
         }
         Err(e) => {

@@ -6,7 +6,6 @@ use anyhow::Result;
 use crate::context_mgmt::compact_messages;
 use crate::conversation::message::Message;
 use crate::conversation::message::SystemNotificationType;
-use crate::recipe::build_recipe::build_recipe_from_template_with_positional_params;
 
 use super::Agent;
 
@@ -84,10 +83,7 @@ impl Agent {
             "clear" => self.handle_clear_command(session_id).await,
             "skills" => self.handle_skills_command(session_id).await,
             "doctor" => Ok(Some(crate::doctor::run(self, session_id).await?)),
-            _ => {
-                self.handle_recipe_command(command, params_str, session_id)
-                    .await
-            }
+            _ => Ok(None),
         }
     }
 
@@ -301,117 +297,5 @@ impl Agent {
                 Message::assistant().with_text(format!("Error getting prompt: {}", e)),
             )),
         }
-    }
-
-    async fn handle_recipe_command(
-        &self,
-        command: &str,
-        params_str: &str,
-        _session_id: &str,
-    ) -> Result<Option<Message>> {
-        let full_command = format!("/{}", command);
-        let recipe_path = match crate::slash_commands::get_recipe_for_command(&full_command) {
-            Some(path) => path,
-            None => return Ok(None),
-        };
-
-        if !recipe_path.exists() {
-            return Ok(None);
-        }
-
-        let recipe_content = std::fs::read_to_string(&recipe_path)
-            .map_err(|e| anyhow!("Failed to read recipe file: {}", e))?;
-
-        let recipe_dir = recipe_path
-            .parent()
-            .ok_or_else(|| anyhow!("Recipe path has no parent directory"))?;
-
-        let recipe_dir_str = recipe_dir.display().to_string();
-        let validation_result =
-            crate::recipe::validate_recipe::validate_recipe_template_from_content(
-                &recipe_content,
-                Some(recipe_dir_str),
-            )
-            .map_err(|e| anyhow!("Failed to parse recipe: {}", e))?;
-
-        let param_values: Vec<String> = if params_str.is_empty() {
-            vec![]
-        } else {
-            let params_without_default = validation_result
-                .parameters
-                .as_ref()
-                .map(|params| params.iter().filter(|p| p.default.is_none()).count())
-                .unwrap_or(0);
-
-            if params_without_default <= 1 {
-                vec![params_str.to_string()]
-            } else {
-                let param_names: Vec<String> = validation_result
-                    .parameters
-                    .as_ref()
-                    .map(|params| {
-                        params
-                            .iter()
-                            .filter(|p| p.default.is_none())
-                            .map(|p| p.key.clone())
-                            .collect()
-                    })
-                    .unwrap_or_default();
-
-                let error_message = format!(
-                    "The /{} recipe requires {} parameters: {}.\n\n\
-                    Slash command recipes only support 1 parameter.\n\n\
-                    **To use this recipe:**\n\
-                    • **CLI:** `goose run --recipe {} {}`\n\
-                    • **Desktop:** Launch from the recipes sidebar to fill in parameters",
-                    command,
-                    params_without_default,
-                    param_names
-                        .iter()
-                        .map(|name| format!("**{}**", name))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    command,
-                    param_names
-                        .iter()
-                        .map(|name| format!("--params {}=\"...\"", name))
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                );
-
-                return Err(anyhow!(error_message));
-            }
-        };
-
-        let param_values_len = param_values.len();
-
-        let recipe = match build_recipe_from_template_with_positional_params(
-            recipe_content,
-            recipe_dir,
-            param_values,
-            None::<fn(&str, &str) -> Result<String>>,
-        ) {
-            Ok(recipe) => recipe,
-            Err(crate::recipe::build_recipe::RecipeError::MissingParams { parameters }) => {
-                return Ok(Some(Message::assistant().with_text(format!(
-                    "Recipe requires {} parameter(s): {}. Provided: {}",
-                    parameters.len(),
-                    parameters.join(", "),
-                    param_values_len
-                ))));
-            }
-            Err(e) => return Err(anyhow!("Failed to build recipe: {}", e)),
-        };
-
-        self.apply_recipe_components(recipe.response.clone(), true)
-            .await;
-
-        let prompt = [recipe.instructions.as_deref(), recipe.prompt.as_deref()]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join("\n\n");
-
-        Ok(Some(Message::user().with_text(prompt)))
     }
 }
