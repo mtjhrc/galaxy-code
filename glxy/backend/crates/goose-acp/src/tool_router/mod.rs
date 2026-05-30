@@ -1,6 +1,7 @@
 pub(crate) mod backend;
+pub mod config;
 pub(crate) mod fs_router;
-pub(crate) mod registry;
+pub mod registry;
 
 use std::sync::Arc;
 

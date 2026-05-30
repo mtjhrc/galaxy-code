@@ -44,9 +44,10 @@ struct SessionCli {
     #[arg(long = "socket", value_name = "PATH")]
     socket: PathBuf,
 
-    /// Additional builtins to enable.
-    #[arg(long = "with-builtin", value_name = "NAME", value_delimiter = ',')]
-    builtins: Vec<String>,
+    /// Path to executors.toml config file. When omitted, the session server
+    /// starts in chat-only mode (no shell/filesystem tools).
+    #[arg(long = "executors-config", value_name = "PATH")]
+    executors_config: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -96,7 +97,7 @@ fn main() -> anyhow::Result<()> {
                 if let Err(err) = goose_cli::logging::setup_logging(Some("session")) {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
-                goose_acp::server::run_socket(session.socket, session.builtins).await?;
+                goose_acp::server::run_socket(session.socket, session.executors_config).await?;
                 Ok(())
             }
             Some(Command::Executor(executor)) => {

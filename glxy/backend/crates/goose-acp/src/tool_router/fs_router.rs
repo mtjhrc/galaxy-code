@@ -7,7 +7,7 @@ use super::backend::ToolBackend;
 use super::backend::ToolBackendError;
 
 /// A single mount mapping between host (ACP frontend) and executor path namespaces.
-pub(crate) struct Mount {
+pub struct Mount {
     /// Path prefix as seen inside the executor (container side).
     pub container_prefix: AbsolutePathBuf,
     /// Corresponding prefix on the host (ACP frontend side).
@@ -19,14 +19,14 @@ pub(crate) struct Mount {
 ///
 /// Mount syntax: `"host_path:container_path"` (podman-style). If only one
 /// path is given the same path is used on both sides.
-pub(crate) struct FsRouter {
+pub struct FsRouter {
     /// ACP frontend backend. `None` if no ACP client or no mounts configured.
     pub acp: Option<Arc<AcpFsBackend>>,
     /// Mount mappings for ACP fallback, ordered (longest prefix wins).
     pub mounts: Vec<Mount>,
 }
 
-pub(crate) enum FsResolution {
+pub enum FsResolution {
     /// Path is not covered by any mount — go directly to executor.
     Executor,
     /// Path is covered by a mount — try ACP first, fall back to executor.
@@ -136,7 +136,7 @@ fn is_path_prefix(prefix: &std::path::Path, path: &std::path::Path) -> bool {
 /// Parse a mount spec string in `"host_path:container_path"` or `"path"` format.
 ///
 /// Returns `None` if either path component cannot be resolved to an absolute path.
-pub(crate) fn parse_mount(spec: &str) -> Option<Mount> {
+pub fn parse_mount(spec: &str) -> Option<Mount> {
     let (host, container) = if let Some((h, c)) = spec.split_once(':') {
         (h, c)
     } else {

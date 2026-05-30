@@ -6,7 +6,7 @@ use galaxy_code_executor_client::ExecServerClient;
 use super::fs_router::FsRouter;
 
 /// A connected executor together with its routing configuration.
-pub(crate) struct ExecutorHandle {
+pub struct ExecutorHandle {
     /// Unique name used as identifier and display label.
     pub name: String,
     /// JSON-RPC client connected to this executor.
@@ -20,10 +20,16 @@ pub(crate) struct ExecutorHandle {
 /// `ToolRouter` holds an `Arc<RwLock<ExecutorRegistry>>` so it always sees
 /// the current live set without per-session stale clones. The first-registered
 /// executor is the default used when a tool call omits an `executor=` param.
-pub(crate) struct ExecutorRegistry {
+pub struct ExecutorRegistry {
     /// Insertion-ordered list of names (first = default).
     order: Vec<String>,
     executors: HashMap<String, Arc<ExecutorHandle>>,
+}
+
+impl Default for ExecutorRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ExecutorRegistry {

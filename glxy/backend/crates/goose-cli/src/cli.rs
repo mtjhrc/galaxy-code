@@ -750,15 +750,10 @@ enum Command {
         #[arg(long = "socket", value_name = "PATH")]
         socket: Option<PathBuf>,
 
-        /// Add builtin extensions by name
-        #[arg(
-            long = "with-builtin",
-            value_name = "NAME",
-            help = "Add builtin extensions by name (e.g., 'developer' or multiple: 'developer,github')",
-            long_help = "Add one or more builtin extensions that are bundled with goose by specifying their names, comma-separated",
-            value_delimiter = ','
-        )]
-        builtins: Vec<String>,
+        /// Path to executors.toml config file. When omitted the session server
+        /// starts in chat-only mode (no shell/filesystem tools).
+        #[arg(long = "executors-config", value_name = "PATH")]
+        executors_config: Option<PathBuf>,
     },
 
     /// Start ACP server over HTTP and WebSocket
@@ -770,15 +765,10 @@ enum Command {
         #[arg(long, default_value = "3284")]
         port: u16,
 
-        #[arg(
-            long = "with-builtin",
-            value_name = "NAME",
-            help = "Add builtin extensions by name (e.g., 'developer' or multiple: 'developer,github')",
-            long_help = "Add one or more builtin extensions that are bundled with goose by specifying their names, comma-separated",
-            value_delimiter = ',',
-            action = clap::ArgAction::Append
-        )]
-        builtins: Vec<String>,
+        /// Path to executors.toml config file. When omitted the session server
+        /// starts in chat-only mode (no shell/filesystem tools).
+        #[arg(long = "executors-config", value_name = "PATH")]
+        executors_config: Option<PathBuf>,
     },
 
     /// Start or resume interactive chat sessions
@@ -1089,7 +1079,11 @@ async fn handle_mcp_command(server: McpCommand) -> Result<()> {
     Ok(())
 }
 
-async fn handle_serve_command(host: String, port: u16, builtins: Vec<String>) -> Result<()> {
+async fn handle_serve_command(
+    host: String,
+    port: u16,
+    executors_config: Option<PathBuf>,
+) -> Result<()> {
     use goose::config::paths::Paths;
     use goose_acp::server_factory::AcpServer;
     use goose_acp::server_factory::AcpServerFactoryConfig;
@@ -1098,7 +1092,7 @@ async fn handle_serve_command(host: String, port: u16, builtins: Vec<String>) ->
     use tracing::info;
 
     let server = Arc::new(AcpServer::new(AcpServerFactoryConfig {
-        builtins,
+        executors_config_path: executors_config,
         data_dir: Paths::data_dir(),
         config_dir: Paths::config_dir(),
     }));
@@ -1786,20 +1780,23 @@ pub async fn cli() -> anyhow::Result<()> {
         Some(Command::Info { verbose }) => handle_info(verbose),
         Some(Command::Mcp { server }) => handle_mcp_command(server).await,
         #[cfg(unix)]
-        Some(Command::Acp { socket, builtins }) => {
+        Some(Command::Acp {
+            socket,
+            executors_config,
+        }) => {
             if let Some(socket) = socket {
-                goose_acp::server::run_socket(socket, builtins).await
+                goose_acp::server::run_socket(socket, executors_config).await
             } else {
-                goose_acp::server::run(builtins).await
+                goose_acp::server::run(executors_config).await
             }
         }
         #[cfg(not(unix))]
-        Some(Command::Acp { builtins }) => goose_acp::server::run(builtins).await,
+        Some(Command::Acp { executors_config }) => goose_acp::server::run(executors_config).await,
         Some(Command::Serve {
             host,
             port,
-            builtins,
-        }) => handle_serve_command(host, port, builtins).await,
+            executors_config,
+        }) => handle_serve_command(host, port, executors_config).await,
         Some(Command::Session {
             command: Some(cmd), ..
         }) => handle_session_subcommand(cmd).await,

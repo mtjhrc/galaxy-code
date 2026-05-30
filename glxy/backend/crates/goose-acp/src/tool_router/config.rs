@@ -1,0 +1,126 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use galaxy_code_executor_client::ExecServerClient;
+use galaxy_code_executor_client::ExecServerError;
+use galaxy_code_executor_client::UnixExecServerConnectArgs;
+use serde::Deserialize;
+
+use super::backend::AcpFsBackend;
+use super::fs_router::parse_mount;
+use super::fs_router::FsRouter;
+use super::fs_router::Mount;
+use super::registry::ExecutorHandle;
+use super::registry::ExecutorRegistry;
+
+const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const DEFAULT_INITIALIZE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Top-level structure for `executors.toml`.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct ExecutorsConfig {
+    #[serde(default)]
+    pub executor: Vec<ExecutorDef>,
+}
+
+/// A single executor entry in `executors.toml`.
+#[derive(Debug, Deserialize)]
+pub(crate) struct ExecutorDef {
+    pub name: String,
+    /// URI of the executor socket. Supported schemes:
+    /// - `unixstream:///path/to/socket`
+    pub uri: String,
+    /// Mount mappings in `"host_path:container_path"` or `"path"` syntax.
+    #[serde(default)]
+    pub mounts: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ConfigError {
+    #[error("failed to read executors config: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("failed to parse executors config: {0}")]
+    Toml(#[from] toml::de::Error),
+    #[error("unsupported executor URI scheme: `{0}` (supported: unixstream://)")]
+    UnsupportedScheme(String),
+    #[error("invalid mount `{mount}` in executor `{name}`: {reason}")]
+    InvalidMount {
+        name: String,
+        mount: String,
+        reason: String,
+    },
+    #[error("failed to connect to executor `{name}`: {source}")]
+    Connect {
+        name: String,
+        #[source]
+        source: ExecServerError,
+    },
+}
+
+/// Load and parse an `executors.toml` file.
+///
+/// Returns an empty config if the file does not exist.
+pub(crate) fn load_executors_config(
+    path: &std::path::Path,
+) -> Result<ExecutorsConfig, ConfigError> {
+    match std::fs::read_to_string(path) {
+        Ok(content) => Ok(toml::from_str(&content)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ExecutorsConfig::default()),
+        Err(e) => Err(ConfigError::Io(e)),
+    }
+}
+
+/// Connect to a single executor by URI.
+pub(crate) async fn connect_executor(def: &ExecutorDef) -> Result<ExecServerClient, ConfigError> {
+    if let Some(path) = def.uri.strip_prefix("unixstream://") {
+        ExecServerClient::connect_unix(UnixExecServerConnectArgs {
+            socket_path: PathBuf::from(path),
+            client_name: "session-server".to_string(),
+            connect_timeout: DEFAULT_CONNECT_TIMEOUT,
+            initialize_timeout: DEFAULT_INITIALIZE_TIMEOUT,
+        })
+        .await
+        .map_err(|source| ConfigError::Connect {
+            name: def.name.clone(),
+            source,
+        })
+    } else {
+        Err(ConfigError::UnsupportedScheme(def.uri.clone()))
+    }
+}
+
+/// Build an `ExecutorRegistry` from a parsed config.
+///
+/// `acp` is `None` at startup (it's per-session); mount routing without ACP
+/// falls through to the executor directly.
+pub(crate) async fn build_registry(
+    config: &ExecutorsConfig,
+    acp: Option<Arc<AcpFsBackend>>,
+) -> Result<ExecutorRegistry, ConfigError> {
+    let mut registry = ExecutorRegistry::new();
+    for def in &config.executor {
+        let client = connect_executor(def).await?;
+        let mounts = def
+            .mounts
+            .iter()
+            .map(|s| {
+                parse_mount(s).ok_or_else(|| ConfigError::InvalidMount {
+                    name: def.name.clone(),
+                    mount: s.clone(),
+                    reason: "path components must be absolute".to_string(),
+                })
+            })
+            .collect::<Result<Vec<Mount>, ConfigError>>()?;
+        let fs_router = FsRouter {
+            acp: acp.clone(),
+            mounts,
+        };
+        registry.add(ExecutorHandle {
+            name: def.name.clone(),
+            client,
+            fs_router,
+        });
+    }
+    Ok(registry)
+}

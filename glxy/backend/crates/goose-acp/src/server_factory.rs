@@ -1,14 +1,18 @@
 use anyhow::Result;
 use std::sync::Arc;
 use tracing::info;
+use tracing::warn;
 
 use crate::server::AcpProviderFactory;
 use crate::server::GooseAcpAgent;
+use crate::tool_router::config::build_registry;
+use crate::tool_router::config::load_executors_config;
 
 pub struct AcpServerFactoryConfig {
-    pub builtins: Vec<String>,
     pub data_dir: std::path::PathBuf,
     pub config_dir: std::path::PathBuf,
+    /// Path to `executors.toml`. `None` = no executors, chat-only mode.
+    pub executors_config_path: Option<std::path::PathBuf>,
 }
 
 pub struct AcpServer {
@@ -39,16 +43,45 @@ impl AcpServer {
                 })
             });
 
+        // Load executor connections from config file. No ACP backend at this point —
+        // that is per-session and created in spawn_agent_setup.
+        let executor_registry = match &self.config.executors_config_path {
+            None => {
+                info!("no executors config; starting in chat-only mode");
+                crate::tool_router::registry::ExecutorRegistry::new()
+            }
+            Some(path) => match load_executors_config(path) {
+                Err(e) => {
+                    warn!(path = %path.display(), error = %e, "failed to load executors config; starting with no executors");
+                    crate::tool_router::registry::ExecutorRegistry::new()
+                }
+                Ok(executors_config) => match build_registry(&executors_config, None).await {
+                    Err(e) => {
+                        warn!(error = %e, "failed to connect to executor(s); starting with no executors");
+                        crate::tool_router::registry::ExecutorRegistry::new()
+                    }
+                    Ok(registry) => {
+                        info!(
+                            count = executors_config.executor.len(),
+                            "executor(s) connected"
+                        );
+                        registry
+                    }
+                },
+            },
+        };
+        let executor_registry = Arc::new(tokio::sync::RwLock::new(executor_registry));
+
         let agent = GooseAcpAgent::new(
             provider_factory,
-            self.config.builtins.clone(),
             self.config.data_dir.clone(),
             self.config.config_dir.clone(),
             goose_mode,
             disable_session_naming,
+            executor_registry,
         )
         .await?;
-        info!("Created new ACP agent");
+        info!("created ACP agent");
 
         Ok(Arc::new(agent))
     }

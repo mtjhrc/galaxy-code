@@ -174,7 +174,7 @@ pub async fn serve_agent_in_process(
 #[allow(dead_code)]
 pub async fn spawn_acp_server_in_process(
     openai_base_url: &str,
-    builtins: &[String],
+    _builtins: &[String],
     data_root: &std::path::Path,
     goose_mode: GooseMode,
     provider_factory: Option<AcpProviderFactory>,
@@ -208,11 +208,13 @@ pub async fn spawn_acp_server_in_process(
 
     let agent = GooseAcpAgent::new(
         provider_factory,
-        builtins.to_vec(),
         data_root.to_path_buf(),
         data_root.to_path_buf(),
         goose_mode,
         true,
+        Arc::new(tokio::sync::RwLock::new(
+            goose_acp::tool_router::registry::ExecutorRegistry::new(),
+        )),
     )
     .await
     .unwrap();

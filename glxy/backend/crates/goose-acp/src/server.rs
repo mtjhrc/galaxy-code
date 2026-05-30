@@ -201,7 +201,6 @@ struct AgentSetupRequest {
 pub struct GooseAcpAgent {
     sessions: Arc<Mutex<HashMap<String, GooseAcpSession>>>,
     provider_factory: AcpProviderFactory,
-    builtins: Vec<String>,
     config_dir: std::path::PathBuf,
     session_manager: Arc<SessionManager>,
     thread_manager: Arc<goose::session::ThreadManager>,
@@ -209,6 +208,9 @@ pub struct GooseAcpAgent {
     goose_mode: GooseMode,
     disable_session_naming: bool,
     executor_registry: Arc<tokio::sync::RwLock<crate::tool_router::registry::ExecutorRegistry>>,
+    /// Set to true in `on_initialize` when the ACP client advertises fs capabilities.
+    /// Read in `spawn_agent_setup` to decide whether to build an `AcpFsBackend`.
+    acp_fs_available: std::sync::atomic::AtomicBool,
 }
 
 fn extract_timeout_from_meta(meta: &Option<Meta>) -> Option<u64> {
@@ -254,13 +256,6 @@ fn mcp_server_to_extension_config(mcp_server: McpServer) -> Result<ExtensionConf
         McpServer::Sse(_) => Err("SSE is unsupported, migrate to streamable_http".to_string()),
         _ => Err("Unknown MCP server type".to_string()),
     }
-}
-
-fn get_requested_line(arguments: Option<&rmcp::model::JsonObject>) -> Option<u32> {
-    arguments
-        .and_then(|args| args.get("line"))
-        .and_then(|v| v.as_u64())
-        .map(|l| l as u32)
 }
 
 fn create_tool_location(path: &str, line: Option<u32>) -> ToolCallLocation {
@@ -419,13 +414,6 @@ async fn build_provider_options(current_provider: Option<&str>) -> Vec<SessionCo
         .into_iter()
         .map(|provider| SessionConfigSelectOption::new(provider.id, provider.label))
         .collect()
-}
-
-fn session_provider_selection(session: &Session) -> &str {
-    session
-        .provider_name
-        .as_deref()
-        .unwrap_or(DEFAULT_PROVIDER_ID)
 }
 
 /// Resolve the provider name and model config for a session from an
@@ -619,11 +607,11 @@ impl GooseAcpAgent {
     // TODO: goose reads Paths::in_state_dir globally (e.g. RequestLog), ignoring this data_dir.
     pub async fn new(
         provider_factory: AcpProviderFactory,
-        builtins: Vec<String>,
         data_dir: std::path::PathBuf,
         config_dir: std::path::PathBuf,
         goose_mode: GooseMode,
         disable_session_naming: bool,
+        executor_registry: Arc<tokio::sync::RwLock<crate::tool_router::registry::ExecutorRegistry>>,
     ) -> Result<Self> {
         let session_manager = Arc::new(SessionManager::new(data_dir));
         let thread_manager = Arc::new(goose::session::ThreadManager::new(
@@ -634,16 +622,14 @@ impl GooseAcpAgent {
         Ok(Self {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             provider_factory,
-            builtins,
             config_dir,
             session_manager,
             thread_manager,
             permission_manager,
             goose_mode,
             disable_session_naming,
-            executor_registry: Arc::new(tokio::sync::RwLock::new(
-                crate::tool_router::registry::ExecutorRegistry::new(),
-            )),
+            executor_registry,
+            acp_fs_available: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -685,6 +671,9 @@ impl GooseAcpAgent {
         let provider_factory = Arc::clone(&self.provider_factory);
         let disable_session_naming = self.disable_session_naming;
         let executor_registry = Arc::clone(&self.executor_registry);
+        let acp_fs_available = self
+            .acp_fs_available
+            .load(std::sync::atomic::Ordering::SeqCst);
 
         tokio::spawn(async move {
             let result: Result<(), String> = async {
@@ -757,20 +746,62 @@ impl GooseAcpAgent {
                     .await
                     .map_err(|e| e.to_string())?;
 
+                // Build a per-session registry view that includes an AcpFsBackend
+                // when the ACP client advertised filesystem capabilities.
+                let session_registry = {
+                    use crate::tool_router::backend::AcpFsBackend;
+                    use crate::tool_router::fs_router::FsRouter;
+                    use crate::tool_router::registry::ExecutorHandle;
+                    use crate::tool_router::registry::ExecutorRegistry;
+
+                    let acp_backend = if acp_fs_available {
+                        Some(Arc::new(AcpFsBackend {
+                            cx: cx.clone(),
+                            session_id: agent_session_id.clone(),
+                        }))
+                    } else {
+                        None
+                    };
+
+                    // Clone the global registry into a per-session registry with
+                    // AcpFsBackend injected into each executor's FsRouter.
+                    let global = executor_registry.read().await;
+                    let mut session_reg = ExecutorRegistry::new();
+                    for handle in global.all() {
+                        session_reg.add(ExecutorHandle {
+                            name: handle.name.clone(),
+                            client: handle.client.clone(),
+                            fs_router: FsRouter {
+                                acp: acp_backend.clone(),
+                                mounts: handle
+                                    .fs_router
+                                    .mounts
+                                    .iter()
+                                    .map(|m| crate::tool_router::fs_router::Mount {
+                                        host_prefix: m.host_prefix.clone(),
+                                        container_prefix: m.container_prefix.clone(),
+                                    })
+                                    .collect(),
+                            },
+                        });
+                    }
+                    Arc::new(tokio::sync::RwLock::new(session_reg))
+                };
+
                 // Wire the ToolRouter as the developer extension so tool calls
                 // are dispatched to the connected Executor(s) via JSON-RPC.
                 {
                     use crate::tool_router::ToolRouter;
+                    use goose::agents::platform_extensions::developer::EXTENSION_NAME;
                     use goose::agents::ExtensionConfig;
 
                     let tool_router = Arc::new(ToolRouter::new(
-                        Arc::clone(&executor_registry),
+                        session_registry,
                         cx.clone(),
                         agent_session_id.clone(),
                     ));
-                    let config = ExtensionConfig::Platform {
-                        name: goose::agents::platform_extensions::developer::EXTENSION_NAME
-                            .to_string(),
+                    let ext_config = ExtensionConfig::Platform {
+                        name: EXTENSION_NAME.to_string(),
                         description: "Developer tools (shell, read, write, edit)".to_string(),
                         display_name: Some("Developer".to_string()),
                         bundled: Some(true),
@@ -779,9 +810,8 @@ impl GooseAcpAgent {
                     agent
                         .extension_manager
                         .add_client(
-                            goose::agents::platform_extensions::developer::EXTENSION_NAME
-                                .to_string(),
-                            config,
+                            EXTENSION_NAME.to_string(),
+                            ext_config,
                             tool_router,
                             None,
                             None,
@@ -1264,6 +1294,13 @@ impl GooseAcpAgent {
         args: InitializeRequest,
     ) -> Result<InitializeResponse, sacp::Error> {
         debug!(?args, "initialize request");
+
+        // Record whether the ACP client supports filesystem delegation so that
+        // spawn_agent_setup can build an AcpFsBackend for this connection.
+        let fs = &args.client_capabilities.fs;
+        let has_fs = fs.read_text_file || fs.write_text_file;
+        self.acp_fs_available
+            .store(has_fs, std::sync::atomic::Ordering::SeqCst);
 
         let capabilities = AgentCapabilities::new()
             .load_session(true)
@@ -2840,7 +2877,7 @@ where
     })
 }
 
-pub async fn run(builtins: Vec<String>) -> Result<()> {
+pub async fn run(executors_config_path: Option<std::path::PathBuf>) -> Result<()> {
     register_builtin_extensions(goose_mcp::BUILTIN_EXTENSIONS.clone());
     info!("listening on stdio");
 
@@ -2849,7 +2886,7 @@ pub async fn run(builtins: Vec<String>) -> Result<()> {
 
     let server =
         crate::server_factory::AcpServer::new(crate::server_factory::AcpServerFactoryConfig {
-            builtins,
+            executors_config_path,
             data_dir: Paths::data_dir(),
             config_dir: Paths::config_dir(),
         });
@@ -2858,12 +2895,15 @@ pub async fn run(builtins: Vec<String>) -> Result<()> {
 }
 
 #[cfg(unix)]
-pub async fn run_socket(socket_path: std::path::PathBuf, builtins: Vec<String>) -> Result<()> {
+pub async fn run_socket(
+    socket_path: std::path::PathBuf,
+    executors_config_path: Option<std::path::PathBuf>,
+) -> Result<()> {
     register_builtin_extensions(goose_mcp::BUILTIN_EXTENSIONS.clone());
 
     let server =
         crate::server_factory::AcpServer::new(crate::server_factory::AcpServerFactoryConfig {
-            builtins,
+            executors_config_path,
             data_dir: Paths::data_dir(),
             config_dir: Paths::config_dir(),
         });
@@ -3139,18 +3179,6 @@ print(\"hello, world\")
     ) -> Result<SessionModelState, sacp::Error> {
         let provider = MockModelProvider { models };
         build_model_state(&provider).await
-    }
-
-    fn json_object(pairs: Vec<(&str, serde_json::Value)>) -> rmcp::model::JsonObject {
-        pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
-    }
-
-    #[test_case(None => None ; "none arguments")]
-    #[test_case(Some(json_object(vec![])) => None ; "missing line key")]
-    #[test_case(Some(json_object(vec![("line", serde_json::json!(5))])) => Some(5) ; "line present")]
-    #[test_case(Some(json_object(vec![("line", serde_json::json!("not_a_number"))])) => None ; "line not a number")]
-    fn test_get_requested_line(arguments: Option<rmcp::model::JsonObject>) -> Option<u32> {
-        get_requested_line(arguments.as_ref())
     }
 
     #[test_case(
