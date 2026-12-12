@@ -17,11 +17,14 @@ use fixtures::TestConnectionConfig;
 use fs_err as fs;
 use glxy::config::base::CONFIG_YAML_NAME;
 use glxy::config::GlxyMode;
+use glxy::session::SessionManager;
+use glxy::session::ThreadManager;
 use glxy_acp::server::AcpProviderFactory;
 use glxy_test_support::McpFixture;
 use glxy_test_support::FAKE_CODE;
 use glxy_test_support::TEST_IMAGE_B64;
 use glxy_test_support::TEST_MODEL;
+use pretty_assertions::assert_eq;
 use sacp::schema::ListSessionsResponse;
 use sacp::schema::McpServer;
 use sacp::schema::McpServerHttp;
@@ -66,11 +69,17 @@ async fn new_basic_session<C: Connection>(config: TestConnectionConfig) -> Basic
 pub async fn run_list_sessions<C: Connection>() {
     let BasicSession { conn, session } =
         new_basic_session::<C>(TestConnectionConfig::default()).await;
-    let mut response = conn.list_sessions().await.unwrap();
-    for s in &mut response.sessions {
-        s.updated_at = None;
-    }
+    let response = conn.list_sessions().await.unwrap();
+    let sessions = SessionManager::new(conn.data_root());
+    let thread = ThreadManager::new(Arc::clone(sessions.storage()))
+        .get_thread(&session.session_id().0)
+        .await
+        .unwrap();
     let mut expected_meta = serde_json::Map::new();
+    expected_meta.insert(
+        "createdAt".to_string(),
+        serde_json::Value::String(thread.created_at.to_rfc3339()),
+    );
     expected_meta.insert(
         "messageCount".to_string(),
         serde_json::Value::Number(2.into()),
@@ -82,6 +91,7 @@ pub async fn run_list_sessions<C: Connection>() {
             session.work_dir()
         )
         .title("New Chat".to_string())
+        .updated_at(thread.updated_at.to_rfc3339())
         .meta(expected_meta)])
     );
 }
@@ -606,15 +616,10 @@ async fn run_mode_set_impl<C: Connection>(via: SetModeVia) {
     let mut conn = C::new(config, openai).await;
 
     let SessionData {
-        session: mut session_a,
+        session: mut changed_session,
         ..
     } = conn.new_session().await.unwrap();
-
-    let SessionData {
-        session: mut session_b,
-        ..
-    } = conn.new_session().await.unwrap();
-    let session_id = &session_b.session_id().0;
+    let session_id = &changed_session.session_id().0;
     let approve = <&str>::from(GlxyMode::Approve);
     match via {
         SetModeVia::Dedicated => conn.set_mode(session_id, approve).await.unwrap(),
@@ -625,23 +630,25 @@ async fn run_mode_set_impl<C: Connection>(via: SetModeVia) {
     }
 
     match via {
-        SetModeVia::Dedicated => {
-            assert_notifications(&session_b.notifications(), &[Notification::CurrentMode])
-        }
-        SetModeVia::ConfigOption => {
-            assert_notifications(&session_b.notifications(), &[Notification::ConfigOption])
-        }
+        SetModeVia::Dedicated => assert_notifications(
+            &changed_session.notifications(),
+            &[Notification::CurrentMode],
+        ),
+        SetModeVia::ConfigOption => assert_notifications(
+            &changed_session.notifications(),
+            &[Notification::ConfigOption],
+        ),
     }
 
     // Approve mode + Cancel = permission denied -> tool fails
-    expected_session_id.set(&session_b.session_id().0);
-    let output = session_b
+    expected_session_id.set(&changed_session.session_id().0);
+    let output = changed_session
         .prompt(prompt, PermissionDecision::Cancel)
         .await
         .unwrap();
     assert_eq!(output.tool_status.unwrap(), ToolCallStatus::Failed);
     assert_notifications(
-        &session_b.notifications(),
+        &changed_session.notifications(),
         &[
             Notification::ToolCall,
             Notification::ToolCallContent("content".into()),
@@ -650,22 +657,41 @@ async fn run_mode_set_impl<C: Connection>(via: SetModeVia) {
         ],
     );
 
-    // Auto mode ignores Cancel -- tool succeeds without permission prompt
+    // Switching discards empty threads. Create the default session after the
+    // first prompt so the changed session can be reloaded.
     conn.reset_openai();
-    expected_session_id.set(&session_a.session_id().0);
-    let output = session_a
+    let SessionData {
+        session: mut default_session,
+        modes,
+        ..
+    } = conn.new_session().await.unwrap();
+    assert_eq!(
+        modes.unwrap().current_mode_id,
+        SessionModeId::new(<&str>::from(GlxyMode::Auto))
+    );
+    expected_session_id.set(&default_session.session_id().0);
+    let output = default_session
         .prompt(prompt, PermissionDecision::Cancel)
         .await
         .unwrap();
     assert_eq!(output.text, FAKE_CODE);
     assert_notifications(
-        &session_a.notifications(),
+        &default_session.notifications(),
         &[
             Notification::ToolCall,
             Notification::ToolCallContent("content".into()),
             Notification::ToolCallStatus(ToolCallStatus::Completed),
             Notification::AgentMessage,
         ],
+    );
+
+    let loaded = conn
+        .load_session(&changed_session.session_id().0, vec![])
+        .await
+        .unwrap();
+    assert_eq!(
+        loaded.modes.unwrap().current_mode_id,
+        SessionModeId::new(approve)
     );
 }
 
@@ -761,12 +787,12 @@ async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
     let expected_session_id = C::expected_session_id();
     let openai = OpenAiFixture::new(
         vec![
-            // Session B prompt with switched model
+            // Prompt with switched model
             (
                 r#""model":"o4-mini""#.into(),
                 include_str!("../test_data/openai_basic.txt"),
             ),
-            // Session A prompt with default model
+            // Prompt with default model
             (
                 format!(r#""model":"{TEST_MODEL}""#),
                 include_str!("../test_data/openai_basic.txt"),
@@ -782,18 +808,11 @@ async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
     };
     let mut conn = C::new(config, openai).await;
 
-    // Session A: default model
     let SessionData {
-        session: mut session_a,
+        session: mut changed_session,
         ..
     } = conn.new_session().await.unwrap();
-
-    // Session B: switch to o4-mini
-    let SessionData {
-        session: mut session_b,
-        ..
-    } = conn.new_session().await.unwrap();
-    let session_id = &session_b.session_id().0;
+    let session_id = &changed_session.session_id().0;
     match via {
         SetModelVia::Dedicated => conn.set_model(session_id, "o4-mini").await.unwrap(),
         SetModelVia::ConfigOption => conn
@@ -802,11 +821,10 @@ async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
             .unwrap(),
     }
 
-    let set_model_notifs = session_b.notifications();
+    let set_model_notifs = changed_session.notifications();
 
-    // Prompt B — expects o4-mini
-    expected_session_id.set(&session_b.session_id().0);
-    let output = session_b
+    expected_session_id.set(&changed_session.session_id().0);
+    let output = changed_session
         .prompt("what is 1+1", PermissionDecision::Cancel)
         .await
         .unwrap();
@@ -815,7 +833,7 @@ async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
     // Some connections emit a ConfigOption update immediately on model change,
     // while the stripped legacy provider path only updates local state before
     // the next prompt.
-    let prompt_notifs = session_b.notifications();
+    let prompt_notifs = changed_session.notifications();
     let mut all = set_model_notifs;
     all.extend(prompt_notifs);
     assert!(
@@ -824,14 +842,32 @@ async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
         "unexpected notifications after model change: {all:?}"
     );
 
-    // Prompt A: expects default TEST_MODEL (proves sessions are independent)
-    expected_session_id.set(&session_a.session_id().0);
-    let output = session_a
+    // A new session must still use the default model.
+    let SessionData {
+        session: mut default_session,
+        models,
+        ..
+    } = conn.new_session().await.unwrap();
+    assert_eq!(models.unwrap().current_model_id, ModelId::new(TEST_MODEL));
+    expected_session_id.set(&default_session.session_id().0);
+    let output = default_session
         .prompt("what is 1+1", PermissionDecision::Cancel)
         .await
         .unwrap();
     assert_eq!(output.text, "2");
-    assert_notifications(&session_a.notifications(), &[Notification::AgentMessage]);
+    assert_notifications(
+        &default_session.notifications(),
+        &[Notification::AgentMessage],
+    );
+
+    let loaded = conn
+        .load_session(&changed_session.session_id().0, vec![])
+        .await
+        .unwrap();
+    assert_eq!(
+        loaded.models.unwrap().current_model_id,
+        ModelId::new("o4-mini")
+    );
 }
 
 pub async fn run_model_set_error_session_not_found<C: Connection>() {
