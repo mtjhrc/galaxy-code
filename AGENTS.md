@@ -17,6 +17,19 @@ and [ACP status](glxy/docs/acp-migration.md). Some inherited names remain in sto
 - *CRITICAL* frontend may never read backends config and backend may never read frontend's config! if necessary to comunicate something it should be done over the ACP protocol!
 - *CRITICAL* NEVER silently swallow errors by substituting fabricated values! If a timestamp fails to parse, propagate the error — do NOT fall back to `Utc::now()`. If a field is missing, return an error or `None` — do NOT invent data. If code expects an event that should arrive from elsewhere, do NOT synthesize a fake one (this hides bugs and can cause deadlocks). Hardcoded fallback values that mask failures are treated as critical bugs.
 
+### Commit trailers
+
+For commits involving an agent, put one of these trailers immediately above
+`Signed-off-by`. Use the harness and model for the current session.
+
+- Use `Generated-By: <harness>: <model>` when the agent authored the change.
+- Use `Assisted-By: <harness>: <model>` when a human authored the change with agent help.
+
+```text
+Generated-By: Codex: GPT-6.3-Astra
+Signed-off-by: Your Name <you@example.com>
+```
+
 ### Code
 In the glxy folder where the rust code lives:
 - Install any commands the repo relies on (for example `just`, `rg`, or `cargo-insta`) if they aren't already available before running instructions here.
