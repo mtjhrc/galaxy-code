@@ -113,11 +113,9 @@ arboard = { workspace = true }
 
 
 [dev-dependencies]
-galaxy-code-cli = { workspace = true }
 galaxy-code-core = { workspace = true }
 galaxy-code-mcp = { workspace = true }
 galaxy-code-utils-cargo-bin = { workspace = true }
-galaxy-code-utils-pty = { workspace = true }
 assert_matches = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 insta = { workspace = true }

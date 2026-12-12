@@ -7,13 +7,13 @@ expression: sanitized
 ╭─────────────────────────────────────────────────────────────────────────────╮
 │  >_ Galaxy Code (v0.0.0)                                                    │
 │                                                                             │
-│ Visit https://chatgpt.com/codex/settings/usage for up-to-date               │
-│ information on rate limits and credits                                      │
+│ Rate limit and credit information is available                              │
+│ in your provider's account settings.                                        │
 │                                                                             │
 │  Model:            gpt-5.1-galaxy-code-max (reasoning none, summaries auto) │
-│  Model provider:   OpenAI Codex API                                         │
+│  Model provider:   openai                                                   │
 │  Directory: [[workspace]]                                                   │
-│  Permissions:      Custom (read-only, on-request)                           │
+│  Permissions:      Custom (danger-full-access, on-request)                  │
 │  Agents.md:        <none>                                                   │
 │  Session:          0f0f3c13-6cf9-4aa4-8b80-7d49c2f1be2e                     │
 │  Forked from:      e9f18a88-8081-4e51-9d4e-8af5cde2d8dd                     │

@@ -44,19 +44,10 @@ use base64::Engine;
 use galaxy_code_acp_protocol::McpServerStatus;
 use galaxy_code_config::types::McpServerTransportConfig;
 use galaxy_code_core::config::Config;
-#[cfg(test)]
-use galaxy_code_core::mcp::McpManager;
 use galaxy_code_core::web_search::web_search_detail;
-#[cfg(test)]
-#[cfg(test)]
-use galaxy_code_mcp::mcp::qualified_mcp_tool_name_prefix;
 use galaxy_code_otel::RuntimeMetricsSummary;
 
 use format_env_display::format_env_display;
-#[cfg(test)]
-use galaxy_code_protocol::mcp::Resource;
-#[cfg(test)]
-use galaxy_code_protocol::mcp::ResourceTemplate;
 use galaxy_code_protocol::models::WebSearchAction;
 use galaxy_code_protocol::models::local_image_label_text;
 use galaxy_code_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
@@ -85,8 +76,6 @@ use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::Path;
 use std::path::PathBuf;
-#[cfg(test)]
-use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 use tracing::error;
@@ -1804,185 +1793,11 @@ pub(crate) fn empty_mcp_output() -> PlainHistoryCell {
     PlainHistoryCell { lines }
 }
 
-#[cfg(test)]
-/// Render MCP tools grouped by connection using the fully-qualified tool names.
-pub(crate) fn new_mcp_tools_output(
-    config: &Config,
-    tools: HashMap<String, galaxy_code_protocol::mcp::Tool>,
-    resources: HashMap<String, Vec<Resource>>,
-    resource_templates: HashMap<String, Vec<ResourceTemplate>>,
-    auth_statuses: &HashMap<String, McpAuthStatus>,
-) -> PlainHistoryCell {
-    let mut lines: Vec<Line<'static>> = vec![
-        "/mcp".magenta().into(),
-        "".into(),
-        vec!["🔌  ".into(), "MCP Tools".bold()].into(),
-        "".into(),
-    ];
-
-    if tools.is_empty() {
-        lines.push("  • No MCP tools available.".italic().into());
-        lines.push("".into());
-    }
-
-    let mcp_manager = McpManager::new(Arc::new(PluginsManager::new(
-        config.galaxy_code_home.clone(),
-    )));
-    let effective_servers = mcp_manager.effective_servers(config, /*auth*/ None);
-    let mut servers: Vec<_> = effective_servers.iter().collect();
-    servers.sort_by(|(a, _), (b, _)| a.cmp(b));
-
-    for (server, cfg) in servers {
-        let prefix = qualified_mcp_tool_name_prefix(server);
-        let mut names: Vec<String> = tools
-            .keys()
-            .filter(|k| k.starts_with(&prefix))
-            .map(|k| k[prefix.len()..].to_string())
-            .collect();
-        names.sort();
-
-        let auth_status = auth_statuses
-            .get(server.as_str())
-            .copied()
-            .unwrap_or(McpAuthStatus::Unsupported);
-        let mut header: Vec<Span<'static>> = vec!["  • ".into(), server.clone().into()];
-        if !cfg.enabled {
-            header.push(" ".into());
-            header.push("(disabled)".red());
-            lines.push(header.into());
-            if let Some(reason) = cfg.disabled_reason.as_ref().map(ToString::to_string) {
-                lines.push(vec!["    • Reason: ".into(), reason.dim()].into());
-            }
-            lines.push(Line::from(""));
-            continue;
-        }
-        lines.push(header.into());
-        lines.push(vec!["    • Status: ".into(), "enabled".green()].into());
-        lines.push(vec!["    • Auth: ".into(), auth_status.to_string().into()].into());
-
-        match &cfg.transport {
-            McpServerTransportConfig::Stdio {
-                command,
-                args,
-                env,
-                env_vars,
-                cwd,
-            } => {
-                let args_suffix = if args.is_empty() {
-                    String::new()
-                } else {
-                    format!(" {}", args.join(" "))
-                };
-                let cmd_display = format!("{command}{args_suffix}");
-                lines.push(vec!["    • Command: ".into(), cmd_display.into()].into());
-
-                if let Some(cwd) = cwd.as_ref() {
-                    lines.push(vec!["    • Cwd: ".into(), cwd.display().to_string().into()].into());
-                }
-
-                let env_display = format_env_display(env.as_ref(), env_vars);
-                if env_display != "-" {
-                    lines.push(vec!["    • Env: ".into(), env_display.into()].into());
-                }
-            }
-            McpServerTransportConfig::StreamableHttp {
-                url,
-                http_headers,
-                env_http_headers,
-                ..
-            } => {
-                lines.push(vec!["    • URL: ".into(), url.clone().into()].into());
-                if let Some(headers) = http_headers.as_ref()
-                    && !headers.is_empty()
-                {
-                    let mut pairs: Vec<_> = headers.iter().collect();
-                    pairs.sort_by(|(a, _), (b, _)| a.cmp(b));
-                    let display = pairs
-                        .into_iter()
-                        .map(|(name, _)| format!("{name}=*****"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    lines.push(vec!["    • HTTP headers: ".into(), display.into()].into());
-                }
-                if let Some(headers) = env_http_headers.as_ref()
-                    && !headers.is_empty()
-                {
-                    let mut pairs: Vec<_> = headers.iter().collect();
-                    pairs.sort_by(|(a, _), (b, _)| a.cmp(b));
-                    let display = pairs
-                        .into_iter()
-                        .map(|(name, var)| format!("{name}={var}"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    lines.push(vec!["    • Env HTTP headers: ".into(), display.into()].into());
-                }
-            }
-        }
-
-        if names.is_empty() {
-            lines.push("    • Tools: (none)".into());
-        } else {
-            lines.push(vec!["    • Tools: ".into(), names.join(", ").into()].into());
-        }
-
-        let server_resources: Vec<Resource> =
-            resources.get(server.as_str()).cloned().unwrap_or_default();
-        if server_resources.is_empty() {
-            lines.push("    • Resources: (none)".into());
-        } else {
-            let mut spans: Vec<Span<'static>> = vec!["    • Resources: ".into()];
-
-            for (idx, resource) in server_resources.iter().enumerate() {
-                if idx > 0 {
-                    spans.push(", ".into());
-                }
-
-                let label = resource.title.as_ref().unwrap_or(&resource.name);
-                spans.push(label.clone().into());
-                spans.push(" ".into());
-                spans.push(format!("({})", resource.uri).dim());
-            }
-
-            lines.push(spans.into());
-        }
-
-        let server_templates: Vec<ResourceTemplate> = resource_templates
-            .get(server.as_str())
-            .cloned()
-            .unwrap_or_default();
-        if server_templates.is_empty() {
-            lines.push("    • Resource templates: (none)".into());
-        } else {
-            let mut spans: Vec<Span<'static>> = vec!["    • Resource templates: ".into()];
-
-            for (idx, template) in server_templates.iter().enumerate() {
-                if idx > 0 {
-                    spans.push(", ".into());
-                }
-
-                let label = template.title.as_ref().unwrap_or(&template.name);
-                spans.push(label.clone().into());
-                spans.push(" ".into());
-                spans.push(format!("({})", template.uri_template).dim());
-            }
-
-            lines.push(spans.into());
-        }
-
-        lines.push(Line::from(""));
-    }
-
-    PlainHistoryCell { lines }
-}
-
 /// Build the `/mcp` history cell from app-server `McpServerStatus` responses.
 ///
 /// The server list comes directly from the app-server status response, sorted
 /// alphabetically. Local config is only used to enrich returned servers with
 /// transport details such as command, URL, cwd, and environment display.
-///
-/// This mirrors the layout of [`new_mcp_tools_output`] but sources data from
-/// the paginated RPC response rather than the in-process `McpManager`.
 pub(crate) fn new_mcp_tools_output_from_statuses(
     config: &Config,
     statuses: &[McpServerStatus],
@@ -2781,7 +2596,6 @@ mod tests {
     use galaxy_code_protocol::models::WebSearchAction;
     use galaxy_code_protocol::parse_command::ParsedCommand;
     use galaxy_code_protocol::protocol::AskForApproval;
-    use galaxy_code_protocol::protocol::McpAuthStatus;
     use galaxy_code_protocol::protocol::SandboxPolicy;
     use galaxy_code_protocol::protocol::SessionConfiguredEvent;
     use pretty_assertions::assert_eq;
@@ -2797,7 +2611,7 @@ mod tests {
     const SMALL_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
     fn test_config() -> Config {
         let galaxy_code_home = std::env::temp_dir();
-        Config::load(galaxy_code_home).expect("config")
+        crate::test_support::session_config(galaxy_code_home, test_cwd())
     }
 
     fn test_cwd() -> PathBuf {
@@ -2845,38 +2659,6 @@ mod tests {
         toml::Value::Table(table)
             .try_into()
             .expect("test stdio MCP config should deserialize")
-    }
-
-    fn streamable_http_server_config(
-        url: &str,
-        bearer_token_env_var: Option<&str>,
-        http_headers: Option<HashMap<String, String>>,
-        env_http_headers: Option<HashMap<String, String>>,
-    ) -> McpServerConfig {
-        let mut table = toml::Table::new();
-        table.insert("url".to_string(), toml::Value::String(url.to_string()));
-        if let Some(bearer_token_env_var) = bearer_token_env_var {
-            table.insert(
-                "bearer_token_env_var".to_string(),
-                toml::Value::String(bearer_token_env_var.to_string()),
-            );
-        }
-        if let Some(http_headers) = http_headers {
-            table.insert(
-                "http_headers".to_string(),
-                string_map_to_toml_value(http_headers),
-            );
-        }
-        if let Some(env_http_headers) = env_http_headers {
-            table.insert(
-                "env_http_headers".to_string(),
-                string_map_to_toml_value(env_http_headers),
-            );
-        }
-
-        toml::Value::Table(table)
-            .try_into()
-            .expect("test streamable_http MCP config should deserialize")
     }
 
     fn string_map_to_toml_value(entries: HashMap<String, String>) -> toml::Value {
@@ -3081,7 +2863,7 @@ mod tests {
     )]
     async fn session_info_availability_nux_tooltip_snapshot() {
         let mut config = test_config();
-        config.cwd = PathBuf::from("/tmp/project").abs();
+        config.cwd = PathBuf::from("/tmp/project");
         let cell = new_session_info(
             &config,
             "gpt-5",
@@ -3194,132 +2976,14 @@ mod tests {
         insta::assert_snapshot!(rendered);
     }
 
-    #[tokio::test]
-    async fn mcp_tools_output_masks_sensitive_values() {
-        let mut config = test_config();
-        let mut env = HashMap::new();
-        env.insert("TOKEN".to_string(), "secret".to_string());
-        let stdio_config = stdio_server_config("docs-server", vec![], Some(env), vec!["APP_TOKEN"]);
-        let mut servers = config.mcp_servers.get().clone();
-        servers.insert("docs".to_string(), stdio_config);
-
-        let mut headers = HashMap::new();
-        headers.insert("Authorization".to_string(), "Bearer secret".to_string());
-        let mut env_headers = HashMap::new();
-        env_headers.insert("X-API-Key".to_string(), "API_KEY_ENV".to_string());
-        let http_config = streamable_http_server_config(
-            "https://example.com/mcp",
-            Some("MCP_TOKEN"),
-            Some(headers),
-            Some(env_headers),
-        );
-        servers.insert("http".to_string(), http_config);
-        config
-            .mcp_servers
-            .set(servers)
-            .expect("test mcp servers should accept any configuration");
-
-        let mut tools: HashMap<String, Tool> = HashMap::new();
-        tools.insert(
-            "mcp__docs__list".to_string(),
-            Tool {
-                description: None,
-                name: "list".to_string(),
-                title: None,
-                input_schema: serde_json::json!({"type": "object", "properties": {}}),
-                output_schema: None,
-                annotations: None,
-                icons: None,
-                meta: None,
-            },
-        );
-        tools.insert(
-            "mcp__http__ping".to_string(),
-            Tool {
-                description: None,
-                name: "ping".to_string(),
-                title: None,
-                input_schema: serde_json::json!({"type": "object", "properties": {}}),
-                output_schema: None,
-                annotations: None,
-                icons: None,
-                meta: None,
-            },
-        );
-
-        let auth_statuses: HashMap<String, McpAuthStatus> = HashMap::new();
-        let cell = new_mcp_tools_output(
-            &config,
-            tools,
-            HashMap::new(),
-            HashMap::new(),
-            &auth_statuses,
-        );
-        let rendered = render_lines(&cell.display_lines(/*width*/ 120)).join("\n");
-
-        insta::assert_snapshot!(rendered);
-    }
-
-    #[tokio::test]
-    async fn mcp_tools_output_lists_tools_for_hyphenated_server_names() {
-        let mut config = test_config();
-        let mut servers = config.mcp_servers.get().clone();
-        servers.insert(
-            "some-server".to_string(),
-            stdio_server_config("docs-server", vec!["--stdio"], /*env*/ None, vec![]),
-        );
-        config
-            .mcp_servers
-            .set(servers)
-            .expect("test mcp servers should accept any configuration");
-
-        let tools = HashMap::from([(
-            "mcp__some_server__lookup".to_string(),
-            Tool {
-                description: None,
-                name: "lookup".to_string(),
-                title: None,
-                input_schema: serde_json::json!({"type": "object", "properties": {}}),
-                output_schema: None,
-                annotations: None,
-                icons: None,
-                meta: None,
-            },
-        )]);
-
-        let auth_statuses: HashMap<String, McpAuthStatus> = HashMap::new();
-        let cell = new_mcp_tools_output(
-            &config,
-            tools,
-            HashMap::new(),
-            HashMap::new(),
-            &auth_statuses,
-        );
-        let rendered = render_lines(&cell.display_lines(/*width*/ 120)).join("\n");
-
-        insta::assert_snapshot!(rendered);
-    }
-
-    #[tokio::test]
-    async fn mcp_tools_output_from_statuses_renders_status_only_servers() {
-        let mut config = test_config();
-        let mut plugin_docs =
-            stdio_server_config("docs-server", vec!["--stdio"], /*env*/ None, vec![]);
-        plugin_docs.enabled = false;
-        plugin_docs.disabled_reason = Some(McpServerDisabledReason::Unknown);
-        let servers = HashMap::from([("plugin_docs".to_string(), plugin_docs)]);
-        config
-            .mcp_servers
-            .set(servers)
-            .expect("test mcp servers should accept any configuration");
-
-        let statuses = vec![McpServerStatus {
-            name: "plugin_docs".to_string(),
+    fn server_status(name: &str, tool: &str) -> McpServerStatus {
+        McpServerStatus {
+            name: name.to_string(),
             tools: HashMap::from([(
-                "lookup".to_string(),
+                tool.to_string(),
                 Tool {
                     description: None,
-                    name: "lookup".to_string(),
+                    name: tool.to_string(),
                     title: None,
                     input_schema: serde_json::json!({"type": "object", "properties": {}}),
                     output_schema: None,
@@ -3331,7 +2995,60 @@ mod tests {
             resources: Vec::new(),
             resource_templates: Vec::new(),
             auth_status: galaxy_code_acp_protocol::McpAuthStatus::Unsupported,
-        }];
+        }
+    }
+
+    #[tokio::test]
+    async fn mcp_tools_output_masks_sensitive_values() {
+        let mut config = test_config();
+        let mut env = HashMap::new();
+        env.insert("TOKEN".to_string(), "secret".to_string());
+        let stdio_config = stdio_server_config("docs-server", vec![], Some(env), vec!["APP_TOKEN"]);
+        let mut servers = HashMap::new();
+        servers.insert("docs".to_string(), stdio_config);
+
+        let http_config: McpServerConfig = toml::from_str(
+            r#"
+            url = "https://example.com/mcp"
+            bearer_token_env_var = "MCP_TOKEN"
+            http_headers = { Authorization = "Bearer secret" }
+            env_http_headers = { X-API-Key = "API_KEY_ENV" }
+        "#,
+        )
+        .expect("HTTP server config");
+        servers.insert("http".to_string(), http_config);
+        config.mcp_servers = servers;
+        let statuses = [server_status("http", "ping"), server_status("docs", "list")];
+        let cell = new_mcp_tools_output_from_statuses(&config, &statuses);
+        let rendered = render_lines(&cell.display_lines(120)).join("\n");
+        assert!(!rendered.contains("secret"));
+        insta::assert_snapshot!(rendered);
+    }
+
+    #[test]
+    fn mcp_tools_output_lists_tools_for_hyphenated_server_names() {
+        let mut config = test_config();
+        config.mcp_servers.insert(
+            "some-server".to_string(),
+            stdio_server_config("docs-server", vec!["--stdio"], None, vec![]),
+        );
+        let statuses = [server_status("some-server", "lookup")];
+        let cell = new_mcp_tools_output_from_statuses(&config, &statuses);
+        let rendered = render_lines(&cell.display_lines(120)).join("\n");
+        insta::assert_snapshot!(rendered);
+    }
+
+    #[tokio::test]
+    async fn mcp_tools_output_from_statuses_renders_status_only_servers() {
+        let mut config = test_config();
+        let mut plugin_docs =
+            stdio_server_config("docs-server", vec!["--stdio"], /*env*/ None, vec![]);
+        plugin_docs.enabled = false;
+        plugin_docs.disabled_reason = Some(McpServerDisabledReason::Unknown);
+        let servers = HashMap::from([("plugin_docs".to_string(), plugin_docs)]);
+        config.mcp_servers = servers;
+
+        let statuses = [server_status("plugin_docs", "lookup")];
 
         let cell = new_mcp_tools_output_from_statuses(&config, &statuses);
         let rendered = render_lines(&cell.display_lines(/*width*/ 120)).join("\n");

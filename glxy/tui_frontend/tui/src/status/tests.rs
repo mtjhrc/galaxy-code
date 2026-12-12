@@ -3,7 +3,7 @@ use super::new_status_output_with_rate_limits;
 use super::rate_limit_snapshot_display;
 use crate::history_cell::HistoryCell;
 use crate::status::StatusAccountDisplay;
-use crate::test_support::PathBufExt;
+
 use chrono::Duration as ChronoDuration;
 use chrono::TimeZone;
 use chrono::Utc;
@@ -25,21 +25,21 @@ use std::path::PathBuf;
 use tempfile::TempDir;
 
 fn test_config(temp_home: &TempDir) -> Config {
-    Config::load(temp_home.path().to_path_buf()).expect("load config")
+    crate::test_support::session_config(
+        temp_home.path().to_path_buf(),
+        temp_home.path().to_path_buf(),
+    )
 }
 
 fn test_status_account_display() -> Option<StatusAccountDisplay> {
     None
 }
 
-fn token_info_for(model_slug: &str, config: &Config, usage: &TokenUsage) -> TokenUsageInfo {
-    let context_window =
-        galaxy_code_core::test_support::construct_model_info_offline(model_slug, config)
-            .context_window;
+fn token_info_for(usage: &TokenUsage) -> TokenUsageInfo {
     TokenUsageInfo {
         total_token_usage: usage.clone(),
         last_token_usage: usage.clone(),
-        model_context_window: context_window,
+        model_context_window: Some(272_000),
     }
 }
 
@@ -103,7 +103,7 @@ async fn status_snapshot_includes_reasoning_details() {
         })
         .expect("set sandbox policy");
 
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -136,8 +136,8 @@ async fn status_snapshot_includes_reasoning_details() {
     };
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
 
     let reasoning_effort_override = Some(Some(ReasoningEffort::High));
     let composite = new_status_output(
@@ -151,7 +151,7 @@ async fn status_snapshot_includes_reasoning_details() {
         Some(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         reasoning_effort_override,
     );
@@ -187,7 +187,7 @@ async fn status_permissions_non_default_workspace_write_is_custom() {
             exclude_slash_tmp: false,
         })
         .expect("set sandbox policy");
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage::default();
@@ -195,7 +195,7 @@ async fn status_permissions_non_default_workspace_write_is_custom() {
         .with_ymd_and_hms(2024, 1, 2, 3, 4, 5)
         .single()
         .expect("timestamp");
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
 
     let composite = new_status_output(
         &config,
@@ -208,7 +208,7 @@ async fn status_permissions_non_default_workspace_write_is_custom() {
         /*rate_limits*/ None,
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -236,7 +236,7 @@ async fn status_snapshot_includes_forked_from() {
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.model_provider_id = "openai".to_string();
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -252,8 +252,8 @@ async fn status_snapshot_includes_forked_from() {
         .single()
         .expect("valid time");
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let session_id =
         ThreadId::from_string("0f0f3c13-6cf9-4aa4-8b80-7d49c2f1be2e").expect("session id");
     let forked_from =
@@ -270,7 +270,7 @@ async fn status_snapshot_includes_forked_from() {
         /*rate_limits*/ None,
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -290,7 +290,7 @@ async fn status_snapshot_includes_monthly_limit() {
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.model_provider_id = "openai".to_string();
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -319,8 +319,8 @@ async fn status_snapshot_includes_monthly_limit() {
     };
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -332,7 +332,7 @@ async fn status_snapshot_includes_monthly_limit() {
         Some(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -369,8 +369,8 @@ async fn status_snapshot_shows_unlimited_credits() {
         plan_type: None,
     };
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -382,7 +382,7 @@ async fn status_snapshot_shows_unlimited_credits() {
         Some(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -418,8 +418,8 @@ async fn status_snapshot_shows_positive_credits() {
         plan_type: None,
     };
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -431,7 +431,7 @@ async fn status_snapshot_shows_positive_credits() {
         Some(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -467,8 +467,8 @@ async fn status_snapshot_hides_zero_credits() {
         plan_type: None,
     };
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -480,7 +480,7 @@ async fn status_snapshot_hides_zero_credits() {
         Some(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -514,8 +514,8 @@ async fn status_snapshot_hides_when_has_no_credits_flag() {
         plan_type: None,
     };
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -527,7 +527,7 @@ async fn status_snapshot_hides_when_has_no_credits_flag() {
         Some(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -543,7 +543,7 @@ async fn status_card_token_usage_excludes_cached_tokens() {
     let temp_home = TempDir::new().expect("temp home");
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -559,8 +559,8 @@ async fn status_card_token_usage_excludes_cached_tokens() {
         .single()
         .expect("timestamp");
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -572,7 +572,7 @@ async fn status_card_token_usage_excludes_cached_tokens() {
         /*rate_limits*/ None,
         None,
         now,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -591,7 +591,7 @@ async fn status_snapshot_truncates_in_narrow_terminal() {
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
     config.model_provider_id = "openai".to_string();
     config.model_reasoning_summary = Some(ReasoningSummary::Detailed);
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -620,8 +620,8 @@ async fn status_snapshot_truncates_in_narrow_terminal() {
     };
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let reasoning_effort_override = Some(Some(ReasoningEffort::High));
     let composite = new_status_output(
         &config,
@@ -634,7 +634,7 @@ async fn status_snapshot_truncates_in_narrow_terminal() {
         Some(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         reasoning_effort_override,
     );
@@ -654,7 +654,7 @@ async fn status_snapshot_shows_missing_limits_message() {
     let temp_home = TempDir::new().expect("temp home");
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -670,8 +670,8 @@ async fn status_snapshot_shows_missing_limits_message() {
         .single()
         .expect("timestamp");
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -683,7 +683,7 @@ async fn status_snapshot_shows_missing_limits_message() {
         /*rate_limits*/ None,
         None,
         now,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -702,7 +702,7 @@ async fn status_snapshot_shows_refreshing_limits_notice() {
     let temp_home = TempDir::new().expect("temp home");
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let usage = TokenUsage {
         input_tokens: 500,
@@ -733,8 +733,8 @@ async fn status_snapshot_shows_refreshing_limits_notice() {
     };
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output_with_rate_limits(
         &config,
         /*account_display*/ None,
@@ -746,7 +746,7 @@ async fn status_snapshot_shows_refreshing_limits_notice() {
         std::slice::from_ref(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
         /*refreshing_rate_limits*/ true,
@@ -766,7 +766,7 @@ async fn status_snapshot_includes_credits_and_limits() {
     let temp_home = TempDir::new().expect("temp home");
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-codex".to_string());
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -803,8 +803,8 @@ async fn status_snapshot_includes_credits_and_limits() {
     };
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -816,7 +816,7 @@ async fn status_snapshot_includes_credits_and_limits() {
         Some(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -835,7 +835,7 @@ async fn status_snapshot_shows_empty_limits_message() {
     let temp_home = TempDir::new().expect("temp home");
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -860,8 +860,8 @@ async fn status_snapshot_shows_empty_limits_message() {
         .expect("timestamp");
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -873,7 +873,7 @@ async fn status_snapshot_shows_empty_limits_message() {
         Some(&rate_display),
         None,
         captured_at,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -892,7 +892,7 @@ async fn status_snapshot_shows_stale_limits_message() {
     let temp_home = TempDir::new().expect("temp home");
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -926,8 +926,8 @@ async fn status_snapshot_shows_stale_limits_message() {
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
     let now = captured_at + ChronoDuration::minutes(20);
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -939,7 +939,7 @@ async fn status_snapshot_shows_stale_limits_message() {
         Some(&rate_display),
         None,
         now,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -958,7 +958,7 @@ async fn status_snapshot_cached_limits_hide_credits_without_flag() {
     let temp_home = TempDir::new().expect("temp home");
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-codex".to_string());
-    config.cwd = PathBuf::from("/workspace/tests").abs();
+    config.cwd = PathBuf::from("/workspace/tests");
 
     let account_display = test_status_account_display();
     let usage = TokenUsage {
@@ -996,8 +996,8 @@ async fn status_snapshot_cached_limits_hide_credits_without_flag() {
     let rate_display = rate_limit_snapshot_display(&snapshot, captured_at);
     let now = captured_at + ChronoDuration::minutes(20);
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
-    let token_info = token_info_for(&model_slug, &config, &usage);
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
+    let token_info = token_info_for(&usage);
     let composite = new_status_output(
         &config,
         account_display.as_ref(),
@@ -1009,7 +1009,7 @@ async fn status_snapshot_cached_limits_hide_credits_without_flag() {
         Some(&rate_display),
         None,
         now,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );
@@ -1050,7 +1050,7 @@ async fn status_context_window_uses_last_usage() {
         .single()
         .expect("timestamp");
 
-    let model_slug = galaxy_code_core::test_support::get_model_offline(config.model.as_deref());
+    let model_slug = config.model.as_deref().unwrap_or("gpt-5.1-codex");
     let token_info = TokenUsageInfo {
         total_token_usage: total_usage.clone(),
         last_token_usage: last_usage,
@@ -1067,7 +1067,7 @@ async fn status_context_window_uses_last_usage() {
         /*rate_limits*/ None,
         None,
         now,
-        &model_slug,
+        model_slug,
         /*collaboration_mode*/ None,
         /*reasoning_effort_override*/ None,
     );

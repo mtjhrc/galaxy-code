@@ -53,7 +53,7 @@ async fn slash_init_skips_when_project_doc_exists() {
     let tempdir = tempdir().unwrap();
     let existing_path = tempdir.path().join(DEFAULT_PROJECT_DOC_FILENAME);
     std::fs::write(&existing_path, "existing instructions").unwrap();
-    chat.config.cwd = tempdir.path().to_path_buf().abs();
+    chat.config.cwd = tempdir.path().to_path_buf();
 
     chat.dispatch_command(SlashCommand::Init);
 

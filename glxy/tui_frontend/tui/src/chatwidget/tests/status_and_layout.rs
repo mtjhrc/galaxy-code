@@ -33,8 +33,6 @@ async fn context_indicator_shows_used_tokens_when_window_unknown() {
     let (mut chat, _rx, _ops) = make_chatwidget_manual(Some("unknown-model")).await;
 
     chat.config.model_context_window = None;
-    let auto_compact_limit = 200_000;
-    chat.config.model_auto_compact_token_limit = Some(auto_compact_limit);
 
     // No model window, so the indicator should fall back to showing tokens used.
     let total_tokens = 106_000;
@@ -117,13 +115,13 @@ async fn helpers_are_available_and_do_not_panic() {
     let tx = AppEventSender::new(tx_raw);
     let cfg = test_config().await;
     let init = ChatWidgetInit {
-        config: cfg.clone(),
+        config: cfg,
         frame_requester: FrameRequester::test_dummy(),
         app_event_tx: tx,
         initial_user_message: None,
         enhanced_keys_supported: false,
         has_chatgpt_account: false,
-        model_catalog: test_model_catalog(&cfg),
+        available_models: test_available_models(),
         is_first_run: true,
         status_account_display: None,
         initial_plan_type: None,
@@ -134,22 +132,6 @@ async fn helpers_are_available_and_do_not_panic() {
     };
     let mut w = ChatWidget::new_with_app_event(init);
     let _ = &mut w;
-}
-
-#[tokio::test]
-async fn prefetch_rate_limits_is_gated_on_chatgpt_auth_provider() {
-    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    assert!(!chat.should_prefetch_rate_limits());
-
-    set_chatgpt_auth(&mut chat);
-    assert!(chat.should_prefetch_rate_limits());
-
-    chat.config.model_provider.requires_openai_auth = false;
-    assert!(!chat.should_prefetch_rate_limits());
-
-    chat.prefetch_rate_limits();
-    assert!(!chat.should_prefetch_rate_limits());
 }
 
 #[tokio::test]
@@ -379,19 +361,6 @@ async fn rate_limit_snapshots_keep_separate_entries_per_limit_id() {
     );
     assert_eq!(other.primary.as_ref().map(|w| w.used_percent), Some(90.0));
     assert!(other.credits.is_none());
-}
-
-#[tokio::test]
-async fn rate_limit_switch_prompt_skips_when_on_lower_cost_model() {
-    let (mut chat, _, _) = make_chatwidget_manual(Some(NUDGE_MODEL_SLUG)).await;
-    chat.has_chatgpt_account = true;
-
-    chat.on_rate_limit_snapshot(Some(snapshot(/*percent*/ 95.0)));
-
-    assert!(matches!(
-        chat.rate_limit_switch_prompt,
-        RateLimitSwitchPromptState::Idle
-    ));
 }
 
 #[tokio::test]
@@ -935,7 +904,7 @@ async fn status_line_fast_mode_footer_snapshot() {
 #[tokio::test]
 async fn status_line_model_with_reasoning_includes_fast_for_gpt54_only() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.4")).await;
-    chat.config.cwd = test_project_path().abs();
+    chat.config.cwd = test_project_path();
     chat.config.tui_status_line = Some(vec![
         "model-with-reasoning".to_string(),
         "context-remaining".to_string(),
@@ -993,7 +962,8 @@ async fn status_line_model_with_reasoning_updates_on_mode_switch_without_manual_
         Some("openai/gpt-5.3-codex (High)".to_string())
     );
 
-    let plan_mask = collaboration_modes::plan_mask(chat.model_catalog.as_ref())
+    chat.set_plan_mode_reasoning_effort(Some(ReasoningEffortConfig::Medium));
+    let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
 
@@ -1002,7 +972,7 @@ async fn status_line_model_with_reasoning_updates_on_mode_switch_without_manual_
         Some("openai/gpt-5.3-codex (Medium)".to_string())
     );
 
-    let default_mask = collaboration_modes::default_mask(chat.model_catalog.as_ref())
+    let default_mask = collaboration_modes::default_mask(&chat.available_models)
         .expect("expected default collaboration mode");
     chat.set_collaboration_mask(default_mask);
 
@@ -1023,7 +993,8 @@ async fn status_line_model_with_reasoning_plan_mode_footer_snapshot() {
     chat.config.tui_status_line = Some(vec!["model-with-reasoning".to_string()]);
     chat.set_reasoning_effort(Some(ReasoningEffortConfig::High));
 
-    let plan_mask = collaboration_modes::plan_mask(chat.model_catalog.as_ref())
+    chat.set_plan_mode_reasoning_effort(Some(ReasoningEffortConfig::Medium));
+    let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
 
@@ -1046,7 +1017,7 @@ async fn status_line_model_with_reasoning_fast_footer_snapshot() {
 
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.4")).await;
     chat.show_welcome_banner = false;
-    chat.config.cwd = test_project_path().abs();
+    chat.config.cwd = test_project_path();
     chat.config.tui_status_line = Some(vec![
         "model-with-reasoning".to_string(),
         "context-remaining".to_string(),

@@ -516,7 +516,7 @@ async fn interrupted_turn_restore_keeps_active_mode_for_resubmission() {
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
 
-    let plan_mask = collaboration_modes::plan_mask(chat.model_catalog.as_ref())
+    let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     let expected_mode = plan_mask
         .mode

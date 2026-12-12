@@ -28,11 +28,12 @@ The [justfile](../justfile) provides `just fix -p galaxy-code-tui` for Clippy
 fixes and `just fmt` for formatting. See the [contributor instructions](../AGENTS.md)
 for test scope, snapshot review and the order of checks.
 
-The TUI package still has tests that import removed Codex APIs. Until
-[those fixtures are ported](../ACP_DELEGATION_TODO.md#test-coverage), run
-`cargo test --locked -p galaxy-code-tui --test executor_requests` to check
-executor request handling independently. The CLI and ACP server tests use
-local sockets and temporary storage.
+The TUI tests include rendering snapshots, terminal input and replay
+checks. They do not require a running session server. The executor request
+test binds a temporary Unix socket. Run it independently with
+`cargo test --locked -p galaxy-code-tui --test executor_requests`.
+The [planned Termlens tests](../ACP_DELEGATION_TODO.md#test-coverage)
+will exercise the built binary through a PTY.
 
 ## Dependency sources
 

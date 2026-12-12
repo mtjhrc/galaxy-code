@@ -8,19 +8,7 @@ pub(super) async fn test_config() -> Config {
         .tempdir()
         .expect("tempdir")
         .keep();
-    let mut config = Config::load_default_with_cli_overrides_for_galaxy_code_home(
-        galaxy_code_home.clone(),
-        Vec::new(),
-    )
-    .expect("config");
-    config.galaxy_code_home = galaxy_code_home.clone();
-    config.sqlite_home = galaxy_code_home.clone();
-    config.log_dir = galaxy_code_home.join("log");
-    config.cwd = PathBuf::from(test_path_display("/tmp/project")).abs();
-    config.config_layer_stack = ConfigLayerStack::default();
-    config.startup_warnings.clear();
-    config.user_instructions = None;
-    config
+    crate::test_support::session_config(galaxy_code_home, test_project_path())
 }
 
 pub(super) fn test_project_path() -> PathBuf {
@@ -83,18 +71,6 @@ pub(super) fn normalized_backend_snapshot<T: std::fmt::Display>(value: &T) -> St
         .join("\n")
 }
 
-pub(super) fn invalid_value(
-    candidate: impl Into<String>,
-    allowed: impl Into<String>,
-) -> ConstraintError {
-    ConstraintError::InvalidValue {
-        field_name: "<unknown>",
-        candidate: candidate.into(),
-        allowed: allowed.into(),
-        requirement_source: RequirementSource::Unknown,
-    }
-}
-
 pub(super) fn snapshot(percent: f64) -> RateLimitSnapshot {
     RateLimitSnapshot {
         limit_id: None,
@@ -111,7 +87,56 @@ pub(super) fn snapshot(percent: f64) -> RateLimitSnapshot {
 }
 
 pub(super) fn test_available_models() -> Vec<ModelPreset> {
-    galaxy_code_core::test_support::all_model_presets().clone()
+    [
+        "gpt-5.3-codex",
+        "gpt-5.1-galaxy-code-max",
+        "gpt-5",
+        "gpt-5.4",
+        "gpt-5.1-galaxy-code-mini",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, slug)| ModelPreset {
+        id: slug.into(),
+        model: slug.into(),
+        display_name: slug.into(),
+        description: String::new(),
+        default_reasoning_effort: ReasoningEffortConfig::Medium,
+        supported_reasoning_efforts: [
+            (
+                ReasoningEffortConfig::Low,
+                "Fast responses with lighter reasoning",
+            ),
+            (
+                ReasoningEffortConfig::Medium,
+                "Balances speed and reasoning depth for everyday tasks",
+            ),
+            (
+                ReasoningEffortConfig::High,
+                "Greater reasoning depth for complex problems",
+            ),
+            (
+                ReasoningEffortConfig::XHigh,
+                "Extra high reasoning depth for complex problems",
+            ),
+        ]
+        .into_iter()
+        .map(|(effort, description)| ReasoningEffortPreset {
+            effort,
+            description: description.into(),
+        })
+        .collect(),
+        supports_personality: false,
+        is_default: index == 0,
+        upgrade: None,
+        show_in_picker: true,
+        availability_nux: None,
+        supported_in_api: true,
+        input_modalities: default_input_modalities(),
+        shows_fast_status: slug == "gpt-5.4",
+        is_rate_limit_nudge: slug == "gpt-5.1-galaxy-code-mini",
+    })
+    .collect()
 }
 
 // --- Helpers for tests that need direct construction and event draining ---
@@ -128,7 +153,7 @@ pub(super) async fn make_chatwidget_manual(
     let mut cfg = test_config().await;
     let resolved_model = model_override
         .map(str::to_owned)
-        .unwrap_or_else(|| galaxy_code_core::test_support::get_model_offline(cfg.model.as_deref()));
+        .unwrap_or_else(|| test_available_models()[0].model.clone());
     if let Some(model) = model_override {
         cfg.model = Some(model.to_string());
     }
@@ -652,191 +677,6 @@ pub(super) fn render_bottom_popup(chat: &ChatWidget, width: u16) -> String {
     }
 
     lines.join("\n")
-}
-
-pub(super) fn strip_osc8_for_snapshot(text: &str) -> String {
-    // Snapshots should assert the visible popup text, not terminal hyperlink escapes.
-    let bytes = text.as_bytes();
-    let mut stripped = String::with_capacity(text.len());
-    let mut i = 0;
-
-    while i < bytes.len() {
-        if bytes[i..].starts_with(b"\x1B]8;;") {
-            i += 5;
-            while i < bytes.len() {
-                if bytes[i] == b'\x07' {
-                    i += 1;
-                    break;
-                }
-                if i + 1 < bytes.len() && bytes[i] == b'\x1B' && bytes[i + 1] == b'\\' {
-                    i += 2;
-                    break;
-                }
-                i += 1;
-            }
-            continue;
-        }
-
-        let ch = text[i..]
-            .chars()
-            .next()
-            .expect("slice should always contain a char");
-        stripped.push(ch);
-        i += ch.len_utf8();
-    }
-
-    stripped
-}
-
-pub(super) fn plugins_test_absolute_path(path: &str) -> AbsolutePathBuf {
-    std::env::temp_dir()
-        .join("galaxy-code-plugin-menu-tests")
-        .join(path)
-        .abs()
-}
-
-pub(super) fn plugins_test_interface(
-    display_name: Option<&str>,
-    short_description: Option<&str>,
-    long_description: Option<&str>,
-) -> PluginInterface {
-    PluginInterface {
-        display_name: display_name.map(str::to_string),
-        short_description: short_description.map(str::to_string),
-        long_description: long_description.map(str::to_string),
-        developer_name: None,
-        category: None,
-        capabilities: Vec::new(),
-        website_url: None,
-        privacy_policy_url: None,
-        terms_of_service_url: None,
-        default_prompt: None,
-        brand_color: None,
-        composer_icon: None,
-        logo: None,
-        screenshots: Vec::new(),
-    }
-}
-
-pub(super) fn plugins_test_summary(
-    id: &str,
-    name: &str,
-    display_name: Option<&str>,
-    description: Option<&str>,
-    installed: bool,
-    enabled: bool,
-    install_policy: PluginInstallPolicy,
-) -> PluginSummary {
-    PluginSummary {
-        id: id.to_string(),
-        name: name.to_string(),
-        source: PluginSource::Local {
-            path: plugins_test_absolute_path(&format!("plugins/{name}")),
-        },
-        installed,
-        enabled,
-        install_policy,
-        auth_policy: PluginAuthPolicy::OnInstall,
-        interface: Some(plugins_test_interface(
-            display_name,
-            description,
-            /*long_description*/ None,
-        )),
-    }
-}
-
-pub(super) fn plugins_test_curated_marketplace(
-    plugins: Vec<PluginSummary>,
-) -> PluginMarketplaceEntry {
-    PluginMarketplaceEntry {
-        name: OPENAI_CURATED_MARKETPLACE_NAME.to_string(),
-        path: plugins_test_absolute_path("marketplaces/chatgpt"),
-        interface: Some(MarketplaceInterface {
-            display_name: Some("ChatGPT Marketplace".to_string()),
-        }),
-        plugins,
-    }
-}
-
-pub(super) fn plugins_test_repo_marketplace(plugins: Vec<PluginSummary>) -> PluginMarketplaceEntry {
-    PluginMarketplaceEntry {
-        name: "repo".to_string(),
-        path: plugins_test_absolute_path("marketplaces/repo"),
-        interface: Some(MarketplaceInterface {
-            display_name: Some("Repo Marketplace".to_string()),
-        }),
-        plugins,
-    }
-}
-
-pub(super) fn plugins_test_response(
-    marketplaces: Vec<PluginMarketplaceEntry>,
-) -> PluginListResponse {
-    PluginListResponse {
-        marketplaces,
-        marketplace_load_errors: Vec::new(),
-        remote_sync_error: None,
-        featured_plugin_ids: Vec::new(),
-    }
-}
-
-pub(super) fn render_loaded_plugins_popup(
-    chat: &mut ChatWidget,
-    response: PluginListResponse,
-) -> String {
-    let cwd = chat.config.cwd.clone();
-    chat.on_plugins_loaded(cwd.to_path_buf(), Ok(response));
-    chat.add_plugins_output();
-    render_bottom_popup(chat, /*width*/ 100)
-}
-
-pub(super) fn plugins_test_detail(
-    summary: PluginSummary,
-    description: Option<&str>,
-    skills: &[&str],
-    apps: &[(&str, bool)],
-    mcp_servers: &[&str],
-) -> PluginDetail {
-    PluginDetail {
-        marketplace_name: "ChatGPT Marketplace".to_string(),
-        marketplace_path: plugins_test_absolute_path("marketplaces/chatgpt"),
-        summary,
-        description: description.map(str::to_string),
-        skills: skills
-            .iter()
-            .map(|name| SkillSummary {
-                name: (*name).to_string(),
-                description: format!("{name} description"),
-                short_description: None,
-                interface: None,
-                path: PathBuf::from(format!("/skills/{name}/SKILL.md")),
-                enabled: true,
-            })
-            .collect(),
-        apps: apps
-            .iter()
-            .map(|(name, needs_auth)| AppSummary {
-                id: format!("{name}-id"),
-                name: (*name).to_string(),
-                description: Some(format!("{name} app")),
-                install_url: Some(format!("https://example.test/{name}")),
-                needs_auth: *needs_auth,
-            })
-            .collect(),
-        mcp_servers: mcp_servers.iter().map(|name| (*name).to_string()).collect(),
-    }
-}
-
-pub(super) fn plugins_test_popup_row_position(popup: &str, needle: &str) -> usize {
-    popup
-        .find(needle)
-        .unwrap_or_else(|| panic!("expected popup to contain {needle}: {popup}"))
-}
-
-pub(super) fn type_plugins_search_query(chat: &mut ChatWidget, query: &str) {
-    for ch in query.chars() {
-        chat.handle_key_event(KeyEvent::from(KeyCode::Char(ch)));
-    }
 }
 
 pub(super) async fn assert_hook_events_snapshot(

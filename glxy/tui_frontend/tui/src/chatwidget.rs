@@ -166,8 +166,6 @@ use galaxy_code_protocol::protocol::ImageGenerationBeginEvent;
 use galaxy_code_protocol::protocol::ImageGenerationEndEvent;
 
 #[cfg(test)]
-use galaxy_code_protocol::protocol::McpListToolsResponseEvent;
-#[cfg(test)]
 use galaxy_code_protocol::protocol::McpStartupCompleteEvent;
 use galaxy_code_protocol::protocol::McpStartupStatus;
 #[cfg(test)]
@@ -6114,12 +6112,18 @@ impl ChatWidget {
                     plan: notification
                         .plan
                         .into_iter()
-                        .map(|step| UpdatePlanItemArg {
+                        .map(|step| galaxy_code_protocol::plan_tool::PlanItemArg {
                             step: step.step,
                             status: match step.status {
-                                TurnPlanStepStatus::Pending => UpdatePlanItemStatus::Pending,
-                                TurnPlanStepStatus::InProgress => UpdatePlanItemStatus::InProgress,
-                                TurnPlanStepStatus::Completed => UpdatePlanItemStatus::Completed,
+                                galaxy_code_acp_protocol::TurnPlanStepStatus::Pending => {
+                                    StepStatus::Pending
+                                }
+                                galaxy_code_acp_protocol::TurnPlanStepStatus::InProgress => {
+                                    StepStatus::InProgress
+                                }
+                                galaxy_code_acp_protocol::TurnPlanStepStatus::Completed => {
+                                    StepStatus::Completed
+                                }
                             },
                         })
                         .collect(),
@@ -6202,6 +6206,8 @@ impl ChatWidget {
             | ServerNotification::AppListUpdated(_)
             | ServerNotification::FsChanged(_)
             | ServerNotification::ContextCompacted(_)
+            | ServerNotification::WindowsWorldWritableWarning(_)
+            | ServerNotification::WindowsSandboxSetupCompleted(_)
             | ServerNotification::AccountLoginCompleted(_) => {}
         }
     }
@@ -6264,14 +6270,13 @@ impl ChatWidget {
                     .raw_output
                     .as_ref()
                     .and_then(|value| value.as_str())
+                    && !raw_output.is_empty()
                 {
-                    if !raw_output.is_empty() {
-                        self.on_exec_command_output_delta(ExecCommandOutputDeltaEvent {
-                            call_id: call_id.clone(),
-                            stream: galaxy_code_protocol::protocol::ExecOutputStream::Stdout,
-                            chunk: raw_output.as_bytes().to_vec(),
-                        });
-                    }
+                    self.on_exec_command_output_delta(ExecCommandOutputDeltaEvent {
+                        call_id: call_id.clone(),
+                        stream: galaxy_code_protocol::protocol::ExecOutputStream::Stdout,
+                        chunk: raw_output.as_bytes().to_vec(),
+                    });
                 }
 
                 // Finalize the exec cell when the tool call completes.
@@ -6310,7 +6315,7 @@ impl ChatWidget {
                             .meta
                             .as_ref()
                             .and_then(|m| m.get("durationMs"))
-                            .and_then(|v| v.as_u64());
+                            .and_then(serde_json::Value::as_u64);
 
                         let exit_code = if is_failed { 1 } else { 0 };
 
@@ -6365,9 +6370,9 @@ impl ChatWidget {
         match event {
             galaxy_code_acp_client::TurnLifecycleEvent::Started(_turn) => {
                 self.last_non_retry_error = None;
-                if replay_kind.is_none() {
-                    self.on_task_started();
-                }
+                // A buffered start can be the latest event for a still-running turn.
+                // Restore its busy state before queued input resumes.
+                self.on_task_started();
             }
             galaxy_code_acp_client::TurnLifecycleEvent::Completed(turn) => {
                 self.handle_turn_completed_notification(
@@ -6782,7 +6787,7 @@ impl ChatWidget {
             EventMsg::WebSearchBegin(ev) => self.on_web_search_begin(ev),
             EventMsg::WebSearchEnd(ev) => self.on_web_search_end(ev),
             EventMsg::GetHistoryEntryResponse(ev) => self.handle_history_entry_response(ev),
-            EventMsg::McpListToolsResponse(ev) => self.on_list_mcp_tools(ev),
+            EventMsg::McpListToolsResponse(_) => panic!("use MCP server status fixtures"),
             EventMsg::ListSkillsResponse(_) => {}
             EventMsg::SkillsUpdateAvailable => {}
             EventMsg::ShutdownComplete => self.on_shutdown_complete(),
@@ -6947,7 +6952,7 @@ impl ChatWidget {
     fn on_entered_review_mode(&mut self, review: ReviewRequest, from_replay: bool) {
         let hint = review
             .user_facing_hint
-            .unwrap_or_else(|| galaxy_code_core::review_prompts::user_facing_hint(&review.target));
+            .expect("review fixture must supply a display hint");
         self.enter_review_mode_with_hint(hint, from_replay);
     }
 
@@ -8075,9 +8080,6 @@ impl ChatWidget {
         let mut items: Vec<SelectionItem> = Vec::new();
         let presets: Vec<ApprovalPreset> = builtin_approval_presets();
 
-        let guardian_disabled_reason =
-            |_enabled: bool| -> Option<String> { panic!("feature toggling not implemented") };
-
         for preset in presets.into_iter() {
             if preset.id == "read-only" {
                 continue;
@@ -8085,18 +8087,18 @@ impl ChatWidget {
             let base_name = preset.label.to_string();
             let base_description =
                 Some(preset.description.replace(" (Identical to Agent mode)", ""));
-            let approval_disabled_reason = match self
+            let disabled_reason = self
                 .config
                 .permissions
                 .approval_policy
                 .can_set(&preset.approval)
-            {
-                Ok(()) => None,
-                Err(err) => Some(err.to_string()),
-            };
-            let default_disabled_reason = approval_disabled_reason
-                .clone()
-                .or_else(|| guardian_disabled_reason(false));
+                .and_then(|()| {
+                    self.config
+                        .permissions
+                        .sandbox_policy
+                        .can_set(&preset.sandbox)
+                })
+                .err();
             let requires_confirmation = preset.id == "full-access"
                 && !self
                     .config
@@ -8127,7 +8129,7 @@ impl ChatWidget {
                         && Self::preset_matches_current(current_approval, current_sandbox, &preset),
                     actions: default_actions,
                     dismiss_on_select: true,
-                    disabled_reason: default_disabled_reason,
+                    disabled_reason: disabled_reason.clone(),
                     ..Default::default()
                 });
 
@@ -8151,8 +8153,7 @@ impl ChatWidget {
                             ApprovalsReviewer::GuardianSubagent,
                         ),
                         dismiss_on_select: true,
-                        disabled_reason: approval_disabled_reason
-                            .or_else(|| guardian_disabled_reason(true)),
+                        disabled_reason,
                         ..Default::default()
                     });
                 }
@@ -8167,7 +8168,7 @@ impl ChatWidget {
                     ),
                     actions: default_actions,
                     dismiss_on_select: true,
-                    disabled_reason: default_disabled_reason,
+                    disabled_reason,
                     ..Default::default()
                 });
             }
@@ -9424,17 +9425,6 @@ impl ChatWidget {
             }
         }
         true
-    }
-
-    #[cfg(test)]
-    fn on_list_mcp_tools(&mut self, ev: McpListToolsResponseEvent) {
-        self.add_to_history(history_cell::new_mcp_tools_output(
-            &self.config,
-            ev.tools,
-            ev.resources,
-            ev.resource_templates,
-            &ev.auth_statuses,
-        ));
     }
 
     pub(crate) fn on_connectors_loaded(

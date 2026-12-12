@@ -4477,6 +4477,7 @@ mod tests {
         assert!(matches!(composer.active_popup, ActivePopup::None));
 
         composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
+            name: "sample".into(),
             config_name: "sample@test".to_string(),
             display_name: "Sample Plugin".to_string(),
             description: None,
@@ -4509,6 +4510,7 @@ mod tests {
         composer.set_connectors_enabled(/*enabled*/ true);
         composer.set_text_content("$goog".to_string(), Vec::new(), Vec::new());
         composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
+            name: "google-calendar".into(),
             config_name: "google-calendar@debug".to_string(),
             display_name: "Google Calendar".to_string(),
             description: Some(
@@ -4517,9 +4519,7 @@ mod tests {
             ),
             has_skills: true,
             mcp_server_names: vec!["google-calendar".to_string()],
-            app_connector_ids: vec![galaxy_code_core::plugins::AppConnectorId(
-                "google_calendar".to_string(),
-            )],
+            app_connector_ids: vec!["google_calendar".to_string()],
         }]));
         composer.set_connector_mentions(Some(ConnectorsSnapshot {
             connectors: vec![AppInfo {
@@ -4558,6 +4558,7 @@ mod tests {
             |composer| {
                 composer.set_text_content("$sa".to_string(), Vec::new(), Vec::new());
                 composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
+                    name: "sample".into(),
                     config_name: "sample@test".to_string(),
                     display_name: "Sample Plugin".to_string(),
                     description: Some(
@@ -4566,9 +4567,7 @@ mod tests {
                     ),
                     has_skills: true,
                     mcp_server_names: vec!["sample".to_string()],
-                    app_connector_ids: vec![galaxy_code_core::plugins::AppConnectorId(
-                        "calendar".to_string(),
-                    )],
+                    app_connector_ids: vec!["calendar".to_string()],
                 }]));
             },
         );
@@ -4584,7 +4583,8 @@ mod tests {
                 composer.set_connectors_enabled(/*enabled*/ true);
                 composer.set_text_content("$goog".to_string(), Vec::new(), Vec::new());
                 composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
-                    config_name: "google-calendar@debug".to_string(),
+                    name: "google-calendar".into(),
+            config_name: "google-calendar@debug".to_string(),
                     display_name: "Google Calendar".to_string(),
                     description: Some(
                         "Connect Google Calendar for scheduling, availability, and event management."

@@ -864,17 +864,13 @@ async fn unified_exec_non_empty_then_empty_snapshots() {
 #[tokio::test]
 async fn view_image_tool_call_adds_history_cell() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    let image_path = chat
-        .config
-        .cwd
-        .join("example.png")
-        .expect("absolute image path");
+    let image_path = chat.config.cwd.join("example.png");
 
     chat.handle_galaxy_code_event(Event {
         id: "sub-image".into(),
         msg: EventMsg::ViewImageToolCall(ViewImageToolCallEvent {
             call_id: "call-image".into(),
-            path: image_path.to_path_buf(),
+            path: image_path,
         }),
     });
 
@@ -1055,7 +1051,8 @@ async fn approval_modal_exec_snapshot() -> anyhow::Result<()> {
     chat.config
         .permissions
         .approval_policy
-        .set(AskForApproval::OnRequest)?;
+        .set(AskForApproval::OnRequest)
+        .expect("set approval policy");
     // Inject an exec approval request to display the approval modal.
     let ev = ExecApprovalRequestEvent {
         call_id: "call-approve-cmd".into(),
@@ -1118,7 +1115,8 @@ async fn approval_modal_exec_without_reason_snapshot() -> anyhow::Result<()> {
     chat.config
         .permissions
         .approval_policy
-        .set(AskForApproval::OnRequest)?;
+        .set(AskForApproval::OnRequest)
+        .expect("set approval policy");
 
     let ev = ExecApprovalRequestEvent {
         call_id: "call-approve-cmd-noreason".into(),
@@ -1168,7 +1166,8 @@ async fn approval_modal_exec_multiline_prefix_hides_execpolicy_option_snapshot()
     chat.config
         .permissions
         .approval_policy
-        .set(AskForApproval::OnRequest)?;
+        .set(AskForApproval::OnRequest)
+        .expect("set approval policy");
 
     let script = "python - <<'PY'\nprint('hello')\nPY".to_string();
     let command = vec!["bash".into(), "-lc".into(), script];
@@ -1216,7 +1215,8 @@ async fn approval_modal_patch_snapshot() -> anyhow::Result<()> {
     chat.config
         .permissions
         .approval_policy
-        .set(AskForApproval::OnRequest)?;
+        .set(AskForApproval::OnRequest)
+        .expect("set approval policy");
 
     // Build a small changeset and a reason/grant_root to exercise the prompt text.
     let mut changes = HashMap::new();
@@ -1699,7 +1699,8 @@ async fn apply_patch_untrusted_shows_approval_modal() -> anyhow::Result<()> {
     chat.config
         .permissions
         .approval_policy
-        .set(AskForApproval::OnRequest)?;
+        .set(AskForApproval::OnRequest)
+        .expect("set approval policy");
 
     // Simulate a patch approval request from backend
     let mut changes = HashMap::new();
@@ -1750,7 +1751,8 @@ async fn apply_patch_request_shows_diff_summary() -> anyhow::Result<()> {
     chat.config
         .permissions
         .approval_policy
-        .set(AskForApproval::OnRequest)?;
+        .set(AskForApproval::OnRequest)
+        .expect("set approval policy");
 
     // Simulate backend asking to apply a patch adding two lines to README.md
     let mut changes = HashMap::new();

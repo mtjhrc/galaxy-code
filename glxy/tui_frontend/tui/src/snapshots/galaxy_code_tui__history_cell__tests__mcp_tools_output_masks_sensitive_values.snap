@@ -1,5 +1,5 @@
 ---
-source: tui/src/history_cell.rs
+source: tui_frontend/tui/src/history_cell.rs
 expression: rendered
 ---
 /mcp
@@ -7,7 +7,6 @@ expression: rendered
 🔌  MCP Tools
 
   • docs
-    • Status: enabled
     • Auth: Unsupported
     • Command: docs-server
     • Env: TOKEN=*****, APP_TOKEN=*****
@@ -16,7 +15,6 @@ expression: rendered
     • Resource templates: (none)
 
   • http
-    • Status: enabled
     • Auth: Unsupported
     • URL: https://example.com/mcp
     • HTTP headers: Authorization=*****

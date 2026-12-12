@@ -124,13 +124,6 @@ pub(crate) async fn start_acp_backend_for_picker(
     Ok(AcpSession::new(app_server))
 }
 
-#[cfg(test)]
-pub(crate) async fn start_embedded_acp_backend_for_picker(
-    config: &Config,
-) -> color_eyre::Result<AcpSession> {
-    start_acp_backend_for_picker(config, PathBuf::from("/tmp/glxy.sock")).await
-}
-
 async fn shutdown_acp_backend_if_present(app_server: Option<AcpSession>) {
     if let Some(app_server) = app_server
         && let Err(err) = app_server.shutdown().await

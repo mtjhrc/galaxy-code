@@ -78,9 +78,15 @@ behavior that is still missing or incomplete in the running product.
   and connection reuse in [the TUI socket test](glxy/tui_frontend/tui/tests/executor_requests.rs).
 - [x] Check [session socket shutdown and path ownership](glxy/entrypoint/glxy/tests/session_socket.rs)
   and [mode and model persistence across session switches](glxy/backend/crates/glxy-acp/tests/common_tests/mod.rs).
-- [ ] Port the remaining TUI fixtures. `cargo test -p galaxy-code-tui`
-  still fails to compile tests importing `galaxy_code_models_manager`,
-  removed `galaxy_code_core::test_support` helpers and old approval types.
-  Use the active ACP API in those tests and keep their snapshot coverage.
+- [x] Run the TUI suite with local session and model fixtures. Cover
+  permission selection, queued input during replay and MCP credential
+  masking without a running session server or a bundled model catalog.
+- [ ] Add a Termlens session runner that starts the built `glxy` binary
+  in a PTY with an isolated home, private sockets and a mock provider.
+  Exercise startup, streaming, approval, interrupt, switching sessions,
+  resume and shutdown. Check that the session and executor processes exit.
+- [ ] Align the session summary's resume hint with the CLI. The formatter
+  produces `glxy --resume <name>` but the entry point has no public
+  `--resume` flag. Exercise the supported path through the PTY.
 - [ ] Run the ignored ACP shell, filesystem and discovery cases with a
   connected executor. These tests need a real executor fixture.

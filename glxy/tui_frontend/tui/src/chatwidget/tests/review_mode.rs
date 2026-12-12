@@ -121,14 +121,14 @@ async fn entered_review_mode_uses_request_hint() {
 
 /// Entering review mode renders the current changes banner when requested.
 #[tokio::test]
-async fn entered_review_mode_defaults_to_current_changes_banner() {
+async fn entered_review_mode_shows_current_changes_banner() {
     let (mut chat, mut rx, _ops) = make_chatwidget_manual(/*model_override*/ None).await;
 
     chat.handle_galaxy_code_event(Event {
         id: "review-start".into(),
         msg: EventMsg::EnteredReviewMode(ReviewRequest {
             target: ReviewTarget::UncommittedChanges,
-            user_facing_hint: None,
+            user_facing_hint: Some("current changes".into()),
         }),
     });
 
@@ -271,7 +271,7 @@ async fn live_agent_message_renders_during_review_mode() {
         id: "review-start".into(),
         msg: EventMsg::EnteredReviewMode(ReviewRequest {
             target: ReviewTarget::UncommittedChanges,
-            user_facing_hint: None,
+            user_facing_hint: Some("current changes".into()),
         }),
     });
     let _ = drain_insert_history(&mut rx);
@@ -376,7 +376,7 @@ async fn steer_enter_queues_while_plan_stream_is_active() {
     let (mut chat, mut rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
         .expect("expected plan collaboration mask");
     chat.set_collaboration_mask(plan_mask);
     chat.on_task_started();

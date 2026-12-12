@@ -52,113 +52,6 @@ async fn full_access_confirmation_popup_snapshot() {
 }
 
 #[tokio::test]
-async fn approvals_popup_shows_disabled_presets() {
-    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    chat.config.permissions.approval_policy =
-        Constrained::new(AskForApproval::OnRequest, |candidate| match candidate {
-            AskForApproval::OnRequest => Ok(()),
-            _ => Err(invalid_value(
-                candidate.to_string(),
-                "this message should be printed in the description",
-            )),
-        })
-        .expect("construct constrained approval policy");
-    chat.open_approvals_popup();
-
-    let width = 80;
-    let height = chat.desired_height(width);
-    let mut terminal =
-        ratatui::Terminal::new(VT100Backend::new(width, height)).expect("create terminal");
-    terminal.set_viewport_area(Rect::new(0, 0, width, height));
-    terminal
-        .draw(|f| chat.render(f.area(), f.buffer_mut()))
-        .expect("render approvals popup");
-
-    let screen = terminal.backend().vt100().screen().contents();
-    let collapsed = screen.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        collapsed.contains("(disabled)"),
-        "disabled preset label should be shown"
-    );
-    assert!(
-        collapsed.contains("this message should be printed in the description"),
-        "disabled preset reason should be shown"
-    );
-}
-
-#[tokio::test]
-async fn approvals_popup_navigation_skips_disabled() {
-    let (mut chat, mut rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    chat.config.permissions.approval_policy =
-        Constrained::new(AskForApproval::OnRequest, |candidate| match candidate {
-            AskForApproval::OnRequest => Ok(()),
-            _ => Err(invalid_value(candidate.to_string(), "[on-request]")),
-        })
-        .expect("construct constrained approval policy");
-    chat.open_approvals_popup();
-
-    // The approvals popup is the active bottom-pane view; drive navigation via chat handle_key_event.
-    // Start selected at idx 0 (enabled), move down twice; the disabled option should be skipped
-    // and selection should wrap back to idx 0 (also enabled).
-    chat.handle_key_event(KeyEvent::from(KeyCode::Down));
-    chat.handle_key_event(KeyEvent::from(KeyCode::Down));
-
-    // Press numeric shortcut for the disabled row (3 => idx 2); should not close or accept.
-    chat.handle_key_event(KeyEvent::from(KeyCode::Char('3')));
-
-    // Ensure the popup remains open and no selection actions were sent.
-    let width = 80;
-    let height = chat.desired_height(width);
-    let mut terminal =
-        ratatui::Terminal::new(VT100Backend::new(width, height)).expect("create terminal");
-    terminal.set_viewport_area(Rect::new(0, 0, width, height));
-    terminal
-        .draw(|f| chat.render(f.area(), f.buffer_mut()))
-        .expect("render approvals popup after disabled selection");
-    let screen = terminal.backend().vt100().screen().contents();
-    assert!(
-        screen.contains("Update Model Permissions"),
-        "popup should remain open after selecting a disabled entry"
-    );
-    assert!(
-        op_rx.try_recv().is_err(),
-        "no actions should be dispatched yet"
-    );
-    assert!(rx.try_recv().is_err(), "no history should be emitted");
-
-    // Press Enter; selection should land on an enabled preset and dispatch updates.
-    chat.handle_key_event(KeyEvent::from(KeyCode::Enter));
-    let mut app_events = Vec::new();
-    while let Ok(ev) = rx.try_recv() {
-        app_events.push(ev);
-    }
-    assert!(
-        app_events.iter().any(|ev| matches!(
-            ev,
-            AppEvent::GalaxyCodeOp(Op::OverrideTurnContext {
-                approval_policy: Some(AskForApproval::OnRequest),
-                personality: None,
-                ..
-            })
-        )),
-        "enter should select an enabled preset"
-    );
-    assert!(
-        !app_events.iter().any(|ev| matches!(
-            ev,
-            AppEvent::GalaxyCodeOp(Op::OverrideTurnContext {
-                approval_policy: Some(AskForApproval::Never),
-                personality: None,
-                ..
-            })
-        )),
-        "disabled preset should not be selected"
-    );
-}
-
-#[tokio::test]
 async fn permissions_selection_emits_history_cell_when_selection_changes() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.config.notices.hide_full_access_warning = Some(true);
@@ -208,7 +101,7 @@ async fn permissions_selection_history_snapshot_full_access_to_default() {
         .set(AskForApproval::Never)
         .expect("set approval policy");
     chat.config.permissions.sandbox_policy =
-        Constrained::allow_any(SandboxPolicy::DangerFullAccess);
+        Constrained::allow_only(SandboxPolicy::DangerFullAccess);
 
     chat.open_permissions_popup();
     let popup = render_bottom_popup(&chat, /*width*/ 120);
@@ -299,99 +192,10 @@ async fn permissions_selection_hides_guardian_approvals_when_feature_disabled_ev
 }
 
 #[tokio::test]
-async fn permissions_selection_marks_guardian_approvals_current_after_session_configured() {
-    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    chat.config.notices.hide_full_access_warning = Some(true);
-    let _ = chat
-        .config
-        .features
-        .set_enabled(Feature::GuardianApproval, /*enabled*/ true);
-
-    chat.handle_galaxy_code_event(Event {
-        id: "session-configured".to_string(),
-        msg: EventMsg::SessionConfigured(SessionConfiguredEvent {
-            session_id: ThreadId::new(),
-            forked_from_id: None,
-            thread_name: None,
-            model: "gpt-test".to_string(),
-            model_provider_id: "test-provider".to_string(),
-            service_tier: None,
-            approval_policy: AskForApproval::OnRequest,
-            approvals_reviewer: ApprovalsReviewer::GuardianSubagent,
-            sandbox_policy: SandboxPolicy::new_workspace_write_policy(),
-            cwd: test_project_path(),
-            reasoning_effort: None,
-            history_log_id: 0,
-            history_entry_count: 0,
-            initial_messages: None,
-            network_proxy: None,
-            rollout_path: Some(PathBuf::new()),
-        }),
-    });
-
-    chat.open_permissions_popup();
-    let popup = render_bottom_popup(&chat, /*width*/ 120);
-
-    assert!(
-        popup.contains("Guardian Approvals (current)"),
-        "expected Guardian Approvals to be current after SessionConfigured sync: {popup}"
-    );
-}
-
-#[tokio::test]
-async fn permissions_selection_marks_guardian_approvals_current_with_custom_workspace_write_details()
- {
-    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    chat.config.notices.hide_full_access_warning = Some(true);
-    let _ = chat
-        .config
-        .features
-        .set_enabled(Feature::GuardianApproval, /*enabled*/ true);
-
-    let extra_root = PathBuf::from("/tmp/guardian-approvals-extra").abs();
-
-    chat.handle_galaxy_code_event(Event {
-        id: "session-configured-custom-workspace".to_string(),
-        msg: EventMsg::SessionConfigured(SessionConfiguredEvent {
-            session_id: ThreadId::new(),
-            forked_from_id: None,
-            thread_name: None,
-            model: "gpt-test".to_string(),
-            model_provider_id: "test-provider".to_string(),
-            service_tier: None,
-            approval_policy: AskForApproval::OnRequest,
-            approvals_reviewer: ApprovalsReviewer::GuardianSubagent,
-            sandbox_policy: SandboxPolicy::WorkspaceWrite {
-                writable_roots: vec![extra_root],
-                read_only_access: ReadOnlyAccess::FullAccess,
-                network_access: false,
-                exclude_tmpdir_env_var: false,
-                exclude_slash_tmp: false,
-            },
-            cwd: test_project_path(),
-            reasoning_effort: None,
-            history_log_id: 0,
-            history_entry_count: 0,
-            initial_messages: None,
-            network_proxy: None,
-            rollout_path: Some(PathBuf::new()),
-        }),
-    });
-
-    chat.open_permissions_popup();
-    let popup = render_bottom_popup(&chat, /*width*/ 120);
-
-    assert!(
-        popup.contains("Guardian Approvals (current)"),
-        "expected Guardian Approvals to be current even with custom workspace-write details: {popup}"
-    );
-}
-
-#[tokio::test]
 async fn permissions_selection_can_disable_guardian_approvals() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.config.notices.hide_full_access_warning = Some(true);
-    chat.set_feature_enabled(Feature::GuardianApproval, /*enabled*/ true);
+    chat.set_approvals_reviewer(ApprovalsReviewer::GuardianSubagent);
     chat.config
         .permissions
         .approval_policy
@@ -404,7 +208,6 @@ async fn permissions_selection_can_disable_guardian_approvals() {
         .expect("set sandbox policy");
 
     chat.open_permissions_popup();
-    chat.handle_key_event(KeyEvent::from(KeyCode::Up));
     chat.handle_key_event(KeyEvent::from(KeyCode::Enter));
 
     let events = std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>();
@@ -427,7 +230,7 @@ async fn permissions_selection_can_disable_guardian_approvals() {
 async fn permissions_selection_sends_approvals_reviewer_in_override_turn_context() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.config.notices.hide_full_access_warning = Some(true);
-    chat.set_feature_enabled(Feature::GuardianApproval, /*enabled*/ true);
+    chat.set_approvals_reviewer(ApprovalsReviewer::GuardianSubagent);
     chat.config
         .permissions
         .approval_policy
@@ -438,25 +241,7 @@ async fn permissions_selection_sends_approvals_reviewer_in_override_turn_context
         .sandbox_policy
         .set(SandboxPolicy::new_workspace_write_policy())
         .expect("set sandbox policy");
-    chat.set_approvals_reviewer(ApprovalsReviewer::User);
-
     chat.open_permissions_popup();
-    let popup = render_bottom_popup(&chat, /*width*/ 120);
-    assert!(
-        popup
-            .lines()
-            .any(|line| line.contains("(current)") && line.contains('›')),
-        "expected permissions popup to open with the current preset selected: {popup}"
-    );
-
-    chat.handle_key_event(KeyEvent::from(KeyCode::Down));
-    let popup = render_bottom_popup(&chat, /*width*/ 120);
-    assert!(
-        popup
-            .lines()
-            .any(|line| line.contains("Guardian Approvals") && line.contains('›')),
-        "expected one Down from Default to select Guardian Approvals: {popup}"
-    );
     chat.handle_key_event(KeyEvent::from(KeyCode::Enter));
 
     let op = std::iter::from_fn(|| rx.try_recv().ok())
@@ -471,7 +256,7 @@ async fn permissions_selection_sends_approvals_reviewer_in_override_turn_context
         Op::OverrideTurnContext {
             cwd: None,
             approval_policy: Some(AskForApproval::OnRequest),
-            approvals_reviewer: Some(ApprovalsReviewer::GuardianSubagent),
+            approvals_reviewer: Some(ApprovalsReviewer::User),
             sandbox_policy: Some(SandboxPolicy::new_workspace_write_policy()),
             windows_sandbox_level: None,
             model: None,

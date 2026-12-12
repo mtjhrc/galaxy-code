@@ -48,12 +48,6 @@ use galaxy_code_protocol::items::UserMessageItem;
 #[cfg(test)]
 use galaxy_code_protocol::items::WebSearchItem;
 #[cfg(test)]
-use galaxy_code_protocol::protocol::AgentMessageDeltaEvent;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::AgentReasoningDeltaEvent;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::AgentReasoningRawContentDeltaEvent;
-#[cfg(test)]
 use galaxy_code_protocol::protocol::ErrorEvent;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::Event;
@@ -64,25 +58,11 @@ use galaxy_code_protocol::protocol::ExecCommandBeginEvent;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::ExecCommandEndEvent;
 #[cfg(test)]
-use galaxy_code_protocol::protocol::ExecCommandOutputDeltaEvent;
-#[cfg(test)]
 use galaxy_code_protocol::protocol::ExecCommandStatus;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::ExecOutputStream;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::ItemCompletedEvent;
 #[cfg(test)]
-use galaxy_code_protocol::protocol::ItemStartedEvent;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::PlanDeltaEvent;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::ThreadNameUpdatedEvent;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::TokenCountEvent;
-#[cfg(test)]
 use galaxy_code_protocol::protocol::TokenUsage;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::TokenUsageInfo;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::TurnAbortReason;
 #[cfg(test)]

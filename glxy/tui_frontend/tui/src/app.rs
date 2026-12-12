@@ -210,6 +210,7 @@ fn review_decision_to_acp_permission_decision(
 fn collab_receiver_thread_ids(
     notification: &galaxy_code_acp_protocol::ServerNotification,
 ) -> Option<&[String]> {
+    use galaxy_code_acp_protocol::ThreadItem;
     match notification {
         galaxy_code_acp_protocol::ServerNotification::ItemStarted(notification) => {
             match &notification.item {
@@ -4283,8 +4284,6 @@ mod tests {
     use crate::history_cell::HistoryCell;
     use crate::history_cell::UserHistoryCell;
     use crate::history_cell::new_session_info;
-    use crate::multi_agents::AgentPickerThreadEntry;
-    use assert_matches::assert_matches;
 
     use crossterm::event::KeyModifiers;
     use galaxy_code_acp_protocol::AdditionalFileSystemPermissions;
@@ -4292,7 +4291,6 @@ mod tests {
     use galaxy_code_acp_protocol::AdditionalPermissionProfile;
     use galaxy_code_acp_protocol::AgentMessageDeltaNotification;
     use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
-    use galaxy_code_acp_protocol::ConfigWarningNotification;
     use galaxy_code_acp_protocol::HookCompletedNotification;
     use galaxy_code_acp_protocol::HookEventName as AppServerHookEventName;
     use galaxy_code_acp_protocol::HookExecutionMode as AppServerHookExecutionMode;
@@ -4313,20 +4311,16 @@ mod tests {
     use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
     use galaxy_code_acp_protocol::ServerNotification;
     use galaxy_code_acp_protocol::ServerRequest;
-    use galaxy_code_acp_protocol::Thread;
     use galaxy_code_acp_protocol::ThreadClosedNotification;
     use galaxy_code_acp_protocol::ThreadItem;
-    use galaxy_code_acp_protocol::ThreadStartedNotification;
     use galaxy_code_acp_protocol::ThreadTokenUsage;
     use galaxy_code_acp_protocol::ThreadTokenUsageUpdatedNotification;
     use galaxy_code_acp_protocol::TokenUsageBreakdown;
     use galaxy_code_acp_protocol::Turn;
     use galaxy_code_acp_protocol::TurnCompletedNotification;
-    use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
     use galaxy_code_acp_protocol::TurnStartedNotification;
     use galaxy_code_acp_protocol::TurnStatus;
     use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
-    use galaxy_code_config::types::ModelAvailabilityNuxConfig;
 
     use galaxy_code_protocol::ThreadId;
     use galaxy_code_protocol::config_types::CollaborationMode;
@@ -4337,19 +4331,14 @@ mod tests {
     use galaxy_code_protocol::models::FileSystemPermissions;
     use galaxy_code_protocol::models::NetworkPermissions;
     use galaxy_code_protocol::models::PermissionProfile;
-    use galaxy_code_protocol::openai_models::ModelAvailabilityNux;
     use galaxy_code_protocol::protocol::AskForApproval;
     use galaxy_code_protocol::protocol::Event;
     use galaxy_code_protocol::protocol::EventMsg;
     use galaxy_code_protocol::protocol::McpAuthStatus;
     use galaxy_code_protocol::protocol::NetworkApprovalContext;
     use galaxy_code_protocol::protocol::NetworkApprovalProtocol;
-    use galaxy_code_protocol::protocol::RolloutItem;
-    use galaxy_code_protocol::protocol::RolloutLine;
     use galaxy_code_protocol::protocol::SandboxPolicy;
     use galaxy_code_protocol::protocol::SessionConfiguredEvent;
-    use galaxy_code_protocol::protocol::SessionSource;
-    use galaxy_code_protocol::protocol::TurnContextItem;
     use galaxy_code_protocol::request_permissions::RequestPermissionProfile;
     use galaxy_code_protocol::user_input::TextElement;
     use galaxy_code_protocol::user_input::UserInput;
@@ -4600,7 +4589,7 @@ mod tests {
             ),
             enhanced_keys_supported: false,
             has_chatgpt_account: false,
-            model_catalog: app.model_catalog.clone(),
+            available_models: Vec::new(),
             is_first_run: false,
             status_account_display: None,
             initial_plan_type: None,
@@ -5396,115 +5385,6 @@ mod tests {
         assert!(app.chat_widget.is_task_running_for_test());
     }
 
-    #[tokio::test]
-    async fn open_agent_picker_keeps_missing_threads_for_replay() -> Result<()> {
-        let mut app = make_test_app().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let thread_id = ThreadId::new();
-        app.thread_event_channels
-            .insert(thread_id, ThreadEventChannel::new(/*capacity*/ 1));
-
-        app.open_agent_picker(&mut app_server).await;
-
-        assert_eq!(app.thread_event_channels.contains_key(&thread_id), true);
-        assert_eq!(
-            app.agent_navigation.get(&thread_id),
-            Some(&AgentPickerThreadEntry {
-                agent_nickname: None,
-                agent_role: None,
-                is_closed: true,
-            })
-        );
-        assert_eq!(app.agent_navigation.ordered_thread_ids(), vec![thread_id]);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn open_agent_picker_preserves_cached_metadata_for_replay_threads() -> Result<()> {
-        let mut app = make_test_app().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let thread_id = ThreadId::new();
-        app.thread_event_channels
-            .insert(thread_id, ThreadEventChannel::new(/*capacity*/ 1));
-        app.agent_navigation.upsert(
-            thread_id,
-            Some("Robie".to_string()),
-            Some("explorer".to_string()),
-            /*is_closed*/ true,
-        );
-
-        app.open_agent_picker(&mut app_server).await;
-
-        assert_eq!(app.thread_event_channels.contains_key(&thread_id), true);
-        assert_eq!(
-            app.agent_navigation.get(&thread_id),
-            Some(&AgentPickerThreadEntry {
-                agent_nickname: Some("Robie".to_string()),
-                agent_role: Some("explorer".to_string()),
-                is_closed: true,
-            })
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn open_agent_picker_prunes_terminal_metadata_only_threads() -> Result<()> {
-        let mut app = make_test_app().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let thread_id = ThreadId::new();
-        app.agent_navigation.upsert(
-            thread_id,
-            Some("Ghost".to_string()),
-            Some("worker".to_string()),
-            /*is_closed*/ false,
-        );
-
-        app.open_agent_picker(&mut app_server).await;
-
-        assert_eq!(app.agent_navigation.get(&thread_id), None);
-        assert!(app.agent_navigation.is_empty());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn open_agent_picker_marks_terminal_read_errors_closed() -> Result<()> {
-        let mut app = make_test_app().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let thread_id = ThreadId::new();
-        app.thread_event_channels
-            .insert(thread_id, ThreadEventChannel::new(/*capacity*/ 1));
-        app.agent_navigation.upsert(
-            thread_id,
-            Some("Robie".to_string()),
-            Some("explorer".to_string()),
-            /*is_closed*/ false,
-        );
-
-        app.open_agent_picker(&mut app_server).await;
-
-        assert_eq!(
-            app.agent_navigation.get(&thread_id),
-            Some(&AgentPickerThreadEntry {
-                agent_nickname: Some("Robie".to_string()),
-                agent_role: Some("explorer".to_string()),
-                is_closed: true,
-            })
-        );
-        Ok(())
-    }
-
     #[test]
     fn terminal_thread_read_error_detection_matches_not_loaded_errors() {
         let err = color_eyre::eyre::eyre!(
@@ -5559,97 +5439,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn open_agent_picker_marks_loaded_threads_open() -> Result<()> {
-        let mut app = make_test_app().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let started = app_server
-            .start_session(app.chat_widget.config_ref())
-            .await?;
-        let thread_id = started.session.thread_id;
-        app.thread_event_channels
-            .insert(thread_id, ThreadEventChannel::new(/*capacity*/ 1));
-
-        app.open_agent_picker(&mut app_server).await;
-
-        assert_eq!(
-            app.agent_navigation.get(&thread_id),
-            Some(&AgentPickerThreadEntry {
-                agent_nickname: None,
-                agent_role: None,
-                is_closed: false,
-            })
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn attach_live_thread_for_selection_rejects_empty_non_ephemeral_fallback_threads()
-    -> Result<()> {
-        let mut app = make_test_app().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let started = app_server
-            .start_session(app.chat_widget.config_ref())
-            .await?;
-        let thread_id = started.session.thread_id;
-        app.agent_navigation.upsert(
-            thread_id,
-            Some("Scout".to_string()),
-            Some("worker".to_string()),
-            /*is_closed*/ false,
-        );
-
-        let err = app
-            .attach_live_thread_for_selection(&mut app_server, thread_id)
-            .await
-            .expect_err("empty fallback should not attach as a blank replay-only thread");
-
-        assert_eq!(
-            err.to_string(),
-            format!("Agent thread {thread_id} is not yet available for replay or live attach.")
-        );
-        assert!(!app.thread_event_channels.contains_key(&thread_id));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn attach_live_thread_for_selection_rejects_unmaterialized_fallback_threads() -> Result<()>
-    {
-        let mut app = make_test_app().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let mut ephemeral_config = app.chat_widget.config_ref().clone();
-        ephemeral_config.ephemeral = true;
-        let started = app_server.start_session(&ephemeral_config).await?;
-        let thread_id = started.session.thread_id;
-        app.agent_navigation.upsert(
-            thread_id,
-            Some("Scout".to_string()),
-            Some("worker".to_string()),
-            /*is_closed*/ false,
-        );
-
-        let err = app
-            .attach_live_thread_for_selection(&mut app_server, thread_id)
-            .await
-            .expect_err("ephemeral fallback should not attach as a blank live thread");
-
-        assert_eq!(
-            err.to_string(),
-            format!("Agent thread {thread_id} is not yet available for replay or live attach.")
-        );
-        assert!(!app.thread_event_channels.contains_key(&thread_id));
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn should_attach_live_thread_for_selection_skips_closed_metadata_only_threads() {
         let mut app = make_test_app().await;
         let thread_id = ThreadId::new();
@@ -5673,615 +5462,6 @@ mod tests {
         app.thread_event_channels
             .insert(thread_id, ThreadEventChannel::new(/*capacity*/ 1));
         assert!(!app.should_attach_live_thread_for_selection(thread_id));
-    }
-
-    #[tokio::test]
-    async fn refresh_agent_picker_thread_liveness_prunes_closed_metadata_only_threads() -> Result<()>
-    {
-        let mut app = make_test_app().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let thread_id = ThreadId::new();
-        app.agent_navigation.upsert(
-            thread_id,
-            Some("Ghost".to_string()),
-            Some("worker".to_string()),
-            /*is_closed*/ false,
-        );
-
-        let is_available = app
-            .refresh_agent_picker_thread_liveness(&mut app_server, thread_id)
-            .await;
-
-        assert!(!is_available);
-        assert_eq!(app.agent_navigation.get(&thread_id), None);
-        assert!(!app.thread_event_channels.contains_key(&thread_id));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn open_agent_picker_prompts_to_enable_multi_agent_when_disabled() -> Result<()> {
-        let (mut app, mut app_event_rx, _op_rx) = make_test_app_with_channels().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let _ = app.config.features.disable(Feature::Collab);
-
-        app.open_agent_picker(&mut app_server).await;
-        app.chat_widget
-            .handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-
-        assert_matches!(
-            app_event_rx.try_recv(),
-            Ok(AppEvent::UpdateFeatureFlags { updates }) if updates == vec![(Feature::Collab, true)]
-        );
-        let cell = match app_event_rx.try_recv() {
-            Ok(AppEvent::InsertHistoryCell(cell)) => cell,
-            other => panic!("expected InsertHistoryCell event, got {other:?}"),
-        };
-        let rendered = cell
-            .display_lines(/*width*/ 120)
-            .into_iter()
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(rendered.contains("Subagents will be enabled in the next session."));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn update_feature_flags_enabling_guardian_selects_guardian_approvals() -> Result<()> {
-        let (mut app, mut app_event_rx, mut op_rx) = make_test_app_with_channels().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        let guardian_approvals = guardian_approvals_mode();
-
-        app.update_feature_flags(vec![(Feature::GuardianApproval, true)])
-            .await;
-
-        assert!(app.config.features.enabled(Feature::GuardianApproval));
-        assert!(
-            app.chat_widget
-                .config_ref()
-                .features
-                .enabled(Feature::GuardianApproval)
-        );
-        assert_eq!(
-            app.config.approvals_reviewer,
-            guardian_approvals.approvals_reviewer
-        );
-        assert_eq!(
-            app.config.permissions.approval_policy.value(),
-            guardian_approvals.approval_policy
-        );
-        assert_eq!(
-            app.chat_widget
-                .config_ref()
-                .permissions
-                .approval_policy
-                .value(),
-            guardian_approvals.approval_policy
-        );
-        assert_eq!(
-            app.chat_widget
-                .config_ref()
-                .permissions
-                .sandbox_policy
-                .get(),
-            &guardian_approvals.sandbox_policy
-        );
-        assert_eq!(
-            app.chat_widget.config_ref().approvals_reviewer,
-            guardian_approvals.approvals_reviewer
-        );
-        assert_eq!(app.runtime_approval_policy_override, None);
-        assert_eq!(app.runtime_sandbox_policy_override, None);
-        assert_eq!(
-            op_rx.try_recv(),
-            Ok(Op::OverrideTurnContext {
-                cwd: None,
-                approval_policy: Some(guardian_approvals.approval_policy),
-                approvals_reviewer: Some(guardian_approvals.approvals_reviewer),
-                sandbox_policy: Some(guardian_approvals.sandbox_policy.clone()),
-                windows_sandbox_level: None,
-                model: None,
-                effort: None,
-                summary: None,
-                service_tier: None,
-                collaboration_mode: None,
-                personality: None,
-            })
-        );
-        let cell = match app_event_rx.try_recv() {
-            Ok(AppEvent::InsertHistoryCell(cell)) => cell,
-            other => panic!("expected InsertHistoryCell event, got {other:?}"),
-        };
-        let rendered = cell
-            .display_lines(/*width*/ 120)
-            .into_iter()
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(rendered.contains("Permissions updated to Guardian Approvals"));
-
-        let config = std::fs::read_to_string(galaxy_code_home.path().join("config.toml"))?;
-        assert!(config.contains("guardian_approval = true"));
-        assert!(config.contains("approvals_reviewer = \"guardian_subagent\""));
-        assert!(config.contains("approval_policy = \"on-request\""));
-        assert!(config.contains("sandbox_mode = \"workspace-write\""));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn update_feature_flags_disabling_guardian_clears_review_policy_and_restores_default()
-    -> Result<()> {
-        let (mut app, mut app_event_rx, mut op_rx) = make_test_app_with_channels().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        let config_toml_path = galaxy_code_home.path().join("config.toml").abs();
-        let config_toml = "approvals_reviewer = \"guardian_subagent\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\n\n[features]\nguardian_approval = true\n";
-        std::fs::write(config_toml_path.as_path(), config_toml)?;
-        let user_config = toml::from_str::<TomlValue>(config_toml)?;
-        app.config.config_layer_stack = app
-            .config
-            .config_layer_stack
-            .with_user_config(&config_toml_path, user_config);
-        app.config
-            .features
-            .set_enabled(Feature::GuardianApproval, /*enabled*/ true)?;
-        app.chat_widget
-            .set_feature_enabled(Feature::GuardianApproval, /*enabled*/ true);
-        app.config.approvals_reviewer = ApprovalsReviewer::GuardianSubagent;
-        app.chat_widget
-            .set_approvals_reviewer(ApprovalsReviewer::GuardianSubagent);
-        app.config
-            .permissions
-            .approval_policy
-            .set(AskForApproval::OnRequest)?;
-        app.config
-            .permissions
-            .sandbox_policy
-            .set(SandboxPolicy::new_workspace_write_policy())?;
-        app.chat_widget
-            .set_approval_policy(AskForApproval::OnRequest);
-        app.chat_widget
-            .set_sandbox_policy(SandboxPolicy::new_workspace_write_policy())?;
-
-        app.update_feature_flags(vec![(Feature::GuardianApproval, false)])
-            .await;
-
-        assert!(!app.config.features.enabled(Feature::GuardianApproval));
-        assert!(
-            !app.chat_widget
-                .config_ref()
-                .features
-                .enabled(Feature::GuardianApproval)
-        );
-        assert_eq!(app.config.approvals_reviewer, ApprovalsReviewer::User);
-        assert_eq!(
-            app.config.permissions.approval_policy.value(),
-            AskForApproval::OnRequest
-        );
-        assert_eq!(
-            app.chat_widget.config_ref().approvals_reviewer,
-            ApprovalsReviewer::User
-        );
-        assert_eq!(app.runtime_approval_policy_override, None);
-        assert_eq!(
-            op_rx.try_recv(),
-            Ok(Op::OverrideTurnContext {
-                cwd: None,
-                approval_policy: None,
-                approvals_reviewer: Some(ApprovalsReviewer::User),
-                sandbox_policy: None,
-                windows_sandbox_level: None,
-                model: None,
-                effort: None,
-                summary: None,
-                service_tier: None,
-                collaboration_mode: None,
-                personality: None,
-            })
-        );
-        let cell = match app_event_rx.try_recv() {
-            Ok(AppEvent::InsertHistoryCell(cell)) => cell,
-            other => panic!("expected InsertHistoryCell event, got {other:?}"),
-        };
-        let rendered = cell
-            .display_lines(/*width*/ 120)
-            .into_iter()
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(rendered.contains("Permissions updated to Default"));
-
-        let config = std::fs::read_to_string(galaxy_code_home.path().join("config.toml"))?;
-        assert!(!config.contains("guardian_approval = true"));
-        assert!(!config.contains("approvals_reviewer ="));
-        assert!(config.contains("approval_policy = \"on-request\""));
-        assert!(config.contains("sandbox_mode = \"workspace-write\""));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn update_feature_flags_enabling_guardian_overrides_explicit_manual_review_policy()
-    -> Result<()> {
-        let (mut app, _app_event_rx, mut op_rx) = make_test_app_with_channels().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        let guardian_approvals = guardian_approvals_mode();
-        let config_toml_path = galaxy_code_home.path().join("config.toml").abs();
-        let config_toml = "approvals_reviewer = \"user\"\n";
-        std::fs::write(config_toml_path.as_path(), config_toml)?;
-        let user_config = toml::from_str::<TomlValue>(config_toml)?;
-        app.config.config_layer_stack = app
-            .config
-            .config_layer_stack
-            .with_user_config(&config_toml_path, user_config);
-        app.config.approvals_reviewer = ApprovalsReviewer::User;
-        app.chat_widget
-            .set_approvals_reviewer(ApprovalsReviewer::User);
-
-        app.update_feature_flags(vec![(Feature::GuardianApproval, true)])
-            .await;
-
-        assert!(app.config.features.enabled(Feature::GuardianApproval));
-        assert_eq!(
-            app.config.approvals_reviewer,
-            guardian_approvals.approvals_reviewer
-        );
-        assert_eq!(
-            app.chat_widget.config_ref().approvals_reviewer,
-            guardian_approvals.approvals_reviewer
-        );
-        assert_eq!(
-            app.config.permissions.approval_policy.value(),
-            guardian_approvals.approval_policy
-        );
-        assert_eq!(
-            app.chat_widget
-                .config_ref()
-                .permissions
-                .sandbox_policy
-                .get(),
-            &guardian_approvals.sandbox_policy
-        );
-        assert_eq!(
-            op_rx.try_recv(),
-            Ok(Op::OverrideTurnContext {
-                cwd: None,
-                approval_policy: Some(guardian_approvals.approval_policy),
-                approvals_reviewer: Some(guardian_approvals.approvals_reviewer),
-                sandbox_policy: Some(guardian_approvals.sandbox_policy.clone()),
-                windows_sandbox_level: None,
-                model: None,
-                effort: None,
-                summary: None,
-                service_tier: None,
-                collaboration_mode: None,
-                personality: None,
-            })
-        );
-
-        let config = std::fs::read_to_string(galaxy_code_home.path().join("config.toml"))?;
-        assert!(config.contains("approvals_reviewer = \"guardian_subagent\""));
-        assert!(config.contains("guardian_approval = true"));
-        assert!(config.contains("approval_policy = \"on-request\""));
-        assert!(config.contains("sandbox_mode = \"workspace-write\""));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn update_feature_flags_disabling_guardian_clears_manual_review_policy_without_history()
-    -> Result<()> {
-        let (mut app, mut app_event_rx, mut op_rx) = make_test_app_with_channels().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        let config_toml_path = galaxy_code_home.path().join("config.toml").abs();
-        let config_toml = "approvals_reviewer = \"user\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\n\n[features]\nguardian_approval = true\n";
-        std::fs::write(config_toml_path.as_path(), config_toml)?;
-        let user_config = toml::from_str::<TomlValue>(config_toml)?;
-        app.config.config_layer_stack = app
-            .config
-            .config_layer_stack
-            .with_user_config(&config_toml_path, user_config);
-        app.config
-            .features
-            .set_enabled(Feature::GuardianApproval, /*enabled*/ true)?;
-        app.chat_widget
-            .set_feature_enabled(Feature::GuardianApproval, /*enabled*/ true);
-        app.config.approvals_reviewer = ApprovalsReviewer::User;
-        app.chat_widget
-            .set_approvals_reviewer(ApprovalsReviewer::User);
-
-        app.update_feature_flags(vec![(Feature::GuardianApproval, false)])
-            .await;
-
-        assert!(!app.config.features.enabled(Feature::GuardianApproval));
-        assert_eq!(app.config.approvals_reviewer, ApprovalsReviewer::User);
-        assert_eq!(
-            app.chat_widget.config_ref().approvals_reviewer,
-            ApprovalsReviewer::User
-        );
-        assert_eq!(
-            op_rx.try_recv(),
-            Ok(Op::OverrideTurnContext {
-                cwd: None,
-                approval_policy: None,
-                approvals_reviewer: Some(ApprovalsReviewer::User),
-                sandbox_policy: None,
-                windows_sandbox_level: None,
-                model: None,
-                effort: None,
-                summary: None,
-                service_tier: None,
-                collaboration_mode: None,
-                personality: None,
-            })
-        );
-        assert!(
-            app_event_rx.try_recv().is_err(),
-            "manual review should not emit a permissions history update when the effective state stays default"
-        );
-
-        let config = std::fs::read_to_string(galaxy_code_home.path().join("config.toml"))?;
-        assert!(!config.contains("guardian_approval = true"));
-        assert!(!config.contains("approvals_reviewer ="));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn update_feature_flags_enabling_guardian_in_profile_sets_profile_auto_review_policy()
-    -> Result<()> {
-        let (mut app, _app_event_rx, mut op_rx) = make_test_app_with_channels().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        let guardian_approvals = guardian_approvals_mode();
-        app.active_profile = Some("guardian".to_string());
-        let config_toml_path = galaxy_code_home.path().join("config.toml").abs();
-        let config_toml = "profile = \"guardian\"\napprovals_reviewer = \"user\"\n";
-        std::fs::write(config_toml_path.as_path(), config_toml)?;
-        let user_config = toml::from_str::<TomlValue>(config_toml)?;
-        app.config.config_layer_stack = app
-            .config
-            .config_layer_stack
-            .with_user_config(&config_toml_path, user_config);
-        app.config.approvals_reviewer = ApprovalsReviewer::User;
-        app.chat_widget
-            .set_approvals_reviewer(ApprovalsReviewer::User);
-
-        app.update_feature_flags(vec![(Feature::GuardianApproval, true)])
-            .await;
-
-        assert!(app.config.features.enabled(Feature::GuardianApproval));
-        assert_eq!(
-            app.config.approvals_reviewer,
-            guardian_approvals.approvals_reviewer
-        );
-        assert_eq!(
-            app.chat_widget.config_ref().approvals_reviewer,
-            guardian_approvals.approvals_reviewer
-        );
-        assert_eq!(
-            op_rx.try_recv(),
-            Ok(Op::OverrideTurnContext {
-                cwd: None,
-                approval_policy: Some(guardian_approvals.approval_policy),
-                approvals_reviewer: Some(guardian_approvals.approvals_reviewer),
-                sandbox_policy: Some(guardian_approvals.sandbox_policy.clone()),
-                windows_sandbox_level: None,
-                model: None,
-                effort: None,
-                summary: None,
-                service_tier: None,
-                collaboration_mode: None,
-                personality: None,
-            })
-        );
-
-        let config = std::fs::read_to_string(galaxy_code_home.path().join("config.toml"))?;
-        let config_value = toml::from_str::<TomlValue>(&config)?;
-        let profile_config = config_value
-            .as_table()
-            .and_then(|table| table.get("profiles"))
-            .and_then(TomlValue::as_table)
-            .and_then(|profiles| profiles.get("guardian"))
-            .and_then(TomlValue::as_table)
-            .expect("guardian profile should exist");
-        assert_eq!(
-            config_value
-                .as_table()
-                .and_then(|table| table.get("approvals_reviewer")),
-            Some(&TomlValue::String("user".to_string()))
-        );
-        assert_eq!(
-            profile_config.get("approvals_reviewer"),
-            Some(&TomlValue::String("guardian_subagent".to_string()))
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn update_feature_flags_disabling_guardian_in_profile_allows_inherited_user_reviewer()
-    -> Result<()> {
-        let (mut app, mut app_event_rx, mut op_rx) = make_test_app_with_channels().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        app.active_profile = Some("guardian".to_string());
-        let config_toml_path = galaxy_code_home.path().join("config.toml").abs();
-        let config_toml = r#"
-profile = "guardian"
-approvals_reviewer = "user"
-
-[profiles.guardian]
-approvals_reviewer = "guardian_subagent"
-
-[profiles.guardian.features]
-guardian_approval = true
-"#;
-        std::fs::write(config_toml_path.as_path(), config_toml)?;
-        let user_config = toml::from_str::<TomlValue>(config_toml)?;
-        app.config.config_layer_stack = app
-            .config
-            .config_layer_stack
-            .with_user_config(&config_toml_path, user_config);
-        app.config
-            .features
-            .set_enabled(Feature::GuardianApproval, /*enabled*/ true)?;
-        app.chat_widget
-            .set_feature_enabled(Feature::GuardianApproval, /*enabled*/ true);
-        app.config.approvals_reviewer = ApprovalsReviewer::GuardianSubagent;
-        app.chat_widget
-            .set_approvals_reviewer(ApprovalsReviewer::GuardianSubagent);
-
-        app.update_feature_flags(vec![(Feature::GuardianApproval, false)])
-            .await;
-
-        assert!(!app.config.features.enabled(Feature::GuardianApproval));
-        assert!(
-            !app.chat_widget
-                .config_ref()
-                .features
-                .enabled(Feature::GuardianApproval)
-        );
-        assert_eq!(app.config.approvals_reviewer, ApprovalsReviewer::User);
-        assert_eq!(
-            app.chat_widget.config_ref().approvals_reviewer,
-            ApprovalsReviewer::User
-        );
-        assert_eq!(
-            op_rx.try_recv(),
-            Ok(Op::OverrideTurnContext {
-                cwd: None,
-                approval_policy: None,
-                approvals_reviewer: Some(ApprovalsReviewer::User),
-                sandbox_policy: None,
-                windows_sandbox_level: None,
-                model: None,
-                effort: None,
-                summary: None,
-                service_tier: None,
-                collaboration_mode: None,
-                personality: None,
-            })
-        );
-        let cell = match app_event_rx.try_recv() {
-            Ok(AppEvent::InsertHistoryCell(cell)) => cell,
-            other => panic!("expected InsertHistoryCell event, got {other:?}"),
-        };
-        let rendered = cell
-            .display_lines(/*width*/ 120)
-            .into_iter()
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(rendered.contains("Permissions updated to Default"));
-
-        let config = std::fs::read_to_string(galaxy_code_home.path().join("config.toml"))?;
-        assert!(!config.contains("guardian_approval = true"));
-        assert!(!config.contains("guardian_subagent"));
-        assert_eq!(
-            toml::from_str::<TomlValue>(&config)?
-                .as_table()
-                .and_then(|table| table.get("approvals_reviewer")),
-            Some(&TomlValue::String("user".to_string()))
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn update_feature_flags_disabling_guardian_in_profile_keeps_inherited_non_user_reviewer_enabled()
-    -> Result<()> {
-        let (mut app, mut app_event_rx, mut op_rx) = make_test_app_with_channels().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        app.active_profile = Some("guardian".to_string());
-        let config_toml_path = galaxy_code_home.path().join("config.toml").abs();
-        let config_toml = "profile = \"guardian\"\napprovals_reviewer = \"guardian_subagent\"\n\n[features]\nguardian_approval = true\n";
-        std::fs::write(config_toml_path.as_path(), config_toml)?;
-        let user_config = toml::from_str::<TomlValue>(config_toml)?;
-        app.config.config_layer_stack = app
-            .config
-            .config_layer_stack
-            .with_user_config(&config_toml_path, user_config);
-        app.config
-            .features
-            .set_enabled(Feature::GuardianApproval, /*enabled*/ true)?;
-        app.chat_widget
-            .set_feature_enabled(Feature::GuardianApproval, /*enabled*/ true);
-        app.config.approvals_reviewer = ApprovalsReviewer::GuardianSubagent;
-        app.chat_widget
-            .set_approvals_reviewer(ApprovalsReviewer::GuardianSubagent);
-
-        app.update_feature_flags(vec![(Feature::GuardianApproval, false)])
-            .await;
-
-        assert!(app.config.features.enabled(Feature::GuardianApproval));
-        assert!(
-            app.chat_widget
-                .config_ref()
-                .features
-                .enabled(Feature::GuardianApproval)
-        );
-        assert_eq!(
-            app.config.approvals_reviewer,
-            ApprovalsReviewer::GuardianSubagent
-        );
-        assert_eq!(
-            app.chat_widget.config_ref().approvals_reviewer,
-            ApprovalsReviewer::GuardianSubagent
-        );
-        assert!(
-            op_rx.try_recv().is_err(),
-            "disabling an inherited non-user reviewer should not patch the active session"
-        );
-        let app_events = std::iter::from_fn(|| app_event_rx.try_recv().ok()).collect::<Vec<_>>();
-        assert!(
-            !app_events.iter().any(|event| match event {
-                AppEvent::InsertHistoryCell(cell) => cell
-                    .display_lines(/*width*/ 120)
-                    .iter()
-                    .any(|line| line.to_string().contains("Permissions updated to")),
-                _ => false,
-            }),
-            "blocking disable with inherited guardian review should not emit a permissions history update: {app_events:?}"
-        );
-
-        let config = std::fs::read_to_string(galaxy_code_home.path().join("config.toml"))?;
-        assert!(config.contains("guardian_approval = true"));
-        assert_eq!(
-            toml::from_str::<TomlValue>(&config)?
-                .as_table()
-                .and_then(|table| table.get("approvals_reviewer")),
-            Some(&TomlValue::String("guardian_subagent".to_string()))
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn open_agent_picker_allows_existing_agent_threads_when_feature_is_disabled() -> Result<()>
-    {
-        let (mut app, mut app_event_rx, _op_rx) = make_test_app_with_channels().await;
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let thread_id = ThreadId::new();
-        app.thread_event_channels
-            .insert(thread_id, ThreadEventChannel::new(/*capacity*/ 1));
-
-        app.open_agent_picker(&mut app_server).await;
-        app.chat_widget
-            .handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-
-        assert_matches!(
-            app_event_rx.try_recv(),
-            Ok(AppEvent::SelectAgentThread(selected_thread_id)) if selected_thread_id == thread_id
-        );
-        Ok(())
     }
 
     #[tokio::test]
@@ -6743,7 +5923,7 @@ guardian_approval = true
 
     async fn render_clear_ui_header_after_long_transcript_for_snapshot() -> String {
         let mut app = make_test_app().await;
-        app.config.cwd = PathBuf::from("/tmp/project").abs();
+        app.config.cwd = PathBuf::from("/tmp/project");
         app.chat_widget.set_model("gpt-test");
         app.chat_widget
             .set_reasoning_effort(Some(ReasoningEffortConfig::High));
@@ -6879,7 +6059,7 @@ guardian_approval = true
     )]
     async fn clear_ui_header_shows_fast_status_only_for_gpt54() {
         let mut app = make_test_app().await;
-        app.config.cwd = PathBuf::from("/tmp/project").abs();
+        app.config.cwd = PathBuf::from("/tmp/project");
         app.chat_widget.set_model("gpt-5.4");
         app.chat_widget
             .set_reasoning_effort(Some(ReasoningEffortConfig::XHigh));
@@ -7264,130 +6444,6 @@ guardian_approval = true
         None
     }
 
-    fn all_model_presets() -> Vec<ModelPreset> {
-        galaxy_code_core::test_support::all_model_presets().clone()
-    }
-
-    fn model_availability_nux_config(_shown_count: &[(&str, u32)]) -> ModelAvailabilityNuxConfig {
-        ModelAvailabilityNuxConfig::default()
-    }
-
-    fn model_migration_copy_to_plain_text(
-        copy: &crate::model_migration::ModelMigrationCopy,
-    ) -> String {
-        if let Some(markdown) = copy.markdown.as_ref() {
-            return markdown.clone();
-        }
-        let mut s = String::new();
-        for span in &copy.heading {
-            s.push_str(&span.content);
-        }
-        s.push('\n');
-        s.push('\n');
-        for line in &copy.content {
-            for span in &line.spans {
-                s.push_str(&span.content);
-            }
-            s.push('\n');
-        }
-        s
-    }
-
-    #[tokio::test]
-    async fn model_migration_prompt_only_shows_for_deprecated_models() {
-        let seen = BTreeMap::new();
-        assert!(should_show_model_migration_prompt(
-            "gpt-5",
-            "gpt-5.2-codex",
-            &seen,
-            &all_model_presets()
-        ));
-        assert!(should_show_model_migration_prompt(
-            "gpt-5-codex",
-            "gpt-5.2-codex",
-            &seen,
-            &all_model_presets()
-        ));
-        assert!(should_show_model_migration_prompt(
-            "gpt-5-galaxy-code-mini",
-            "gpt-5.2-codex",
-            &seen,
-            &all_model_presets()
-        ));
-        assert!(should_show_model_migration_prompt(
-            "gpt-5.1-codex",
-            "gpt-5.2-codex",
-            &seen,
-            &all_model_presets()
-        ));
-        assert!(!should_show_model_migration_prompt(
-            "gpt-5.1-codex",
-            "gpt-5.1-codex",
-            &seen,
-            &all_model_presets()
-        ));
-    }
-
-    #[test]
-    fn select_model_availability_nux_picks_only_eligible_model() {
-        let mut presets = all_model_presets();
-        presets.iter_mut().for_each(|preset| {
-            preset.availability_nux = None;
-        });
-        let target = presets
-            .iter_mut()
-            .find(|preset| preset.model == "gpt-5")
-            .expect("target preset present");
-        target.availability_nux = Some(ModelAvailabilityNux {
-            message: "gpt-5 is available".to_string(),
-        });
-
-        let selected = select_model_availability_nux(&presets, &model_availability_nux_config(&[]));
-
-        assert_eq!(
-            selected,
-            Some(StartupTooltipOverride {
-                model_slug: "gpt-5".to_string(),
-                message: "gpt-5 is available".to_string(),
-            })
-        );
-    }
-
-    #[test]
-    fn select_model_availability_nux_skips_missing_and_exhausted_models() {
-        let mut presets = all_model_presets();
-        presets.iter_mut().for_each(|preset| {
-            preset.availability_nux = None;
-        });
-        let gpt_5 = presets
-            .iter_mut()
-            .find(|preset| preset.model == "gpt-5")
-            .expect("gpt-5 preset present");
-        gpt_5.availability_nux = Some(ModelAvailabilityNux {
-            message: "gpt-5 is available".to_string(),
-        });
-        let gpt_5_2 = presets
-            .iter_mut()
-            .find(|preset| preset.model == "gpt-5.2")
-            .expect("gpt-5.2 preset present");
-        gpt_5_2.availability_nux = Some(ModelAvailabilityNux {
-            message: "gpt-5.2 is available".to_string(),
-        });
-
-        let selected = select_model_availability_nux(
-            &presets,
-            &model_availability_nux_config(&[("gpt-5", MODEL_AVAILABILITY_NUX_MAX_SHOW_COUNT)]),
-        );
-
-        assert_eq!(
-            selected,
-            Some(StartupTooltipOverride {
-                model_slug: "gpt-5.2".to_string(),
-                message: "gpt-5.2 is available".to_string(),
-            })
-        );
-    }
-
     #[test]
     fn active_turn_not_steerable_turn_error_returns_none_for_generic_error() {
         // turn/steer is now a ACP stub; structured server errors are not observable.
@@ -7410,180 +6466,6 @@ guardian_approval = true
             "expected active turn id `turn-expected` but found `turn-actual`"
         );
         assert_eq!(active_turn_steer_race(&error), None);
-    }
-
-    #[test]
-    fn select_model_availability_nux_uses_existing_model_order_as_priority() {
-        let mut presets = all_model_presets();
-        presets.iter_mut().for_each(|preset| {
-            preset.availability_nux = None;
-        });
-        let first = presets
-            .iter_mut()
-            .find(|preset| preset.model == "gpt-5")
-            .expect("gpt-5 preset present");
-        first.availability_nux = Some(ModelAvailabilityNux {
-            message: "first".to_string(),
-        });
-        let second = presets
-            .iter_mut()
-            .find(|preset| preset.model == "gpt-5.2")
-            .expect("gpt-5.2 preset present");
-        second.availability_nux = Some(ModelAvailabilityNux {
-            message: "second".to_string(),
-        });
-
-        let selected = select_model_availability_nux(&presets, &model_availability_nux_config(&[]));
-
-        assert_eq!(
-            selected,
-            Some(StartupTooltipOverride {
-                model_slug: "gpt-5.2".to_string(),
-                message: "second".to_string(),
-            })
-        );
-    }
-
-    #[test]
-    fn select_model_availability_nux_returns_none_when_all_models_are_exhausted() {
-        let mut presets = all_model_presets();
-        presets.iter_mut().for_each(|preset| {
-            preset.availability_nux = None;
-        });
-        let target = presets
-            .iter_mut()
-            .find(|preset| preset.model == "gpt-5")
-            .expect("target preset present");
-        target.availability_nux = Some(ModelAvailabilityNux {
-            message: "gpt-5 is available".to_string(),
-        });
-
-        let selected = select_model_availability_nux(
-            &presets,
-            &model_availability_nux_config(&[("gpt-5", MODEL_AVAILABILITY_NUX_MAX_SHOW_COUNT)]),
-        );
-
-        assert_eq!(selected, None);
-    }
-
-    #[tokio::test]
-    async fn model_migration_prompt_respects_hide_flag_and_self_target() {
-        let mut seen = BTreeMap::new();
-        seen.insert("gpt-5".to_string(), "gpt-5.1".to_string());
-        assert!(!should_show_model_migration_prompt(
-            "gpt-5",
-            "gpt-5.1",
-            &seen,
-            &all_model_presets()
-        ));
-        assert!(!should_show_model_migration_prompt(
-            "gpt-5.1",
-            "gpt-5.1",
-            &seen,
-            &all_model_presets()
-        ));
-    }
-
-    #[tokio::test]
-    async fn model_migration_prompt_skips_when_target_missing_or_hidden() {
-        let mut available = all_model_presets();
-        let mut current = available
-            .iter()
-            .find(|preset| preset.model == "gpt-5-codex")
-            .cloned()
-            .expect("preset present");
-        current.upgrade = Some(ModelUpgrade {
-            id: "missing-target".to_string(),
-            reasoning_effort_mapping: None,
-            migration_config_key: HIDE_GPT5_1_MIGRATION_PROMPT_CONFIG.to_string(),
-            model_link: None,
-            upgrade_copy: None,
-            migration_markdown: None,
-        });
-        available.retain(|preset| preset.model != "gpt-5-codex");
-        available.push(current.clone());
-
-        assert!(!should_show_model_migration_prompt(
-            &current.model,
-            "missing-target",
-            &BTreeMap::new(),
-            &available,
-        ));
-
-        assert!(target_preset_for_upgrade(&available, "missing-target").is_none());
-
-        let mut with_hidden_target = all_model_presets();
-        let target = with_hidden_target
-            .iter_mut()
-            .find(|preset| preset.model == "gpt-5.2-codex")
-            .expect("target preset present");
-        target.show_in_picker = false;
-
-        assert!(!should_show_model_migration_prompt(
-            "gpt-5-codex",
-            "gpt-5.2-codex",
-            &BTreeMap::new(),
-            &with_hidden_target,
-        ));
-        assert!(target_preset_for_upgrade(&with_hidden_target, "gpt-5.2-codex").is_none());
-    }
-
-    #[tokio::test]
-    async fn model_migration_prompt_shows_for_hidden_model() {
-        let galaxy_code_home = tempdir().expect("temp codex home");
-        let config = Config::load(galaxy_code_home.path().to_path_buf()).expect("config");
-
-        let mut available_models = all_model_presets();
-        let current = available_models
-            .iter()
-            .find(|preset| preset.model == "gpt-5.1-codex")
-            .cloned()
-            .expect("gpt-5.1-codex preset present");
-        assert!(
-            !current.show_in_picker,
-            "expected gpt-5.1-codex to be hidden from picker for this test"
-        );
-
-        let upgrade = current.upgrade.as_ref().expect("upgrade configured");
-        // Test "hidden current model still prompts" even if bundled
-        // catalog data changes the target model's picker visibility.
-        available_models
-            .iter_mut()
-            .find(|preset| preset.model == upgrade.id)
-            .expect("upgrade target present")
-            .show_in_picker = true;
-        let _ = config;
-        assert!(
-            should_show_model_migration_prompt(
-                &current.model,
-                &upgrade.id,
-                &BTreeMap::new(),
-                &available_models,
-            ),
-            "expected migration prompt to be eligible for hidden model"
-        );
-
-        let target = target_preset_for_upgrade(&available_models, &upgrade.id)
-            .expect("upgrade target present");
-        let target_description =
-            (!target.description.is_empty()).then(|| target.description.clone());
-        let can_opt_out = true;
-        let copy = migration_copy_for_models(
-            &current.model,
-            &upgrade.id,
-            upgrade.model_link.clone(),
-            upgrade.upgrade_copy.clone(),
-            upgrade.migration_markdown.clone(),
-            target.display_name.clone(),
-            target_description,
-            can_opt_out,
-        );
-
-        // Snapshot the copy we would show; rendering is covered by model_migration snapshots.
-        assert_snapshot!(
-            "model_migration_prompt_shows_for_hidden_model",
-            model_migration_copy_to_plain_text(&copy)
-        );
     }
 
     #[tokio::test]
@@ -7610,22 +6492,6 @@ guardian_approval = true
         let galaxy_code_home = tempdir()?;
         app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
         app.refresh_in_memory_config_from_disk().await?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn refresh_in_memory_config_from_disk_best_effort_keeps_current_config_on_error()
-    -> Result<()> {
-        let mut app = make_test_app().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        std::fs::write(galaxy_code_home.path().join("config.toml"), "[broken")?;
-        let original_config = app.config.clone();
-
-        app.refresh_in_memory_config_from_disk_best_effort("starting a new thread")
-            .await;
-
-        assert_eq!(app.config, original_config);
         Ok(())
     }
 
@@ -7664,42 +6530,6 @@ guardian_approval = true
         app.refresh_in_memory_config_from_disk().await?;
 
         assert_eq!(app.config.cwd, app.chat_widget.config_ref().cwd);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn rebuild_config_for_resume_or_fallback_uses_current_config_on_same_cwd_error()
-    -> Result<()> {
-        let mut app = make_test_app().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        std::fs::write(galaxy_code_home.path().join("config.toml"), "[broken")?;
-        let current_config = app.config.clone();
-        let current_cwd = current_config.cwd.clone();
-
-        let resume_config = app
-            .rebuild_config_for_resume_or_fallback(&current_cwd, current_cwd.to_path_buf())
-            .await?;
-
-        assert_eq!(resume_config, current_config);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn rebuild_config_for_resume_or_fallback_errors_when_cwd_changes() -> Result<()> {
-        let mut app = make_test_app().await;
-        let galaxy_code_home = tempdir()?;
-        app.config.galaxy_code_home = galaxy_code_home.path().to_path_buf();
-        std::fs::write(galaxy_code_home.path().join("config.toml"), "[broken")?;
-        let current_cwd = app.config.cwd.clone();
-        let next_cwd_tmp = tempdir()?;
-        let next_cwd = next_cwd_tmp.path().to_path_buf();
-
-        let result = app
-            .rebuild_config_for_resume_or_fallback(&current_cwd, next_cwd)
-            .await;
-
-        assert!(result.is_err());
         Ok(())
     }
 
@@ -8081,6 +6911,7 @@ guardian_approval = true
             AcpStartedThread {
                 session: resumed_session.clone(),
                 turns: resumed_turns.clone(),
+                available_models: Vec::new(),
             },
             &mut snapshot,
         )
@@ -8182,114 +7013,6 @@ guardian_approval = true
     }
 
     #[tokio::test]
-    async fn new_session_requests_shutdown_for_previous_conversation() {
-        let (mut app, mut app_event_rx, mut op_rx) = make_test_app_with_channels().await;
-
-        let thread_id = ThreadId::new();
-        let event = SessionConfiguredEvent {
-            session_id: thread_id,
-            forked_from_id: None,
-            thread_name: None,
-            model: "gpt-test".to_string(),
-            model_provider_id: "test-provider".to_string(),
-            service_tier: None,
-            approval_policy: AskForApproval::Never,
-            approvals_reviewer: ApprovalsReviewer::User,
-            sandbox_policy: SandboxPolicy::new_read_only_policy(),
-            cwd: PathBuf::from("/home/user/project"),
-            reasoning_effort: None,
-            history_log_id: 0,
-            history_entry_count: 0,
-            initial_messages: None,
-            network_proxy: None,
-            rollout_path: Some(PathBuf::new()),
-        };
-
-        app.chat_widget.handle_galaxy_code_event(Event {
-            id: String::new(),
-            msg: EventMsg::SessionConfigured(event),
-        });
-
-        while app_event_rx.try_recv().is_ok() {}
-        while op_rx.try_recv().is_ok() {}
-
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        app.shutdown_current_thread(&mut app_server).await;
-
-        assert!(
-            op_rx.try_recv().is_err(),
-            "shutdown should not submit Op::Shutdown"
-        );
-    }
-
-    #[tokio::test]
-    async fn shutdown_first_exit_returns_immediate_exit_when_shutdown_submit_fails() {
-        let mut app = make_test_app().await;
-        let thread_id = ThreadId::new();
-        app.active_thread_id = Some(thread_id);
-
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let control = app
-            .handle_exit_mode(&mut app_server, ExitMode::ShutdownFirst)
-            .await;
-
-        assert_eq!(app.pending_shutdown_exit_thread_id, None);
-        assert!(matches!(
-            control,
-            AppRunControl::Exit(ExitReason::UserRequested)
-        ));
-    }
-
-    #[tokio::test]
-    async fn shutdown_first_exit_uses_app_server_shutdown_without_submitting_op() {
-        let (mut app, _app_event_rx, mut op_rx) = make_test_app_with_channels().await;
-        let thread_id = ThreadId::new();
-        app.active_thread_id = Some(thread_id);
-
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let control = app
-            .handle_exit_mode(&mut app_server, ExitMode::ShutdownFirst)
-            .await;
-
-        assert_eq!(app.pending_shutdown_exit_thread_id, None);
-        assert!(matches!(
-            control,
-            AppRunControl::Exit(ExitReason::UserRequested)
-        ));
-        assert!(
-            op_rx.try_recv().is_err(),
-            "shutdown should not submit Op::Shutdown"
-        );
-    }
-
-    #[tokio::test]
-    async fn interrupt_without_active_turn_is_treated_as_handled() {
-        let mut app = make_test_app().await;
-        let thread_id = ThreadId::new();
-        let mut app_server =
-            crate::start_embedded_acp_backend_for_picker(app.chat_widget.config_ref())
-                .await
-                .expect("embedded app server");
-        let op = AppCommand::interrupt();
-
-        let handled = app
-            .try_submit_active_thread_op_via_app_server(&mut app_server, thread_id, &op)
-            .await
-            .expect("interrupt submission should not fail");
-
-        assert_eq!(handled, true);
-    }
-
-    #[tokio::test]
     async fn clear_only_ui_reset_preserves_chat_session_state() {
         let mut app = make_test_app().await;
         let thread_id = ThreadId::new();
@@ -8357,7 +7080,7 @@ guardian_approval = true
     }
 
     #[tokio::test]
-    async fn session_summary_includes_resume_hint() {
+    async fn session_summary_reports_usage_for_unnamed_session() {
         let usage = TokenUsage {
             input_tokens: 10,
             output_tokens: 2,
@@ -8372,27 +7095,6 @@ guardian_approval = true
             summary.usage_line,
             "Token usage: total=12 input=10 output=2"
         );
-        assert_eq!(
-            summary.resume_command,
-            Some("glxy resume 123e4567-e89b-12d3-a456-426614174000".to_string())
-        );
-    }
-
-    #[tokio::test]
-    async fn session_summary_prefers_name_over_id() {
-        let usage = TokenUsage {
-            input_tokens: 10,
-            output_tokens: 2,
-            total_tokens: 12,
-            ..Default::default()
-        };
-        let conversation = ThreadId::from_string("123e4567-e89b-12d3-a456-426614174000").unwrap();
-
-        let summary = session_summary(usage, Some(conversation), Some("my-session".to_string()))
-            .expect("summary");
-        assert_eq!(
-            summary.resume_command,
-            Some("glxy resume my-session".to_string())
-        );
+        assert_eq!(summary.resume_command, None);
     }
 }

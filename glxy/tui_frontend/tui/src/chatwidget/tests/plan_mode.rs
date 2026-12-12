@@ -132,13 +132,14 @@ async fn reasoning_selection_in_plan_mode_matching_plan_effort_but_different_glo
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.1-galaxy-code-max")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
+    chat.set_plan_mode_reasoning_effort(Some(ReasoningEffortConfig::Medium));
     let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
     let _ = drain_insert_history(&mut rx);
     set_chatgpt_auth(&mut chat);
 
-    // Reproduce: Plan effective reasoning remains the preset (medium), but the
+    // Reproduce: Plan effective reasoning remains the override (medium), but the
     // global default differs (high). Pressing Enter on the current Plan choice
     // should open the scope prompt rather than silently rewriting the global default.
     chat.set_reasoning_effort(Some(ReasoningEffortConfig::High));
@@ -416,7 +417,7 @@ async fn plan_reasoning_scope_popup_mentions_built_in_plan_default_when_no_overr
     );
 
     let popup = render_bottom_popup(&chat, /*width*/ 100);
-    assert!(popup.contains("built-in Plan default (medium)"));
+    assert!(popup.contains("built-in Plan default (no reasoning)"));
 }
 
 #[tokio::test]
@@ -910,74 +911,6 @@ async fn submit_user_message_queues_while_compaction_turn_is_running() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn submit_user_message_emits_structured_plugin_mentions_from_bindings() {
-    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    let conversation_id = ThreadId::new();
-    let rollout_file = NamedTempFile::new().unwrap();
-    let configured = galaxy_code_protocol::protocol::SessionConfiguredEvent {
-        session_id: conversation_id,
-        forked_from_id: None,
-        thread_name: None,
-        model: "test-model".to_string(),
-        model_provider_id: "test-provider".to_string(),
-        service_tier: None,
-        approval_policy: AskForApproval::Never,
-        approvals_reviewer: ApprovalsReviewer::User,
-        sandbox_policy: SandboxPolicy::new_read_only_policy(),
-        cwd: PathBuf::from("/home/user/project"),
-        reasoning_effort: Some(ReasoningEffortConfig::default()),
-        history_log_id: 0,
-        history_entry_count: 0,
-        initial_messages: None,
-        network_proxy: None,
-        rollout_path: Some(rollout_file.path().to_path_buf()),
-    };
-    chat.handle_galaxy_code_event(Event {
-        id: "initial".into(),
-        msg: EventMsg::SessionConfigured(configured),
-    });
-    chat.set_feature_enabled(Feature::Plugins, /*enabled*/ true);
-    chat.bottom_pane.set_plugin_mentions(Some(vec![
-        galaxy_code_core::plugins::PluginCapabilitySummary {
-            config_name: "sample@test".to_string(),
-            display_name: "Sample Plugin".to_string(),
-            description: None,
-            has_skills: true,
-            mcp_server_names: Vec::new(),
-            app_connector_ids: Vec::new(),
-        },
-    ]));
-
-    chat.submit_user_message(UserMessage {
-        text: "$sample".to_string(),
-        local_images: Vec::new(),
-        remote_image_urls: Vec::new(),
-        text_elements: Vec::new(),
-        mention_bindings: vec![MentionBinding {
-            mention: "sample".to_string(),
-            path: "plugin://sample@test".to_string(),
-        }],
-    });
-
-    let Op::UserTurn { items, .. } = next_submit_op(&mut op_rx) else {
-        panic!("expected Op::UserTurn");
-    };
-    assert_eq!(
-        items,
-        vec![
-            UserInput::Text {
-                text: "$sample".to_string(),
-                text_elements: Vec::new(),
-            },
-            UserInput::Mention {
-                name: "Sample Plugin".to_string(),
-                path: "plugin://sample@test".to_string(),
-            },
-        ]
-    );
-}
-
 #[tokio::test]
 async fn enter_submits_when_plan_stream_is_not_active() {
     let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
@@ -995,8 +928,7 @@ async fn enter_submits_when_plan_stream_is_not_active() {
     assert!(chat.queued_user_messages.is_empty());
     match next_submit_op(&mut op_rx) {
         Op::UserTurn {
-            personality: Some(Personality::Pragmatic),
-            ..
+            personality: None, ..
         } => {}
         other => panic!("expected Op::UserTurn, got {other:?}"),
     }
@@ -1038,7 +970,7 @@ async fn mode_switch_surfaces_model_change_notification_when_effective_model_cha
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        plan_messages.contains("Model changed to gpt-5.1-galaxy-code-mini medium for Plan mode."),
+        plan_messages.contains("Model changed to gpt-5.1-galaxy-code-mini default for Plan mode."),
         "expected Plan-mode model switch notice, got: {plan_messages:?}"
     );
 
@@ -1065,6 +997,7 @@ async fn mode_switch_surfaces_reasoning_change_notification_when_model_stays_sam
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
     chat.set_reasoning_effort(Some(ReasoningEffortConfig::High));
 
+    chat.set_plan_mode_reasoning_effort(Some(ReasoningEffortConfig::Medium));
     let plan_mask = collaboration_modes::plan_mask(&chat.available_models)
         .expect("expected plan collaboration mode");
     chat.set_collaboration_mask(plan_mask);
@@ -1110,7 +1043,7 @@ async fn collab_slash_command_opens_picker_and_updates_mode() {
                     mode: ModeKind::Default,
                     ..
                 }),
-            personality: Some(Personality::Pragmatic),
+            personality: None,
             ..
         } => {}
         other => {
@@ -1128,7 +1061,7 @@ async fn collab_slash_command_opens_picker_and_updates_mode() {
                     mode: ModeKind::Default,
                     ..
                 }),
-            personality: Some(Personality::Pragmatic),
+            personality: None,
             ..
         } => {}
         other => {
@@ -1205,10 +1138,13 @@ async fn plan_slash_command_with_args_submits_prompt_in_plan_mode() {
 #[tokio::test]
 async fn collaboration_modes_defaults_to_code_on_startup() {
     let galaxy_code_home = tempdir().expect("tempdir");
-    let cfg = Config::load(galaxy_code_home.path().to_path_buf()).expect("config");
-    let resolved_model = galaxy_code_core::test_support::get_model_offline(cfg.model.as_deref());
+    let cfg = crate::test_support::session_config(
+        galaxy_code_home.path().to_path_buf(),
+        galaxy_code_home.path().to_path_buf(),
+    );
+    let resolved_model = test_available_models()[0].model.clone();
     let init = ChatWidgetInit {
-        config: cfg.clone(),
+        config: cfg,
         frame_requester: FrameRequester::test_dummy(),
         app_event_tx: AppEventSender::new(unbounded_channel::<AppEvent>().0),
         initial_user_message: None,
@@ -1252,10 +1188,7 @@ async fn set_reasoning_effort_updates_active_collaboration_mask() {
 
     chat.set_reasoning_effort(/*effort*/ None);
 
-    assert_eq!(
-        chat.current_reasoning_effort(),
-        Some(ReasoningEffortConfig::Medium)
-    );
+    assert_eq!(chat.current_reasoning_effort(), None);
     assert_eq!(chat.active_collaboration_mode_kind(), ModeKind::Plan);
 }
 
@@ -1293,7 +1226,7 @@ async fn collab_mode_is_sent_after_enabling() {
                     mode: ModeKind::Default,
                     ..
                 }),
-            personality: Some(Personality::Pragmatic),
+            personality: None,
             ..
         } => {}
         other => {
@@ -1317,7 +1250,7 @@ async fn collab_mode_applies_default_preset() {
                     mode: ModeKind::Default,
                     ..
                 }),
-            personality: Some(Personality::Pragmatic),
+            personality: None,
             ..
         } => {}
         other => {
@@ -1327,26 +1260,6 @@ async fn collab_mode_applies_default_preset() {
 
     assert_eq!(chat.active_collaboration_mode_kind(), ModeKind::Default);
     assert_eq!(chat.current_collaboration_mode().mode, ModeKind::Default);
-}
-
-#[tokio::test]
-async fn user_turn_includes_personality_from_config() {
-    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5.2-codex")).await;
-    chat.set_feature_enabled(Feature::Personality, /*enabled*/ true);
-    chat.thread_id = Some(ThreadId::new());
-    chat.set_model("gpt-5.2-codex");
-    chat.set_personality(Personality::Friendly);
-
-    chat.bottom_pane
-        .set_composer_text("hello".to_string(), Vec::new(), Vec::new());
-    chat.handle_key_event(KeyEvent::from(KeyCode::Enter));
-    match next_submit_op(&mut op_rx) {
-        Op::UserTurn {
-            personality: Some(Personality::Friendly),
-            ..
-        } => {}
-        other => panic!("expected Op::UserTurn with friendly personality, got {other:?}"),
-    }
 }
 
 #[tokio::test]

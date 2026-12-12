@@ -1,8 +1,8 @@
 ---
-source: tui/src/resume_picker.rs
+source: tui_frontend/tui/src/resume_picker.rs
 expression: snapshot
 ---
-  Created at      Updated at      Branch  CWD  Conversation
-  16 minutes ago  42 seconds ago  -       -    Fix resume picker timestamps
-> 1 hour ago      35 minutes ago  -       -    Investigate lazy pagination cap
+  Updated at      Created at      Branch  CWD  Conversation
+  42 seconds ago  16 minutes ago  -       -    Fix resume picker timestamps
+> 35 minutes ago  1 hour ago      -       -    Investigate lazy pagination cap
   2 hours ago     2 hours ago     -       -    Explain the codebase

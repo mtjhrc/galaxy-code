@@ -99,7 +99,6 @@ galaxy-code-acp-client = { path = "backend/crates/acp-client" }
 galaxy-code-acp-protocol = { path = "backend/crates/acp-protocol" }
 galaxy-code-arg0 = { path = "backend/crates/arg0" }
 galaxy-code-async-utils = { path = "backend/crates/async-utils" }
-galaxy-code-cli = { path = "entrypoint/glxy" }
 galaxy-code-config = { path = "backend/crates/config" }
 galaxy-code-core = { path = "backend/crates/core" }
 

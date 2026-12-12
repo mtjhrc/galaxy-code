@@ -2017,7 +2017,7 @@ mod tests {
         // Build 20 session infos with distinct UUIDs.
         let mut infos = Vec::new();
         for idx in 0..20u32 {
-            let id = format!("{:08x}-0000-0000-0000-000000000000", idx);
+            let id = format!("{idx:08x}-0000-0000-0000-000000000000");
             let ts = format!("2025-01-{:02}T00:00:00Z", idx + 1);
             let preview = format!("item-{idx}");
             infos.push(make_session_info(&id, "/tmp", &preview, &ts));
@@ -2166,7 +2166,7 @@ mod tests {
 
         let mut infos = Vec::new();
         for idx in 0..10u32 {
-            let id = format!("{:08x}-0000-0000-0000-000000000000", idx);
+            let id = format!("{idx:08x}-0000-0000-0000-000000000000");
             let ts = format!("2025-02-{:02}T00:00:00Z", idx + 1);
             let preview = format!("item-{idx}");
             infos.push(make_session_info(&id, "/tmp", &preview, &ts));

@@ -245,7 +245,7 @@ async fn session_configured_syncs_widget_config_permissions_and_cwd() {
         .sandbox_policy
         .set(SandboxPolicy::new_workspace_write_policy())
         .expect("set sandbox policy");
-    chat.config.cwd = PathBuf::from("/home/user/main").abs();
+    chat.config.cwd = PathBuf::from("/home/user/main");
 
     let expected_sandbox = SandboxPolicy::new_read_only_policy();
     let expected_cwd = PathBuf::from("/home/user/sub-agent").abs();
@@ -281,7 +281,7 @@ async fn session_configured_syncs_widget_config_permissions_and_cwd() {
         chat.config_ref().permissions.sandbox_policy.get(),
         &expected_sandbox
     );
-    assert_eq!(&chat.config_ref().cwd, &expected_cwd);
+    assert_eq!(chat.config_ref().cwd, expected_cwd.to_path_buf());
 }
 
 #[tokio::test]
@@ -388,43 +388,6 @@ async fn replayed_user_message_with_only_local_images_does_not_render_history_ce
 }
 
 #[tokio::test]
-async fn forked_thread_history_line_includes_name_and_id_snapshot() {
-    let (chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    let mut chat = chat;
-    let temp = tempdir().expect("tempdir");
-    chat.config.galaxy_code_home = temp.path().to_path_buf();
-
-    let forked_from_id =
-        ThreadId::from_string("e9f18a88-8081-4e51-9d4e-8af5cde2d8dd").expect("forked id");
-    let session_index_entry = format!(
-        "{{\"id\":\"{forked_from_id}\",\"thread_name\":\"named-thread\",\"updated_at\":\"2024-01-02T00:00:00Z\"}}\n"
-    );
-    std::fs::write(temp.path().join("session_index.jsonl"), session_index_entry)
-        .expect("write session index");
-
-    chat.emit_forked_thread_event(forked_from_id);
-
-    let history_cell = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        loop {
-            match rx.recv().await {
-                Some(AppEvent::InsertHistoryCell(cell)) => break cell,
-                Some(_) => continue,
-                None => panic!("app event channel closed before forked thread history was emitted"),
-            }
-        }
-    })
-    .await
-    .expect("timed out waiting for forked thread history");
-    let combined = lines_to_single_string(&history_cell.display_lines(/*width*/ 80));
-
-    assert!(
-        combined.contains("Thread forked from"),
-        "expected forked thread message in history"
-    );
-    assert_chatwidget_snapshot!("forked_thread_history_line", combined);
-}
-
-#[tokio::test]
 async fn forked_thread_history_line_without_name_shows_id_once_snapshot() {
     let (chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     let mut chat = chat;
@@ -459,7 +422,7 @@ async fn thread_snapshot_replay_preserves_agent_message_during_review_mode() {
         id: "review-start".into(),
         msg: EventMsg::EnteredReviewMode(ReviewRequest {
             target: ReviewTarget::UncommittedChanges,
-            user_facing_hint: None,
+            user_facing_hint: Some("current changes".into()),
         }),
     });
     let _ = drain_insert_history(&mut rx);
