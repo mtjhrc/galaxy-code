@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 glxy_root="$repo_root/glxy"
-runtime_root="${GLXY_LOCAL_RUNTIME_ROOT:-$repo_root/.local/glxy-dev}"
+runtime_root="$(realpath -m "${GLXY_LOCAL_RUNTIME_ROOT:-$repo_root/.local/glxy-dev}")"
 log_dir="${GLXY_LOG_DIR:-$runtime_root/logs}"
 session_log="$log_dir/session.log"
 executor_log="$log_dir/executor.log"
-socket_path="${GLXY_SOCKET_PATH:-$runtime_root/glxy.sock}"
-executor_socket_path="$runtime_root/executor.sock"
-executor_container_name="glxy-executor-$$"
+# Match the dev box's glibc and OpenSSL when running the host-built binary.
+executor_image="${GLXY_EXECUTOR_IMAGE:-registry.fedoraproject.org/fedora:45}"
 
-mkdir -p "$log_dir"
+if [[ -n "${GLXY_SOCKET_PATH:-}" && ( -e "$GLXY_SOCKET_PATH" || -L "$GLXY_SOCKET_PATH" ) ]]; then
+    echo "Session socket path is already in use: $GLXY_SOCKET_PATH" >&2
+    exit 1
+fi
 
-cd "$glxy_root"
 export GLXY_HOME="${GLXY_HOME:-$runtime_root/home}"
 export GALAXY_PATH_ROOT="${GALAXY_PATH_ROOT:-$runtime_root/path-root}"
-mkdir -p "$GLXY_HOME"
-mkdir -p "$GALAXY_PATH_ROOT"
-mkdir -p "$(dirname "$socket_path")"
+mkdir -p "$runtime_root" "$log_dir" "$GLXY_HOME" "$GALAXY_PATH_ROOT"
 
 # Seed a default dev config if none exists.
 if [ ! -f "$GLXY_HOME/config.toml" ]; then
@@ -26,7 +26,18 @@ if [ ! -f "$GLXY_HOME/config.toml" ]; then
     echo "seeded $GLXY_HOME/config.toml from dev-config.toml"
 fi
 
-# Seed the lemonade custom provider for the session server.
+# Persist the dev default once. The server creates an empty config on first
+# use, so setting a provider only in the first process would lose it on restart.
+backend_config="$GALAXY_PATH_ROOT/config/config.yaml"
+if [[ ! -e "$backend_config" && ! -e "$backend_config.bak" ]]; then
+    : "${GLXY_MODEL:?Set GLXY_MODEL to a model available from your provider}"
+    if [[ -z "${GLXY_PROVIDER:-}" ]]; then
+        mkdir -p "$GALAXY_PATH_ROOT/config"
+        (set -C; printf 'GLXY_PROVIDER: lemonade\n' >"$backend_config")
+    fi
+fi
+
+# Seed the Lemonade custom provider for the session server.
 custom_providers_dir="$GALAXY_PATH_ROOT/config/custom_providers"
 mkdir -p "$custom_providers_dir"
 if [ ! -f "$custom_providers_dir/lemonade.json" ]; then
@@ -48,88 +59,96 @@ PROVIDER
     echo "seeded lemonade provider in $custom_providers_dir"
 fi
 
-# Session server provider defaults – override via env as needed.
-export GOOSE_PROVIDER="${GOOSE_PROVIDER:-lemonade}"
-export GOOSE_MODEL="${GOOSE_MODEL:-Qwen3-4B-Instruct-2507-GGUF}"
+if ! (cd "$glxy_root" && cargo build --locked -q -p galaxy-code-cli) 2>"$log_dir/build.log"; then
+    cat "$log_dir/build.log" >&2
+    exit 1
+fi
+target_dir="${CARGO_TARGET_DIR:-target}"
+if [[ "$target_dir" != /* ]]; then
+    target_dir="$glxy_root/$target_dir"
+fi
+glxy_bin="$target_dir/debug/glxy"
 
-cargo build -q -p galaxy-code-cli 2>"$log_dir/build.log"
+# Only the executor socket directory is writable by the container. Keep the
+# session socket, credentials, config and logs outside its mount.
+run_dir="$(mktemp -d "$runtime_root/run.XXXXXXXX")"
+socket_path="${GLXY_SOCKET_PATH:-$run_dir/glxy.sock}"
+executor_dir="$run_dir/executor"
+executor_socket_path="$executor_dir/glxy.sock"
+executors_config="$run_dir/executors.toml"
+session_pid=""
+executor_id=""
 
-# ---------------------------------------------------------------------------
-# Start executor in an Ubuntu container via podman (host-exec for distrobox).
-# The binary is copied into the container; a shared directory is volume-mounted
-# so the Unix socket is accessible from the host / distrobox.
-# ---------------------------------------------------------------------------
-glxy_bin="$glxy_root/target/debug/glxy"
-socket_dir="$(dirname "$executor_socket_path")"
-
-# Ensure the socket dir exists and any stale socket is removed.
-mkdir -p "$socket_dir"
-rm -f "$executor_socket_path"
-
-# Run in the background.  The container:
-#   1. Copies the host binary in at start via a bind-mount of the binary itself.
-#   2. Bind-mounts the socket directory so the socket is visible outside.
-distrobox-host-exec podman run --rm -d \
-    --name "$executor_container_name" \
-    -v "$glxy_bin:/usr/local/bin/glxy:ro,z" \
-    -v "$socket_dir:$socket_dir:z" \
-    docker.io/library/ubuntu:24.04 \
-    /usr/local/bin/glxy executor --listen "unix://$executor_socket_path" \
-    >"$executor_log" 2>&1
-
-echo "executor container: $executor_container_name"
-echo "executor log:       $executor_log"
-
-# Wait for the executor socket to appear.
-for _ in $(seq 1 50); do
-    if [ -S "$executor_socket_path" ]; then
-        break
+cleanup() {
+    if [[ -n "$session_pid" ]]; then
+        kill "$session_pid" 2>/dev/null || true
+        wait "$session_pid" 2>/dev/null || true
+        if [[ -z "${GLXY_SOCKET_PATH:-}" && -S "$socket_path" ]]; then
+            rm -f "$socket_path"
+        fi
     fi
-    sleep 0.1
-done
+    if [[ -n "$executor_id" ]]; then
+        distrobox-host-exec podman logs "$executor_id" >>"$executor_log" 2>&1 || true
+        distrobox-host-exec podman rm -f "$executor_id" >/dev/null
+    fi
+    rm -f "$executor_socket_path" "$executors_config"
+    rmdir "$executor_dir" "$run_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-if [ ! -S "$executor_socket_path" ]; then
-    echo "executor did not create socket: $executor_socket_path" >&2
-    echo "executor container logs:" >&2
-    distrobox-host-exec podman logs "$executor_container_name" >&2 2>/dev/null || true
-    distrobox-host-exec podman rm -f "$executor_container_name" >/dev/null 2>&1 || true
+mkdir -p "$executor_dir" "$(dirname "$socket_path")"
+# Escape the absolute path for a TOML basic string.
+uri="unix://$executor_socket_path"
+uri="${uri//\\/\\\\}"
+uri="${uri//\"/\\\"}"
+printf '[[executor]]\nname = "local"\nuri = "%s"\n' "$uri" >"$executors_config"
+
+if ! executor_id="$(distrobox-host-exec podman run -d \
+    -v "$glxy_bin:/usr/local/bin/glxy:ro,z" \
+    -v "$executor_dir:/run/glxy:z" \
+    "$executor_image" \
+    /usr/local/bin/glxy executor --listen unix:///run/glxy/glxy.sock \
+    2>"$executor_log")"; then
+    cat "$executor_log" >&2
     exit 1
 fi
 
-# ---------------------------------------------------------------------------
-# Start session server (connects to executor).
-# ---------------------------------------------------------------------------
-rm -f "$socket_path"
-
-setsid "$glxy_root/target/debug/glxy" session \
-    --socket "$socket_path" \
-    --executor-socket "$executor_socket_path" \
-    </dev/null >"$session_log" 2>&1 &
-session_pid=$!
-
-cleanup() {
-    if kill -0 "$session_pid" >/dev/null 2>&1; then
-        kill "$session_pid" >/dev/null 2>&1 || true
-        wait "$session_pid" 2>/dev/null || true
-    fi
-    distrobox-host-exec podman rm -f "$executor_container_name" >/dev/null 2>&1 || true
-}
-
-trap cleanup EXIT INT TERM
-
-for _ in $(seq 1 50); do
-    if [ -S "$socket_path" ]; then
+echo "executor container: $executor_id"
+echo "executor log:       $executor_log"
+for _ in {1..50}; do
+    if [[ -S "$executor_socket_path" ]]; then
         break
     fi
     sleep 0.1
 done
+if [[ ! -S "$executor_socket_path" ]]; then
+    echo "Executor did not create $executor_socket_path. See $executor_log" >&2
+    exit 1
+fi
 
-if [ ! -S "$socket_path" ]; then
-    echo "session server did not create socket: $socket_path" >&2
-    echo "session server log: $session_log" >&2
+if [[ -e "$socket_path" || -L "$socket_path" ]]; then
+    echo "Session socket path is already in use: $socket_path" >&2
+    exit 1
+fi
+setsid "$glxy_bin" session \
+    --socket "$socket_path" \
+    --executors-config "$executors_config" \
+    </dev/null >"$session_log" 2>&1 &
+session_pid=$!
+
+for _ in {1..50}; do
+    if [[ -S "$socket_path" ]] || ! kill -0 "$session_pid" 2>/dev/null; then
+        break
+    fi
+    sleep 0.1
+done
+if [[ ! -S "$socket_path" ]]; then
+    echo "Session server did not create $socket_path. See $session_log" >&2
     exit 1
 fi
 
 echo "session stderr: $session_log"
 echo "session logs:   $GALAXY_PATH_ROOT/state/logs/cli/"
-exec "$glxy_root/target/debug/glxy" --glxy-socket "$socket_path" "$@"
+"$glxy_bin" --glxy-socket "$socket_path" "$@"
