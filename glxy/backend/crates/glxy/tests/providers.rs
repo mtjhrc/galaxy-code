@@ -319,9 +319,9 @@ impl ProviderFixture {
             .get_extensions_info(std::path::Path::new("."))
             .await;
         let system = PromptManager::new()
-            .builder()
+            .builder(GlxyMode::Auto)
             .with_extensions(info.into_iter())
-            .build();
+            .build()?;
 
         let message = Message::user().with_text(prompt);
         let model_config = model_config.unwrap_or_else(|| self.provider.get_model_config());
