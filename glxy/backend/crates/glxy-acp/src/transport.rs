@@ -1,4 +1,6 @@
 pub mod http;
+#[cfg(unix)]
+pub mod unix;
 pub mod websocket;
 
 use std::sync::Arc;

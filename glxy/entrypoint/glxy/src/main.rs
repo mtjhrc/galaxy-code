@@ -92,7 +92,8 @@ fn main() -> anyhow::Result<()> {
                 if let Err(err) = glxy_cli::logging::setup_logging(Some("session")) {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
-                glxy_acp::server::run_socket(session.socket, session.executors_config).await?;
+                glxy_acp::transport::unix::run_socket(session.socket, session.executors_config)
+                    .await?;
                 Ok(())
             }
             Some(Command::Executor(executor)) => {

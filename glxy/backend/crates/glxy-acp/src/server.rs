@@ -116,12 +116,9 @@ use sacp::HandleDispatchFrom;
 use sacp::Handled;
 use sacp::Responder;
 use std::collections::HashMap;
-#[cfg(unix)]
 use std::sync::Arc;
 use strum::EnumMessage;
 use strum::VariantNames;
-#[cfg(unix)]
-use tokio::net::UnixListener as TokioUnixListener;
 use tokio::sync::Mutex;
 use tokio_util::compat::TokioAsyncReadCompatExt as _;
 use tokio_util::compat::TokioAsyncWriteCompatExt as _;
@@ -2991,33 +2988,6 @@ pub async fn run(executors_config_path: Option<std::path::PathBuf>) -> Result<()
         });
     let agent = server.create_agent().await?;
     serve(agent, incoming, outgoing).await
-}
-
-#[cfg(unix)]
-pub async fn run_socket(
-    socket_path: std::path::PathBuf,
-    executors_config_path: Option<std::path::PathBuf>,
-) -> Result<()> {
-    register_builtin_extensions(glxy_mcp::BUILTIN_EXTENSIONS.clone());
-
-    let server =
-        crate::server_factory::AcpServer::new(crate::server_factory::AcpServerFactoryConfig {
-            executors_config_path,
-            data_dir: Paths::data_dir(),
-            config_dir: Paths::config_dir(),
-        });
-    // Do not expose the socket until ACP agent initialization (including
-    // backend/session state setup) has completed.
-    let agent = server.create_agent().await?;
-
-    if socket_path.exists() {
-        fs::remove_file(&socket_path)?;
-    }
-    let listener = TokioUnixListener::bind(&socket_path)?;
-    info!(path = %socket_path.display(), "listening on unix socket");
-    let (stream, _) = listener.accept().await?;
-    let (read_stream, write_stream) = tokio::io::split(stream);
-    serve(agent, read_stream.compat(), write_stream.compat_write()).await
 }
 
 #[cfg(test)]
