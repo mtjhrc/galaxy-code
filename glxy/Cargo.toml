@@ -145,7 +145,7 @@ galaxy-code-utils-template = { path = "utils/template" }
 
 # External
 age = "0.11.1"
-agent-client-protocol-schema = { version = "0.11", features = ["unstable"] }
+agent-client-protocol = { version = "5.9.0", features = ["schemars", "unstable_session_fork", "unstable_end_turn_token_usage"] }
 ansi-to-tui = "7.0.0"
 anyhow = "1"
 arboard = { version = "3", features = ["wayland-data-control"] }
@@ -221,7 +221,6 @@ rustls = { version = "0.23", default-features = false, features = [
 ] }
 rustls-native-certs = "0.8.3"
 rustls-pki-types = "1.14.0"
-sacp = { git = "https://github.com/agentclientprotocol/symposium-acp", rev = "14086c9", features = ["unstable"] }
 schemars = "0.8.22"
 seccompiler = "0.5.0"
 serde = "1"

@@ -1,12 +1,12 @@
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::schema::InitializeResponse;
+use agent_client_protocol::v1::schema::ListSessionsRequest;
 use color_eyre::Result;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpConnectArgs;
 use galaxy_code_acp_client::DEFAULT_CHANNEL_CAPACITY;
-use galaxy_code_acp_client::SacpRequestError;
 use glxy_sdk::custom_requests::ExecutorListRequest;
 use pretty_assertions::assert_eq;
-use sacp::schema::InitializeResponse;
-use sacp::schema::ProtocolVersion;
 use serde_json::json;
 use std::time::Duration;
 use tokio::io::AsyncBufReadExt;
@@ -26,7 +26,7 @@ async fn malformed_executor_list_is_an_error_and_next_request_still_works() -> R
         for (method, result) in [
             (
                 "initialize",
-                json!(InitializeResponse::new(ProtocolVersion::LATEST)),
+                json!(InitializeResponse::new(ProtocolVersion::V1)),
             ),
             (
                 "_glxy/executor/list",
@@ -55,11 +55,18 @@ async fn malformed_executor_list_is_an_error_and_next_request_still_works() -> R
         })
         .await?;
         let handle = client.request_handle();
-        assert!(matches!(
-            handle.send_sacp_request(ExecutorListRequest {}).await,
-            Err(SacpRequestError::Sacp(_))
-        ));
-        let response = handle.send_sacp_request(ExecutorListRequest {}).await?;
+        // The server advertised no listing capability. Only executor requests
+        // should reach the socket after initialization.
+        let error = handle
+            .send_request(ListSessionsRequest::new())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.code,
+            agent_client_protocol::ErrorCode::METHOD_NOT_FOUND
+        );
+        assert!(handle.send_request(ExecutorListRequest {}).await.is_err());
+        let response = handle.send_request(ExecutorListRequest {}).await?;
         assert!(response.executors.is_empty());
         client.shutdown().await?;
         Ok::<_, color_eyre::Report>(())

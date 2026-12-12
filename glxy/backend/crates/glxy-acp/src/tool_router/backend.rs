@@ -2,6 +2,11 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use super::params::ShellParams;
+use agent_client_protocol::v1::schema::ReadTextFileRequest;
+use agent_client_protocol::v1::schema::SessionId;
+use agent_client_protocol::v1::schema::WriteTextFileRequest;
+use agent_client_protocol::Client;
+use agent_client_protocol::ConnectionTo;
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -15,11 +20,6 @@ use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use glxy::agents::ToolCallContext;
 use rmcp::model::CallToolResult;
 use rmcp::model::Content;
-use sacp::schema::ReadTextFileRequest;
-use sacp::schema::SessionId;
-use sacp::schema::WriteTextFileRequest;
-use sacp::Client;
-use sacp::ConnectionTo;
 use tracing::error;
 
 use crate::tools::AcpAwareToolMeta;
@@ -185,6 +185,7 @@ impl ToolBackend for RpcToolBackend {
 // ---------------------------------------------------------------------------
 
 pub(crate) struct AcpFsBackend {
+    pub(crate) capabilities: agent_client_protocol::v1::schema::FileSystemCapabilities,
     pub(crate) cx: ConnectionTo<Client>,
     pub(crate) session_id: SessionId,
 }

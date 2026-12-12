@@ -1,5 +1,45 @@
-use agent_client_protocol_schema::Usage as AcpUsage;
-use agent_client_protocol_schema::AGENT_METHOD_NAMES;
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::schema::ClientCapabilities;
+use agent_client_protocol::v1::schema::CloseSessionRequest;
+use agent_client_protocol::v1::schema::ContentBlock;
+use agent_client_protocol::v1::schema::ContentChunk;
+use agent_client_protocol::v1::schema::EnvVariable;
+use agent_client_protocol::v1::schema::HttpHeader;
+use agent_client_protocol::v1::schema::ImageContent;
+use agent_client_protocol::v1::schema::Implementation;
+use agent_client_protocol::v1::schema::InitializeRequest;
+use agent_client_protocol::v1::schema::InitializeResponse;
+use agent_client_protocol::v1::schema::McpCapabilities;
+use agent_client_protocol::v1::schema::McpServer;
+use agent_client_protocol::v1::schema::McpServerHttp;
+use agent_client_protocol::v1::schema::McpServerStdio;
+use agent_client_protocol::v1::schema::NewSessionRequest;
+use agent_client_protocol::v1::schema::NewSessionResponse;
+use agent_client_protocol::v1::schema::PromptRequest;
+use agent_client_protocol::v1::schema::PromptResponse;
+use agent_client_protocol::v1::schema::RequestPermissionOutcome;
+use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use agent_client_protocol::v1::schema::RequestPermissionResponse;
+use agent_client_protocol::v1::schema::SessionConfigKind;
+use agent_client_protocol::v1::schema::SessionConfigOptionCategory;
+use agent_client_protocol::v1::schema::SessionConfigSelectOptions;
+use agent_client_protocol::v1::schema::SessionConfigValueId;
+use agent_client_protocol::v1::schema::SessionId;
+use agent_client_protocol::v1::schema::SessionNotification;
+use agent_client_protocol::v1::schema::SessionUpdate;
+use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
+use agent_client_protocol::v1::schema::SetSessionModeRequest;
+use agent_client_protocol::v1::schema::SetSessionModeResponse;
+use agent_client_protocol::v1::schema::StopReason;
+use agent_client_protocol::v1::schema::TextContent;
+use agent_client_protocol::v1::schema::ToolCallContent;
+use agent_client_protocol::v1::schema::ToolCallStatus;
+use agent_client_protocol::v1::schema::ToolKind;
+use agent_client_protocol::v1::schema::Usage as AcpUsage;
+use agent_client_protocol::v1::schema::AGENT_METHOD_NAMES;
+use agent_client_protocol::v1::ConnectionTo;
+use agent_client_protocol::Agent;
+use agent_client_protocol::Client;
 use anyhow::Context;
 use anyhow::Result;
 use async_stream::try_stream;
@@ -9,45 +49,6 @@ use rmcp::model::CallToolResult;
 use rmcp::model::Content as RmcpContent;
 use rmcp::model::Role;
 use rmcp::model::Tool;
-use sacp::schema::ClientCapabilities;
-use sacp::schema::CloseSessionRequest;
-use sacp::schema::ContentBlock;
-use sacp::schema::ContentChunk;
-use sacp::schema::EnvVariable;
-use sacp::schema::HttpHeader;
-use sacp::schema::ImageContent;
-use sacp::schema::InitializeRequest;
-use sacp::schema::InitializeResponse;
-use sacp::schema::McpCapabilities;
-use sacp::schema::McpServer;
-use sacp::schema::McpServerHttp;
-use sacp::schema::McpServerStdio;
-use sacp::schema::NewSessionRequest;
-use sacp::schema::NewSessionResponse;
-use sacp::schema::PromptRequest;
-use sacp::schema::PromptResponse;
-use sacp::schema::ProtocolVersion;
-use sacp::schema::RequestPermissionOutcome;
-use sacp::schema::RequestPermissionRequest;
-use sacp::schema::RequestPermissionResponse;
-use sacp::schema::SessionConfigKind;
-use sacp::schema::SessionConfigOption;
-use sacp::schema::SessionConfigOptionCategory;
-use sacp::schema::SessionConfigSelectOptions;
-use sacp::schema::SessionId;
-use sacp::schema::SessionNotification;
-use sacp::schema::SessionUpdate;
-use sacp::schema::SetSessionConfigOptionRequest;
-use sacp::schema::SetSessionModeRequest;
-use sacp::schema::SetSessionModeResponse;
-use sacp::schema::StopReason;
-use sacp::schema::TextContent;
-use sacp::schema::ToolCallContent;
-use sacp::schema::ToolCallStatus;
-use sacp::schema::ToolKind;
-use sacp::Agent;
-use sacp::Client;
-use sacp::ConnectionTo;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::future::Future;
@@ -228,7 +229,7 @@ impl AcpProvider {
         model: ModelConfig,
         glxy_mode: GlxyMode,
         config: AcpProviderConfig,
-        transport: impl sacp::ConnectTo<Client> + 'static,
+        transport: impl agent_client_protocol::ConnectTo<Client> + 'static,
     ) -> Result<Self> {
         Self::start(
             name,
@@ -266,9 +267,14 @@ impl AcpProvider {
         );
         let loop_thread = spawn_client_loop(run(client_loop, rx, init_tx));
 
-        let _init_response = init_rx
+        let init_response = init_rx
             .await
             .context("ACP client initialization cancelled")??;
+        anyhow::ensure!(
+            init_response.protocol_version == ProtocolVersion::V1,
+            "Unsupported ACP protocol version {}",
+            init_response.protocol_version
+        );
 
         // Create the ACP session eagerly during connect.
         let (session_tx, session_rx) = oneshot::channel();
@@ -283,14 +289,10 @@ impl AcpProvider {
 
         // Resolve model from the session response.
         let resolved_model = if model.model_name == ACP_CURRENT_MODEL {
-            if let Ok((resolved, _)) = resolve_model_info(&name, &response) {
-                tracing::info!(from = ACP_CURRENT_MODEL, to = %resolved, "resolved ACP model");
-                ModelConfig {
-                    model_name: resolved,
-                    ..model
-                }
-            } else {
-                model
+            let (resolved, _) = resolve_model_info(&name, &response)?;
+            ModelConfig {
+                model_name: resolved,
+                ..model
             }
         } else {
             model
@@ -668,13 +670,14 @@ impl AcpClientLoop {
     ) -> Result<()> {
         let stdin = child.stdin.take().context("no stdin")?;
         let stdout = child.stdout.take().context("no stdout")?;
-        let transport = sacp::ByteStreams::new(stdin.compat_write(), stdout.compat());
+        let transport =
+            agent_client_protocol::ByteStreams::new(stdin.compat_write(), stdout.compat());
         self.run(transport, rx, init_tx).await
     }
 
     async fn run(
         self,
-        transport: impl sacp::ConnectTo<Client> + 'static,
+        transport: impl agent_client_protocol::ConnectTo<Client> + 'static,
         rx: &mut mpsc::Receiver<ClientRequest>,
         init_tx: oneshot::Sender<Result<InitializeResponse>>,
     ) -> Result<()> {
@@ -688,7 +691,7 @@ impl AcpClientLoop {
         let reverse_modes = reverse_mode_mapping(&config.mode_mapping);
 
         Client
-            .builder()
+            .v1()
             .on_receive_notification(
                 {
                     let prompt_response_tx = prompt_response_tx.clone();
@@ -773,15 +776,11 @@ impl AcpClientLoop {
                                         } else {
                                             None
                                         };
-                                    // ACP carries no canonical tool name to clients — only
-                                    // `title` (display) and `kind` (category). We pass `title`
-                                    // for renderer affordance, surface `kind` separately via
-                                    // tool_meta for stable categorization, and the
-                                    // goose.external_dispatch marker keeps `name` off the
-                                    // agent loop's routing/auth paths.
+                                    // The programmatic tool name is optional. The required title
+                                    // still identifies the external call for display.
                                     let _ = tx.try_send(AcpUpdate::ToolCallStart {
                                         id: id.clone(),
-                                        name: tool_call.title.clone(),
+                                        name: tool_call.name.unwrap_or(tool_call.title),
                                         kind: tool_call.kind,
                                         raw_input: tool_call.raw_input.clone(),
                                     });
@@ -819,7 +818,7 @@ impl AcpClientLoop {
                                             entry.raw_output = Some(raw_output);
                                         }
                                         if let Some(content) = update.fields.content.clone() {
-                                            entry.content.extend(content);
+                                            entry.content = content;
                                         }
                                         if terminal_status.is_some() {
                                             buffer.remove(&id)
@@ -851,7 +850,7 @@ impl AcpClientLoop {
                         Ok(())
                     }
                 },
-                sacp::on_receive_notification!(),
+                agent_client_protocol::on_receive_notification!(),
             )
             .on_receive_request(
                 {
@@ -864,17 +863,18 @@ impl AcpClientLoop {
                             .ok()
                             .as_ref()
                             .and_then(|g| g.as_ref().cloned());
-                        let tx = handler.ok_or_else(sacp::Error::internal_error)?;
+                        let tx =
+                            handler.ok_or_else(agent_client_protocol::Error::internal_error)?;
 
                         if tx.is_closed() {
-                            return Err(sacp::Error::internal_error());
+                            return Err(agent_client_protocol::Error::internal_error());
                         }
 
                         tx.try_send(AcpUpdate::PermissionRequest {
                             request: Box::new(request),
                             response_tx,
                         })
-                        .map_err(|_| sacp::Error::internal_error())?;
+                        .map_err(|_| agent_client_protocol::Error::internal_error())?;
 
                         let response = response_rx.await.unwrap_or_else(|_| {
                             RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
@@ -882,7 +882,7 @@ impl AcpClientLoop {
                         responder.respond(response)
                     }
                 },
-                sacp::on_receive_request!(),
+                agent_client_protocol::on_receive_request!(),
             )
             .connect_with(transport, async move |cx: ConnectionTo<Agent>| {
                 handle_requests(config, glxy_mode, cx, rx, prompt_response_tx, init_tx).await
@@ -926,13 +926,14 @@ async fn handle_requests(
     rx: &mut mpsc::Receiver<ClientRequest>,
     prompt_response_tx: Arc<Mutex<Option<mpsc::Sender<AcpUpdate>>>>,
     init_tx: oneshot::Sender<Result<InitializeResponse>>,
-) -> Result<(), sacp::Error> {
+) -> Result<(), agent_client_protocol::Error> {
     let mut init_tx = Some(init_tx);
 
     let client_capabilities = ClientCapabilities::new();
     let init_response: InitializeResponse = cx
         .send_request(
-            InitializeRequest::new(ProtocolVersion::LATEST)
+            InitializeRequest::new(ProtocolVersion::V1)
+                .client_info(Implementation::new("glxy", env!("CARGO_PKG_VERSION")))
                 .client_capabilities(client_capabilities),
         )
         .block_task()
@@ -942,7 +943,7 @@ async fn handle_requests(
             if let Some(tx) = init_tx.take() {
                 let _ = tx.send(Err(anyhow::anyhow!(message.clone())));
             }
-            sacp::Error::internal_error().data(message)
+            agent_client_protocol::Error::internal_error().data(message)
         })?;
 
     let supports_close = init_response
@@ -1001,7 +1002,7 @@ async fn handle_requests(
                 value,
                 response_tx,
             } => {
-                let value_id = sacp::schema::SessionConfigValueId::new(value);
+                let value_id = SessionConfigValueId::new(value);
                 let req = SetSessionConfigOptionRequest::new(session_id, config_id, value_id);
                 let result: Result<()> = cx
                     .send_request(req)
@@ -1304,18 +1305,28 @@ fn build_action_required_message(request: &RequestPermissionRequest) -> Option<M
     )
 }
 
-fn extract_model_info_from_config_options(
-    config_options: &[SessionConfigOption],
-) -> Option<(String, Vec<String>)> {
-    let select = config_options.iter().find_map(|opt| {
-        if opt.category.as_ref() != Some(&SessionConfigOptionCategory::Model) {
-            return None;
-        }
-        match &opt.kind {
-            SessionConfigKind::Select(select) => Some(select),
-            _ => None,
-        }
-    })?;
+fn resolve_model_info(
+    provider_name: &str,
+    response: &NewSessionResponse,
+) -> Result<(String, Vec<String>), ProviderError> {
+    let select = response
+        .config_options
+        .iter()
+        .flatten()
+        .find_map(|opt| {
+            if opt.category.as_ref() != Some(&SessionConfigOptionCategory::Model) {
+                return None;
+            }
+            match &opt.kind {
+                SessionConfigKind::Select(select) => Some(select),
+                _ => None,
+            }
+        })
+        .ok_or_else(|| {
+            ProviderError::RequestFailed(format!(
+                "{provider_name}: agent returned no model selector in session config options"
+            ))
+        })?;
 
     let current = select.current_value.0.to_string();
     let available = match &select.options {
@@ -1332,32 +1343,12 @@ fn extract_model_info_from_config_options(
                     .map(|option| option.value.0.to_string())
             })
             .collect(),
-        _ => Vec::new(),
-    };
-    Some((current, available))
-}
-
-fn resolve_model_info(
-    provider_name: &str,
-    response: &NewSessionResponse,
-) -> Result<(String, Vec<String>), ProviderError> {
-    if let Some(opts) = &response.config_options {
-        if let Some((current, available)) = extract_model_info_from_config_options(opts) {
-            return Ok((current, available));
+        _ => {
+            return Err(ProviderError::RequestFailed(format!(
+                "{provider_name}: unsupported model selector options"
+            )))
         }
-    }
-
-    let models = response.models.as_ref().ok_or_else(|| {
-        ProviderError::RequestFailed(format!(
-            "{provider_name}: agent returned neither config_options nor models"
-        ))
-    })?;
-    let current = models.current_model_id.0.to_string();
-    let available = models
-        .available_models
-        .iter()
-        .map(|am| am.model_id.0.to_string())
-        .collect();
+    };
     Ok((current, available))
 }
 
@@ -1400,7 +1391,9 @@ fn permission_decision_from_mode(glxy_mode: GlxyMode) -> Option<PermissionDecisi
 mod tests {
     use super::*;
     use crate::agents::extension::Envs;
-    use sacp::schema::SessionConfigSelectOption;
+    use agent_client_protocol::v1::schema::SessionConfigOption;
+    use agent_client_protocol::v1::schema::SessionConfigSelectGroup;
+    use agent_client_protocol::v1::schema::SessionConfigSelectOption;
     use test_case::test_case;
 
     #[test_case(
@@ -1557,14 +1550,6 @@ mod tests {
 
     #[test_case(
         NewSessionResponse::new("s1")
-            .models(sacp::schema::SessionModelState::new(
-                "default",
-                vec![
-                    sacp::schema::ModelInfo::new("default", "Default (recommended)"),
-                    sacp::schema::ModelInfo::new("sonnet", "Sonnet"),
-                    sacp::schema::ModelInfo::new("haiku", "Haiku"),
-                ],
-            ))
             .config_options(vec![
                 SessionConfigOption::select("model", "Model", "default", vec![
                     SessionConfigSelectOption::new("default", "Default (recommended)"),
@@ -1574,27 +1559,30 @@ mod tests {
                 .category(SessionConfigOptionCategory::Model),
             ])
         => Ok(("default".to_string(), vec!["default".to_string(), "sonnet".to_string(), "haiku".to_string()]))
-        ; "claude-agent-acp config_options supersedes models"
+        ; "flat model selector"
     )]
     #[test_case(
         NewSessionResponse::new("s1")
-            .models(sacp::schema::SessionModelState::new(
-                "auto-gemini-3",
-                vec![
-                    sacp::schema::ModelInfo::new("auto-gemini-3", "Auto (Gemini 3)"),
-                    sacp::schema::ModelInfo::new("auto-gemini-2.5", "Auto (Gemini 2.5)"),
-                    sacp::schema::ModelInfo::new("gemini-2.5-pro", "gemini-2.5-pro"),
-                ],
-            ))
-        => Ok(("auto-gemini-3".to_string(), vec!["auto-gemini-3".to_string(), "auto-gemini-2.5".to_string(), "gemini-2.5-pro".to_string()]))
-        ; "gemini-acp falls back to models"
+            .config_options(vec![
+                SessionConfigOption::select("model", "Model", "second", vec![
+                    SessionConfigSelectGroup::new("a", "Group A", vec![
+                        SessionConfigSelectOption::new("first", "First"),
+                    ]),
+                    SessionConfigSelectGroup::new("b", "Group B", vec![
+                        SessionConfigSelectOption::new("second", "Second"),
+                    ]),
+                ])
+                .category(SessionConfigOptionCategory::Model),
+            ])
+        => Ok(("second".to_string(), vec!["first".to_string(), "second".to_string()]))
+        ; "grouped model selector"
     )]
     #[test_case(
         NewSessionResponse::new("s1")
         => Err(ProviderError::RequestFailed(
-            "test: agent returned neither config_options nor models".to_string()
+            "test: agent returned no model selector in session config options".to_string()
         ))
-        ; "neither config_options nor models is an error"
+        ; "missing model selector is an error"
     )]
     fn test_resolve_model_info(
         response: NewSessionResponse,
@@ -1646,21 +1634,22 @@ mod tests {
 
     #[test]
     fn acp_tool_call_content_handles_text_diff_terminal_and_image() {
-        use sacp::schema::Diff;
-        use sacp::schema::Terminal;
-        use sacp::schema::TerminalId;
-        use sacp::schema::TextContent;
+        use agent_client_protocol::v1::schema::Diff;
+        use agent_client_protocol::v1::schema::Terminal;
+        use agent_client_protocol::v1::schema::TerminalId;
+        use agent_client_protocol::v1::schema::TextContent;
 
         let diff_block = ToolCallContent::Diff(
             Diff::new(std::path::PathBuf::from("/tmp/file.txt"), "new\n").old_text("old\n"),
         );
         let terminal_block = ToolCallContent::Terminal(Terminal::new(TerminalId::new("term-7")));
-        let text_block = ToolCallContent::Content(sacp::schema::Content::new(ContentBlock::Text(
-            TextContent::new("hello"),
-        )));
-        let image_block = ToolCallContent::Content(sacp::schema::Content::new(
-            ContentBlock::Image(ImageContent::new("base64data", "image/png")),
+        let text_block = ToolCallContent::Content(agent_client_protocol::v1::schema::Content::new(
+            ContentBlock::Text(TextContent::new("hello")),
         ));
+        let image_block =
+            ToolCallContent::Content(agent_client_protocol::v1::schema::Content::new(
+                ContentBlock::Image(ImageContent::new("base64data", "image/png")),
+            ));
 
         let out = acp_tool_call_content_to_rmcp(
             Some(vec![text_block, diff_block, terminal_block, image_block]),
@@ -1707,8 +1696,7 @@ mod tests {
     }
 
     /// Pins the tool_meta shape that the `AcpUpdate::ToolCallStart` consumer
-    /// emits onto the synthesized `ToolRequest`. ACP doesn't expose a canonical
-    /// tool name to clients, so we surface `kind` here as a stable categorization
+    /// emits onto the `ToolRequest`. Expose `kind` as a stable categorization
     /// signal alongside the `external_dispatch` marker that bypasses agent-loop
     /// routing.
     #[test]

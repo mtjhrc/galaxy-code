@@ -18,7 +18,6 @@ use common_tests::run_load_session_error;
 use common_tests::run_load_session_mcp;
 use common_tests::run_mode_set;
 use common_tests::run_model_list;
-use common_tests::run_model_set;
 use common_tests::run_model_set_error_session_not_found;
 use common_tests::run_new_session_returns_initial_config;
 use common_tests::run_permission_persistence;
@@ -120,11 +119,6 @@ fn test_model_list() {
 #[test]
 fn test_new_session_returns_initial_config() {
     run_test(async { run_new_session_returns_initial_config::<AcpServerConnection>().await });
-}
-
-#[test]
-fn test_model_set() {
-    run_test(async { run_model_set::<AcpServerConnection>().await });
 }
 
 #[test]

@@ -11,13 +11,8 @@ description = "Rust SDK for talking to Galaxy over the Agent Client Protocol (AC
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 schemars = { version = "1.0", default-features = false, features = ["derive"] }
-sacp.workspace = true
-agent-client-protocol-schema.workspace = true
+agent-client-protocol.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1.49", features = ["full"] }
 tokio-util = { version = "0.7", features = ["compat", "rt"] }
-
-[package.metadata.cargo-machete]
-# Used to provide extras imports for sacp
-ignored = ["agent-client-protocol-schema"]

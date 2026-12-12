@@ -1,5 +1,5 @@
-use sacp::JsonRpcRequest;
-use sacp::JsonRpcResponse;
+use agent_client_protocol::JsonRpcRequest;
+use agent_client_protocol::JsonRpcResponse;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -83,14 +83,6 @@ pub struct ReadResourceResponse {
 pub struct UpdateWorkingDirRequest {
     pub session_id: String,
     pub working_dir: String,
-}
-
-/// Delete a session.
-#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "session/delete", response = EmptyResponse)]
-#[serde(rename_all = "camelCase")]
-pub struct DeleteSessionRequest {
-    pub session_id: String,
 }
 
 /// List configured extensions and any warnings.

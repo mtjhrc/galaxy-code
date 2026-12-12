@@ -29,7 +29,8 @@ current interface between the TUI and the session server.
 ## Dependency ownership
 
 Keep shared dependency versions in [Cargo.toml](Cargo.toml). The TUI, SDK
-and backend use the same pinned SACP revision. The terminal and WebSocket
+and backend use the same `agent-client-protocol` dependency and its re-exported
+schema. The terminal and WebSocket
 forks are selected through workspace patches. Run `just check-deps` after
 lockfile changes. The [build guide](../docs/install.md#dependency-sources)
 explains how to check for mixed sources and multiple versions.

@@ -22,6 +22,16 @@ behavior that is still missing or incomplete in the running product.
   supports PTYs. Expose interactive sessions only with matching input,
   output, cancellation and cleanup behavior.
 
+## Protocol cleanup
+
+- [ ] Audit the 18 inherited `_goose/*` methods in the
+  [SDK](glxy/backend/crates/glxy-sdk/src/custom_requests.rs) for callers
+  outside the TUI. The TUI uses only the three `_glxy/executor/*` extensions.
+  Check config, secret and session management callers before deleting handlers.
+- [ ] Separate the UI and executor types that still depend on
+  `galaxy-code-acp-protocol` from the old app-server fixtures. Keep fixtures
+  while schema tests still use them.
+
 ## Prompts and commands
 
 - [ ] Preserve supported non-text prompt content in
@@ -61,8 +71,11 @@ behavior that is still missing or incomplete in the running product.
 
 ## Test coverage
 
-- [x] Verify typed executor replies, invalid responses and connection reuse
-  in [the TUI socket test](glxy/tui_frontend/tui/tests/executor_requests.rs).
+- [x] Check that one-time permission decisions cannot become persistent in
+  the [client](glxy/backend/crates/acp-client/src/glxy.rs) and
+  [provider](glxy/backend/crates/glxy/src/acp/common.rs).
+- [x] Verify capability checks, typed executor replies, invalid responses
+  and connection reuse in [the TUI socket test](glxy/tui_frontend/tui/tests/executor_requests.rs).
 - [x] Check [session socket shutdown and path ownership](glxy/entrypoint/glxy/tests/session_socket.rs)
   and [mode and model persistence across session switches](glxy/backend/crates/glxy-acp/tests/common_tests/mod.rs).
 - [ ] Port the remaining TUI fixtures. `cargo test -p galaxy-code-tui`

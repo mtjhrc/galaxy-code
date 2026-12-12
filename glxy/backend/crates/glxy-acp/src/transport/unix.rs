@@ -9,8 +9,6 @@ use glxy::config::paths::Paths;
 use tokio::net::UnixListener;
 use tokio_util::compat::TokioAsyncReadCompatExt as _;
 use tokio_util::compat::TokioAsyncWriteCompatExt as _;
-use tokio_util::io::InspectReader;
-use tokio_util::sync::CancellationToken;
 use tracing::info;
 
 use crate::server::serve;
@@ -41,18 +39,6 @@ pub async fn run_socket(
         fs_err::remove_file(&socket_path)?;
     }
 
-    // SACP keeps its outbound channel open after EOF. End this single-client
-    // server when the socket reader has delivered all input.
     let (read, write) = stream.into_split();
-    let closed = CancellationToken::new();
-    let eof = closed.clone();
-    let read = InspectReader::new(read, move |bytes| {
-        if bytes.is_empty() {
-            eof.cancel();
-        }
-    });
-    tokio::select! {
-        result = serve(agent, read.compat(), write.compat_write()) => result,
-        () = closed.cancelled() => Ok(()),
-    }
+    serve(agent, read.compat(), write.compat_write()).await
 }

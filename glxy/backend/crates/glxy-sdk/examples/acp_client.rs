@@ -10,19 +10,19 @@
 //!
 //! The example cancels every permission request it receives.
 
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::schema::ContentBlock;
+use agent_client_protocol::v1::schema::ContentChunk;
+use agent_client_protocol::v1::schema::InitializeRequest;
+use agent_client_protocol::v1::schema::NewSessionRequest;
+use agent_client_protocol::v1::schema::PromptRequest;
+use agent_client_protocol::v1::schema::RequestPermissionOutcome;
+use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use agent_client_protocol::v1::schema::RequestPermissionResponse;
+use agent_client_protocol::v1::schema::SessionNotification;
+use agent_client_protocol::v1::schema::SessionUpdate;
+use agent_client_protocol::Client;
 use glxy_sdk::custom_requests::GetExtensionsRequest;
-use sacp::schema::ContentBlock;
-use sacp::schema::ContentChunk;
-use sacp::schema::InitializeRequest;
-use sacp::schema::NewSessionRequest;
-use sacp::schema::PromptRequest;
-use sacp::schema::ProtocolVersion;
-use sacp::schema::RequestPermissionOutcome;
-use sacp::schema::RequestPermissionRequest;
-use sacp::schema::RequestPermissionResponse;
-use sacp::schema::SessionNotification;
-use sacp::schema::SessionUpdate;
-use sacp::Client;
 use tokio::net::UnixStream;
 use tokio_util::compat::TokioAsyncReadCompatExt;
 use tokio_util::compat::TokioAsyncWriteCompatExt;
@@ -39,10 +39,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let cwd = std::env::current_dir()?;
     let (reader, writer) = UnixStream::connect(socket).await?.into_split();
-    let transport = sacp::ByteStreams::new(writer.compat_write(), reader.compat());
+    let transport = agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
 
     let response = Client
-        .builder()
+        .v1()
         .name("acp-client-example")
         .on_receive_notification(
             async |notification: SessionNotification, _cx| {
@@ -55,7 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Ok(())
             },
-            sacp::on_receive_notification!(),
+            agent_client_protocol::on_receive_notification!(),
         )
         .on_receive_request(
             async |_request: RequestPermissionRequest, responder, _cx| {
@@ -63,10 +63,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     RequestPermissionOutcome::Cancelled,
                 ))
             },
-            sacp::on_receive_request!(),
+            agent_client_protocol::on_receive_request!(),
         )
         .connect_with(transport, async move |cx| {
-            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+            cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
                 .await?;
             let extensions = cx

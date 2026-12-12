@@ -4,6 +4,7 @@
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 #![deny(clippy::disallowed_methods)]
 use acp_session::AcpSession;
+use agent_client_protocol::v1::schema::SessionInfo;
 use app::App;
 pub use app::AppExitInfo;
 pub use app::ExitReason;
@@ -12,7 +13,6 @@ use cwd_prompt::CwdPromptAction;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpConnectArgs;
 use galaxy_code_acp_client::DEFAULT_CHANNEL_CAPACITY;
-use sacp::schema::SessionInfo;
 
 use galaxy_code_core::config::Config;
 use galaxy_code_core::read_session_meta_line;
@@ -197,7 +197,7 @@ async fn lookup_session_target_via_acp(
             }
         };
         // The session ID is a valid UUID; assume the session exists and return a target.
-        // TODO: verify session existence via a lightweight SACP existence check.
+        // TODO: verify session existence via a lightweight ACP existence check.
         return Ok(Some(resume_picker::SessionTarget {
             path: None,
             thread_id,

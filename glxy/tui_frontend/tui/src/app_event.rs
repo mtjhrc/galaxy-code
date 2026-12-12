@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 
-use galaxy_code_acp_client::SacpRequestError;
+use agent_client_protocol::Error as AcpError;
 use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_acp_protocol::McpServerStatus;
 use galaxy_code_acp_protocol::PluginInstallResponse;
@@ -394,19 +394,19 @@ pub(crate) enum AppEvent {
         uri: String,
     },
     /// Result of an executor connect attempt.
-    ExecutorConnectResult(Result<ExecutorConnectResponse, SacpRequestError>),
+    ExecutorConnectResult(Result<ExecutorConnectResponse, AcpError>),
 
     /// Disconnect a named executor from the session server.
     ExecutorDisconnect {
         name: String,
     },
     /// Result of an executor disconnect attempt.
-    ExecutorDisconnectResult(Result<ExecutorDisconnectResponse, SacpRequestError>),
+    ExecutorDisconnectResult(Result<ExecutorDisconnectResponse, AcpError>),
 
     /// Fetch the list of connected executors.
     ExecutorList,
     /// Result of fetching the executor list.
-    ExecutorListResult(Result<ExecutorListResponse, SacpRequestError>),
+    ExecutorListResult(Result<ExecutorListResponse, AcpError>),
 }
 
 /// The exit strategy requested by the UI layer.

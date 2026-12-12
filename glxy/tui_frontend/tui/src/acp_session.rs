@@ -1,13 +1,13 @@
 use crate::status::StatusAccountDisplay;
 use crate::status::plan_type_display_name;
 
+use agent_client_protocol::Error as AcpError;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpEvent;
 use galaxy_code_acp_client::AcpPermissionDecision;
 use galaxy_code_acp_client::AcpRequestHandle;
-use galaxy_code_acp_client::SacpRequestError;
 use galaxy_code_acp_client::TurnLifecycleEvent;
 use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
@@ -16,29 +16,29 @@ use galaxy_code_acp_protocol::Turn;
 use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
 use galaxy_code_core::config::Config;
 
+use agent_client_protocol::v1::schema::ContentBlock;
+use agent_client_protocol::v1::schema::ListSessionsRequest;
+use agent_client_protocol::v1::schema::ListSessionsResponse;
+use agent_client_protocol::v1::schema::LoadSessionRequest;
+use agent_client_protocol::v1::schema::LoadSessionResponse;
+use agent_client_protocol::v1::schema::NewSessionRequest;
+use agent_client_protocol::v1::schema::NewSessionResponse;
+use agent_client_protocol::v1::schema::PromptRequest;
+use agent_client_protocol::v1::schema::PromptResponse;
+use agent_client_protocol::v1::schema::SessionConfigKind;
+use agent_client_protocol::v1::schema::SessionConfigOption;
+use agent_client_protocol::v1::schema::SessionConfigSelectOption;
+use agent_client_protocol::v1::schema::SessionConfigSelectOptions;
+use agent_client_protocol::v1::schema::SessionConfigValueId;
+use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
+use agent_client_protocol::v1::schema::SetSessionModeRequest;
+use agent_client_protocol::v1::schema::StopReason;
+use agent_client_protocol::v1::schema::TextContent;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::openai_models::ReasoningEffortPreset;
 use galaxy_code_protocol::protocol::AskForApproval;
 use galaxy_code_protocol::protocol::SandboxPolicy;
-use sacp::schema::ContentBlock;
-use sacp::schema::ListSessionsRequest;
-use sacp::schema::ListSessionsResponse;
-use sacp::schema::LoadSessionRequest;
-use sacp::schema::LoadSessionResponse;
-use sacp::schema::NewSessionRequest;
-use sacp::schema::NewSessionResponse;
-use sacp::schema::PromptRequest;
-use sacp::schema::PromptResponse;
-use sacp::schema::SessionConfigKind;
-use sacp::schema::SessionConfigOption;
-use sacp::schema::SessionConfigSelectOption;
-use sacp::schema::SessionConfigSelectOptions;
-use sacp::schema::SessionConfigValueId;
-use sacp::schema::SetSessionConfigOptionRequest;
-use sacp::schema::SetSessionModeRequest;
-use sacp::schema::StopReason;
-use sacp::schema::TextContent;
 use std::path::Path;
 use std::path::PathBuf;
 use tracing::warn;
@@ -95,7 +95,7 @@ impl AcpSession {
         self.client.next_event().await
     }
 
-    /// Create a new SACP session (equivalent to the old `thread/start`).
+    /// Create a new ACP session (equivalent to the old `thread/start`).
     pub(crate) async fn start_session(&mut self, config: &Config) -> Result<AcpStartedThread> {
         let handle = self.client.request_handle();
         let cwd = self
@@ -104,7 +104,7 @@ impl AcpSession {
             .unwrap_or_else(|| config.cwd.clone());
 
         let approval_policy = Some(config.permissions.approval_policy.value().into());
-        let session = create_sacp_session(&handle, &cwd, approval_policy)
+        let session = create_acp_session(&handle, &cwd, approval_policy)
             .await
             .wrap_err("session/new failed during TUI bootstrap")?;
         let session_id = session.session_id.to_string();
@@ -153,7 +153,7 @@ impl AcpSession {
         })
     }
 
-    /// Load an existing session by ID (session restore via SACP `session/load`).
+    /// Load an existing session by ID (session restore via ACP `session/load`).
     ///
     /// This replaces the old broken `thread/resume` that was creating a new
     /// session instead of restoring. The backend's `on_load_session` replays
@@ -171,7 +171,7 @@ impl AcpSession {
             .unwrap_or_else(|| config.cwd.clone());
 
         let response: LoadSessionResponse = handle
-            .send_sacp_request(LoadSessionRequest::new(session_id.clone(), &cwd))
+            .send_request(LoadSessionRequest::new(session_id.clone(), &cwd))
             .await
             .map_err(|e| color_eyre::eyre::eyre!("session/load failed: {e}"))?;
 
@@ -217,18 +217,18 @@ impl AcpSession {
 
     /// Fork: currently creates a new session (same as start).
     ///
-    /// Real fork semantics (SACP `session/fork`) are unstable and not yet
+    /// Real fork semantics (ACP `session/fork`) are unstable and not yet
     /// wired up. For now, fork is equivalent to starting a fresh session.
     pub(crate) async fn fork_session(
         &mut self,
         _thread_id: ThreadId,
         config: &Config,
     ) -> Result<AcpStartedThread> {
-        // TODO: Use SACP `session/fork` once the feature is stable.
+        // TODO: Use ACP `session/fork` once the feature is stable.
         self.start_session(config).await
     }
 
-    /// List sessions via SACP `session/list`.
+    /// List sessions via ACP `session/list`.
     pub(crate) async fn session_list(
         &self,
         cwd: Option<&Path>,
@@ -243,7 +243,7 @@ impl AcpSession {
             request = request.cursor(cursor);
         }
         handle
-            .send_sacp_request(request)
+            .send_request(request)
             .await
             .map_err(|e| color_eyre::eyre::eyre!("session/list failed: {e}"))
     }
@@ -277,7 +277,7 @@ impl AcpSession {
             )))
             .await;
 
-        // Build the SACP prompt request.
+        // Build the ACP prompt request.
         let content_blocks: Vec<ContentBlock> = items
             .iter()
             .map(|input| {
@@ -295,9 +295,8 @@ impl AcpSession {
         let event_tx = handle.event_tx().clone();
         let _session_id_for_task = session_id;
         tokio::spawn(async move {
-            let completion_result: std::result::Result<Turn, SacpRequestError> = async {
-                let prompt_response: PromptResponse =
-                    handle.send_sacp_request(prompt_request).await?;
+            let completion_result: std::result::Result<Turn, AcpError> = async {
+                let prompt_response: PromptResponse = handle.send_request(prompt_request).await?;
                 let status = match prompt_response.stop_reason {
                     StopReason::Cancelled => galaxy_code_acp_protocol::TurnStatus::Interrupted,
                     StopReason::EndTurn => galaxy_code_acp_protocol::TurnStatus::Completed,
@@ -348,9 +347,9 @@ impl AcpSession {
 
     // --- Stubs: these methods were already non-functional in the old code ---
     // They are kept as stubs so the UI remains wired up.
-    // TODO: Implement these via proper SACP calls as the backend adds support.
+    // TODO: Implement these via proper ACP calls as the backend adds support.
 
-    /// Cancel an in-flight prompt turn via SACP `session/cancel`.
+    /// Cancel an in-flight prompt turn via ACP `session/cancel`.
     ///
     /// This sends a fire-and-forget notification to the backend, which will
     /// cancel the ongoing agent turn and respond with `StopReason::Cancelled`
@@ -360,9 +359,8 @@ impl AcpSession {
         thread_id: ThreadId,
         _turn_id: String,
     ) -> Result<()> {
-        let handle = self.client.request_handle();
-        handle
-            .send_sacp_notification(sacp::schema::CancelNotification::new(thread_id.to_string()))
+        self.client
+            .cancel_session(thread_id.to_string().into())
             .await
             .map_err(|e| color_eyre::eyre::eyre!("session/cancel failed: {e}"))
     }
@@ -373,7 +371,7 @@ impl AcpSession {
         _turn_id: String,
         _items: Vec<galaxy_code_protocol::user_input::UserInput>,
     ) -> Result<()> {
-        // TODO: not yet implemented in SACP
+        // TODO: not yet implemented in ACP
         Ok(())
     }
 
@@ -382,17 +380,17 @@ impl AcpSession {
         _thread_id: ThreadId,
         _name: String,
     ) -> Result<()> {
-        // TODO: not yet implemented in SACP
+        // TODO: not yet implemented in ACP
         Ok(())
     }
 
     pub(crate) async fn thread_unsubscribe(&mut self, _thread_id: ThreadId) -> Result<()> {
-        // TODO: not yet implemented in SACP
+        // TODO: not yet implemented in ACP
         Ok(())
     }
 
     pub(crate) async fn thread_compact_start(&mut self, _thread_id: ThreadId) -> Result<()> {
-        // TODO: not yet implemented in SACP
+        // TODO: not yet implemented in ACP
         Ok(())
     }
 
@@ -401,7 +399,7 @@ impl AcpSession {
         _thread_id: ThreadId,
         _command: String,
     ) -> Result<()> {
-        // TODO: not yet implemented in SACP
+        // TODO: not yet implemented in ACP
         Ok(())
     }
 
@@ -409,7 +407,7 @@ impl AcpSession {
         &mut self,
         _thread_id: ThreadId,
     ) -> Result<()> {
-        // TODO: not yet implemented in SACP
+        // TODO: not yet implemented in ACP
         Ok(())
     }
 
@@ -418,7 +416,7 @@ impl AcpSession {
         _thread_id: ThreadId,
         _num_turns: u32,
     ) -> Result<()> {
-        // TODO: not yet implemented in SACP
+        // TODO: not yet implemented in ACP
         Err(color_eyre::eyre::eyre!(
             "thread/rollback is not yet supported"
         ))
@@ -429,12 +427,12 @@ impl AcpSession {
         _thread_id: ThreadId,
         _review_request: galaxy_code_protocol::protocol::ReviewRequest,
     ) -> Result<()> {
-        // TODO: not yet implemented in SACP
+        // TODO: not yet implemented in ACP
         Err(color_eyre::eyre::eyre!("review/start is not yet supported"))
     }
 
     pub(crate) async fn reload_user_config(&mut self) -> Result<()> {
-        // TODO: not yet implemented in SACP
+        // TODO: not yet implemented in ACP
         Ok(())
     }
 
@@ -474,21 +472,21 @@ impl AcpSession {
 }
 
 // ---------------------------------------------------------------------------
-// SACP helpers
+// ACP helpers
 // ---------------------------------------------------------------------------
 
-async fn create_sacp_session(
+async fn create_acp_session(
     handle: &AcpRequestHandle,
     cwd: &Path,
     approval_policy: Option<galaxy_code_acp_protocol::AskForApproval>,
 ) -> Result<NewSessionResponse> {
     let session: NewSessionResponse = handle
-        .send_sacp_request(NewSessionRequest::new(cwd.to_path_buf()).mcp_servers(Vec::new()))
+        .send_request(NewSessionRequest::new(cwd.to_path_buf()).mcp_servers(Vec::new()))
         .await
         .map_err(|e| color_eyre::eyre::eyre!("session/new failed: {e}"))?;
     let mode = mode_id_for_policy(approval_policy);
-    let _: sacp::schema::SetSessionModeResponse = handle
-        .send_sacp_request(SetSessionModeRequest::new(
+    let _: agent_client_protocol::v1::schema::SetSessionModeResponse = handle
+        .send_request(SetSessionModeRequest::new(
             session.session_id.clone(),
             mode.to_string(),
         ))
@@ -504,8 +502,8 @@ async fn set_config_option(
     value: &str,
 ) -> Result<Vec<SessionConfigOption>> {
     let config_id_owned = config_id.to_string();
-    let response: sacp::schema::SetSessionConfigOptionResponse = handle
-        .send_sacp_request(SetSessionConfigOptionRequest::new(
+    let response: agent_client_protocol::v1::schema::SetSessionConfigOptionResponse = handle
+        .send_request(SetSessionConfigOptionRequest::new(
             session_id.to_string(),
             config_id.to_string(),
             SessionConfigValueId::new(value.to_string()),

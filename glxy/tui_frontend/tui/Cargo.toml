@@ -88,7 +88,7 @@ webbrowser = { workspace = true }
 uuid = { workspace = true }
 
 
-sacp = { workspace = true }
+agent-client-protocol = { workspace = true }
 tokio-util = { workspace = true, features = ["time"] }
 glxy-sdk.workspace = true
 

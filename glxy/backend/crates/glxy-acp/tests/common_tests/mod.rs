@@ -4,6 +4,14 @@
 
 #[path = "../fixtures/mod.rs"]
 pub mod fixtures;
+use agent_client_protocol::v1::schema::ListSessionsResponse;
+use agent_client_protocol::v1::schema::McpServer;
+use agent_client_protocol::v1::schema::McpServerHttp;
+use agent_client_protocol::v1::schema::SessionConfigSelectOptions;
+use agent_client_protocol::v1::schema::SessionConfigValueId;
+use agent_client_protocol::v1::schema::SessionInfo;
+use agent_client_protocol::v1::schema::SessionModeId;
+use agent_client_protocol::v1::schema::ToolCallStatus;
 use fixtures::assert_notifications;
 use fixtures::Connection;
 use fixtures::FsFixture;
@@ -25,13 +33,6 @@ use glxy_test_support::FAKE_CODE;
 use glxy_test_support::TEST_IMAGE_B64;
 use glxy_test_support::TEST_MODEL;
 use pretty_assertions::assert_eq;
-use sacp::schema::ListSessionsResponse;
-use sacp::schema::McpServer;
-use sacp::schema::McpServerHttp;
-use sacp::schema::ModelId;
-use sacp::schema::SessionInfo;
-use sacp::schema::SessionModeId;
-use sacp::schema::ToolCallStatus;
 use sqlx::sqlite::SqlitePoolOptions;
 use std::sync::Arc;
 
@@ -149,8 +150,11 @@ pub async fn run_delete_session<C: Connection>() {
     assert!(!after.contains(session.session_id()));
 
     let err = conn.load_session(&sid, vec![]).await.unwrap_err();
-    let sacp_err = err.downcast::<sacp::Error>().unwrap();
-    assert_eq!(sacp_err.code, sacp::ErrorCode::ResourceNotFound);
+    let acp_err = err.downcast::<agent_client_protocol::Error>().unwrap();
+    assert_eq!(
+        acp_err.code,
+        agent_client_protocol::ErrorCode::RESOURCE_NOT_FOUND
+    );
 }
 
 pub async fn run_config_mcp<C: Connection>() {
@@ -432,7 +436,9 @@ pub async fn run_load_model<C: Connection>() {
     expected_session_id.set(&session.session_id().0);
 
     let session_id = session.session_id().0.to_string();
-    conn.set_model(&session_id, "o4-mini").await.unwrap();
+    conn.set_config_option(&session_id, "model", "o4-mini")
+        .await
+        .unwrap();
 
     let output = session
         .prompt("what is 1+1", PermissionDecision::Cancel)
@@ -441,7 +447,7 @@ pub async fn run_load_model<C: Connection>() {
     assert_eq!(output.text, "2");
 
     let SessionData { models, .. } = conn.load_session(&session_id, vec![]).await.unwrap();
-    assert_eq!(&*models.unwrap().current_model_id.0, "o4-mini");
+    assert_eq!(&*models.unwrap().current_value.0, "o4-mini");
 }
 
 pub async fn run_load_session_mcp<C: Connection>() {
@@ -515,11 +521,12 @@ pub async fn run_load_session_error<C: Connection>() {
         .await
         .unwrap_err();
 
-    let sacp_err = err.downcast::<sacp::Error>().unwrap();
+    let acp_err = err.downcast::<agent_client_protocol::Error>().unwrap();
     assert_eq!(
-        sacp_err,
-        sacp::Error::resource_not_found(Some("nonexistent-session-id".to_string()))
-            .data("Session not found: nonexistent-session-id")
+        acp_err,
+        agent_client_protocol::Error::from(
+            agent_client_protocol::v1::schema::Error::session_not_found("nonexistent-session-id")
+        )
     );
 }
 
@@ -531,7 +538,7 @@ pub async fn run_config_option_set_error<C: Connection>(
     config_id: &str,
     value: &str,
     session_id_override: Option<&str>,
-    expected: sacp::Error,
+    expected: agent_client_protocol::Error,
 ) {
     let openai = OpenAiFixture::new(vec![], C::expected_session_id()).await;
     let mut conn = C::new(TestConnectionConfig::default(), openai).await;
@@ -546,21 +553,21 @@ pub async fn run_config_option_set_error<C: Connection>(
         .await
         .unwrap_err();
 
-    let sacp_err = err.downcast::<sacp::Error>().unwrap();
-    assert_eq!(sacp_err, expected);
+    let acp_err = err.downcast::<agent_client_protocol::Error>().unwrap();
+    assert_eq!(acp_err, expected);
 }
 
 #[macro_export]
 macro_rules! tests_config_option_set_error {
     ($conn:ty) => {
-        #[test_case::test_case("mode", "not_a_mode", None, sacp::Error::invalid_params().data("Invalid mode: not_a_mode") ; "invalid mode via config option")]
-        #[test_case::test_case("mode", "auto", Some("nonexistent-session-id"), sacp::Error::resource_not_found(Some("nonexistent-session-id".to_string())).data("Session not found: nonexistent-session-id") ; "session not found via config option")]
-        #[test_case::test_case("thought_level", "high", None, sacp::Error::invalid_params().data("Unsupported config option: thought_level") ; "unsupported config option")]
+        #[test_case::test_case("mode", "not_a_mode", None, agent_client_protocol::Error::invalid_params().data("Invalid mode: not_a_mode") ; "invalid mode via config option")]
+        #[test_case::test_case("mode", "auto", Some("nonexistent-session-id"), agent_client_protocol::Error::from(agent_client_protocol::v1::schema::Error::session_not_found("nonexistent-session-id")) ; "session not found via config option")]
+        #[test_case::test_case("thought_level", "high", None, agent_client_protocol::Error::invalid_params().data("Unsupported config option: thought_level") ; "unsupported config option")]
         fn test_config_option_set_error(
             config_id: &'static str,
             value: &'static str,
             session_id: Option<&'static str>,
-            expected: sacp::Error,
+            expected: agent_client_protocol::Error,
         ) {
             common_tests::fixtures::run_test(async move {
                 common_tests::run_config_option_set_error::<$conn>(
@@ -610,7 +617,6 @@ async fn run_mode_set_impl<C: Connection>(via: SetModeVia) {
 
     let config = TestConnectionConfig {
         data_root: temp_dir.path().to_path_buf(),
-        strip_config_options: matches!(via, SetModeVia::Dedicated),
         ..Default::default()
     };
     let mut conn = C::new(config, openai).await;
@@ -698,7 +704,7 @@ async fn run_mode_set_impl<C: Connection>(via: SetModeVia) {
 pub async fn run_mode_set_error<C: Connection>(
     mode_id: &str,
     session_id_override: Option<&str>,
-    expected: sacp::Error,
+    expected: agent_client_protocol::Error,
 ) {
     let openai = OpenAiFixture::new(vec![], C::expected_session_id()).await;
     let mut conn = C::new(TestConnectionConfig::default(), openai).await;
@@ -713,19 +719,19 @@ pub async fn run_mode_set_error<C: Connection>(
         .await
         .unwrap_err();
 
-    let sacp_err = err.downcast::<sacp::Error>().unwrap();
-    assert_eq!(sacp_err, expected);
+    let acp_err = err.downcast::<agent_client_protocol::Error>().unwrap();
+    assert_eq!(acp_err, expected);
 }
 
 #[macro_export]
 macro_rules! tests_mode_set_error {
     ($conn:ty) => {
-        #[test_case::test_case("not_a_mode", None, sacp::Error::invalid_params().data("Invalid mode: not_a_mode") ; "invalid mode")]
-        #[test_case::test_case("auto", Some("nonexistent-session-id"), sacp::Error::resource_not_found(Some("nonexistent-session-id".to_string())).data("Session not found: nonexistent-session-id") ; "session not found")]
+        #[test_case::test_case("not_a_mode", None, agent_client_protocol::Error::invalid_params().data("Invalid mode: not_a_mode") ; "invalid mode")]
+        #[test_case::test_case("auto", Some("nonexistent-session-id"), agent_client_protocol::Error::from(agent_client_protocol::v1::schema::Error::session_not_found("nonexistent-session-id")) ; "session not found")]
         fn test_mode_set_error(
             mode_id: &'static str,
             session_id: Option<&'static str>,
-            expected: sacp::Error,
+            expected: agent_client_protocol::Error,
         ) {
             common_tests::fixtures::run_test(async move {
                 common_tests::run_mode_set_error::<$conn>(
@@ -735,6 +741,16 @@ macro_rules! tests_mode_set_error {
             });
         }
     };
+}
+
+fn assert_model_choices(options: &SessionConfigSelectOptions) {
+    match options {
+        SessionConfigSelectOptions::Ungrouped(options) => assert!(!options.is_empty()),
+        SessionConfigSelectOptions::Grouped(groups) => {
+            assert!(groups.iter().any(|group| !group.options.is_empty()));
+        }
+        other => panic!("unexpected model selector options {other:?}"),
+    }
 }
 
 pub async fn run_model_list<C: Connection>() {
@@ -748,8 +764,8 @@ pub async fn run_model_list<C: Connection>() {
     expected_session_id.set(&session.session_id().0);
 
     let models = models.unwrap();
-    assert!(!models.available_models.is_empty());
-    assert_eq!(models.current_model_id, ModelId::new(TEST_MODEL));
+    assert_model_choices(&models.options);
+    assert_eq!(models.current_value, SessionConfigValueId::new(TEST_MODEL));
 }
 
 #[allow(dead_code)]
@@ -767,23 +783,10 @@ pub async fn run_new_session_returns_initial_config<C: Connection>() {
 
     assert!(modes.is_some());
     let models = models.expect("new_session should return models inline");
-    assert!(!models.available_models.is_empty());
+    assert_model_choices(&models.options);
 }
 
 pub async fn run_config_option_model_set<C: Connection>() {
-    run_model_set_impl::<C>(SetModelVia::ConfigOption).await;
-}
-
-pub async fn run_model_set<C: Connection>() {
-    run_model_set_impl::<C>(SetModelVia::Dedicated).await;
-}
-
-enum SetModelVia {
-    Dedicated,
-    ConfigOption,
-}
-
-async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
     let expected_session_id = C::expected_session_id();
     let openai = OpenAiFixture::new(
         vec![
@@ -802,26 +805,20 @@ async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
     )
     .await;
 
-    let config = TestConnectionConfig {
-        strip_config_options: matches!(via, SetModelVia::Dedicated),
-        ..Default::default()
-    };
-    let mut conn = C::new(config, openai).await;
+    let mut conn = C::new(TestConnectionConfig::default(), openai).await;
 
     let SessionData {
         session: mut changed_session,
         ..
     } = conn.new_session().await.unwrap();
     let session_id = &changed_session.session_id().0;
-    match via {
-        SetModelVia::Dedicated => conn.set_model(session_id, "o4-mini").await.unwrap(),
-        SetModelVia::ConfigOption => conn
-            .set_config_option(session_id, "model", "o4-mini")
-            .await
-            .unwrap(),
-    }
-
-    let set_model_notifs = changed_session.notifications();
+    conn.set_config_option(session_id, "model", "o4-mini")
+        .await
+        .unwrap();
+    assert_notifications(
+        &changed_session.notifications(),
+        &[Notification::ConfigOption],
+    );
 
     expected_session_id.set(&changed_session.session_id().0);
     let output = changed_session
@@ -830,16 +827,9 @@ async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
         .unwrap();
     assert_eq!(output.text, "2");
 
-    // Some connections emit a ConfigOption update immediately on model change,
-    // while the stripped legacy provider path only updates local state before
-    // the next prompt.
-    let prompt_notifs = changed_session.notifications();
-    let mut all = set_model_notifs;
-    all.extend(prompt_notifs);
-    assert!(
-        all == vec![Notification::AgentMessage]
-            || all == vec![Notification::ConfigOption, Notification::AgentMessage],
-        "unexpected notifications after model change: {all:?}"
+    assert_notifications(
+        &changed_session.notifications(),
+        &[Notification::AgentMessage],
     );
 
     // A new session must still use the default model.
@@ -848,7 +838,10 @@ async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
         models,
         ..
     } = conn.new_session().await.unwrap();
-    assert_eq!(models.unwrap().current_model_id, ModelId::new(TEST_MODEL));
+    assert_eq!(
+        models.unwrap().current_value,
+        SessionConfigValueId::new(TEST_MODEL)
+    );
     expected_session_id.set(&default_session.session_id().0);
     let output = default_session
         .prompt("what is 1+1", PermissionDecision::Cancel)
@@ -865,8 +858,8 @@ async fn run_model_set_impl<C: Connection>(via: SetModelVia) {
         .await
         .unwrap();
     assert_eq!(
-        loaded.models.unwrap().current_model_id,
-        ModelId::new("o4-mini")
+        loaded.models.unwrap().current_value,
+        SessionConfigValueId::new("o4-mini")
     );
 }
 
@@ -876,28 +869,17 @@ pub async fn run_model_set_error_session_not_found<C: Connection>() {
     let SessionData { .. } = conn.new_session().await.unwrap();
 
     let err = conn
-        .set_model("nonexistent-session-id", "o4-mini")
+        .set_config_option("nonexistent-session-id", "model", "o4-mini")
         .await
         .unwrap_err();
 
-    let sacp_err = err.downcast::<sacp::Error>().unwrap();
+    let acp_err = err.downcast::<agent_client_protocol::Error>().unwrap();
     assert_eq!(
-        sacp_err,
-        sacp::Error::resource_not_found(Some("nonexistent-session-id".to_string()))
-            .data("Session not found: nonexistent-session-id")
+        acp_err,
+        agent_client_protocol::Error::from(
+            agent_client_protocol::v1::schema::Error::session_not_found("nonexistent-session-id")
+        )
     );
-}
-
-#[allow(dead_code)]
-pub async fn run_new_session_error(
-    cx: &sacp::ConnectionTo<sacp::Agent>,
-    params: serde_json::Value,
-    expected: sacp::Error,
-) {
-    let err = fixtures::send_custom(cx, "session/new", params)
-        .await
-        .unwrap_err();
-    assert_eq!(err, expected);
 }
 
 pub async fn run_prompt_error<C: Connection>() {
@@ -911,8 +893,11 @@ pub async fn run_prompt_error<C: Connection>() {
         .prompt("test", PermissionDecision::Cancel)
         .await
         .unwrap_err();
-    let sacp_err = err.downcast::<sacp::Error>().unwrap();
-    assert_eq!(sacp_err.code, sacp::ErrorCode::ResourceNotFound);
+    let acp_err = err.downcast::<agent_client_protocol::Error>().unwrap();
+    assert_eq!(
+        acp_err.code,
+        agent_client_protocol::ErrorCode::RESOURCE_NOT_FOUND
+    );
 }
 
 pub async fn run_permission_persistence<C: Connection>() {
@@ -1132,7 +1117,7 @@ pub async fn run_prompt_model_mismatch<C: Connection>() {
 
     // Server starts on o4-mini; client is configured with TEST_MODEL.
     // If session_model is seeded from the response, stream() detects the
-    // mismatch and sends set_model(TEST_MODEL) before prompting.
+    // mismatch and selects TEST_MODEL through the model config option before prompting.
     let BasicSession { conn: _, .. } = new_basic_session::<C>(config).await;
 }
 

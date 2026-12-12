@@ -1,12 +1,17 @@
 use super::spawn_acp_server_in_process;
 use super::Connection;
-use super::DuplexTransport;
 use super::OpenAiFixture;
 use super::PermissionDecision;
 use super::Session;
 use super::SessionData;
 use super::TestConnectionConfig;
 use super::TestOutput;
+use agent_client_protocol::v1::schema::ListSessionsResponse;
+use agent_client_protocol::v1::schema::McpServer;
+use agent_client_protocol::v1::schema::SessionConfigSelect;
+use agent_client_protocol::v1::schema::SessionConfigSelectOption;
+use agent_client_protocol::v1::schema::SessionUpdate;
+use agent_client_protocol::v1::schema::ToolCallStatus;
 use async_trait::async_trait;
 use futures::StreamExt;
 use glxy::acp::AcpProvider;
@@ -24,26 +29,12 @@ use glxy::providers::base::Provider;
 use glxy_test_support::ExpectedSessionId;
 use glxy_test_support::IgnoreSessionId;
 use glxy_test_support::TEST_MODEL;
-use sacp::schema::ListSessionsResponse;
-use sacp::schema::McpServer;
-use sacp::schema::ModelId;
-use sacp::schema::ModelInfo;
-use sacp::schema::SessionModelState;
-use sacp::schema::SessionUpdate;
-use sacp::schema::ToolCallStatus;
-use sacp::Channel;
-use sacp::Client;
-use sacp::ConnectTo;
-use sacp::DynConnectTo;
-use std::collections::HashMap;
-use std::collections::HashSet;
 use std::str::FromStr;
 use std::sync::Arc;
 use strum::VariantNames;
 use tokio::sync::Mutex;
 
 pub type NotificationSink = Arc<std::sync::Mutex<Vec<SessionUpdate>>>;
-type SessionModels = Arc<std::sync::Mutex<HashMap<String, ModelConfig>>>;
 
 #[allow(dead_code)]
 pub struct AcpProviderConnection {
@@ -52,8 +43,6 @@ pub struct AcpProviderConnection {
     permission_manager: Arc<PermissionManager>,
     session_counter: usize,
     notification_sink: NotificationSink,
-    session_models: SessionModels,
-    strip_config_options: bool,
     work_dir: std::path::PathBuf,
     data_root: std::path::PathBuf,
     _openai: OpenAiFixture,
@@ -64,9 +53,8 @@ pub struct AcpProviderConnection {
 #[allow(dead_code)]
 pub struct AcpProviderSession {
     provider: Arc<Mutex<Option<AcpProvider>>>,
-    session_id: sacp::schema::SessionId,
+    session_id: agent_client_protocol::v1::schema::SessionId,
     notification_sink: NotificationSink,
-    session_models: SessionModels,
     work_dir: std::path::PathBuf,
 }
 
@@ -89,13 +77,7 @@ impl AcpProviderSession {
         let guard = self.provider.lock().await;
         let provider = guard.as_ref().unwrap();
         self.notification_sink.lock().unwrap().clear();
-        let model_config = self
-            .session_models
-            .lock()
-            .unwrap()
-            .get(session_id.as_ref())
-            .cloned()
-            .unwrap_or_else(|| provider.get_model_config());
+        let model_config = provider.get_model_config();
         let mut stream = provider
             .stream(&model_config, &session_id, "", &[message], &[])
             .await?;
@@ -191,7 +173,6 @@ impl Connection for AcpProviderConnection {
             .unwrap_or_else(|| data_root.clone());
 
         let notification_sink: NotificationSink = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let session_models: SessionModels = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let sink_clone = notification_sink.clone();
         let provider_config = AcpProviderConfig {
             command: "unused".into(),
@@ -213,12 +194,6 @@ impl Connection for AcpProviderConnection {
             })),
         };
 
-        // Server always advertises both configOptions and legacy; only the client fallback needs testing.
-        let transport: DynConnectTo<Client> = if config.strip_config_options {
-            DynConnectTo::new(strip_config_options(transport))
-        } else {
-            DynConnectTo::new(transport)
-        };
         let provider = AcpProvider::connect_with_transport(
             "acp-test".to_string(),
             ModelConfig::new(TEST_MODEL).unwrap(),
@@ -234,8 +209,6 @@ impl Connection for AcpProviderConnection {
             permission_manager,
             session_counter: 0,
             notification_sink,
-            session_models,
-            strip_config_options: config.strip_config_options,
             work_dir: cwd_path,
             data_root,
             _openai: openai,
@@ -246,34 +219,30 @@ impl Connection for AcpProviderConnection {
 
     async fn new_session(&mut self) -> anyhow::Result<SessionData<AcpProviderSession>> {
         self.session_counter += 1;
-        let goose_id = format!("test-session-{}", self.session_counter);
+        let session_id = format!("test-session-{}", self.session_counter);
 
-        let models = if self.strip_config_options {
-            None
-        } else {
+        let models = {
             let provider = self.provider.lock().await;
             let provider = provider.as_ref().unwrap();
-            let available_models = provider.fetch_supported_models().await?;
-            Some(SessionModelState::new(
-                ModelId::new(provider.get_model_config().model_name.clone()),
-                available_models
-                    .into_iter()
-                    .map(|model_id| ModelInfo::new(ModelId::new(model_id.clone()), model_id))
-                    .collect(),
-            ))
+            let options = provider
+                .fetch_supported_models()
+                .await?
+                .into_iter()
+                .map(|id| SessionConfigSelectOption::new(id.clone(), id))
+                .collect::<Vec<_>>();
+            SessionConfigSelect::new(provider.get_model_config().model_name, options)
         };
 
         let session = AcpProviderSession {
             provider: Arc::clone(&self.provider),
-            session_id: sacp::schema::SessionId::new(goose_id),
+            session_id: agent_client_protocol::v1::schema::SessionId::new(session_id),
             notification_sink: self.notification_sink.clone(),
-            session_models: self.session_models.clone(),
             work_dir: self.work_dir.clone(),
         };
         self.notification_sink.lock().unwrap().clear();
         Ok(SessionData {
             session,
-            models,
+            models: Some(models),
             modes: None,
         })
     }
@@ -283,7 +252,7 @@ impl Connection for AcpProviderConnection {
         _session_id: &str,
         _mcp_servers: Vec<McpServer>,
     ) -> anyhow::Result<SessionData<AcpProviderSession>> {
-        Err(sacp::Error::internal_error()
+        Err(agent_client_protocol::Error::internal_error()
             .data("load_session not implemented for ACP provider")
             .into())
     }
@@ -310,10 +279,6 @@ impl Connection for AcpProviderConnection {
         Err(anyhow::anyhow!("not implemented for AcpProviderConnection"))
     }
 
-    async fn set_model(&self, _session_id: &str, _model_id: &str) -> anyhow::Result<()> {
-        Err(anyhow::anyhow!("not implemented for AcpProviderConnection"))
-    }
-
     async fn set_config_option(
         &self,
         _session_id: &str,
@@ -335,7 +300,7 @@ impl Connection for AcpProviderConnection {
 
 #[async_trait]
 impl Session for AcpProviderSession {
-    fn session_id(&self) -> &sacp::schema::SessionId {
+    fn session_id(&self) -> &agent_client_protocol::v1::schema::SessionId {
         &self.session_id
     }
 
@@ -369,102 +334,4 @@ impl Session for AcpProviderSession {
             .with_text(prompt);
         self.send_message(message, decision).await
     }
-}
-
-// Strips config_options from responses so goose falls back to legacy set_mode/set_model.
-#[allow(dead_code)]
-fn strip_config_options(transport: DuplexTransport) -> Channel {
-    let (server, server_future) = ConnectTo::<Client>::into_channel_and_future(transport);
-    let (client_channel, filter) = Channel::duplex();
-
-    tokio::spawn(async move {
-        if let Err(e) = server_future.await {
-            tracing::error!("config_options filter transport error: {e}");
-        }
-    });
-
-    tokio::spawn(async move {
-        let mut stripped_initial_config = HashSet::new();
-
-        let goose_to_server = async {
-            let mut from_goose = filter.rx;
-            while let Some(msg) = from_goose.next().await {
-                if server.tx.unbounded_send(msg).is_err() {
-                    break;
-                }
-            }
-        };
-
-        let server_to_goose = async {
-            let mut from_server = server.rx;
-            while let Some(msg) = from_server.next().await {
-                let msg = match msg {
-                    Ok(m) => match m {
-                        sacp::jsonrpcmsg::Message::Response(mut resp) => {
-                            if let Some(ref mut result) = resp.result {
-                                if let Some(obj) = result.as_object_mut() {
-                                    obj.remove("configOptions");
-                                }
-                            }
-                            Ok(Some(sacp::jsonrpcmsg::Message::Response(resp)))
-                        }
-                        sacp::jsonrpcmsg::Message::Request(req)
-                            if req.id.is_none()
-                                && req.method == "session/update"
-                                && req
-                                    .params
-                                    .as_ref()
-                                    .and_then(|params| match params {
-                                        sacp::jsonrpcmsg::Params::Object(obj) => Some(obj),
-                                        _ => None,
-                                    })
-                                    .and_then(|obj| obj.get("update"))
-                                    .and_then(|update| update.get("sessionUpdate"))
-                                    .and_then(|session_update| session_update.as_str())
-                                    == Some("config_option_update") =>
-                        {
-                            let session_id = req
-                                .params
-                                .as_ref()
-                                .and_then(|params| match params {
-                                    sacp::jsonrpcmsg::Params::Object(obj) => Some(obj),
-                                    _ => None,
-                                })
-                                .and_then(|obj| obj.get("sessionId"))
-                                .and_then(|session_id| session_id.as_str())
-                                .map(str::to_owned);
-                            if let Some(session_id) = session_id {
-                                if stripped_initial_config.insert(session_id) {
-                                    Ok(None)
-                                } else {
-                                    Ok(Some(sacp::jsonrpcmsg::Message::Request(req)))
-                                }
-                            } else {
-                                Ok(Some(sacp::jsonrpcmsg::Message::Request(req)))
-                            }
-                        }
-                        other => Ok(Some(other)),
-                    },
-                    Err(err) => Err(err),
-                };
-                match msg {
-                    Ok(Some(msg)) => {
-                        if filter.tx.unbounded_send(Ok(msg)).is_err() {
-                            break;
-                        }
-                    }
-                    Ok(None) => continue,
-                    Err(err) => {
-                        if filter.tx.unbounded_send(Err(err)).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        };
-
-        futures::join!(goose_to_server, server_to_goose);
-    });
-
-    client_channel
 }

@@ -25,6 +25,7 @@
 //! the final answer. During streaming we hide the status row to avoid duplicate
 //! progress indicators; once commentary completes and stream queues drain, we
 //! re-show it so users still see turn-in-progress state between output bursts.
+use agent_client_protocol::v1::schema as acp;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -6207,24 +6208,24 @@ impl ChatWidget {
 
     pub(crate) fn handle_session_notification(
         &mut self,
-        notification: sacp::schema::SessionNotification,
+        notification: acp::SessionNotification,
         replay_kind: Option<ReplayKind>,
     ) {
         match notification.update {
-            sacp::schema::SessionUpdate::AgentMessageChunk(chunk) => {
-                if let sacp::schema::ContentBlock::Text(text) = chunk.content {
+            acp::SessionUpdate::AgentMessageChunk(chunk) => {
+                if let acp::ContentBlock::Text(text) = chunk.content {
                     self.on_agent_message_delta(text.text);
                 }
             }
-            sacp::schema::SessionUpdate::AgentThoughtChunk(chunk) => {
+            acp::SessionUpdate::AgentThoughtChunk(chunk) => {
                 if self.config.show_raw_agent_reasoning
-                    && let sacp::schema::ContentBlock::Text(text) = chunk.content
+                    && let acp::ContentBlock::Text(text) = chunk.content
                 {
                     self.on_agent_reasoning_delta(text.text);
                 }
             }
-            sacp::schema::SessionUpdate::UserMessageChunk(chunk) => {
-                if let sacp::schema::ContentBlock::Text(text) = chunk.content {
+            acp::SessionUpdate::UserMessageChunk(chunk) => {
+                if let acp::ContentBlock::Text(text) = chunk.content {
                     let item = galaxy_code_acp_protocol::ThreadItem::UserMessage {
                         id: uuid::Uuid::new_v4().to_string(),
                         content: vec![galaxy_code_acp_protocol::UserInput::Text {
@@ -6242,7 +6243,7 @@ impl ChatWidget {
                     );
                 }
             }
-            sacp::schema::SessionUpdate::ToolCall(tool_call) => {
+            acp::SessionUpdate::ToolCall(tool_call) => {
                 self.on_exec_command_begin(ExecCommandBeginEvent {
                     call_id: tool_call.tool_call_id.0.to_string(),
                     process_id: None,
@@ -6254,7 +6255,7 @@ impl ChatWidget {
                     interaction_input: None,
                 });
             }
-            sacp::schema::SessionUpdate::ToolCallUpdate(update) => {
+            acp::SessionUpdate::ToolCallUpdate(update) => {
                 let call_id = update.tool_call_id.0.to_string();
 
                 // Stream raw output chunks to the exec cell.
@@ -6275,11 +6276,10 @@ impl ChatWidget {
 
                 // Finalize the exec cell when the tool call completes.
                 if let Some(status) = &update.fields.status {
-                    let is_failed = matches!(status, sacp::schema::ToolCallStatus::Failed);
+                    let is_failed = matches!(status, acp::ToolCallStatus::Failed);
                     let is_completed = matches!(
                         status,
-                        sacp::schema::ToolCallStatus::Completed
-                            | sacp::schema::ToolCallStatus::Failed
+                        acp::ToolCallStatus::Completed | acp::ToolCallStatus::Failed
                     );
                     if is_completed {
                         // Per the ACP spec, absent fields in ToolCallUpdate
@@ -6291,11 +6291,9 @@ impl ChatWidget {
                                 blocks
                                     .iter()
                                     .filter_map(|c| match c {
-                                        sacp::schema::ToolCallContent::Content(content) => {
+                                        acp::ToolCallContent::Content(content) => {
                                             match &content.content {
-                                                sacp::schema::ContentBlock::Text(t) => {
-                                                    Some(t.text.as_str())
-                                                }
+                                                acp::ContentBlock::Text(t) => Some(t.text.as_str()),
                                                 _ => None,
                                             }
                                         }
@@ -6348,13 +6346,13 @@ impl ChatWidget {
                     }
                 }
             }
-            sacp::schema::SessionUpdate::Plan(plan) => {
+            acp::SessionUpdate::Plan(plan) => {
                 self.on_plan_delta(format!("{plan:?}"));
             }
-            sacp::schema::SessionUpdate::CurrentModeUpdate(_)
-            | sacp::schema::SessionUpdate::ConfigOptionUpdate(_)
-            | sacp::schema::SessionUpdate::AvailableCommandsUpdate(_)
-            | sacp::schema::SessionUpdate::SessionInfoUpdate(_) => {}
+            acp::SessionUpdate::CurrentModeUpdate(_)
+            | acp::SessionUpdate::ConfigOptionUpdate(_)
+            | acp::SessionUpdate::AvailableCommandsUpdate(_)
+            | acp::SessionUpdate::SessionInfoUpdate(_) => {}
             _ => {}
         }
     }

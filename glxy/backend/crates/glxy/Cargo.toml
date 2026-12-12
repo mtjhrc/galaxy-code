@@ -171,9 +171,8 @@ pem = { version = "3", optional = true }
 pkcs1 = { version = "0.7", default-features = false, features = ["pkcs8"], optional = true }
 pkcs8 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
 sec1 = { version = "0.7", default-features = false, features = ["der", "pkcs8"], optional = true }
-sacp.workspace = true
+agent-client-protocol.workspace = true
 dirs.workspace = true
-agent-client-protocol-schema.workspace = true
 
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -233,6 +232,4 @@ path = "src/providers/canonical/build_canonical_models.rs"
 ignored = [
     # Used only on windows
     "winapi",
-    # Used to provide extras imports for sacp
-    "agent-client-protocol-schema",
 ]

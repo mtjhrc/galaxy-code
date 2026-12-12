@@ -9,6 +9,9 @@ use crate::text_formatting::truncate_text;
 use crate::tui::FrameRequester;
 use crate::tui::Tui;
 use crate::tui::TuiEvent;
+use agent_client_protocol::v1::schema::ListSessionsRequest;
+use agent_client_protocol::v1::schema::ListSessionsResponse as SessionListResponse;
+use agent_client_protocol::v1::schema::SessionInfo;
 use chrono::DateTime;
 use chrono::Utc;
 use color_eyre::eyre::Result;
@@ -17,9 +20,6 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use galaxy_code_acp_client::AcpRequestHandle;
 use galaxy_code_core::config::Config;
-use sacp::schema::ListSessionsRequest;
-use sacp::schema::ListSessionsResponse as SessionListResponse;
-use sacp::schema::SessionInfo;
 
 use galaxy_code_protocol::ThreadId;
 use ratatui::layout::Constraint;
@@ -414,7 +414,7 @@ async fn load_acp_page(
         request = request.cursor(cursor);
     }
     let response: SessionListResponse = handle
-        .send_sacp_request(request)
+        .send_request(request)
         .await
         .map_err(std::io::Error::other)?;
     let num_scanned_files = response.sessions.len();
@@ -912,7 +912,10 @@ impl PickerState {
 
 #[cfg(test)]
 fn make_session_info(id: &str, cwd: &str, title: &str, updated_at: &str) -> SessionInfo {
-    let mut info = SessionInfo::new(sacp::schema::SessionId(id.into()), PathBuf::from(cwd));
+    let mut info = SessionInfo::new(
+        agent_client_protocol::v1::schema::SessionId::new(id.to_string()),
+        PathBuf::from(cwd),
+    );
     if !title.is_empty() {
         info = info.title(title.to_string());
     }
@@ -2132,7 +2135,7 @@ mod tests {
         let thread_id =
             ThreadId::from_string("11111111-1111-1111-1111-111111111111").expect("thread id");
         let info = SessionInfo::new(
-            sacp::schema::SessionId(thread_id.to_string().into()),
+            agent_client_protocol::v1::schema::SessionId::new(thread_id.to_string()),
             PathBuf::from("/tmp"),
         )
         .title("Named thread".to_string())

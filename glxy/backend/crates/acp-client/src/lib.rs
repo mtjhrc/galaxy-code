@@ -2,9 +2,6 @@
 
 mod glxy;
 
-use std::error::Error;
-use std::fmt;
-
 pub use crate::glxy::AcpClient;
 pub use crate::glxy::AcpConnectArgs;
 pub use crate::glxy::AcpPermissionDecision;
@@ -17,7 +14,7 @@ pub const DEFAULT_CHANNEL_CAPACITY: usize = 64;
 
 /// TUI-synthesized turn lifecycle events.
 ///
-/// These are NOT SACP protocol messages — they are produced by the TUI's
+/// These are NOT ACP protocol messages — they are produced by the TUI's
 /// `send_prompt` method to bracket the prompt request/response cycle.
 /// The backend does not send these; the TUI creates them so the ChatWidget
 /// knows when a turn starts and ends.
@@ -32,9 +29,9 @@ pub enum AcpEvent {
     Lagged {
         skipped: usize,
     },
-    /// A real SACP notification from the backend (agent message chunks,
+    /// A real ACP notification from the backend (agent message chunks,
     /// tool calls, user message replay, etc.).
-    SessionNotification(sacp::schema::SessionNotification),
+    SessionNotification(agent_client_protocol::v1::schema::SessionNotification),
     /// A TUI-synthesized turn lifecycle event (turn started / completed).
     TurnLifecycle(TurnLifecycleEvent),
     PermissionRequest(AcpPermissionRequest),
@@ -43,23 +40,3 @@ pub enum AcpEvent {
         message: String,
     },
 }
-
-/// Error returned when a typed SACP request fails.
-#[derive(Debug)]
-pub enum SacpRequestError {
-    /// The mpsc channel to the worker task is closed.
-    ChannelClosed,
-    /// The SACP protocol returned an error.
-    Sacp(sacp::Error),
-}
-
-impl fmt::Display for SacpRequestError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ChannelClosed => write!(f, "SACP client channel is closed"),
-            Self::Sacp(err) => write!(f, "SACP request failed: {err}"),
-        }
-    }
-}
-
-impl Error for SacpRequestError {}

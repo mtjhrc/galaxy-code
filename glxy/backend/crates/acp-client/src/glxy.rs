@@ -7,24 +7,34 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::AcpEvent;
-use crate::SacpRequestError;
+use agent_client_protocol::Agent;
+use agent_client_protocol::ByteStreams;
+use agent_client_protocol::Client;
+use agent_client_protocol::Error;
+use agent_client_protocol::ErrorCode;
+use agent_client_protocol::JsonRpcRequest;
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::ConnectionTo;
+use agent_client_protocol::v1::Responder;
+use agent_client_protocol::v1::schema::AGENT_METHOD_NAMES;
+use agent_client_protocol::v1::schema::AgentCapabilities;
+use agent_client_protocol::v1::schema::CancelNotification;
+use agent_client_protocol::v1::schema::Implementation;
+use agent_client_protocol::v1::schema::InitializeRequest;
+use agent_client_protocol::v1::schema::PermissionOptionKind;
+use agent_client_protocol::v1::schema::RequestPermissionOutcome;
+use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use agent_client_protocol::v1::schema::RequestPermissionResponse;
+use agent_client_protocol::v1::schema::SelectedPermissionOutcome;
+use agent_client_protocol::v1::schema::SessionId;
+use agent_client_protocol::v1::schema::SessionNotification;
 use galaxy_code_acp_protocol::CommandExecutionApprovalDecision;
 use galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::Result as JsonRpcResult;
-use sacp::Client;
-use sacp::ConnectionTo;
-use sacp::schema::InitializeRequest;
-use sacp::schema::InitializeResponse;
-use sacp::schema::PermissionOptionKind;
-use sacp::schema::ProtocolVersion;
-use sacp::schema::RequestPermissionOutcome;
-use sacp::schema::RequestPermissionRequest;
-use sacp::schema::RequestPermissionResponse;
-use sacp::schema::SelectedPermissionOutcome;
-use sacp::schema::SessionNotification;
 use tokio::net::UnixStream;
+use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
@@ -40,7 +50,6 @@ const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct AcpPermissionRequest {
     pub request_id: RequestId,
     pub thread_id: String,
-    pub turn_id: String,
     pub item_id: String,
     pub title: Option<String>,
     pub raw_input: Option<serde_json::Value>,
@@ -49,7 +58,6 @@ pub struct AcpPermissionRequest {
 #[derive(Debug, Clone, Copy)]
 pub enum AcpPermissionDecision {
     AllowOnce,
-    AllowAlways,
     RejectOnce,
     Cancel,
 }
@@ -62,193 +70,50 @@ pub struct AcpConnectArgs {
     pub channel_capacity: usize,
 }
 
-/// The closure retains the typed request and its matching response channel.
-type SendMessage = Box<dyn FnOnce(&ConnectionTo<sacp::Agent>) -> Result<(), sacp::Error> + Send>;
-
-enum GlxyClientCommand {
-    SendMessage(SendMessage),
-    ResolveServerRequest {
-        request_id: RequestId,
-        result: JsonRpcResult,
-        response_tx: oneshot::Sender<IoResult<()>>,
-    },
-    ResolvePermissionRequest {
-        request_id: RequestId,
-        decision: AcpPermissionDecision,
-        response_tx: oneshot::Sender<IoResult<()>>,
-    },
-    RejectServerRequest {
-        request_id: RequestId,
-        error: JSONRPCErrorError,
-        response_tx: oneshot::Sender<IoResult<()>>,
-    },
-    Shutdown {
-        response_tx: oneshot::Sender<IoResult<()>>,
-    },
-}
-
 #[derive(Clone)]
 pub struct AcpRequestHandle {
-    command_tx: mpsc::Sender<GlxyClientCommand>,
+    connection: ConnectionTo<Agent>,
+    capabilities: Arc<AgentCapabilities>,
     event_tx: mpsc::Sender<AcpEvent>,
 }
 
 pub struct AcpClient {
-    command_tx: mpsc::Sender<GlxyClientCommand>,
-    event_tx: mpsc::Sender<AcpEvent>,
+    handle: AcpRequestHandle,
+    pending_permissions: PendingPermissions,
     event_rx: mpsc::Receiver<AcpEvent>,
+    shutdown_tx: oneshot::Sender<()>,
     worker_handle: tokio::task::JoinHandle<()>,
 }
 
 struct PendingPermissionRequest {
     request: RequestPermissionRequest,
-    response_tx: oneshot::Sender<RequestPermissionResponse>,
+    responder: Responder<RequestPermissionResponse>,
 }
 
-/// Pending permission requests, keyed by request ID string.
-///
-/// This is the only mutable state the worker needs — permission requests
-/// arrive as SACP `RequestPermissionRequest` and must be held until the
-/// TUI resolves them.
-type PendingPermissions = Arc<tokio::sync::Mutex<HashMap<String, PendingPermissionRequest>>>;
-
-fn permission_decision_from_command_decision(
-    decision: CommandExecutionApprovalDecision,
-) -> AcpPermissionDecision {
-    match decision {
-        CommandExecutionApprovalDecision::Accept => AcpPermissionDecision::AllowOnce,
-        CommandExecutionApprovalDecision::AcceptForSession => AcpPermissionDecision::AllowAlways,
-        CommandExecutionApprovalDecision::AcceptWithExecpolicyAmendment { .. }
-        | CommandExecutionApprovalDecision::ApplyNetworkPolicyAmendment { .. } => {
-            AcpPermissionDecision::AllowOnce
-        }
-        CommandExecutionApprovalDecision::Decline => AcpPermissionDecision::RejectOnce,
-        CommandExecutionApprovalDecision::Cancel => AcpPermissionDecision::Cancel,
-    }
-}
+type PendingPermissions = Arc<Mutex<HashMap<String, PendingPermissionRequest>>>;
 
 fn acp_permission_response(
     request: &RequestPermissionRequest,
     decision: AcpPermissionDecision,
 ) -> RequestPermissionResponse {
-    let selected_id = match decision {
-        AcpPermissionDecision::AllowAlways => request
-            .options
-            .iter()
-            .find(|opt| opt.kind == PermissionOptionKind::AllowAlways)
-            .or_else(|| {
-                request
-                    .options
-                    .iter()
-                    .find(|opt| opt.kind == PermissionOptionKind::AllowOnce)
-            }),
-        AcpPermissionDecision::AllowOnce => request
-            .options
-            .iter()
-            .find(|opt| opt.kind == PermissionOptionKind::AllowOnce)
-            .or_else(|| {
-                request
-                    .options
-                    .iter()
-                    .find(|opt| opt.kind == PermissionOptionKind::AllowAlways)
-            }),
-        AcpPermissionDecision::RejectOnce => request
-            .options
-            .iter()
-            .find(|opt| opt.kind == PermissionOptionKind::RejectOnce)
-            .or_else(|| {
-                request
-                    .options
-                    .iter()
-                    .find(|opt| opt.kind == PermissionOptionKind::RejectAlways)
-            }),
-        AcpPermissionDecision::Cancel => None,
-    };
-
-    match selected_id {
-        Some(option) => RequestPermissionResponse::new(RequestPermissionOutcome::Selected(
-            SelectedPermissionOutcome::new(option.option_id.clone()),
+    // A one-time decision must never be promoted to a persistent one.
+    let selected = request.options.iter().find(|option| match decision {
+        AcpPermissionDecision::AllowOnce => option.kind == PermissionOptionKind::AllowOnce,
+        AcpPermissionDecision::RejectOnce => option.kind == PermissionOptionKind::RejectOnce,
+        AcpPermissionDecision::Cancel => false,
+    });
+    let outcome = match selected {
+        Some(option) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
+            option.option_id.clone(),
         )),
-        None => RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled),
-    }
-}
-
-fn request_error(message: impl Into<String>) -> IoError {
-    IoError::new(ErrorKind::InvalidInput, message.into())
-}
-
-async fn resolve_pending_permission(
-    pending_permissions: &PendingPermissions,
-    request_id: RequestId,
-    result: JsonRpcResult,
-) -> IoResult<()> {
-    let mut guard = pending_permissions.lock().await;
-    let Some(pending) = guard.remove(&request_id.to_string()) else {
-        return Err(request_error(format!(
-            "unknown glxy permission request `{request_id}`"
-        )));
+        None => RequestPermissionOutcome::Cancelled,
     };
-    let command_response: CommandExecutionRequestApprovalResponse = serde_json::from_value(result)
-        .map_err(|err| {
-            request_error(format!(
-                "failed to decode glxy permission resolution for `{request_id}`: {err}"
-            ))
-        })?;
-    let decision = permission_decision_from_command_decision(command_response.decision);
-    let response = acp_permission_response(&pending.request, decision);
-    pending
-        .response_tx
-        .send(response)
-        .map_err(|_| request_error("glxy permission responder dropped"))?;
-    Ok(())
-}
-
-async fn resolve_pending_permission_with_decision(
-    pending_permissions: &PendingPermissions,
-    request_id: RequestId,
-    decision: AcpPermissionDecision,
-) -> IoResult<()> {
-    let mut guard = pending_permissions.lock().await;
-    let Some(pending) = guard.remove(&request_id.to_string()) else {
-        return Err(request_error(format!(
-            "unknown glxy permission request `{request_id}`"
-        )));
-    };
-    let response = acp_permission_response(&pending.request, decision);
-    pending
-        .response_tx
-        .send(response)
-        .map_err(|_| request_error("glxy permission responder dropped"))?;
-    Ok(())
-}
-
-async fn reject_pending_permission(
-    pending_permissions: &PendingPermissions,
-    request_id: RequestId,
-    error: JSONRPCErrorError,
-) -> IoResult<()> {
-    let mut guard = pending_permissions.lock().await;
-    let Some(pending) = guard.remove(&request_id.to_string()) else {
-        return Err(request_error(format!(
-            "unknown glxy permission request `{request_id}`"
-        )));
-    };
-    warn!(
-        code = error.code,
-        message = %error.message,
-        "rejecting glxy permission request"
-    );
-    let response = acp_permission_response(&pending.request, AcpPermissionDecision::Cancel);
-    pending
-        .response_tx
-        .send(response)
-        .map_err(|_| request_error("glxy permission responder dropped"))?;
-    Ok(())
+    RequestPermissionResponse::new(outcome)
 }
 
 impl AcpClient {
+    /// Connect and complete version negotiation before making the connection available.
     pub async fn connect(args: AcpConnectArgs) -> IoResult<Self> {
-        let channel_capacity = args.channel_capacity.max(1);
         let stream = timeout(CONNECT_TIMEOUT, UnixStream::connect(&args.socket_path))
             .await
             .map_err(|_| {
@@ -267,139 +132,71 @@ impl AcpClient {
                 ))
             })?;
 
-        let (read_stream, write_stream) = stream.into_split();
-        let transport = sacp::ByteStreams::new(write_stream.compat_write(), read_stream.compat());
-        let (command_tx, mut command_rx) = mpsc::channel::<GlxyClientCommand>(channel_capacity);
-        let (event_tx, event_rx) = mpsc::channel::<AcpEvent>(channel_capacity);
-        let pending_permissions: PendingPermissions =
-            Arc::new(tokio::sync::Mutex::new(HashMap::new()));
-        let client_name = args.client_name.clone();
-        let event_tx_for_client = event_tx.clone();
+        let (read, write) = stream.into_split();
+        let transport = ByteStreams::new(write.compat_write(), read.compat());
+        let (event_tx, event_rx) = mpsc::channel(args.channel_capacity.max(1));
+        let pending_permissions = PendingPermissions::default();
+        let (ready_tx, ready_rx) = oneshot::channel();
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
 
-        let worker_handle = tokio::spawn(async move {
-            let result = Client
-                .builder()
-                .name(client_name)
-                .on_receive_notification(
-                    {
-                        let event_tx = event_tx.clone();
-                        // Forward SACP SessionNotification directly — no
-                        // translation layer.
-                        async move |notification: SessionNotification, _cx| {
-                            if let Err(err) = event_tx
-                                .send(AcpEvent::SessionNotification(notification))
-                                .await
-                            {
-                                warn!("failed to forward session notification: {err}");
-                            }
-                            Ok(())
-                        }
-                    },
-                    sacp::on_receive_notification!(),
-                )
-                .on_receive_request(
-                    {
-                        let event_tx = event_tx.clone();
-                        let pending_permissions = pending_permissions.clone();
-                        async move |request: RequestPermissionRequest, responder, _cx| {
-                            let request_id = RequestId::String(Uuid::new_v4().to_string());
-                            let (response_tx, response_rx) = oneshot::channel();
-                            {
-                                let mut guard = pending_permissions.lock().await;
-                                guard.insert(
-                                    request_id.to_string(),
-                                    PendingPermissionRequest {
-                                        request: request.clone(),
-                                        response_tx,
-                                    },
-                                );
-                                let thread_id = request.session_id.0.to_string();
-                                let event = AcpEvent::PermissionRequest(AcpPermissionRequest {
-                                    request_id: request_id.clone(),
-                                    thread_id: thread_id.clone(),
-                                    turn_id: thread_id,
-                                    item_id: request.tool_call.tool_call_id.0.to_string(),
-                                    title: request.tool_call.fields.title.clone(),
-                                    raw_input: request.tool_call.fields.raw_input.clone(),
-                                });
-                                if let Err(err) = event_tx.send(event).await {
-                                    warn!("failed to forward glxy permission request: {err}");
-                                }
-                            }
-
-                            let response = response_rx.await.unwrap_or_else(|_| {
-                                acp_permission_response(&request, AcpPermissionDecision::Cancel)
-                            });
-                            responder.respond(response)
-                        }
-                    },
-                    sacp::on_receive_request!(),
-                )
-                .connect_with(transport, async move |cx| {
-                    let _: InitializeResponse = timeout(
-                        INITIALIZE_TIMEOUT,
-                        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
-                            .block_task(),
-                    )
-                    .await
-                    .map_err(|_| sacp::Error::internal_error())?
-                    .map_err(|err| sacp::Error::internal_error().data(err.to_string()))?;
-
-                    while let Some(command) = command_rx.recv().await {
-                        match command {
-                            GlxyClientCommand::SendMessage(send) => send(&cx)?,
-                            GlxyClientCommand::ResolveServerRequest {
-                                request_id,
-                                result,
-                                response_tx,
-                            } => {
-                                let result = resolve_pending_permission(
-                                    &pending_permissions,
-                                    request_id,
-                                    result,
-                                )
-                                .await;
-                                let _ = response_tx.send(result);
-                            }
-                            GlxyClientCommand::ResolvePermissionRequest {
-                                request_id,
-                                decision,
-                                response_tx,
-                            } => {
-                                let result = resolve_pending_permission_with_decision(
-                                    &pending_permissions,
-                                    request_id,
-                                    decision,
-                                )
-                                .await;
-                                let _ = response_tx.send(result);
-                            }
-                            GlxyClientCommand::RejectServerRequest {
-                                request_id,
-                                error,
-                                response_tx,
-                            } => {
-                                let result = reject_pending_permission(
-                                    &pending_permissions,
-                                    request_id,
-                                    error,
-                                )
-                                .await;
-                                let _ = response_tx.send(result);
-                            }
-                            GlxyClientCommand::Shutdown { response_tx } => {
-                                let _ = response_tx.send(Ok(()));
-                                break;
-                            }
-                        }
+        let client = Client
+            .v1()
+            .name(args.client_name.clone())
+            .on_receive_notification(
+                {
+                    let event_tx = event_tx.clone();
+                    async move |notification: SessionNotification, _cx| {
+                        event_tx
+                            .send(AcpEvent::SessionNotification(notification))
+                            .await
+                            .map_err(Error::into_internal_error)
                     }
+                },
+                agent_client_protocol::on_receive_notification!(),
+            )
+            .on_receive_request(
+                {
+                    let event_tx = event_tx.clone();
+                    let pending = pending_permissions.clone();
+                    async move |request: RequestPermissionRequest, responder, _cx| {
+                        let id = Uuid::new_v4().to_string();
+                        let event = AcpEvent::PermissionRequest(AcpPermissionRequest {
+                            request_id: RequestId::String(id.clone()),
+                            thread_id: request.session_id.to_string(),
+                            item_id: request.tool_call.tool_call_id.to_string(),
+                            title: request.tool_call.fields.title.clone(),
+                            raw_input: request.tool_call.fields.raw_input.clone(),
+                        });
+                        // Keep the typed responder so other messages (including
+                        // cancellation) can be processed while the user decides.
+                        pending
+                            .lock()
+                            .await
+                            .insert(id, PendingPermissionRequest { request, responder });
+                        event_tx
+                            .send(event)
+                            .await
+                            .map_err(Error::into_internal_error)
+                    }
+                },
+                agent_client_protocol::on_receive_request!(),
+            );
 
-                    Ok::<(), sacp::Error>(())
+        let worker_tx = event_tx.clone();
+        let worker_handle = tokio::spawn(async move {
+            let result = client
+                .connect_with(transport, async move |cx| {
+                    if ready_tx.send(cx.clone()).is_err() {
+                        return Ok(());
+                    }
+                    tokio::select! {
+                        _ = shutdown_rx => Ok(()),
+                        () = cx.incoming_closed() => Err(Error::new(ErrorCode::INTERNAL_ERROR, "glxy backend closed the connection")),
+                    }
                 })
                 .await;
-
             if let Err(err) = result {
-                let _ = event_tx
+                let _ = worker_tx
                     .send(AcpEvent::Disconnected {
                         message: format!("glxy backend connection failed: {err}"),
                     })
@@ -407,19 +204,41 @@ impl AcpClient {
             }
         });
 
+        let connection = ready_rx.await.map_err(IoError::other)?;
+        let initialize = InitializeRequest::new(ProtocolVersion::V1)
+            .client_info(Implementation::new(args.client_name, args.client_version));
+        let response = timeout(
+            INITIALIZE_TIMEOUT,
+            connection.send_request(initialize).block_task(),
+        )
+        .await
+        .map_err(|_| IoError::new(ErrorKind::TimedOut, "ACP initialization timed out"))?
+        .map_err(IoError::other)?;
+        if response.protocol_version != ProtocolVersion::V1 {
+            return Err(IoError::new(
+                ErrorKind::InvalidData,
+                format!(
+                    "unsupported ACP protocol version {}",
+                    response.protocol_version
+                ),
+            ));
+        }
+
         Ok(Self {
-            command_tx,
-            event_tx: event_tx_for_client,
+            handle: AcpRequestHandle {
+                connection,
+                capabilities: Arc::new(response.agent_capabilities),
+                event_tx,
+            },
+            pending_permissions,
             event_rx,
+            shutdown_tx,
             worker_handle,
         })
     }
 
     pub fn request_handle(&self) -> AcpRequestHandle {
-        AcpRequestHandle {
-            command_tx: self.command_tx.clone(),
-            event_tx: self.event_tx.clone(),
-        }
+        self.handle.clone()
     }
 
     pub async fn resolve_server_request(
@@ -427,18 +246,18 @@ impl AcpClient {
         request_id: RequestId,
         result: JsonRpcResult,
     ) -> IoResult<()> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(GlxyClientCommand::ResolveServerRequest {
-                request_id,
-                result,
-                response_tx,
-            })
-            .await
-            .map_err(|_| request_error("glxy ACP worker channel is closed"))?;
-        response_rx
-            .await
-            .map_err(|_| request_error("glxy ACP resolve channel is closed"))?
+        let response: CommandExecutionRequestApprovalResponse = serde_json::from_value(result)?;
+        let decision = match response.decision {
+            CommandExecutionApprovalDecision::Accept
+            | CommandExecutionApprovalDecision::AcceptForSession
+            | CommandExecutionApprovalDecision::AcceptWithExecpolicyAmendment { .. }
+            | CommandExecutionApprovalDecision::ApplyNetworkPolicyAmendment { .. } => {
+                AcpPermissionDecision::AllowOnce
+            }
+            CommandExecutionApprovalDecision::Decline => AcpPermissionDecision::RejectOnce,
+            CommandExecutionApprovalDecision::Cancel => AcpPermissionDecision::Cancel,
+        };
+        self.resolve_permission_request(request_id, decision).await
     }
 
     pub async fn resolve_permission_request(
@@ -446,18 +265,21 @@ impl AcpClient {
         request_id: RequestId,
         decision: AcpPermissionDecision,
     ) -> IoResult<()> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(GlxyClientCommand::ResolvePermissionRequest {
-                request_id,
-                decision,
-                response_tx,
-            })
+        let pending = self
+            .pending_permissions
+            .lock()
             .await
-            .map_err(|_| request_error("glxy ACP worker channel is closed"))?;
-        response_rx
-            .await
-            .map_err(|_| request_error("glxy ACP resolve channel is closed"))?
+            .remove(&request_id.to_string())
+            .ok_or_else(|| {
+                IoError::new(
+                    ErrorKind::InvalidInput,
+                    format!("unknown glxy permission request `{request_id}`"),
+                )
+            })?;
+        pending
+            .responder
+            .respond(acp_permission_response(&pending.request, decision))
+            .map_err(IoError::other)
     }
 
     pub async fn reject_server_request(
@@ -465,18 +287,25 @@ impl AcpClient {
         request_id: RequestId,
         error: JSONRPCErrorError,
     ) -> IoResult<()> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(GlxyClientCommand::RejectServerRequest {
-                request_id,
-                error,
-                response_tx,
-            })
+        warn!(code = error.code, message = %error.message, "rejecting glxy permission request");
+        self.resolve_permission_request(request_id, AcpPermissionDecision::Cancel)
             .await
-            .map_err(|_| request_error("glxy ACP worker channel is closed"))?;
-        response_rx
-            .await
-            .map_err(|_| request_error("glxy ACP reject channel is closed"))?
+    }
+
+    /// Cancel the prompt and answer every pending permission request for that session.
+    pub async fn cancel_session(&self, session_id: SessionId) -> Result<(), Error> {
+        let mut pending = self.pending_permissions.lock().await;
+        self.handle
+            .connection
+            .send_notification(CancelNotification::new(session_id.clone()))?;
+        for (_, permission) in pending.extract_if(|_, p| p.request.session_id == session_id) {
+            permission
+                .responder
+                .respond(RequestPermissionResponse::new(
+                    RequestPermissionOutcome::Cancelled,
+                ))?;
+        }
+        Ok(())
     }
 
     pub async fn next_event(&mut self) -> Option<AcpEvent> {
@@ -484,73 +313,71 @@ impl AcpClient {
     }
 
     pub async fn shutdown(self) -> IoResult<()> {
-        let Self {
-            command_tx,
-            event_rx,
-            worker_handle,
-            ..
-        } = self;
-        let mut worker_handle = worker_handle;
-        drop(event_rx);
-        let (response_tx, response_rx) = oneshot::channel();
-        let _ = command_tx
-            .send(GlxyClientCommand::Shutdown { response_tx })
-            .await;
-        let _ = timeout(Duration::from_secs(5), response_rx).await;
-        if let Err(_elapsed) = timeout(Duration::from_secs(5), &mut worker_handle).await {
-            worker_handle.abort();
-            let _ = worker_handle.await;
+        drop(self.event_rx);
+        let _ = self.shutdown_tx.send(());
+        let mut worker = self.worker_handle;
+        match timeout(Duration::from_secs(5), &mut worker).await {
+            Ok(result) => result.map_err(IoError::other),
+            Err(_) => {
+                worker.abort();
+                Err(IoError::new(
+                    ErrorKind::TimedOut,
+                    "ACP worker shutdown timed out",
+                ))
+            }
         }
-        Ok(())
     }
 }
 
 impl AcpRequestHandle {
-    /// Queue the request without blocking the worker on long-running prompts.
-    pub async fn send_sacp_request<R: sacp::JsonRpcRequest>(
-        &self,
-        request: R,
-    ) -> Result<R::Response, SacpRequestError> {
-        let (response_tx, response_rx) = oneshot::channel();
-        let send: SendMessage = Box::new(move |cx| {
-            cx.send_request(request)
-                .on_receiving_result(move |result| async move {
-                    let _ = response_tx.send(result);
-                    Ok(())
-                })
-        });
-        self.command_tx
-            .send(GlxyClientCommand::SendMessage(send))
-            .await
-            .map_err(|_| SacpRequestError::ChannelClosed)?;
-        response_rx
-            .await
-            .map_err(|_| SacpRequestError::ChannelClosed)?
-            .map_err(SacpRequestError::Sacp)
+    pub async fn send_request<R: JsonRpcRequest>(&self, request: R) -> Result<R::Response, Error> {
+        let method = request.method();
+        if (method == AGENT_METHOD_NAMES.session_list
+            && self.capabilities.session_capabilities.list.is_none())
+            || (method == AGENT_METHOD_NAMES.session_load && !self.capabilities.load_session)
+        {
+            return Err(Error::new(
+                ErrorCode::METHOD_NOT_FOUND,
+                format!("agent did not advertise {method}"),
+            ));
+        }
+        self.connection.send_request(request).block_task().await
     }
 
-    /// Wait for the worker to send a notification to the backend.
-    pub async fn send_sacp_notification<N: sacp::JsonRpcNotification>(
-        &self,
-        notification: N,
-    ) -> Result<(), SacpRequestError> {
-        let (response_tx, response_rx) = oneshot::channel();
-        let send: SendMessage = Box::new(move |cx| {
-            let _ = response_tx.send(cx.send_notification(notification));
-            Ok(())
-        });
-        self.command_tx
-            .send(GlxyClientCommand::SendMessage(send))
-            .await
-            .map_err(|_| SacpRequestError::ChannelClosed)?;
-        response_rx
-            .await
-            .map_err(|_| SacpRequestError::ChannelClosed)?
-            .map_err(SacpRequestError::Sacp)
-    }
-
-    /// Access the event sender for injecting synthetic events.
     pub fn event_tx(&self) -> &mpsc::Sender<AcpEvent> {
         &self.event_tx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_client_protocol::v1::schema::PermissionOption;
+    use agent_client_protocol::v1::schema::ToolCallUpdate;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn one_time_decisions_never_select_persistent_options() {
+        let request = RequestPermissionRequest::new(
+            SessionId::new("session"),
+            ToolCallUpdate::new("tool", Default::default()),
+            vec![
+                PermissionOption::new("allow", "Allow always", PermissionOptionKind::AllowAlways),
+                PermissionOption::new(
+                    "reject",
+                    "Reject always",
+                    PermissionOptionKind::RejectAlways,
+                ),
+            ],
+        );
+        for decision in [
+            AcpPermissionDecision::AllowOnce,
+            AcpPermissionDecision::RejectOnce,
+        ] {
+            assert_eq!(
+                acp_permission_response(&request, decision),
+                RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
+            );
+        }
     }
 }

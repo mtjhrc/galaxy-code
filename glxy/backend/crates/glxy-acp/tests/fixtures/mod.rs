@@ -1,6 +1,25 @@
 #![recursion_limit = "256"]
 #![allow(unused_attributes)]
 
+use agent_client_protocol::v1::schema::CreateTerminalResponse;
+use agent_client_protocol::v1::schema::KillTerminalResponse;
+use agent_client_protocol::v1::schema::ListSessionsResponse;
+use agent_client_protocol::v1::schema::McpServer;
+use agent_client_protocol::v1::schema::ReadTextFileRequest;
+use agent_client_protocol::v1::schema::ReadTextFileResponse;
+use agent_client_protocol::v1::schema::ReleaseTerminalResponse;
+use agent_client_protocol::v1::schema::SessionConfigSelect;
+use agent_client_protocol::v1::schema::SessionModeState;
+use agent_client_protocol::v1::schema::SessionUpdate;
+use agent_client_protocol::v1::schema::TerminalExitStatus;
+use agent_client_protocol::v1::schema::TerminalId;
+use agent_client_protocol::v1::schema::TerminalOutputResponse;
+use agent_client_protocol::v1::schema::ToolCallContent;
+use agent_client_protocol::v1::schema::ToolCallStatus;
+use agent_client_protocol::v1::schema::ToolKind;
+use agent_client_protocol::v1::schema::WaitForTerminalExitResponse;
+use agent_client_protocol::v1::schema::WriteTextFileRequest;
+use agent_client_protocol::v1::schema::WriteTextFileResponse;
 use async_trait::async_trait;
 use fs_err as fs;
 pub use glxy::acp::map_permission_response;
@@ -19,25 +38,6 @@ use glxy_acp::server::AcpProviderFactory;
 use glxy_acp::server::GlxyAcpAgent;
 use glxy_test_support::ExpectedSessionId;
 use glxy_test_support::TEST_MODEL;
-use sacp::schema::CreateTerminalResponse;
-use sacp::schema::KillTerminalResponse;
-use sacp::schema::ListSessionsResponse;
-use sacp::schema::McpServer;
-use sacp::schema::ReadTextFileRequest;
-use sacp::schema::ReadTextFileResponse;
-use sacp::schema::ReleaseTerminalResponse;
-use sacp::schema::SessionModeState;
-use sacp::schema::SessionModelState;
-use sacp::schema::SessionUpdate;
-use sacp::schema::TerminalExitStatus;
-use sacp::schema::TerminalId;
-use sacp::schema::TerminalOutputResponse;
-use sacp::schema::ToolCallContent;
-use sacp::schema::ToolCallStatus;
-use sacp::schema::ToolKind;
-use sacp::schema::WaitForTerminalExitResponse;
-use sacp::schema::WriteTextFileRequest;
-use sacp::schema::WriteTextFileResponse;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::path::PathBuf;
@@ -147,13 +147,13 @@ impl OpenAiFixture {
     }
 }
 
-pub type DuplexTransport = sacp::ByteStreams<
+pub type DuplexTransport = agent_client_protocol::ByteStreams<
     tokio_util::compat::Compat<tokio::io::DuplexStream>,
     tokio_util::compat::Compat<tokio::io::DuplexStream>,
 >;
 
 /// Wires up duplex streams, spawns `serve` for the given agent, and returns
-/// a ready-to-use sacp transport plus the server handle.
+/// a ready-to-use ACP transport plus the server handle.
 #[allow(dead_code)]
 pub async fn serve_agent_in_process(agent: Arc<GlxyAcpAgent>) -> (DuplexTransport, JoinHandle<()>) {
     let (client_read, server_write) = tokio::io::duplex(64 * 1024);
@@ -165,7 +165,8 @@ pub async fn serve_agent_in_process(agent: Arc<GlxyAcpAgent>) -> (DuplexTranspor
         }
     });
 
-    let transport = sacp::ByteStreams::new(client_write.compat_write(), client_read.compat());
+    let transport =
+        agent_client_protocol::ByteStreams::new(client_write.compat_write(), client_read.compat());
     (transport, handle)
 }
 
@@ -497,7 +498,7 @@ impl TerminalFixture {
 #[derive(Debug)]
 pub struct SessionData<S> {
     pub session: S,
-    pub models: Option<SessionModelState>,
+    pub models: Option<SessionConfigSelect>,
     pub modes: Option<SessionModeState>,
 }
 
@@ -511,9 +512,6 @@ pub struct TestConnectionConfig {
     pub read_text_file: Option<ReadTextFileHandler>,
     pub write_text_file: Option<WriteTextFileHandler>,
     pub terminal: Option<Arc<TerminalFixture>>,
-    // When true, strips config_options from responses to test the legacy set_mode/set_model path.
-    #[allow(dead_code)]
-    pub strip_config_options: bool,
     // The model the server-side provider starts with. Defaults to TEST_MODEL.
     pub current_model: String,
 }
@@ -530,7 +528,6 @@ impl Default for TestConnectionConfig {
             read_text_file: None,
             write_text_file: None,
             terminal: None,
-            strip_config_options: false,
             current_model: TEST_MODEL.to_string(),
         }
     }
@@ -552,7 +549,6 @@ pub trait Connection: Sized {
     async fn close_session(&self, session_id: &str) -> anyhow::Result<()>;
     async fn delete_session(&self, session_id: &str) -> anyhow::Result<()>;
     async fn set_mode(&self, session_id: &str, mode_id: &str) -> anyhow::Result<()>;
-    async fn set_model(&self, session_id: &str, model_id: &str) -> anyhow::Result<()>;
     async fn set_config_option(
         &self,
         session_id: &str,
@@ -566,7 +562,7 @@ pub trait Connection: Sized {
 
 #[async_trait]
 pub trait Session: std::fmt::Debug {
-    fn session_id(&self) -> &sacp::schema::SessionId;
+    fn session_id(&self) -> &agent_client_protocol::v1::schema::SessionId;
     fn work_dir(&self) -> std::path::PathBuf;
     fn notifications(&self) -> Vec<Notification>;
     async fn prompt(
@@ -610,11 +606,11 @@ where
 }
 
 pub async fn send_custom(
-    cx: &sacp::ConnectionTo<sacp::Agent>,
+    cx: &agent_client_protocol::v1::ConnectionTo<agent_client_protocol::Agent>,
     method: &str,
     params: serde_json::Value,
-) -> Result<serde_json::Value, sacp::Error> {
-    let msg = sacp::UntypedMessage::new(method, params).unwrap();
+) -> Result<serde_json::Value, agent_client_protocol::Error> {
+    let msg = agent_client_protocol::UntypedMessage::new(method, params)?;
     cx.send_request(msg).block_task().await
 }
 

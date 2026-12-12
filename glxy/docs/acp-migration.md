@@ -1,9 +1,18 @@
 # ACP integration status
 
-The [TUI session code](../tui_frontend/tui/src/acp_session.rs) uses SACP to
+The [TUI session code](../tui_frontend/tui/src/acp_session.rs) uses ACP v1 to
 talk to [the session server](../backend/crates/glxy-acp/src/server.rs) over a
 Unix socket. The [client](../backend/crates/acp-client/src/glxy.rs) opens
 the connection, forwards notifications and handles permission requests.
+
+The workspace uses the [Rust SDK](https://docs.rs/agent-client-protocol/5.9.0/agent_client_protocol/)
+at 5.9.0 and its re-exported schema at 1.25.0. Both endpoints select v1.
+Fork and end-of-turn token reporting require unstable SDK features. The local socket
+and executor registry are specific to Galaxy Code. A stdio editor cannot
+launch this session server directly as an ACP subprocess.
+
+The local `galaxy-code-acp-protocol` crate still contains inherited Codex
+types used in UI events and executor RPC. The SDK defines the session wire types.
 
 ## Current requests
 
@@ -11,7 +20,7 @@ the connection, forwards notifications and handles permission requests.
 | --- | --- | --- |
 | Connect | `initialize` | Negotiate the protocol version and client capabilities |
 | Start | `session/new` | Create a persisted thread and start agent setup |
-| Browse | `session/list` | Populate the resume picker with session metadata |
+| Browse | `session/list` | Filter by working directory when supplied and populate the resume picker |
 | Resume | `session/load` | Replay history through `session/update` notifications |
 | Set approval mode | `session/set_mode` | Send the selected policy when starting a session |
 | Select provider or model | `session/set_config_option` | Read choices from session config options and apply overrides |
@@ -21,11 +30,19 @@ the connection, forwards notifications and handles permission requests.
 | Interrupt | `session/cancel` | Send a notification and await the prompt result |
 | Manage executors | `_glxy/executor/connect`, `_glxy/executor/disconnect`, `_glxy/executor/list` | Update or inspect the server registry |
 
+The server checks the client’s read and write capabilities independently
+before delegating mounted filesystem operations.
+
 The TUI uses [SDK request and response types](../backend/crates/glxy-sdk/src/custom_requests.rs)
 for all three executor operations. The [socket regression test](../tui_frontend/tui/tests/executor_requests.rs)
-checks that malformed replies surface as errors and leave the connection usable.
+checks that unadvertised listing requests stay off the wire and that malformed
+executor replies surface as errors while leaving the connection usable.
 The [Unix transport](../backend/crates/glxy-acp/src/transport/unix.rs) accepts
 one client, removes its socket after accepting and exits on client EOF.
+
+The server also advertises `session/close`, `session/delete` and
+`session/fork`. Model selection uses config options. The server does
+not advertise an authentication flow.
 
 ## Remaining migration work
 
@@ -45,14 +62,12 @@ the [project overview](../../README.md#implementation-status) for executor limit
 
 ## Protocol rules
 
-Use the [checked-in ACP schema](../../STANDARD_ACP_PROTOCOL_MUST_FOLLOW_DO_NOT_MODIFY_THIS_FILE.json)
-and SACP types directly. For operations outside the standard, define project
-methods under `_glxy/` and use `_meta` for additional data on standard messages.
-Several inherited extension methods still use `_goose/`. Update the client,
-server, SDK and generated schemas together when changing a method. Do not
-add aliases, compatibility shims or support for the former app-server protocol.
+Use the [ACP v1 initialization rules](https://agentclientprotocol.com/protocol/v1/initialization)
+and SDK types directly. Follow the [extension rules](https://agentclientprotocol.com/protocol/v1/extensibility)
+for project methods under `_glxy/` and additional data in `_meta`.
+Several inherited methods still use `_goose/`. Update the client, server
+and SDK together without adding compatibility aliases.
 
-After changing a custom request, run
-`cargo run -p glxy-acp --bin generate-acp-schema` from `glxy/` and review
-[the method list](../backend/crates/glxy-acp/acp-meta.json) and
-[the extension schema](../backend/crates/glxy-acp/acp-schema.json).
+Run `just write-acp-extensions` in `glxy/` after changing a custom request.
+Review the generated method list (`acp-meta.json`) and extension schema
+(`acp-schema.json`) under `backend/crates/glxy-acp/`. Both are ignored by Git.

@@ -1,12 +1,12 @@
 use std::str::FromStr;
 
 use crate::permission::Permission;
-use sacp::schema::PermissionOption;
-use sacp::schema::PermissionOptionKind;
-use sacp::schema::RequestPermissionOutcome;
-use sacp::schema::RequestPermissionRequest;
-use sacp::schema::RequestPermissionResponse;
-use sacp::schema::SelectedPermissionOutcome;
+use agent_client_protocol::v1::schema::PermissionOption;
+use agent_client_protocol::v1::schema::PermissionOptionKind;
+use agent_client_protocol::v1::schema::RequestPermissionOutcome;
+use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use agent_client_protocol::v1::schema::RequestPermissionResponse;
+use agent_client_protocol::v1::schema::SelectedPermissionOutcome;
 use strum::Display;
 use strum::EnumString;
 
@@ -68,8 +68,8 @@ impl From<&RequestPermissionOutcome> for PermissionDecision {
 }
 
 /// Map a permission decision to a response by matching the option kind from the
-/// request. Each decision tries its preferred kind first, then falls back to the
-/// closest alternative (e.g. AllowAlways falls back to AllowOnce).
+/// request. A persistent decision can be narrowed to one call, but a
+/// one-shot decision must never grant a persistent permission.
 pub fn map_permission_response(
     request: &RequestPermissionRequest,
     decision: PermissionDecision,
@@ -81,7 +81,6 @@ pub fn map_permission_response(
         }
         PermissionDecision::AllowOnce => {
             find_option(&request.options, PermissionOptionKind::AllowOnce)
-                .or_else(|| find_option(&request.options, PermissionOptionKind::AllowAlways))
         }
         PermissionDecision::RejectAlways => {
             find_option(&request.options, PermissionOptionKind::RejectAlways)
@@ -89,7 +88,6 @@ pub fn map_permission_response(
         }
         PermissionDecision::RejectOnce => {
             find_option(&request.options, PermissionOptionKind::RejectOnce)
-                .or_else(|| find_option(&request.options, PermissionOptionKind::RejectAlways))
         }
         PermissionDecision::Cancel => None,
     };
@@ -113,10 +111,10 @@ fn find_option(options: &[PermissionOption], kind: PermissionOptionKind) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sacp::schema::PermissionOptionId;
-    use sacp::schema::ToolCallId;
-    use sacp::schema::ToolCallUpdate;
-    use sacp::schema::ToolCallUpdateFields;
+    use agent_client_protocol::v1::schema::PermissionOptionId;
+    use agent_client_protocol::v1::schema::ToolCallId;
+    use agent_client_protocol::v1::schema::ToolCallUpdate;
+    use agent_client_protocol::v1::schema::ToolCallUpdateFields;
     use test_case::test_case;
 
     fn make_request(options: Vec<PermissionOption>) -> RequestPermissionRequest {
@@ -180,6 +178,19 @@ mod tests {
             }
             _ => panic!("expected selected outcome"),
         }
+    }
+
+    #[test_case(PermissionDecision::AllowOnce, PermissionOptionKind::AllowAlways; "one_time_approval")]
+    #[test_case(PermissionDecision::RejectOnce, PermissionOptionKind::RejectAlways; "one_time_rejection")]
+    fn one_time_decision_cannot_be_persisted(
+        decision: PermissionDecision,
+        offered: PermissionOptionKind,
+    ) {
+        let request = make_request(vec![option("persistent", offered)]);
+        assert_eq!(
+            map_permission_response(&request, decision),
+            RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
+        );
     }
 
     #[test_case(PermissionDecision::Cancel; "cancelled")]

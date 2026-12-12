@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 galaxy-code-acp-protocol = { workspace = true }
 serde_json = { workspace = true }
-sacp = { workspace = true }
+agent-client-protocol = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "rt", "net"] }
 tokio-util = { workspace = true, features = ["compat"] }
 tracing = { workspace = true }

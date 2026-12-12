@@ -141,7 +141,7 @@ impl App {
     async fn handle_session_notification(
         &mut self,
         _acp_session: &AcpSession,
-        notification: sacp::schema::SessionNotification,
+        notification: agent_client_protocol::v1::schema::SessionNotification,
     ) {
         let session_id = notification.session_id.0.to_string();
         match ThreadId::from_string(&session_id) {

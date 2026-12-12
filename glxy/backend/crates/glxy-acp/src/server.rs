@@ -1,5 +1,83 @@
 use crate::custom_requests::*;
 use crate::tools::AcpAwareToolMeta;
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::util::MatchDispatchFrom;
+use agent_client_protocol::v1::schema::AgentCapabilities;
+use agent_client_protocol::v1::schema::BlobResourceContents;
+use agent_client_protocol::v1::schema::CancelNotification;
+use agent_client_protocol::v1::schema::CloseSessionRequest;
+use agent_client_protocol::v1::schema::CloseSessionResponse;
+use agent_client_protocol::v1::schema::ConfigOptionUpdate;
+use agent_client_protocol::v1::schema::Content;
+use agent_client_protocol::v1::schema::ContentBlock;
+use agent_client_protocol::v1::schema::ContentChunk;
+use agent_client_protocol::v1::schema::CurrentModeUpdate;
+use agent_client_protocol::v1::schema::DeleteSessionRequest;
+use agent_client_protocol::v1::schema::DeleteSessionResponse;
+use agent_client_protocol::v1::schema::EmbeddedResource;
+use agent_client_protocol::v1::schema::EmbeddedResourceResource;
+use agent_client_protocol::v1::schema::Error as SessionError;
+use agent_client_protocol::v1::schema::ForkSessionRequest;
+use agent_client_protocol::v1::schema::ForkSessionResponse;
+use agent_client_protocol::v1::schema::ImageContent;
+use agent_client_protocol::v1::schema::InitializeRequest;
+use agent_client_protocol::v1::schema::InitializeResponse;
+use agent_client_protocol::v1::schema::ListSessionsRequest;
+use agent_client_protocol::v1::schema::ListSessionsResponse;
+use agent_client_protocol::v1::schema::LoadSessionRequest;
+use agent_client_protocol::v1::schema::LoadSessionResponse;
+use agent_client_protocol::v1::schema::McpCapabilities;
+use agent_client_protocol::v1::schema::McpServer;
+use agent_client_protocol::v1::schema::Meta;
+use agent_client_protocol::v1::schema::NewSessionRequest;
+use agent_client_protocol::v1::schema::NewSessionResponse;
+use agent_client_protocol::v1::schema::PermissionOption;
+use agent_client_protocol::v1::schema::PermissionOptionKind;
+use agent_client_protocol::v1::schema::PromptCapabilities;
+use agent_client_protocol::v1::schema::PromptRequest;
+use agent_client_protocol::v1::schema::PromptResponse;
+use agent_client_protocol::v1::schema::RequestPermissionOutcome;
+use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use agent_client_protocol::v1::schema::ResourceLink;
+use agent_client_protocol::v1::schema::SessionCapabilities;
+use agent_client_protocol::v1::schema::SessionCloseCapabilities;
+use agent_client_protocol::v1::schema::SessionConfigOption;
+use agent_client_protocol::v1::schema::SessionConfigOptionCategory;
+use agent_client_protocol::v1::schema::SessionConfigSelect;
+use agent_client_protocol::v1::schema::SessionConfigSelectOption;
+use agent_client_protocol::v1::schema::SessionDeleteCapabilities;
+use agent_client_protocol::v1::schema::SessionForkCapabilities;
+use agent_client_protocol::v1::schema::SessionId;
+use agent_client_protocol::v1::schema::SessionInfo;
+use agent_client_protocol::v1::schema::SessionListCapabilities;
+use agent_client_protocol::v1::schema::SessionMode;
+use agent_client_protocol::v1::schema::SessionModeId;
+use agent_client_protocol::v1::schema::SessionModeState;
+use agent_client_protocol::v1::schema::SessionNotification;
+use agent_client_protocol::v1::schema::SessionUpdate;
+use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
+use agent_client_protocol::v1::schema::SetSessionConfigOptionResponse;
+use agent_client_protocol::v1::schema::SetSessionModeRequest;
+use agent_client_protocol::v1::schema::SetSessionModeResponse;
+use agent_client_protocol::v1::schema::StopReason;
+use agent_client_protocol::v1::schema::TextContent;
+use agent_client_protocol::v1::schema::TextResourceContents;
+use agent_client_protocol::v1::schema::ToolCall;
+use agent_client_protocol::v1::schema::ToolCallContent;
+use agent_client_protocol::v1::schema::ToolCallId;
+use agent_client_protocol::v1::schema::ToolCallLocation;
+use agent_client_protocol::v1::schema::ToolCallStatus;
+use agent_client_protocol::v1::schema::ToolCallUpdate;
+use agent_client_protocol::v1::schema::ToolCallUpdateFields;
+use agent_client_protocol::v1::schema::ToolKind;
+use agent_client_protocol::Agent as AcpAgent;
+use agent_client_protocol::ByteStreams;
+use agent_client_protocol::Client;
+use agent_client_protocol::ConnectionTo;
+use agent_client_protocol::Dispatch;
+use agent_client_protocol::HandleDispatchFrom;
+use agent_client_protocol::Handled;
+use agent_client_protocol::Responder;
 use anyhow::Result;
 use fs_err as fs;
 use futures::future::BoxFuture;
@@ -35,86 +113,6 @@ use rmcp::model::CallToolResult;
 use rmcp::model::RawContent;
 use rmcp::model::ResourceContents;
 use rmcp::model::Role;
-use sacp::schema::AgentCapabilities;
-use sacp::schema::AuthMethod;
-use sacp::schema::AuthMethodAgent;
-use sacp::schema::AuthenticateRequest;
-use sacp::schema::AuthenticateResponse;
-use sacp::schema::BlobResourceContents;
-use sacp::schema::CancelNotification;
-use sacp::schema::CloseSessionRequest;
-use sacp::schema::CloseSessionResponse;
-use sacp::schema::ConfigOptionUpdate;
-use sacp::schema::Content;
-use sacp::schema::ContentBlock;
-use sacp::schema::ContentChunk;
-use sacp::schema::CurrentModeUpdate;
-use sacp::schema::EmbeddedResource;
-use sacp::schema::EmbeddedResourceResource;
-use sacp::schema::ForkSessionRequest;
-use sacp::schema::ForkSessionResponse;
-use sacp::schema::ImageContent;
-use sacp::schema::InitializeRequest;
-use sacp::schema::InitializeResponse;
-use sacp::schema::ListSessionsRequest;
-use sacp::schema::ListSessionsResponse;
-use sacp::schema::LoadSessionRequest;
-use sacp::schema::LoadSessionResponse;
-use sacp::schema::McpCapabilities;
-use sacp::schema::McpServer;
-use sacp::schema::Meta;
-use sacp::schema::ModelId;
-use sacp::schema::ModelInfo;
-use sacp::schema::NewSessionRequest;
-use sacp::schema::NewSessionResponse;
-use sacp::schema::PermissionOption;
-use sacp::schema::PermissionOptionKind;
-use sacp::schema::PromptCapabilities;
-use sacp::schema::PromptRequest;
-use sacp::schema::PromptResponse;
-use sacp::schema::RequestPermissionOutcome;
-use sacp::schema::RequestPermissionRequest;
-use sacp::schema::ResourceLink;
-use sacp::schema::SessionCapabilities;
-use sacp::schema::SessionCloseCapabilities;
-use sacp::schema::SessionConfigOption;
-use sacp::schema::SessionConfigOptionCategory;
-use sacp::schema::SessionConfigSelectOption;
-use sacp::schema::SessionId;
-use sacp::schema::SessionInfo;
-use sacp::schema::SessionListCapabilities;
-use sacp::schema::SessionMode;
-use sacp::schema::SessionModeId;
-use sacp::schema::SessionModeState;
-use sacp::schema::SessionModelState;
-use sacp::schema::SessionNotification;
-use sacp::schema::SessionUpdate;
-use sacp::schema::SetSessionConfigOptionRequest;
-use sacp::schema::SetSessionConfigOptionResponse;
-use sacp::schema::SetSessionModeRequest;
-use sacp::schema::SetSessionModeResponse;
-use sacp::schema::SetSessionModelRequest;
-use sacp::schema::SetSessionModelResponse;
-use sacp::schema::StopReason;
-use sacp::schema::TextContent;
-use sacp::schema::TextResourceContents;
-use sacp::schema::ToolCall;
-use sacp::schema::ToolCallContent;
-use sacp::schema::ToolCallId;
-use sacp::schema::ToolCallLocation;
-use sacp::schema::ToolCallStatus;
-use sacp::schema::ToolCallUpdate;
-use sacp::schema::ToolCallUpdateFields;
-use sacp::schema::ToolKind;
-use sacp::util::MatchDispatchFrom;
-use sacp::Agent as SacpAgent;
-use sacp::ByteStreams;
-use sacp::Client;
-use sacp::ConnectionTo;
-use sacp::Dispatch;
-use sacp::HandleDispatchFrom;
-use sacp::Handled;
-use sacp::Responder;
 use std::collections::HashMap;
 use std::sync::Arc;
 use strum::EnumMessage;
@@ -205,9 +203,8 @@ pub struct GlxyAcpAgent {
     glxy_mode: GlxyMode,
     disable_session_naming: bool,
     executor_registry: Arc<tokio::sync::RwLock<crate::tool_router::registry::ExecutorRegistry>>,
-    /// Set to true in `on_initialize` when the ACP client advertises fs capabilities.
-    /// Read in `spawn_agent_setup` to decide whether to build an `AcpFsBackend`.
-    acp_fs_available: std::sync::atomic::AtomicBool,
+    /// The client advertises read and write support independently at initialization.
+    acp_fs: std::sync::OnceLock<agent_client_protocol::v1::schema::FileSystemCapabilities>,
 }
 
 fn extract_timeout_from_meta(meta: &Option<Meta>) -> Option<u64> {
@@ -355,18 +352,20 @@ fn summarize_tool_call(tool_name: &str, arguments: Option<&serde_json::Value>) -
     }
 }
 
-async fn build_model_state(provider: &dyn Provider) -> Result<SessionModelState, sacp::Error> {
+async fn build_model_state(
+    provider: &dyn Provider,
+) -> Result<SessionConfigSelect, agent_client_protocol::Error> {
     let models = provider
         .fetch_recommended_models()
         .await
-        .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
-    let current_model = &provider.get_model_config().model_name;
-    Ok(SessionModelState::new(
-        ModelId::new(current_model.as_str()),
+        .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+    let current_model = provider.get_model_config().model_name;
+    Ok(SessionConfigSelect::new(
+        current_model,
         models
             .iter()
-            .map(|name| ModelInfo::new(ModelId::new(&**name), &**name))
-            .collect(),
+            .map(|name| SessionConfigSelectOption::new(name.clone(), name.clone()))
+            .collect::<Vec<_>>(),
     ))
 }
 
@@ -462,11 +461,13 @@ async fn resolve_provider_and_model(
     resolve_provider_and_model_from_config(&config, goose_session).await
 }
 
-fn build_mode_state(current_mode: GlxyMode) -> Result<SessionModeState, sacp::Error> {
+fn build_mode_state(
+    current_mode: GlxyMode,
+) -> Result<SessionModeState, agent_client_protocol::Error> {
     let mut available = Vec::with_capacity(GlxyMode::VARIANTS.len());
     for &name in GlxyMode::VARIANTS {
         let glxy_mode: GlxyMode = name.parse().map_err(|_| {
-            sacp::Error::internal_error() // impossible but satisfy linters
+            agent_client_protocol::Error::internal_error() // impossible but satisfy linters
                 .data(format!("Failed to parse GlxyMode variant: {}", name))
         })?;
         let mut mode = SessionMode::new(SessionModeId::new(name), name);
@@ -488,21 +489,20 @@ fn build_mode_state(current_mode: GlxyMode) -> Result<SessionModeState, sacp::Er
 async fn build_eager_config(
     resolved: &Result<(String, glxy::model::ModelConfig), String>,
     mode_state: &SessionModeState,
-) -> (Option<SessionModelState>, Option<Vec<SessionConfigOption>>) {
+) -> Option<Vec<SessionConfigOption>> {
     let Ok((ref provider_name, ref mc)) = resolved else {
-        return (None, None);
+        return None;
     };
     let recommended = glxy::providers::canonical::recommended_models_from_registry(provider_name);
-    let available: Vec<ModelInfo> = recommended
+    let available: Vec<SessionConfigSelectOption> = recommended
         .iter()
-        .map(|name| ModelInfo::new(ModelId::new(&**name), &**name))
+        .map(|name| SessionConfigSelectOption::new(name.clone(), name.clone()))
         .collect();
-    let ms = SessionModelState::new(ModelId::new(mc.model_name.as_str()), available);
+    let ms = SessionConfigSelect::new(mc.model_name.clone(), available);
     let provider_selection = provider_name.as_str();
     let provider_options = build_provider_options(Some(provider_name.as_str())).await;
-    let config_options =
-        build_config_options(mode_state, &ms, provider_selection, provider_options);
-    (Some(ms), Some(config_options))
+    let config_options = build_config_options(mode_state, ms, provider_selection, provider_options);
+    Some(config_options)
 }
 
 async fn build_live_config(
@@ -510,9 +510,9 @@ async fn build_live_config(
     config_dir: &std::path::Path,
     resolved: &Result<(String, glxy::model::ModelConfig), String>,
     mode_state: &SessionModeState,
-) -> (Option<SessionModelState>, Option<Vec<SessionConfigOption>>) {
+) -> Option<Vec<SessionConfigOption>> {
     let Ok((provider_name, model_config)) = resolved.as_ref() else {
-        return (None, None);
+        return None;
     };
 
     let config_path = config_dir.join(CONFIG_YAML_NAME);
@@ -527,11 +527,11 @@ async fn build_live_config(
                 let provider_options = build_provider_options(Some(provider_name.as_str())).await;
                 let config_options = build_config_options(
                     mode_state,
-                    &model_state,
+                    model_state,
                     provider_name.as_str(),
                     provider_options,
                 );
-                (Some(model_state), Some(config_options))
+                Some(config_options)
             }
             Err(err) => {
                 warn!(
@@ -555,7 +555,7 @@ async fn build_live_config(
 
 fn build_config_options(
     mode_state: &SessionModeState,
-    model_state: &SessionModelState,
+    model_state: SessionConfigSelect,
     provider_selection: &str,
     provider_options: Vec<SessionConfigSelectOption>,
 ) -> Vec<SessionConfigOption> {
@@ -566,11 +566,6 @@ fn build_config_options(
             SessionConfigSelectOption::new(m.id.0.clone(), m.name.clone())
                 .description(m.description.clone())
         })
-        .collect();
-    let model_options: Vec<SessionConfigSelectOption> = model_state
-        .available_models
-        .iter()
-        .map(|m| SessionConfigSelectOption::new(m.model_id.0.clone(), m.name.clone()))
         .collect();
     vec![
         SessionConfigOption::select(
@@ -589,8 +584,8 @@ fn build_config_options(
         SessionConfigOption::select(
             "model",
             "Model",
-            model_state.current_model_id.0.clone(),
-            model_options,
+            model_state.current_value,
+            model_state.options,
         )
         .category(SessionConfigOptionCategory::Model),
     ]
@@ -626,7 +621,7 @@ impl GlxyAcpAgent {
             glxy_mode,
             disable_session_naming,
             executor_registry,
-            acp_fs_available: std::sync::atomic::AtomicBool::new(false),
+            acp_fs: std::sync::OnceLock::new(),
         })
     }
 
@@ -668,9 +663,11 @@ impl GlxyAcpAgent {
         let provider_factory = Arc::clone(&self.provider_factory);
         let disable_session_naming = self.disable_session_naming;
         let executor_registry = Arc::clone(&self.executor_registry);
-        let acp_fs_available = self
-            .acp_fs_available
-            .load(std::sync::atomic::Ordering::SeqCst);
+        let acp_fs = self
+            .acp_fs
+            .get()
+            .filter(|fs| fs.read_text_file || fs.write_text_file)
+            .cloned();
 
         tokio::spawn(async move {
             let result: Result<(), String> = async {
@@ -748,14 +745,13 @@ impl GlxyAcpAgent {
                     use crate::tool_router::registry::ExecutorHandle;
                     use crate::tool_router::registry::ExecutorRegistry;
 
-                    let acp_backend = if acp_fs_available {
-                        Some(Arc::new(AcpFsBackend {
+                    let acp_backend = acp_fs.map(|capabilities| {
+                        Arc::new(AcpFsBackend {
                             cx: cx.clone(),
                             session_id: agent_session_id.clone(),
-                        }))
-                    } else {
-                        None
-                    };
+                            capabilities,
+                        })
+                    });
 
                     // Clone the global registry into a per-session registry with
                     // AcpFsBackend injected into each executor's FsRouter.
@@ -917,7 +913,7 @@ impl GlxyAcpAgent {
         agent: &Arc<Agent>,
         session: &mut GlxyAcpSession,
         cx: &ConnectionTo<Client>,
-    ) -> Result<(), sacp::Error> {
+    ) -> Result<(), agent_client_protocol::Error> {
         match content_item {
             MessageContent::Text(text) => {
                 cx.send_notification(SessionNotification::new(
@@ -973,7 +969,7 @@ impl GlxyAcpAgent {
         session_id: &SessionId,
         session: &mut GlxyAcpSession,
         cx: &ConnectionTo<Client>,
-    ) -> Result<(), sacp::Error> {
+    ) -> Result<(), agent_client_protocol::Error> {
         session.tool_calls.insert(
             tool_request.id.clone(),
             TrackedToolCall {
@@ -1106,7 +1102,7 @@ impl GlxyAcpAgent {
         session_id: &SessionId,
         session: &mut GlxyAcpSession,
         cx: &ConnectionTo<Client>,
-    ) -> Result<(), sacp::Error> {
+    ) -> Result<(), agent_client_protocol::Error> {
         let status = match &tool_response.tool_result {
             Ok(result) if result.is_error == Some(true) => ToolCallStatus::Failed,
             Ok(_) => ToolCallStatus::Completed,
@@ -1168,7 +1164,7 @@ impl GlxyAcpAgent {
         tool_name: String,
         arguments: serde_json::Map<String, serde_json::Value>,
         prompt: Option<String>,
-    ) -> Result<(), sacp::Error> {
+    ) -> Result<(), agent_client_protocol::Error> {
         let cx = cx.clone();
         let agent = agent.clone();
         let session_id = session_id.clone();
@@ -1323,21 +1319,20 @@ impl GlxyAcpAgent {
     async fn on_initialize(
         &self,
         args: InitializeRequest,
-    ) -> Result<InitializeResponse, sacp::Error> {
+    ) -> Result<InitializeResponse, agent_client_protocol::Error> {
         debug!(?args, "initialize request");
 
-        // Record whether the ACP client supports filesystem delegation so that
-        // spawn_agent_setup can build an AcpFsBackend for this connection.
-        let fs = &args.client_capabilities.fs;
-        let has_fs = fs.read_text_file || fs.write_text_file;
-        self.acp_fs_available
-            .store(has_fs, std::sync::atomic::Ordering::SeqCst);
+        self.acp_fs.set(args.client_capabilities.fs).map_err(|_| {
+            agent_client_protocol::Error::invalid_request().data("connection already initialized")
+        })?;
 
         let capabilities = AgentCapabilities::new()
             .load_session(true)
             .session_capabilities(
                 SessionCapabilities::new()
                     .list(SessionListCapabilities::new())
+                    .delete(SessionDeleteCapabilities::new())
+                    .fork(SessionForkCapabilities::new())
                     .close(SessionCloseCapabilities::new()),
             )
             .prompt_capabilities(
@@ -1347,19 +1342,14 @@ impl GlxyAcpAgent {
                     .embedded_context(true),
             )
             .mcp_capabilities(McpCapabilities::new().http(true));
-        Ok(InitializeResponse::new(args.protocol_version)
-            .agent_capabilities(capabilities)
-            .auth_methods(vec![AuthMethod::Agent(
-                AuthMethodAgent::new("glxy-provider", "Configure Provider")
-                    .description("Run `glxy configure` to set up your AI provider and API key"),
-            )]))
+        Ok(InitializeResponse::new(ProtocolVersion::V1).agent_capabilities(capabilities))
     }
 
     async fn on_new_session(
         &self,
         cx: &ConnectionTo<Client>,
         args: NewSessionRequest,
-    ) -> Result<NewSessionResponse, sacp::Error> {
+    ) -> Result<NewSessionResponse, agent_client_protocol::Error> {
         debug!(?args, "new session request");
 
         let requested_provider = args
@@ -1384,7 +1374,8 @@ impl GlxyAcpAgent {
             )
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to create thread: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to create thread: {}", e))
             })?;
         let thread_id = thread.id.clone();
 
@@ -1421,7 +1412,7 @@ impl GlxyAcpAgent {
         // Resolve provider + model from config so we can include the current
         // model in the response without waiting for the full agent setup.
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let (model_state, config_options) = build_live_config(
+        let config_options = build_live_config(
             &self.provider_factory,
             &self.config_dir,
             &resolved,
@@ -1441,9 +1432,6 @@ impl GlxyAcpAgent {
         );
 
         let mut response = NewSessionResponse::new(SessionId::new(thread_id)).modes(mode_state);
-        if let Some(ms) = model_state {
-            response = response.models(ms);
-        }
         if let Some(co) = config_options {
             response = response.config_options(co);
         }
@@ -1458,7 +1446,7 @@ impl GlxyAcpAgent {
         cwd: std::path::PathBuf,
         provider_name: Option<&str>,
         model_name: Option<&str>,
-    ) -> Result<Session, sacp::Error> {
+    ) -> Result<Session, agent_client_protocol::Error> {
         let goose_session = self
             .session_manager
             .create_session(
@@ -1469,7 +1457,8 @@ impl GlxyAcpAgent {
             )
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to create session: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to create session: {}", e))
             })?;
 
         let mut builder = self.session_manager.update(&goose_session.id);
@@ -1483,14 +1472,16 @@ impl GlxyAcpAgent {
             }
         }
         builder.apply().await.map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to link session to thread: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to link session to thread: {}", e))
         })?;
 
         self.session_manager
             .get_session(&goose_session.id, false)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to reload session: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to reload session: {}", e))
             })
     }
 
@@ -1498,12 +1489,13 @@ impl GlxyAcpAgent {
         &self,
         thread_id: &str,
         cancel_token: Option<CancellationToken>,
-    ) -> Result<Arc<Agent>, sacp::Error> {
+    ) -> Result<Arc<Agent>, agent_client_protocol::Error> {
         let mut rx = {
             let mut sessions = self.sessions.lock().await;
             let session = sessions.get_mut(thread_id).ok_or_else(|| {
-                sacp::Error::resource_not_found(Some(thread_id.to_string()))
-                    .data(format!("Session not found: {}", thread_id))
+                agent_client_protocol::Error::from(SessionError::session_not_found(
+                    thread_id.to_string(),
+                ))
             })?;
             if let Some(token) = cancel_token {
                 session.cancel_token = Some(token);
@@ -1517,13 +1509,14 @@ impl GlxyAcpAgent {
         // spawn_agent_setup promotes the handle to Ready before signalling.
         let agent = {
             let guard = rx.wait_for(|v| v.is_some()).await.map_err(|_| {
-                sacp::Error::internal_error().data("Agent setup task was dropped".to_string())
+                agent_client_protocol::Error::internal_error()
+                    .data("Agent setup task was dropped".to_string())
             })?;
             guard
                 .as_ref()
                 .unwrap()
                 .as_ref()
-                .map_err(|e| sacp::Error::internal_error().data(e.clone()))?
+                .map_err(|e| agent_client_protocol::Error::internal_error().data(e.clone()))?
                 .clone()
         };
         Ok(agent)
@@ -1533,13 +1526,13 @@ impl GlxyAcpAgent {
         agent: &Arc<Agent>,
         mcp_servers: Vec<McpServer>,
         internal_session_id: &str,
-    ) -> Result<(), sacp::Error> {
+    ) -> Result<(), agent_client_protocol::Error> {
         let mut configs = Vec::with_capacity(mcp_servers.len());
         for mcp_server in mcp_servers {
             let config = match mcp_server_to_extension_config(mcp_server) {
                 Ok(c) => c,
                 Err(msg) => {
-                    return Err(sacp::Error::invalid_params().data(msg));
+                    return Err(agent_client_protocol::Error::invalid_params().data(msg));
                 }
             };
             configs.push(config);
@@ -1552,11 +1545,11 @@ impl GlxyAcpAgent {
         let results = agent
             .add_extensions_bulk(configs, internal_session_id)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         for result in &results {
             if !result.success {
                 let error_msg = result.error.as_deref().unwrap_or("unknown error");
-                return Err(sacp::Error::internal_error().data(format!(
+                return Err(agent_client_protocol::Error::internal_error().data(format!(
                     "Failed to add MCP server '{}': {}",
                     result.name, error_msg
                 )));
@@ -1569,7 +1562,7 @@ impl GlxyAcpAgent {
         &self,
         cx: &ConnectionTo<Client>,
         args: LoadSessionRequest,
-    ) -> Result<LoadSessionResponse, sacp::Error> {
+    ) -> Result<LoadSessionResponse, agent_client_protocol::Error> {
         debug!(?args, "load session request");
 
         // The ACP session_id IS the thread ID.
@@ -1580,15 +1573,16 @@ impl GlxyAcpAgent {
             .get_thread(&thread_id)
             .await
             .map_err(|_| {
-                sacp::Error::resource_not_found(Some(thread_id.clone()))
-                    .data(format!("Session not found: {}", thread_id))
+                agent_client_protocol::Error::from(SessionError::session_not_found(
+                    thread_id.to_string(),
+                ))
             })?;
 
         // Reuse the thread's current internal session so the agent retains
         // conversation context (compaction state, full message history, etc.).
         // The internal session is the source of truth for provider/mode.
         let internal_session_id = thread.current_session_id.clone().ok_or_else(|| {
-            sacp::Error::internal_error()
+            agent_client_protocol::Error::internal_error()
                 .data(format!("Thread {} has no internal session", thread_id))
         })?;
         let goose_session = self
@@ -1596,7 +1590,7 @@ impl GlxyAcpAgent {
             .get_session(&internal_session_id, false)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error()
+                agent_client_protocol::Error::internal_error()
                     .data(format!("Failed to load internal session: {}", e))
             })?;
         let loaded_mode = goose_session.glxy_mode;
@@ -1611,7 +1605,8 @@ impl GlxyAcpAgent {
             .list_messages(&thread_id)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to load thread messages: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to load thread messages: {}", e))
             })?;
 
         // Lightweight tool call map for the replay loop — we only need it so
@@ -1750,7 +1745,7 @@ impl GlxyAcpAgent {
         let mode_state = build_mode_state(loaded_mode)?;
 
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let (model_state, config_options) = build_live_config(
+        let config_options = build_live_config(
             &self.provider_factory,
             &self.config_dir,
             &resolved,
@@ -1770,9 +1765,6 @@ impl GlxyAcpAgent {
         );
 
         let mut response = LoadSessionResponse::new().modes(mode_state);
-        if let Some(ms) = model_state {
-            response = response.models(ms);
-        }
         if let Some(co) = config_options {
             response = response.config_options(co);
         }
@@ -1783,7 +1775,7 @@ impl GlxyAcpAgent {
         &self,
         cx: &ConnectionTo<Client>,
         args: PromptRequest,
-    ) -> Result<PromptResponse, sacp::Error> {
+    ) -> Result<PromptResponse, agent_client_protocol::Error> {
         // The ACP session_id IS the thread ID.
         let thread_id = args.session_id.0.to_string();
         let cancel_token = CancellationToken::new();
@@ -1799,7 +1791,8 @@ impl GlxyAcpAgent {
             .append_message(&thread_id, Some(&internal_session_id), &user_message)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to persist message: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to persist message: {}", e))
             })?;
 
         let session_config = SessionConfig {
@@ -1818,12 +1811,11 @@ impl GlxyAcpAgent {
             .reply(user_message, session_config, Some(cancel_token.clone()))
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Error getting agent reply: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Error getting agent reply: {}", e))
             })?;
 
         use futures::StreamExt;
-
-        let mut was_cancelled = false;
 
         loop {
             // Poll both the agent event stream and the tool output channel.
@@ -1850,7 +1842,6 @@ impl GlxyAcpAgent {
 
             let event = event;
             if cancel_token.is_cancelled() {
-                was_cancelled = true;
                 break;
             }
 
@@ -1881,14 +1872,15 @@ impl GlxyAcpAgent {
                         .append_message(&thread_id, Some(&internal_session_id), &message)
                         .await
                         .map_err(|e| {
-                            sacp::Error::internal_error()
+                            agent_client_protocol::Error::internal_error()
                                 .data(format!("Failed to persist message: {}", e))
                         })?;
 
                     let mut sessions = self.sessions.lock().await;
                     let session = sessions.get_mut(&thread_id).ok_or_else(|| {
-                        sacp::Error::invalid_params()
-                            .data(format!("Session not found: {}", thread_id))
+                        agent_client_protocol::Error::from(SessionError::session_not_found(
+                            thread_id.to_string(),
+                        ))
                     })?;
 
                     for content_item in &message.content {
@@ -1904,7 +1896,7 @@ impl GlxyAcpAgent {
                 }
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(sacp::Error::internal_error()
+                    return Err(agent_client_protocol::Error::internal_error()
                         .data(format!("Error in agent response stream: {}", e)));
                 }
             }
@@ -1914,14 +1906,17 @@ impl GlxyAcpAgent {
         if let Some(session) = sessions.get_mut(&thread_id) {
             session.cancel_token = None;
         }
-        Ok(PromptResponse::new(if was_cancelled {
+        Ok(PromptResponse::new(if cancel_token.is_cancelled() {
             StopReason::Cancelled
         } else {
             StopReason::EndTurn
         }))
     }
 
-    async fn on_cancel(&self, args: CancelNotification) -> Result<(), sacp::Error> {
+    async fn on_cancel(
+        &self,
+        args: CancelNotification,
+    ) -> Result<(), agent_client_protocol::Error> {
         debug!(?args, "cancel request");
 
         let thread_id = args.session_id.0.to_string();
@@ -1943,35 +1938,40 @@ impl GlxyAcpAgent {
         &self,
         thread_id: &str,
         model_id: &str,
-    ) -> Result<SetSessionModelResponse, sacp::Error> {
+    ) -> Result<(), agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(thread_id).await?;
         let config = self.load_config().map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to read config: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to read config: {}", e))
         })?;
         let agent = self.get_session_agent(thread_id, None).await?;
         let current_provider = agent.provider().await.map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to get provider: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to get provider: {}", e))
         })?;
         let provider_name = current_provider.get_name().to_string();
         let extensions =
             EnabledExtensionsState::for_session(&self.session_manager, &internal_id, &config).await;
         let model_config = glxy::model::ModelConfig::new(model_id)
             .map_err(|e| {
-                sacp::Error::invalid_params().data(format!("Invalid model config: {}", e))
+                agent_client_protocol::Error::invalid_params()
+                    .data(format!("Invalid model config: {}", e))
             })?
             .with_canonical_limits(&provider_name);
         let provider = self
             .create_provider(&provider_name, model_config, extensions)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to create provider: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to create provider: {}", e))
             })?;
 
         agent
             .update_provider(provider, &internal_id)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to update provider: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to update provider: {}", e))
             })?;
 
         let mode = agent.glxy_mode().await;
@@ -1979,7 +1979,8 @@ impl GlxyAcpAgent {
             .update_glxy_mode(mode, &internal_id)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to propagate mode: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to propagate mode: {}", e))
             })?;
 
         let model_id = model_id.to_string();
@@ -1988,18 +1989,22 @@ impl GlxyAcpAgent {
         })
         .await?;
 
-        Ok(SetSessionModelResponse::new())
+        Ok(())
     }
 
-    async fn internal_session_id(&self, thread_id: &str) -> Result<String, sacp::Error> {
+    async fn internal_session_id(
+        &self,
+        thread_id: &str,
+    ) -> Result<String, agent_client_protocol::Error> {
         self.sessions
             .lock()
             .await
             .get(thread_id)
             .map(|s| s.internal_session_id.clone())
             .ok_or_else(|| {
-                sacp::Error::resource_not_found(Some(thread_id.to_string()))
-                    .data(format!("Session not found: {}", thread_id))
+                agent_client_protocol::Error::from(SessionError::session_not_found(
+                    thread_id.to_string(),
+                ))
             })
     }
 
@@ -2007,27 +2012,28 @@ impl GlxyAcpAgent {
         &self,
         thread_id: &str,
         f: impl FnOnce(&mut glxy::session::ThreadMetadata),
-    ) -> Result<(), sacp::Error> {
+    ) -> Result<(), agent_client_protocol::Error> {
         self.thread_manager
             .update_metadata(thread_id, f)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(())
     }
 
     async fn build_config_update(
         &self,
         thread_id: &SessionId,
-    ) -> Result<(SessionNotification, Vec<SessionConfigOption>), sacp::Error> {
+    ) -> Result<(SessionNotification, Vec<SessionConfigOption>), agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(&thread_id.0).await?;
         let _session = self
             .session_manager
             .get_session(&internal_id, false)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         let agent = self.get_session_agent(&thread_id.0, None).await?;
         let provider = agent.provider().await.map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to get provider: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to get provider: {}", e))
         })?;
         let glxy_mode = agent.glxy_mode().await;
         let model_state = build_model_state(&*provider).await?;
@@ -2035,7 +2041,7 @@ impl GlxyAcpAgent {
         let provider_options = build_provider_options(Some(provider.get_name())).await;
         let config_options = build_config_options(
             &mode_state,
-            &model_state,
+            model_state,
             provider.get_name(),
             provider_options,
         );
@@ -2050,10 +2056,11 @@ impl GlxyAcpAgent {
         &self,
         thread_id: &str,
         mode_id: &str,
-    ) -> Result<SetSessionModeResponse, sacp::Error> {
+    ) -> Result<SetSessionModeResponse, agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(thread_id).await?;
         let mode = mode_id.parse::<GlxyMode>().map_err(|_| {
-            sacp::Error::invalid_params().data(format!("Invalid mode: {}", mode_id))
+            agent_client_protocol::Error::invalid_params()
+                .data(format!("Invalid mode: {}", mode_id))
         })?;
 
         let agent = self.get_session_agent(thread_id, None).await?;
@@ -2061,7 +2068,8 @@ impl GlxyAcpAgent {
             .update_glxy_mode(mode, &internal_id)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to update mode: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to update mode: {}", e))
             })?;
 
         let mode_id = mode_id.to_string();
@@ -2080,14 +2088,16 @@ impl GlxyAcpAgent {
         model_name: Option<&str>,
         context_limit: Option<usize>,
         request_params: Option<std::collections::HashMap<String, serde_json::Value>>,
-    ) -> Result<Vec<SessionConfigOption>, sacp::Error> {
+    ) -> Result<Vec<SessionConfigOption>, agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(thread_id).await?;
         let config = self.load_config().map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to read config: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to read config: {}", e))
         })?;
         let agent = self.get_session_agent(thread_id, None).await?;
         let current_provider = agent.provider().await.map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to get provider: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to get provider: {}", e))
         })?;
         let current_provider_name = current_provider.get_name();
         let current_model = current_provider.get_model_config().model_name;
@@ -2096,7 +2106,7 @@ impl GlxyAcpAgent {
         let use_default_provider = provider_name == DEFAULT_PROVIDER_ID;
         let resolved_provider_name = if use_default_provider {
             config.get_glxy_provider().map_err(|e| {
-                sacp::Error::internal_error().data(format!(
+                agent_client_protocol::Error::internal_error().data(format!(
                     "Failed to resolve default provider from config: {}",
                     e
                 ))
@@ -2109,7 +2119,7 @@ impl GlxyAcpAgent {
             model_name.to_string()
         } else if use_default_provider {
             config.get_glxy_model().map_err(|e| {
-                sacp::Error::internal_error().data(format!(
+                agent_client_protocol::Error::internal_error().data(format!(
                     "Failed to resolve default model from config: {}",
                     e
                 ))
@@ -2122,7 +2132,8 @@ impl GlxyAcpAgent {
         let model = model_name.unwrap_or(&default_model);
         let model_config = glxy::model::ModelConfig::new(model)
             .map_err(|e| {
-                sacp::Error::invalid_params().data(format!("Invalid model config: {}", e))
+                agent_client_protocol::Error::invalid_params()
+                    .data(format!("Invalid model config: {}", e))
             })?
             .with_canonical_limits(&resolved_provider_name)
             .with_context_limit(context_limit)
@@ -2133,14 +2144,16 @@ impl GlxyAcpAgent {
             .create_provider(&resolved_provider_name, model_config, extensions)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to create provider: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to create provider: {}", e))
             })?;
 
         agent
             .update_provider(new_provider, &internal_id)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to update provider: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to update provider: {}", e))
             })?;
 
         let mode = agent.glxy_mode().await;
@@ -2148,11 +2161,13 @@ impl GlxyAcpAgent {
             .update_glxy_mode(mode, &internal_id)
             .await
             .map_err(|e| {
-                sacp::Error::internal_error().data(format!("Failed to propagate mode: {}", e))
+                agent_client_protocol::Error::internal_error()
+                    .data(format!("Failed to propagate mode: {}", e))
             })?;
 
         let provider = agent.provider().await.map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to get provider: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to get provider: {}", e))
         })?;
 
         let provider_name_owned = resolved_provider_name.clone();
@@ -2173,14 +2188,14 @@ impl GlxyAcpAgent {
                     .apply()
                     .await
                     .map_err(|e| {
-                        sacp::Error::internal_error().data(format!(
+                        agent_client_protocol::Error::internal_error().data(format!(
                             "Failed to persist default provider selection overrides: {}",
                             e
                         ))
                     })?;
             } else {
                 update.clear_model_config().apply().await.map_err(|e| {
-                    sacp::Error::internal_error().data(format!(
+                    agent_client_protocol::Error::internal_error().data(format!(
                         "Failed to persist default provider selection: {}",
                         e
                     ))
@@ -2194,21 +2209,32 @@ impl GlxyAcpAgent {
         Ok(config_options)
     }
 
-    async fn on_list_sessions(&self) -> Result<ListSessionsResponse, sacp::Error> {
+    async fn on_list_sessions(
+        &self,
+        req: ListSessionsRequest,
+    ) -> Result<ListSessionsResponse, agent_client_protocol::Error> {
         // Return threads (= ACP sessions), not internal goose sessions.
         let threads = self
             .thread_manager
             .list_threads(false)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
-        let session_infos: Vec<SessionInfo> = threads
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+        let session_infos = threads
             .into_iter()
+            .filter(|t| {
+                req.cwd.as_ref().is_none_or(|cwd| {
+                    t.working_dir.as_deref().map(std::path::Path::new) == Some(cwd.as_path())
+                })
+            })
             .map(|t| {
                 let cwd = t
                     .working_dir
                     .as_deref()
                     .map(std::path::PathBuf::from)
-                    .unwrap_or_default();
+                    .ok_or_else(|| {
+                        agent_client_protocol::Error::internal_error()
+                            .data(format!("session {} has no working directory", t.id))
+                    })?;
                 let mut meta = serde_json::Map::new();
                 meta.insert(
                     "messageCount".to_string(),
@@ -2218,12 +2244,12 @@ impl GlxyAcpAgent {
                     "createdAt".to_string(),
                     serde_json::Value::String(t.created_at.to_rfc3339()),
                 );
-                SessionInfo::new(SessionId::new(t.id), cwd)
+                Ok(SessionInfo::new(SessionId::new(t.id), cwd)
                     .title(t.name)
                     .updated_at(t.updated_at.to_rfc3339())
-                    .meta(meta)
+                    .meta(meta))
             })
-            .collect();
+            .collect::<Result<Vec<_>, agent_client_protocol::Error>>()?;
         Ok(ListSessionsResponse::new(session_infos))
     }
 
@@ -2231,7 +2257,7 @@ impl GlxyAcpAgent {
         &self,
         cx: &ConnectionTo<Client>,
         args: ForkSessionRequest,
-    ) -> Result<ForkSessionResponse, sacp::Error> {
+    ) -> Result<ForkSessionResponse, agent_client_protocol::Error> {
         let source_thread_id = &*args.session_id.0;
 
         // Fork the thread (copies metadata + messages).
@@ -2239,7 +2265,7 @@ impl GlxyAcpAgent {
             .thread_manager
             .fork_thread(source_thread_id)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         let new_thread_id = new_thread.id.clone();
 
         // Create an internal session for the new thread.
@@ -2266,7 +2292,7 @@ impl GlxyAcpAgent {
 
         let mode_state = build_mode_state(self.glxy_mode)?;
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let (model_state, config_options) = build_live_config(
+        let config_options = build_live_config(
             &self.provider_factory,
             &self.config_dir,
             &resolved,
@@ -2294,16 +2320,16 @@ impl GlxyAcpAgent {
         let mut response = ForkSessionResponse::new(SessionId::new(new_thread_id))
             .modes(mode_state)
             .meta(meta);
-        if let Some(ms) = model_state {
-            response = response.models(ms);
-        }
         if let Some(co) = config_options {
             response = response.config_options(co);
         }
         Ok(response)
     }
 
-    async fn on_close_session(&self, thread_id: &str) -> Result<CloseSessionResponse, sacp::Error> {
+    async fn on_close_session(
+        &self,
+        thread_id: &str,
+    ) -> Result<CloseSessionResponse, agent_client_protocol::Error> {
         // Tear down the in-memory agent. The thread persists for later session/load.
         let mut sessions = self.sessions.lock().await;
         if let Some(session) = sessions.get(thread_id) {
@@ -2323,15 +2349,16 @@ impl GlxyAcpAgent {
     async fn on_add_extension(
         &self,
         req: AddExtensionRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(&req.session_id).await?;
-        let config: ExtensionConfig = serde_json::from_value(req.config)
-            .map_err(|e| sacp::Error::invalid_params().data(format!("bad config: {e}")))?;
+        let config: ExtensionConfig = serde_json::from_value(req.config).map_err(|e| {
+            agent_client_protocol::Error::invalid_params().data(format!("bad config: {e}"))
+        })?;
         let agent = self.get_session_agent(&req.session_id, None).await?;
         agent
             .add_extension(config, &internal_id)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
     }
 
@@ -2339,18 +2366,21 @@ impl GlxyAcpAgent {
     async fn on_remove_extension(
         &self,
         req: RemoveExtensionRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(&req.session_id).await?;
         let agent = self.get_session_agent(&req.session_id, None).await?;
         agent
             .remove_extension(&req.name, &internal_id)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
     }
 
     #[custom_method(GetToolsRequest)]
-    async fn on_get_tools(&self, req: GetToolsRequest) -> Result<GetToolsResponse, sacp::Error> {
+    async fn on_get_tools(
+        &self,
+        req: GetToolsRequest,
+    ) -> Result<GetToolsResponse, agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(&req.session_id).await?;
         let agent = self.get_session_agent(&req.session_id, None).await?;
         let tools = agent.list_tools(&internal_id, None).await;
@@ -2358,7 +2388,7 @@ impl GlxyAcpAgent {
             .into_iter()
             .map(|t| serde_json::to_value(&t))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(GetToolsResponse { tools: tools_json })
     }
 
@@ -2366,7 +2396,7 @@ impl GlxyAcpAgent {
     async fn on_read_resource(
         &self,
         req: ReadResourceRequest,
-    ) -> Result<ReadResourceResponse, sacp::Error> {
+    ) -> Result<ReadResourceResponse, agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(&req.session_id).await?;
         let agent = self.get_session_agent(&req.session_id, None).await?;
         let cancel_token = CancellationToken::new();
@@ -2374,9 +2404,9 @@ impl GlxyAcpAgent {
             .extension_manager
             .read_resource(&internal_id, &req.uri, &req.extension_name, cancel_token)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         let result_json = serde_json::to_value(&result)
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(ReadResourceResponse {
             result: result_json,
         })
@@ -2386,14 +2416,17 @@ impl GlxyAcpAgent {
     async fn on_update_working_dir(
         &self,
         req: UpdateWorkingDirRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         let working_dir = req.working_dir.trim().to_string();
         if working_dir.is_empty() {
-            return Err(sacp::Error::invalid_params().data("working directory cannot be empty"));
+            return Err(agent_client_protocol::Error::invalid_params()
+                .data("working directory cannot be empty"));
         }
         let path = std::path::PathBuf::from(&working_dir);
         if !path.exists() || !path.is_dir() {
-            return Err(sacp::Error::invalid_params().data("invalid directory path"));
+            return Err(
+                agent_client_protocol::Error::invalid_params().data("invalid directory path")
+            );
         }
         let internal_id = self.internal_session_id(&req.session_id).await?;
         self.session_manager
@@ -2401,12 +2434,12 @@ impl GlxyAcpAgent {
             .working_dir(path.clone())
             .apply()
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
         self.thread_manager
             .update_working_dir(&req.session_id, &working_dir)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
         if let Some(session) = self.sessions.lock().await.get_mut(&req.session_id) {
             match &session.agent {
@@ -2422,29 +2455,30 @@ impl GlxyAcpAgent {
         Ok(EmptyResponse {})
     }
 
-    #[custom_method(DeleteSessionRequest)]
     async fn on_delete_session(
         &self,
         req: DeleteSessionRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<DeleteSessionResponse, agent_client_protocol::Error> {
         // Delete the thread and all its internal sessions + messages.
         self.thread_manager
-            .delete_thread(&req.session_id)
+            .delete_thread(req.session_id.0.as_ref())
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
-        self.sessions.lock().await.remove(&req.session_id);
-        Ok(EmptyResponse {})
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+        self.sessions.lock().await.remove(req.session_id.0.as_ref());
+        Ok(DeleteSessionResponse::new())
     }
 
     #[custom_method(GetExtensionsRequest)]
-    async fn on_get_extensions(&self) -> Result<GetExtensionsResponse, sacp::Error> {
+    async fn on_get_extensions(
+        &self,
+    ) -> Result<GetExtensionsResponse, agent_client_protocol::Error> {
         let extensions = glxy::config::extensions::get_all_extensions();
         let warnings = glxy::config::extensions::get_warnings();
         let extensions_json = extensions
             .into_iter()
             .map(|e| serde_json::to_value(&e))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(GetExtensionsResponse {
             extensions: extensions_json,
             warnings,
@@ -2455,7 +2489,7 @@ impl GlxyAcpAgent {
     async fn on_update_provider(
         &self,
         req: UpdateProviderRequest,
-    ) -> Result<UpdateProviderResponse, sacp::Error> {
+    ) -> Result<UpdateProviderResponse, agent_client_protocol::Error> {
         let config_options = self
             .update_provider(
                 &req.session_id,
@@ -2469,7 +2503,7 @@ impl GlxyAcpAgent {
             .into_iter()
             .map(|option| serde_json::to_value(&option))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(UpdateProviderResponse { config_options })
     }
 
@@ -2477,7 +2511,7 @@ impl GlxyAcpAgent {
     async fn on_list_providers(
         &self,
         _req: ListProvidersRequest,
-    ) -> Result<ListProvidersResponse, sacp::Error> {
+    ) -> Result<ListProvidersResponse, agent_client_protocol::Error> {
         Ok(ListProvidersResponse {
             providers: list_provider_entries(None).await,
         })
@@ -2487,16 +2521,19 @@ impl GlxyAcpAgent {
     async fn on_read_config(
         &self,
         req: ReadConfigRequest,
-    ) -> Result<ReadConfigResponse, sacp::Error> {
+    ) -> Result<ReadConfigResponse, agent_client_protocol::Error> {
         let config = self.load_config().map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to read config: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to read config: {}", e))
         })?;
         let response = match config.get_param::<serde_json::Value>(&req.key) {
             Ok(value) => ReadConfigResponse { value },
             Err(glxy::config::ConfigError::NotFound(_)) => ReadConfigResponse {
                 value: serde_json::Value::Null,
             },
-            Err(e) => return Err(sacp::Error::internal_error().data(e.to_string())),
+            Err(e) => {
+                return Err(agent_client_protocol::Error::internal_error().data(e.to_string()))
+            }
         };
         Ok(response)
     }
@@ -2505,13 +2542,14 @@ impl GlxyAcpAgent {
     async fn on_upsert_config(
         &self,
         req: UpsertConfigRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         let config = self.load_config().map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to read config: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to read config: {}", e))
         })?;
         config
             .set_param(&req.key, &req.value)
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
     }
 
@@ -2519,13 +2557,14 @@ impl GlxyAcpAgent {
     async fn on_remove_config(
         &self,
         req: RemoveConfigRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         let config = self.load_config().map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to read config: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to read config: {}", e))
         })?;
         config
             .delete(&req.key)
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
     }
 
@@ -2533,9 +2572,10 @@ impl GlxyAcpAgent {
     async fn on_check_secret(
         &self,
         req: CheckSecretRequest,
-    ) -> Result<CheckSecretResponse, sacp::Error> {
+    ) -> Result<CheckSecretResponse, agent_client_protocol::Error> {
         let config = self.load_config().map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to read config: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to read config: {}", e))
         })?;
         let exists = config.get_secret::<serde_json::Value>(&req.key).is_ok();
         Ok(CheckSecretResponse { exists })
@@ -2545,13 +2585,14 @@ impl GlxyAcpAgent {
     async fn on_upsert_secret(
         &self,
         req: UpsertSecretRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         let config = self.load_config().map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to read config: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to read config: {}", e))
         })?;
         config
             .set_secret(&req.key, &req.value)
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
     }
 
@@ -2559,13 +2600,14 @@ impl GlxyAcpAgent {
     async fn on_remove_secret(
         &self,
         req: RemoveSecretRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         let config = self.load_config().map_err(|e| {
-            sacp::Error::internal_error().data(format!("Failed to read config: {}", e))
+            agent_client_protocol::Error::internal_error()
+                .data(format!("Failed to read config: {}", e))
         })?;
         config
             .delete_secret(&req.key)
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
     }
 
@@ -2573,20 +2615,20 @@ impl GlxyAcpAgent {
     async fn on_export_session(
         &self,
         req: ExportSessionRequest,
-    ) -> Result<ExportSessionResponse, sacp::Error> {
+    ) -> Result<ExportSessionResponse, agent_client_protocol::Error> {
         let thread = self
             .thread_manager
             .get_thread(&req.session_id)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
-        let internal_id = thread
-            .current_session_id
-            .ok_or_else(|| sacp::Error::internal_error().data("Thread has no internal session"))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+        let internal_id = thread.current_session_id.ok_or_else(|| {
+            agent_client_protocol::Error::internal_error().data("Thread has no internal session")
+        })?;
         let data = self
             .session_manager
             .export_session(&internal_id)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(ExportSessionResponse { data })
     }
 
@@ -2594,12 +2636,12 @@ impl GlxyAcpAgent {
     async fn on_import_session(
         &self,
         req: ImportSessionRequest,
-    ) -> Result<ImportSessionResponse, sacp::Error> {
+    ) -> Result<ImportSessionResponse, agent_client_protocol::Error> {
         let session = self
             .session_manager
             .import_session(&req.data, Some(SessionType::Acp))
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
         // Create a thread for the imported session.
         let thread = self
@@ -2610,7 +2652,7 @@ impl GlxyAcpAgent {
                 Some(session.working_dir.display().to_string()),
             )
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
         // Link the internal session to the thread.
         self.session_manager
@@ -2618,7 +2660,7 @@ impl GlxyAcpAgent {
             .thread_id(Some(thread.id.clone()))
             .apply()
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
         // Copy conversation messages into thread_messages so they appear in the thread.
         if let Some(ref conversation) = session.conversation {
@@ -2626,7 +2668,9 @@ impl GlxyAcpAgent {
                 self.thread_manager
                     .append_message(&thread.id, Some(&session.id), msg)
                     .await
-                    .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+                    .map_err(|e| {
+                        agent_client_protocol::Error::internal_error().data(e.to_string())
+                    })?;
             }
         }
 
@@ -2635,7 +2679,7 @@ impl GlxyAcpAgent {
             .thread_manager
             .get_thread(&thread.id)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
         Ok(ImportSessionResponse {
             session_id: thread.id,
@@ -2649,11 +2693,11 @@ impl GlxyAcpAgent {
     async fn on_archive_session(
         &self,
         req: ArchiveSessionRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         self.thread_manager
             .archive_thread(&req.session_id)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         self.sessions.lock().await.remove(&req.session_id);
         Ok(EmptyResponse {})
     }
@@ -2662,11 +2706,11 @@ impl GlxyAcpAgent {
     async fn on_unarchive_session(
         &self,
         req: UnarchiveSessionRequest,
-    ) -> Result<EmptyResponse, sacp::Error> {
+    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         self.thread_manager
             .unarchive_thread(&req.session_id)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
     }
 
@@ -2674,7 +2718,7 @@ impl GlxyAcpAgent {
     async fn on_executor_connect(
         &self,
         req: ExecutorConnectRequest,
-    ) -> Result<ExecutorConnectResponse, sacp::Error> {
+    ) -> Result<ExecutorConnectResponse, agent_client_protocol::Error> {
         use crate::tool_router::config::connect_executor;
         use crate::tool_router::config::ExecutorDef;
         use crate::tool_router::fs_router::FsRouter;
@@ -2687,7 +2731,7 @@ impl GlxyAcpAgent {
         };
         let client = connect_executor(&def)
             .await
-            .map_err(|e| sacp::Error::internal_error().data(e.to_string()))?;
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         let handle = ExecutorHandle {
             name: req.name.clone(),
             uri: req.uri.clone(),
@@ -2706,12 +2750,11 @@ impl GlxyAcpAgent {
     async fn on_executor_disconnect(
         &self,
         req: ExecutorDisconnectRequest,
-    ) -> Result<ExecutorDisconnectResponse, sacp::Error> {
+    ) -> Result<ExecutorDisconnectResponse, agent_client_protocol::Error> {
         let removed = self.executor_registry.write().await.remove(&req.name);
         if removed.is_none() {
-            return Err(
-                sacp::Error::invalid_params().data(format!("no executor named '{}'", req.name))
-            );
+            return Err(agent_client_protocol::Error::invalid_params()
+                .data(format!("no executor named '{}'", req.name)));
         }
         info!(name = %req.name, "executor disconnected");
         Ok(ExecutorDisconnectResponse { name: req.name })
@@ -2721,7 +2764,7 @@ impl GlxyAcpAgent {
     async fn on_executor_list(
         &self,
         _req: ExecutorListRequest,
-    ) -> Result<ExecutorListResponse, sacp::Error> {
+    ) -> Result<ExecutorListResponse, agent_client_protocol::Error> {
         let reg = self.executor_registry.read().await;
         let names = reg.names();
         let executors = reg
@@ -2750,7 +2793,8 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
         &mut self,
         message: Dispatch,
         cx: ConnectionTo<Client>,
-    ) -> impl std::future::Future<Output = Result<Handled<Dispatch>, sacp::Error>> + Send {
+    ) -> impl std::future::Future<Output = Result<Handled<Dispatch>, agent_client_protocol::Error>> + Send
+    {
         let agent = self.agent.clone();
 
         // The MatchDispatchFrom chain produces an ~85KB async state machine.
@@ -2764,8 +2808,8 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                 )
                 .await
                 .if_request(
-                    |_req: AuthenticateRequest, responder: Responder<AuthenticateResponse>| async {
-                        responder.respond(AuthenticateResponse::new())
+                    |req: DeleteSessionRequest, responder: Responder<DeleteSessionResponse>| async {
+                        responder.respond_with_result(agent.on_delete_session(req).await)
                     },
                 )
                 .await
@@ -2815,13 +2859,12 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                 .await
                 .if_notification(|notif: CancelNotification| async { agent.on_cancel(notif).await })
                 .await
-                // set_config_option (SACP 11) and legacy set_mode/set_model; custom _goose/* in otherwise.
                 .if_request({
                     let agent = agent.clone();
                     let cx = cx.clone();
                     |req: SetSessionConfigOptionRequest, responder: Responder<SetSessionConfigOptionResponse>| async move {
                         let value_id = req.value.as_value_id()
-                            .ok_or_else(|| sacp::Error::invalid_params().data("Expected a value ID"))?
+                            .ok_or_else(|| agent_client_protocol::Error::invalid_params().data("Expected a value ID"))?
                             .clone();
                         let session_id = req.session_id.clone();
                         match req.config_id.0.as_ref() {
@@ -2845,7 +2888,7 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                             }
                             other => {
                                 responder.respond_with_error(
-                                    sacp::Error::invalid_params().data(format!("Unsupported config option: {}", other))
+                                    agent_client_protocol::Error::invalid_params().data(format!("Unsupported config option: {}", other))
                                 )?;
                                 return Ok(());
                             }
@@ -2884,32 +2927,15 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                 .await
                 .if_request({
                     let agent = agent.clone();
-                    let cx = cx.clone();
-                    |req: SetSessionModelRequest, responder: Responder<SetSessionModelResponse>| async move {
-                        let session_id = req.session_id.clone();
-                        match agent.on_set_model(&session_id.0, &req.model_id.0).await {
-                            Ok(resp) => {
-                                let (notification, _) = agent.build_config_update(&session_id).await?;
-                                cx.send_notification(notification)?;
-                                responder.respond(resp)?;
-                            }
-                            Err(e) => responder.respond_with_error(e)?,
-                        }
-                        Ok(())
-                    }
-                })
-                .await
-                .if_request({
-                    let agent = agent.clone();
-                    |_req: ListSessionsRequest, responder: Responder<ListSessionsResponse>| async move {
-                        responder.respond(agent.on_list_sessions().await?)
+                    |req: ListSessionsRequest, responder: Responder<ListSessionsResponse>| async move {
+                        responder.respond_with_result(agent.on_list_sessions(req).await)
                     }
                 })
                 .await
                 .if_request({
                     let agent = agent.clone();
                     |req: CloseSessionRequest, responder: Responder<CloseSessionResponse>| async move {
-                        responder.respond(agent.on_close_session(&req.session_id.0).await?)
+                        responder.respond_with_result(agent.on_close_session(&req.session_id.0).await)
                     }
                 })
                 .await
@@ -2934,7 +2960,7 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                             }
                             Dispatch::Response(result, router) => {
                                 debug!(method = %router.method(), id = %router.id(), ok = result.is_ok(), "routing response");
-                                router.respond_with_result(result)?;
+                                router.route_with_result(result)?;
                                 Ok(())
                             }
                             Dispatch::Notification(notif) => {
@@ -2962,8 +2988,8 @@ where
     Box::pin(async move {
         let handler = GlxyAcpHandler { agent };
 
-        SacpAgent
-            .builder()
+        AcpAgent
+            .v1()
             .name("glxy-acp")
             .with_handler(handler)
             .connect_to(ByteStreams::new(write, read))
@@ -2993,24 +3019,24 @@ pub async fn run(executors_config_path: Option<std::path::PathBuf>) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent_client_protocol::v1::schema::EnvVariable;
+    use agent_client_protocol::v1::schema::HttpHeader;
+    use agent_client_protocol::v1::schema::McpServer;
+    use agent_client_protocol::v1::schema::McpServerHttp;
+    use agent_client_protocol::v1::schema::McpServerSse;
+    use agent_client_protocol::v1::schema::McpServerStdio;
+    use agent_client_protocol::v1::schema::PermissionOptionId;
+    use agent_client_protocol::v1::schema::ResourceLink;
+    use agent_client_protocol::v1::schema::SelectedPermissionOutcome;
+    use agent_client_protocol::v1::schema::SessionConfigSelectOption;
+    use agent_client_protocol::v1::schema::SessionMode;
+    use agent_client_protocol::v1::schema::SessionModeId;
+    use agent_client_protocol::v1::schema::SessionModeState;
     use glxy::conversation::message::ToolRequest;
     use glxy::conversation::message::ToolResponse;
     use glxy::providers::errors::ProviderError;
     use rmcp::model::CallToolRequestParams;
     use rmcp::model::Content as RmcpContent;
-    use sacp::schema::EnvVariable;
-    use sacp::schema::HttpHeader;
-    use sacp::schema::McpServer;
-    use sacp::schema::McpServerHttp;
-    use sacp::schema::McpServerSse;
-    use sacp::schema::McpServerStdio;
-    use sacp::schema::PermissionOptionId;
-    use sacp::schema::ResourceLink;
-    use sacp::schema::SelectedPermissionOutcome;
-    use sacp::schema::SessionConfigSelectOption;
-    use sacp::schema::SessionMode;
-    use sacp::schema::SessionModeId;
-    use sacp::schema::SessionModeState;
     use std::io::Write;
     use std::path::PathBuf;
     use tempfile::NamedTempFile;
@@ -3225,27 +3251,27 @@ print(\"hello, world\")
 
     #[test_case(
         Ok(vec!["model-a".into(), "model-b".into()])
-        => Ok(SessionModelState::new(
-            ModelId::new("unused"),
-            vec![ModelInfo::new(ModelId::new("model-a"), "model-a"),
-                 ModelInfo::new(ModelId::new("model-b"), "model-b")],
+        => Ok(SessionConfigSelect::new(
+            "unused",
+            vec![SessionConfigSelectOption::new("model-a", "model-a"),
+                 SessionConfigSelectOption::new("model-b", "model-b")],
         ))
         ; "returns current and available models"
     )]
     #[test_case(
         Ok(vec![])
-        => Ok(SessionModelState::new(ModelId::new("unused"), vec![]))
+        => Ok(SessionConfigSelect::new("unused", Vec::<SessionConfigSelectOption>::new()))
         ; "empty model list"
     )]
     #[test_case(
         Err(ProviderError::ExecutionError("fail".into()))
-        => Err(sacp::Error::internal_error().data("Execution error: fail".to_string()))
+        => Err(agent_client_protocol::Error::internal_error().data("Execution error: fail".to_string()))
         ; "fetch error propagates"
     )]
     #[tokio::test]
     async fn test_build_model_state(
         models: Result<Vec<String>, ProviderError>,
-    ) -> Result<SessionModelState, sacp::Error> {
+    ) -> Result<SessionConfigSelect, agent_client_protocol::Error> {
         let provider = MockModelProvider { models };
         build_model_state(&provider).await
     }
@@ -3347,7 +3373,9 @@ print(\"hello, world\")
         ))
         ; "approve mode"
     )]
-    fn test_build_mode_state(current_mode: GlxyMode) -> Result<SessionModeState, sacp::Error> {
+    fn test_build_mode_state(
+        current_mode: GlxyMode,
+    ) -> Result<SessionModeState, agent_client_protocol::Error> {
         build_mode_state(current_mode)
     }
 
@@ -3358,9 +3386,9 @@ print(\"hello, world\")
             SessionConfigSelectOption::new("anthropic", "anthropic"),
             SessionConfigSelectOption::new("openai", "openai"),
         ],
-        SessionModelState::new(
-            ModelId::new("gpt-4"),
-            vec![ModelInfo::new(ModelId::new("gpt-4"), "gpt-4"), ModelInfo::new(ModelId::new("gpt-3.5"), "gpt-3.5")],
+        SessionConfigSelect::new(
+            "gpt-4",
+            vec![SessionConfigSelectOption::new("gpt-4", "gpt-4"), SessionConfigSelectOption::new("gpt-3.5", "gpt-3.5")],
         )
         => vec![
             SessionConfigOption::select(
@@ -3393,7 +3421,7 @@ print(\"hello, world\")
         build_mode_state(GlxyMode::Approve).unwrap(),
         "openai",
         vec![SessionConfigSelectOption::new("openai", "openai")],
-        SessionModelState::new(ModelId::new("only-model"), vec![ModelInfo::new(ModelId::new("only-model"), "only-model")])
+        SessionConfigSelect::new("only-model", vec![SessionConfigSelectOption::new("only-model", "only-model")])
         => vec![
             SessionConfigOption::select(
                 "provider", "Provider", "openai",
@@ -3419,8 +3447,8 @@ print(\"hello, world\")
         mode_state: SessionModeState,
         provider_name: &'static str,
         provider_options: Vec<SessionConfigSelectOption>,
-        model_state: SessionModelState,
+        model_state: SessionConfigSelect,
     ) -> Vec<SessionConfigOption> {
-        build_config_options(&mode_state, &model_state, provider_name, provider_options)
+        build_config_options(&mode_state, model_state, provider_name, provider_options)
     }
 }

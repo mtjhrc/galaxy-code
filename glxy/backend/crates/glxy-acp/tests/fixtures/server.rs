@@ -6,50 +6,49 @@ use super::Session;
 use super::SessionData;
 use super::TestConnectionConfig;
 use super::TestOutput;
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::schema::ClientCapabilities;
+use agent_client_protocol::v1::schema::CloseSessionRequest;
+use agent_client_protocol::v1::schema::ContentBlock;
+use agent_client_protocol::v1::schema::CreateTerminalRequest;
+use agent_client_protocol::v1::schema::DeleteSessionRequest;
+use agent_client_protocol::v1::schema::FileSystemCapabilities;
+use agent_client_protocol::v1::schema::ImageContent;
+use agent_client_protocol::v1::schema::InitializeRequest;
+use agent_client_protocol::v1::schema::KillTerminalRequest;
+use agent_client_protocol::v1::schema::ListSessionsRequest;
+use agent_client_protocol::v1::schema::ListSessionsResponse;
+use agent_client_protocol::v1::schema::LoadSessionRequest;
+use agent_client_protocol::v1::schema::McpServer;
+use agent_client_protocol::v1::schema::NewSessionRequest;
+use agent_client_protocol::v1::schema::PromptRequest;
+use agent_client_protocol::v1::schema::ReadTextFileRequest;
+use agent_client_protocol::v1::schema::ReleaseTerminalRequest;
+use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use agent_client_protocol::v1::schema::SessionConfigKind;
+use agent_client_protocol::v1::schema::SessionConfigOption;
+use agent_client_protocol::v1::schema::SessionConfigOptionCategory;
+use agent_client_protocol::v1::schema::SessionConfigOptionValue;
+use agent_client_protocol::v1::schema::SessionConfigSelect;
+use agent_client_protocol::v1::schema::SessionId;
+use agent_client_protocol::v1::schema::SessionModeId;
+use agent_client_protocol::v1::schema::SessionNotification;
+use agent_client_protocol::v1::schema::SessionUpdate;
+use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
+use agent_client_protocol::v1::schema::SetSessionModeRequest;
+use agent_client_protocol::v1::schema::StopReason;
+use agent_client_protocol::v1::schema::TerminalOutputRequest;
+use agent_client_protocol::v1::schema::TextContent;
+use agent_client_protocol::v1::schema::ToolCallStatus;
+use agent_client_protocol::v1::schema::WaitForTerminalExitRequest;
+use agent_client_protocol::v1::schema::WriteTextFileRequest;
+use agent_client_protocol::v1::ConnectionTo;
+use agent_client_protocol::Agent;
+use agent_client_protocol::Client;
 use async_trait::async_trait;
 use glxy::config::PermissionManager;
 use glxy_test_support::ExpectedSessionId;
 use glxy_test_support::IgnoreSessionId;
-use sacp::schema::ClientCapabilities;
-use sacp::schema::CloseSessionRequest;
-use sacp::schema::ContentBlock;
-use sacp::schema::CreateTerminalRequest;
-use sacp::schema::FileSystemCapabilities;
-use sacp::schema::ImageContent;
-use sacp::schema::InitializeRequest;
-use sacp::schema::KillTerminalRequest;
-use sacp::schema::ListSessionsRequest;
-use sacp::schema::ListSessionsResponse;
-use sacp::schema::LoadSessionRequest;
-use sacp::schema::McpServer;
-use sacp::schema::ModelId;
-use sacp::schema::ModelInfo;
-use sacp::schema::NewSessionRequest;
-use sacp::schema::PromptRequest;
-use sacp::schema::ProtocolVersion;
-use sacp::schema::ReadTextFileRequest;
-use sacp::schema::ReleaseTerminalRequest;
-use sacp::schema::RequestPermissionRequest;
-use sacp::schema::SessionConfigKind;
-use sacp::schema::SessionConfigOptionCategory;
-use sacp::schema::SessionConfigOptionValue;
-use sacp::schema::SessionId;
-use sacp::schema::SessionModeId;
-use sacp::schema::SessionModelState;
-use sacp::schema::SessionNotification;
-use sacp::schema::SessionUpdate;
-use sacp::schema::SetSessionConfigOptionRequest;
-use sacp::schema::SetSessionModeRequest;
-use sacp::schema::SetSessionModelRequest;
-use sacp::schema::StopReason;
-use sacp::schema::TerminalOutputRequest;
-use sacp::schema::TextContent;
-use sacp::schema::ToolCallStatus;
-use sacp::schema::WaitForTerminalExitRequest;
-use sacp::schema::WriteTextFileRequest;
-use sacp::Agent;
-use sacp::Client;
-use sacp::ConnectionTo;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -71,7 +70,7 @@ pub struct AcpServerConnection {
 
 pub struct AcpServerSession {
     cx: ConnectionTo<Agent>,
-    session_id: sacp::schema::SessionId,
+    session_id: agent_client_protocol::v1::schema::SessionId,
     updates: Arc<Mutex<Vec<SessionNotification>>>,
     permission: Arc<Mutex<PermissionDecision>>,
     notify: Arc<Notify>,
@@ -185,7 +184,7 @@ impl Connection for AcpServerConnection {
 
             tokio::spawn(async move {
                 let result = Client
-                    .builder()
+                    .v1()
                     .on_receive_notification(
                         {
                             let updates = updates_clone.clone();
@@ -196,7 +195,7 @@ impl Connection for AcpServerConnection {
                                 Ok(())
                             }
                         },
-                        sacp::on_receive_notification!(),
+                        agent_client_protocol::on_receive_notification!(),
                     )
                     .on_receive_request(
                         {
@@ -206,7 +205,7 @@ impl Connection for AcpServerConnection {
                                 responder.respond(map_permission_response(&req, decision))
                             }
                         },
-                        sacp::on_receive_request!(),
+                        agent_client_protocol::on_receive_request!(),
                     )
                     .on_receive_request(
                         async move |req: ReadTextFileRequest, responder, _cx| match read_handler {
@@ -214,9 +213,11 @@ impl Connection for AcpServerConnection {
                                 Ok(resp) => responder.respond(resp),
                                 Err(msg) => responder.respond_with_internal_error(msg),
                             },
-                            None => responder.respond_with_error(sacp::Error::method_not_found()),
+                            None => responder.respond_with_error(
+                                agent_client_protocol::Error::method_not_found(),
+                            ),
                         },
-                        sacp::on_receive_request!(),
+                        agent_client_protocol::on_receive_request!(),
                     )
                     .on_receive_request(
                         async move |req: WriteTextFileRequest, responder, _cx| match write_handler {
@@ -224,21 +225,23 @@ impl Connection for AcpServerConnection {
                                 Ok(resp) => responder.respond(resp),
                                 Err(msg) => responder.respond_with_internal_error(msg),
                             },
-                            None => responder.respond_with_error(sacp::Error::method_not_found()),
+                            None => responder.respond_with_error(
+                                agent_client_protocol::Error::method_not_found(),
+                            ),
                         },
-                        sacp::on_receive_request!(),
+                        agent_client_protocol::on_receive_request!(),
                     )
                     .on_receive_request(
                         {
                             let t = terminal.clone();
                             async move |req: CreateTerminalRequest, responder, _cx| match t {
                                 Some(ref f) => responder.respond(f.on_create(&req.command)),
-                                None => {
-                                    responder.respond_with_error(sacp::Error::method_not_found())
-                                }
+                                None => responder.respond_with_error(
+                                    agent_client_protocol::Error::method_not_found(),
+                                ),
                             }
                         },
-                        sacp::on_receive_request!(),
+                        agent_client_protocol::on_receive_request!(),
                     )
                     .on_receive_request(
                         {
@@ -247,55 +250,55 @@ impl Connection for AcpServerConnection {
                                 Some(ref f) => {
                                     responder.respond(f.on_wait_for_exit(&req.terminal_id))
                                 }
-                                None => {
-                                    responder.respond_with_error(sacp::Error::method_not_found())
-                                }
+                                None => responder.respond_with_error(
+                                    agent_client_protocol::Error::method_not_found(),
+                                ),
                             }
                         },
-                        sacp::on_receive_request!(),
+                        agent_client_protocol::on_receive_request!(),
                     )
                     .on_receive_request(
                         {
                             let t = terminal.clone();
                             async move |req: TerminalOutputRequest, responder, _cx| match t {
                                 Some(ref f) => responder.respond(f.on_output(&req.terminal_id)),
-                                None => {
-                                    responder.respond_with_error(sacp::Error::method_not_found())
-                                }
+                                None => responder.respond_with_error(
+                                    agent_client_protocol::Error::method_not_found(),
+                                ),
                             }
                         },
-                        sacp::on_receive_request!(),
+                        agent_client_protocol::on_receive_request!(),
                     )
                     .on_receive_request(
                         {
                             let t = terminal.clone();
                             async move |req: ReleaseTerminalRequest, responder, _cx| match t {
                                 Some(ref f) => responder.respond(f.on_release(&req.terminal_id)),
-                                None => {
-                                    responder.respond_with_error(sacp::Error::method_not_found())
-                                }
+                                None => responder.respond_with_error(
+                                    agent_client_protocol::Error::method_not_found(),
+                                ),
                             }
                         },
-                        sacp::on_receive_request!(),
+                        agent_client_protocol::on_receive_request!(),
                     )
                     .on_receive_request(
                         {
                             let t = terminal.clone();
                             async move |req: KillTerminalRequest, responder, _cx| match t {
                                 Some(ref f) => responder.respond(f.on_kill(&req.terminal_id)),
-                                None => {
-                                    responder.respond_with_error(sacp::Error::method_not_found())
-                                }
+                                None => responder.respond_with_error(
+                                    agent_client_protocol::Error::method_not_found(),
+                                ),
                             }
                         },
-                        sacp::on_receive_request!(),
+                        agent_client_protocol::on_receive_request!(),
                     )
                     .connect_with(transport, {
                         let cx_holder = cx_holder_clone;
                         async move |cx: ConnectionTo<Agent>| {
                             let _resp = cx
                                 .send_request(
-                                    InitializeRequest::new(ProtocolVersion::LATEST)
+                                    InitializeRequest::new(ProtocolVersion::V1)
                                         .client_capabilities(
                                             ClientCapabilities::new()
                                                 .fs(fs_cap)
@@ -309,13 +312,13 @@ impl Connection for AcpServerConnection {
                             *cx_holder.lock().unwrap() = Some(cx.clone());
                             let _ = ready_tx.send(());
 
-                            std::future::pending::<Result<(), sacp::Error>>().await
+                            std::future::pending::<Result<(), agent_client_protocol::Error>>().await
                         }
                     })
                     .await;
 
                 if let Err(e) = result {
-                    tracing::error!("SACP client error: {e}");
+                    tracing::error!("ACP client error: {e}");
                 }
             });
 
@@ -357,13 +360,10 @@ impl Connection for AcpServerConnection {
             notify: self.notify.clone(),
             _work_dir: work_dir,
         };
-        let models = response.models.or_else(|| {
-            extract_model_state_from_config_options(response.config_options.as_deref())
-        });
         self.updates.lock().unwrap().clear();
         Ok(SessionData {
             session,
-            models,
+            models: model_selector(response.config_options),
             modes: response.modes,
         })
     }
@@ -375,7 +375,7 @@ impl Connection for AcpServerConnection {
     ) -> anyhow::Result<SessionData<AcpServerSession>> {
         self.updates.lock().unwrap().clear();
         let work_dir = tempfile::tempdir().unwrap();
-        let session_id = sacp::schema::SessionId::new(session_id.to_string());
+        let session_id = agent_client_protocol::v1::schema::SessionId::new(session_id.to_string());
         let response = self
             .cx
             .send_request(
@@ -394,7 +394,7 @@ impl Connection for AcpServerConnection {
         };
         Ok(SessionData {
             session,
-            models: response.models,
+            models: model_selector(response.config_options),
             modes: response.modes,
         })
     }
@@ -417,14 +417,11 @@ impl Connection for AcpServerConnection {
     }
 
     async fn delete_session(&self, session_id: &str) -> anyhow::Result<()> {
-        super::send_custom(
-            &self.cx,
-            "session/delete",
-            serde_json::json!({ "sessionId": session_id }),
-        )
-        .await
-        .map(|_| ())
-        .map_err(|e| e.into())
+        self.cx
+            .send_request(DeleteSessionRequest::new(SessionId::new(session_id)))
+            .block_task()
+            .await?;
+        Ok(())
     }
 
     async fn set_mode(&self, session_id: &str, mode_id: &str) -> anyhow::Result<()> {
@@ -432,18 +429,6 @@ impl Connection for AcpServerConnection {
             .send_request(SetSessionModeRequest::new(
                 SessionId::new(session_id),
                 SessionModeId::new(mode_id),
-            ))
-            .block_task()
-            .await
-            .map(|_| ())
-            .map_err(|e| e.into())
-    }
-
-    async fn set_model(&self, session_id: &str, model_id: &str) -> anyhow::Result<()> {
-        self.cx
-            .send_request(SetSessionModelRequest::new(
-                SessionId::new(session_id),
-                model_id.to_string(),
             ))
             .block_task()
             .await
@@ -485,7 +470,7 @@ impl Connection for AcpServerConnection {
 
 #[async_trait]
 impl Session for AcpServerSession {
-    fn session_id(&self) -> &sacp::schema::SessionId {
+    fn session_id(&self) -> &agent_client_protocol::v1::schema::SessionId {
         &self.session_id
     }
 
@@ -531,44 +516,16 @@ impl Session for AcpServerSession {
     }
 }
 
-fn extract_model_state_from_config_options(
-    config_options: Option<&[sacp::schema::SessionConfigOption]>,
-) -> Option<SessionModelState> {
+pub fn model_selector(
+    config_options: Option<Vec<SessionConfigOption>>,
+) -> Option<SessionConfigSelect> {
     let option = config_options?
-        .iter()
-        .find(|option| option.category.as_ref() == Some(&SessionConfigOptionCategory::Model))?;
-    let SessionConfigKind::Select(select) = &option.kind else {
-        return None;
+        .into_iter()
+        .find(|option| option.category == Some(SessionConfigOptionCategory::Model))?;
+    let SessionConfigKind::Select(select) = option.kind else {
+        panic!("model option should be a selector");
     };
-
-    let available_models = match &select.options {
-        sacp::schema::SessionConfigSelectOptions::Ungrouped(options) => options
-            .iter()
-            .map(|option| {
-                ModelInfo::new(
-                    ModelId::new(option.value.0.to_string()),
-                    option.name.clone(),
-                )
-            })
-            .collect(),
-        sacp::schema::SessionConfigSelectOptions::Grouped(groups) => groups
-            .iter()
-            .flat_map(|group| {
-                group.options.iter().map(|option| {
-                    ModelInfo::new(
-                        ModelId::new(option.value.0.to_string()),
-                        option.name.clone(),
-                    )
-                })
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-
-    Some(SessionModelState::new(
-        ModelId::new(select.current_value.0.to_string()),
-        available_models,
-    ))
+    Some(select)
 }
 
 fn collect_agent_text(updates: &Arc<Mutex<Vec<SessionNotification>>>) -> String {

@@ -45,6 +45,7 @@ use crate::tui;
 use crate::tui::TuiEvent;
 use crate::update_action::UpdateAction;
 use crate::version::CODEX_CLI_VERSION;
+use agent_client_protocol::Error as AcpError;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use crossterm::event::KeyCode;
@@ -52,7 +53,6 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use galaxy_code_acp_client::AcpPermissionDecision;
 use galaxy_code_acp_client::AcpRequestHandle;
-use galaxy_code_acp_client::SacpRequestError;
 use galaxy_code_acp_client::TurnLifecycleEvent;
 
 use galaxy_code_acp_protocol::McpServerStatus;
@@ -191,7 +191,7 @@ fn review_decision_to_acp_permission_decision(
             AcpPermissionDecision::AllowOnce
         }
         galaxy_code_protocol::protocol::ReviewDecision::ApprovedForSession => {
-            AcpPermissionDecision::AllowAlways
+            AcpPermissionDecision::AllowOnce
         }
         galaxy_code_protocol::protocol::ReviewDecision::Denied => AcpPermissionDecision::RejectOnce,
         galaxy_code_protocol::protocol::ReviewDecision::Abort
@@ -341,7 +341,7 @@ struct ThreadEventSnapshot {
 
 #[derive(Debug, Clone)]
 enum ThreadBufferedEvent {
-    SessionNotification(sacp::schema::SessionNotification),
+    SessionNotification(agent_client_protocol::v1::schema::SessionNotification),
     TurnLifecycle(TurnLifecycleEvent),
     Request(ServerRequest),
     HistoryEntryResponse(GetHistoryEntryResponseEvent),
@@ -403,7 +403,10 @@ impl ThreadEventStore {
         self.turns = turns;
     }
 
-    fn push_session_notification(&mut self, notification: sacp::schema::SessionNotification) {
+    fn push_session_notification(
+        &mut self,
+        notification: agent_client_protocol::v1::schema::SessionNotification,
+    ) {
         self.buffer
             .push_back(ThreadBufferedEvent::SessionNotification(notification));
         if self.buffer.len() > self.capacity
@@ -453,7 +456,7 @@ impl ThreadEventStore {
     }
 
     fn apply_thread_rollback(&mut self) {
-        // TODO: re-implement via SACP once thread/rollback is supported
+        // TODO: re-implement via ACP once thread/rollback is supported
         self.turns.clear();
         self.buffer.clear();
         self.pending_interactive_replay = PendingInteractiveReplayState::default();
@@ -762,7 +765,7 @@ pub(crate) struct App {
 fn active_turn_not_steerable_turn_error(
     _error: &color_eyre::eyre::Error,
 ) -> Option<AppServerTurnError> {
-    // turn/steer is now a SACP stub that returns Ok(()); structured server errors
+    // turn/steer is now a ACP stub that returns Ok(()); structured server errors
     // from the old protocol are no longer observable here.
     None
 }
@@ -774,7 +777,7 @@ enum ActiveTurnSteerRace {
 }
 
 fn active_turn_steer_race(_error: &color_eyre::eyre::Error) -> Option<ActiveTurnSteerRace> {
-    // turn/steer is now a SACP stub that returns Ok(()); structured race conditions
+    // turn/steer is now a ACP stub that returns Ok(()); structured race conditions
     // from the old protocol are no longer observable here.
     None
 }
@@ -1344,24 +1347,21 @@ impl App {
         });
     }
 
-    fn send_executor_request<R: sacp::JsonRpcRequest>(
+    fn send_executor_request<R: agent_client_protocol::JsonRpcRequest>(
         &self,
         session: &AcpSession,
         request: R,
-        event: impl FnOnce(Result<R::Response, SacpRequestError>) -> AppEvent + Send + 'static,
+        event: impl FnOnce(Result<R::Response, AcpError>) -> AppEvent + Send + 'static,
     ) {
         let handle = session.request_handle();
         let app_event_tx = self.app_event_tx.clone();
         tokio::spawn(async move {
-            let result = handle.send_sacp_request(request).await;
+            let result = handle.send_request(request).await;
             app_event_tx.send(event(result));
         });
     }
 
-    fn handle_executor_list_result(
-        &mut self,
-        result: Result<ExecutorListResponse, SacpRequestError>,
-    ) {
+    fn handle_executor_list_result(&mut self, result: Result<ExecutorListResponse, AcpError>) {
         match result {
             Err(err) => self
                 .chat_widget
@@ -1762,7 +1762,7 @@ impl App {
     async fn enqueue_session_notification(
         &mut self,
         thread_id: ThreadId,
-        notification: sacp::schema::SessionNotification,
+        notification: agent_client_protocol::v1::schema::SessionNotification,
     ) -> Result<()> {
         let (sender, store) = {
             let channel = self.ensure_thread_channel(thread_id);
@@ -1867,7 +1867,7 @@ impl App {
                 continue;
             }
 
-            // TODO: re-implement via SACP once thread/read is available
+            // TODO: re-implement via ACP once thread/read is available
             tracing::debug!(
                 thread_id = %thread_id,
                 "skipping collab receiver metadata hydration (thread/read not available via SACP)"
@@ -2020,7 +2020,7 @@ impl App {
 
     async fn enqueue_primary_session_notification(
         &mut self,
-        notification: sacp::schema::SessionNotification,
+        notification: agent_client_protocol::v1::schema::SessionNotification,
     ) -> Result<()> {
         if let Some(thread_id) = self.primary_thread_id {
             return self
@@ -2236,7 +2236,7 @@ impl App {
         _app_server: &mut AcpSession,
         thread_id: ThreadId,
     ) -> bool {
-        // TODO: re-implement via SACP once thread/read is available
+        // TODO: re-implement via ACP once thread/read is available
         let existing_entry = self.agent_navigation.get(&thread_id).cloned();
         let has_replay_channel = self.thread_event_channels.contains_key(&thread_id);
         if !has_replay_channel && existing_entry.is_none() {
@@ -2312,7 +2312,7 @@ impl App {
         {
             Ok(started) => (started.session, started.turns, true),
             Err(resume_err) => {
-                // TODO: re-implement thread/read fallback via SACP once available
+                // TODO: re-implement thread/read fallback via ACP once available
                 tracing::warn!(
                     thread_id = %thread_id,
                     error = %resume_err,
@@ -2563,7 +2563,7 @@ impl App {
     /// `upsert_agent_picker_thread`, which writes to both `AgentNavigationState` and the
     /// `ChatWidget` metadata map.
     async fn backfill_loaded_subagent_threads(&mut self, _app_server: &mut AcpSession) -> bool {
-        // TODO: re-implement via SACP once thread/loadedList is available
+        // TODO: re-implement via ACP once thread/loadedList is available
         true
     }
 
@@ -3887,7 +3887,7 @@ impl App {
         event: ThreadBufferedEvent,
     ) -> Result<()> {
         // Thread closure / failover was previously signalled via
-        // ServerNotification::ThreadClosed. In the SACP world the backend no
+        // ServerNotification::ThreadClosed. In the ACP world the backend no
         // longer emits that notification over the session stream, so there is
         // nothing to detect here. The pending-shutdown marker is cleared via
         // AcpEvent::Disconnected instead.
@@ -4173,21 +4173,21 @@ impl App {
 
 /// Collect every MCP server status from the app-server.
 ///
-/// TODO: re-implement via SACP once mcpServerStatus/list is available.
+/// TODO: re-implement via ACP once mcpServerStatus/list is available.
 async fn fetch_all_mcp_server_statuses(
     _request_handle: AcpRequestHandle,
 ) -> Result<Vec<McpServerStatus>> {
     Ok(Vec::new())
 }
 
-/// TODO: re-implement via SACP once account/rateLimits/read is available.
+/// TODO: re-implement via ACP once account/rateLimits/read is available.
 async fn fetch_account_rate_limits(
     _request_handle: AcpRequestHandle,
 ) -> Result<Vec<RateLimitSnapshot>> {
     Ok(Vec::new())
 }
 
-/// TODO: re-implement via SACP once plugin/list is available.
+/// TODO: re-implement via ACP once plugin/list is available.
 async fn fetch_plugins_list(
     _request_handle: AcpRequestHandle,
     _cwd: PathBuf,
@@ -4195,7 +4195,7 @@ async fn fetch_plugins_list(
     color_eyre::eyre::bail!("plugin/list is not yet available via SACP")
 }
 
-/// TODO: re-implement via SACP once plugin/read is available.
+/// TODO: re-implement via ACP once plugin/read is available.
 async fn fetch_plugin_detail(
     _request_handle: AcpRequestHandle,
     _params: PluginReadParams,
@@ -4203,7 +4203,7 @@ async fn fetch_plugin_detail(
     color_eyre::eyre::bail!("plugin/read is not yet available via SACP")
 }
 
-/// TODO: re-implement via SACP once plugin/install is available.
+/// TODO: re-implement via ACP once plugin/install is available.
 async fn fetch_plugin_install(
     _request_handle: AcpRequestHandle,
     _marketplace_path: AbsolutePathBuf,
@@ -4212,7 +4212,7 @@ async fn fetch_plugin_install(
     color_eyre::eyre::bail!("plugin/install is not yet available via SACP")
 }
 
-/// TODO: re-implement via SACP once plugin/uninstall is available.
+/// TODO: re-implement via ACP once plugin/uninstall is available.
 async fn fetch_plugin_uninstall(
     _request_handle: AcpRequestHandle,
     _plugin_id: String,
@@ -7390,14 +7390,14 @@ guardian_approval = true
 
     #[test]
     fn active_turn_not_steerable_turn_error_returns_none_for_generic_error() {
-        // turn/steer is now a SACP stub; structured server errors are not observable.
+        // turn/steer is now a ACP stub; structured server errors are not observable.
         let error = color_eyre::eyre::eyre!("generic error");
         assert_eq!(active_turn_not_steerable_turn_error(&error), None);
     }
 
     #[test]
     fn active_turn_steer_race_returns_none_for_generic_error() {
-        // turn/steer is now a SACP stub; structured race conditions are not observable.
+        // turn/steer is now a ACP stub; structured race conditions are not observable.
         let error = color_eyre::eyre::eyre!("no active turn to steer");
         assert_eq!(active_turn_steer_race(&error), None);
         assert_eq!(active_turn_not_steerable_turn_error(&error), None);
@@ -7405,7 +7405,7 @@ guardian_approval = true
 
     #[test]
     fn active_turn_steer_race_returns_none_for_mismatch_error() {
-        // turn/steer is now a SACP stub; structured race conditions are not observable.
+        // turn/steer is now a ACP stub; structured race conditions are not observable.
         let error = color_eyre::eyre::eyre!(
             "expected active turn id `turn-expected` but found `turn-actual`"
         );

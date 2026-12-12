@@ -37,7 +37,7 @@ fn test_close_session() {
 }
 
 #[test]
-#[ignore = "delete is a server-side custom method not routed through the provider"]
+#[ignore = "the ACP provider does not expose session/delete"]
 fn test_delete_session() {
     run_test(async { run_delete_session::<AcpProviderConnection>().await });
 }
