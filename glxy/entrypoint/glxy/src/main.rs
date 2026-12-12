@@ -1,12 +1,10 @@
 use clap::Args;
 use clap::Parser;
 use clap::Subcommand;
-use galaxy_code_arg0::Arg0DispatchPaths;
 use galaxy_code_arg0::arg0_dispatch_or_else;
 use galaxy_code_state::StateRuntime;
 use galaxy_code_tui::Cli;
 use galaxy_code_tui::run_main;
-use galaxy_code_utils_cli::CliConfigOverrides;
 use galaxy_code_utils_home_dir::find_galaxy_code_home;
 use std::path::PathBuf;
 
@@ -15,9 +13,6 @@ use std::path::PathBuf;
 struct TopCli {
     #[command(subcommand)]
     command: Option<Command>,
-
-    #[clap(flatten)]
-    config_overrides: CliConfigOverrides,
 
     #[clap(flatten)]
     frontend: Cli,
@@ -89,7 +84,7 @@ async fn clear_memories() -> anyhow::Result<()> {
 }
 
 fn main() -> anyhow::Result<()> {
-    arg0_dispatch_or_else(|arg0_paths: Arg0DispatchPaths| async move {
+    arg0_dispatch_or_else(|_| async move {
         let top_cli = TopCli::parse();
 
         match top_cli.command {
@@ -114,24 +109,13 @@ fn main() -> anyhow::Result<()> {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
 
-                glxy_cli::commands::configure::handle_configure().await
+                glxy_cli::configure::handle_configure().await
             }
             Some(Command::Debug(debug)) => match debug.command {
                 DebugCommand::ClearMemories => clear_memories().await,
             },
             None => {
-                let mut inner = top_cli.frontend;
-                inner
-                    .config_overrides
-                    .raw_overrides
-                    .splice(0..0, top_cli.config_overrides.raw_overrides);
-
-                let glxy_socket = inner
-                    .glxy_socket
-                    .take()
-                    .map(|path| path.to_string_lossy().into_owned());
-
-                let exit_info = run_main(inner, arg0_paths, glxy_socket).await?;
+                let exit_info = run_main(top_cli.frontend).await?;
                 let token_usage = exit_info.token_usage;
                 if !token_usage.is_zero() {
                     println!(
@@ -143,4 +127,29 @@ fn main() -> anyhow::Result<()> {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_help_lists_the_supported_commands_and_options() {
+        let help = TopCli::command()
+            .name("glxy")
+            .term_width(80)
+            .render_long_help();
+        let text = help.to_string();
+        let lines = text.lines().map(str::trim_end).collect::<Vec<_>>();
+        insta::assert_snapshot!(lines.join("\n"));
+    }
+
+    #[test]
+    fn ignored_options_are_rejected() {
+        for option in ["--sandbox", "--full-auto", "--config", "--search", "--oss"] {
+            let error = TopCli::try_parse_from(["glxy", option]).unwrap_err();
+            pretty_assertions::assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
+    }
 }

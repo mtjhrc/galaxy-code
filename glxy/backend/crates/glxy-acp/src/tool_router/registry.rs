@@ -19,9 +19,8 @@ pub struct ExecutorHandle {
 
 /// Thread-safe registry of named executors supporting runtime add/remove.
 ///
-/// `ToolRouter` holds an `Arc<RwLock<ExecutorRegistry>>` so it always sees
-/// the current live set without per-session stale clones. The first-registered
-/// executor is the default used when a tool call omits an `executor=` param.
+/// Each session receives a separate registry with its own filesystem routing.
+/// The first registered executor is the default when a tool omits `executor`.
 pub struct ExecutorRegistry {
     /// Insertion-ordered list of names (first = default).
     order: Vec<String>,

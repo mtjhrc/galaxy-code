@@ -11,7 +11,6 @@
 //! The example cancels every permission request it receives.
 
 use glxy_sdk::custom_requests::GetExtensionsRequest;
-use sacp::Client;
 use sacp::schema::ContentBlock;
 use sacp::schema::ContentChunk;
 use sacp::schema::InitializeRequest;
@@ -23,6 +22,7 @@ use sacp::schema::RequestPermissionRequest;
 use sacp::schema::RequestPermissionResponse;
 use sacp::schema::SessionNotification;
 use sacp::schema::SessionUpdate;
+use sacp::Client;
 use tokio::net::UnixStream;
 use tokio_util::compat::TokioAsyncReadCompatExt;
 use tokio_util::compat::TokioAsyncWriteCompatExt;
@@ -69,10 +69,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
                 .block_task()
                 .await?;
-            let extensions = cx.send_request(GetExtensionsRequest {}).block_task().await?;
+            let extensions = cx
+                .send_request(GetExtensionsRequest {})
+                .block_task()
+                .await?;
             eprintln!("Configured extensions: {}", extensions.extensions.len());
 
-            let session = cx.send_request(NewSessionRequest::new(cwd)).block_task().await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(cwd))
+                .block_task()
+                .await?;
             cx.send_request(PromptRequest::new(session.session_id, vec![prompt.into()]))
                 .block_task()
                 .await

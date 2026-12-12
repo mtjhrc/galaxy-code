@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
-pub fn format_env_display(env: Option<&HashMap<String, String>>, env_vars: &[String]) -> String {
+pub(super) fn format_env_display(
+    env: Option<&HashMap<String, String>>,
+    env_vars: &[String],
+) -> String {
     let mut parts: Vec<String> = Vec::new();
 
     if let Some(map) = env {
@@ -23,6 +26,7 @@ pub fn format_env_display(env: Option<&HashMap<String, String>>, env_vars: &[Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pretty_assertions::assert_eq;
 
     #[test]
     fn returns_dash_when_empty() {

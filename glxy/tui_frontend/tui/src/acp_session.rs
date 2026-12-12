@@ -5,8 +5,8 @@ use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpEvent;
+use galaxy_code_acp_client::AcpPermissionDecision;
 use galaxy_code_acp_client::AcpRequestHandle;
-use galaxy_code_acp_client::GlxyAcpPermissionDecision;
 use galaxy_code_acp_client::SacpRequestError;
 use galaxy_code_acp_client::TurnLifecycleEvent;
 use galaxy_code_acp_protocol::AuthMode;
@@ -89,10 +89,6 @@ impl AcpSession {
 
     pub(crate) fn remote_cwd_override(&self) -> Option<&Path> {
         self.remote_cwd_override.as_deref()
-    }
-
-    pub(crate) fn is_remote(&self) -> bool {
-        matches!(self.client, AcpClient::Glxy(_))
     }
 
     pub(crate) async fn next_event(&mut self) -> Option<AcpEvent> {
@@ -461,7 +457,7 @@ impl AcpSession {
     pub(crate) async fn resolve_permission_request(
         &self,
         request_id: RequestId,
-        decision: GlxyAcpPermissionDecision,
+        decision: AcpPermissionDecision,
     ) -> std::io::Result<()> {
         self.client
             .resolve_permission_request(request_id, decision)
@@ -490,7 +486,7 @@ async fn create_sacp_session(
         .send_sacp_request(NewSessionRequest::new(cwd.to_path_buf()).mcp_servers(Vec::new()))
         .await
         .map_err(|e| color_eyre::eyre::eyre!("session/new failed: {e}"))?;
-    let mode = goose_mode_id_for_policy(approval_policy);
+    let mode = mode_id_for_policy(approval_policy);
     let _: sacp::schema::SetSessionModeResponse = handle
         .send_sacp_request(SetSessionModeRequest::new(
             session.session_id.clone(),
@@ -521,9 +517,7 @@ async fn set_config_option(
     Ok(response.config_options)
 }
 
-fn goose_mode_id_for_policy(
-    policy: Option<galaxy_code_acp_protocol::AskForApproval>,
-) -> &'static str {
+fn mode_id_for_policy(policy: Option<galaxy_code_acp_protocol::AskForApproval>) -> &'static str {
     match policy {
         Some(galaxy_code_acp_protocol::AskForApproval::Never) => "auto",
         _ => "approve",

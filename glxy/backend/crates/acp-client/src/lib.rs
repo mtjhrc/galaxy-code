@@ -1,22 +1,19 @@
-//! Goose-backed client facade for conversational CLI surfaces.
+//! ACP client for the glxy session server over a Unix socket.
 
 mod glxy;
 
 use std::error::Error;
 use std::fmt;
 
-pub use crate::glxy::GlxyAcpClient;
-pub use crate::glxy::GlxyAcpConnectArgs;
-pub use crate::glxy::GlxyAcpPermissionDecision;
-pub use crate::glxy::GlxyAcpPermissionRequest;
-pub use crate::glxy::GlxyAcpRequestHandle;
-use galaxy_code_acp_protocol::JSONRPCErrorError;
-use galaxy_code_acp_protocol::RequestId;
-use galaxy_code_acp_protocol::Result as JsonRpcResult;
+pub use crate::glxy::AcpClient;
+pub use crate::glxy::AcpConnectArgs;
+pub use crate::glxy::AcpPermissionDecision;
+pub use crate::glxy::AcpPermissionRequest;
+pub use crate::glxy::AcpRequestHandle;
 use galaxy_code_acp_protocol::ServerRequest;
 use galaxy_code_acp_protocol::Turn;
 
-pub const DEFAULT_IN_PROCESS_CHANNEL_CAPACITY: usize = 64;
+pub const DEFAULT_CHANNEL_CAPACITY: usize = 64;
 
 /// TUI-synthesized turn lifecycle events.
 ///
@@ -40,7 +37,7 @@ pub enum AcpEvent {
     SessionNotification(sacp::schema::SessionNotification),
     /// A TUI-synthesized turn lifecycle event (turn started / completed).
     TurnLifecycle(TurnLifecycleEvent),
-    PermissionRequest(GlxyAcpPermissionRequest),
+    PermissionRequest(AcpPermissionRequest),
     ServerRequest(ServerRequest),
     Disconnected {
         message: String,
@@ -66,126 +63,3 @@ impl fmt::Display for SacpRequestError {
 }
 
 impl Error for SacpRequestError {}
-
-#[derive(Clone)]
-pub enum AcpRequestHandle {
-    Glxy(GlxyAcpRequestHandle),
-}
-
-pub enum AcpClient {
-    Glxy(GlxyAcpClient),
-}
-
-impl From<GlxyAcpClient> for AcpClient {
-    fn from(value: GlxyAcpClient) -> Self {
-        Self::Glxy(value)
-    }
-}
-
-impl From<GlxyAcpRequestHandle> for AcpRequestHandle {
-    fn from(value: GlxyAcpRequestHandle) -> Self {
-        Self::Glxy(value)
-    }
-}
-
-impl AcpRequestHandle {
-    /// Send a typed SACP request and receive the typed response.
-    ///
-    /// This bypasses all legacy `ClientRequest` translation — the request
-    /// is forwarded directly to the SACP connection.
-    pub async fn send_sacp_request<R>(&self, request: R) -> Result<R::Response, SacpRequestError>
-    where
-        R: sacp::JsonRpcRequest + Send + 'static,
-        R::Response: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
-    {
-        match self {
-            Self::Glxy(handle) => handle.send_sacp_request(request).await,
-        }
-    }
-
-    /// Send a raw JSON-RPC request by method name without a typed request struct.
-    ///
-    /// Use this when the calling crate cannot take a compile-time dependency on
-    /// the `sacp` git crate (e.g. the TUI uses the workspace path alias).
-    pub async fn send_raw_request(
-        &self,
-        method: &str,
-        params: serde_json::Value,
-    ) -> Result<serde_json::Value, SacpRequestError> {
-        match self {
-            Self::Glxy(handle) => handle.send_raw_request(method, params).await,
-        }
-    }
-
-    /// Send a fire-and-forget SACP notification to the backend.
-    pub async fn send_sacp_notification<N>(&self, notification: N) -> Result<(), SacpRequestError>
-    where
-        N: sacp::JsonRpcNotification + Send + 'static,
-    {
-        match self {
-            Self::Glxy(handle) => handle.send_sacp_notification(notification).await,
-        }
-    }
-
-    /// Access the event sender for injecting synthetic events (e.g.
-    /// TurnLifecycle) from the TUI side.
-    pub fn event_tx(&self) -> &tokio::sync::mpsc::Sender<AcpEvent> {
-        match self {
-            Self::Glxy(handle) => handle.event_tx(),
-        }
-    }
-}
-
-impl AcpClient {
-    pub async fn resolve_server_request(
-        &self,
-        request_id: RequestId,
-        result: JsonRpcResult,
-    ) -> std::io::Result<()> {
-        match self {
-            Self::Glxy(client) => client.resolve_server_request(request_id, result).await,
-        }
-    }
-
-    pub async fn reject_server_request(
-        &self,
-        request_id: RequestId,
-        error: JSONRPCErrorError,
-    ) -> std::io::Result<()> {
-        match self {
-            Self::Glxy(client) => client.reject_server_request(request_id, error).await,
-        }
-    }
-
-    pub async fn next_event(&mut self) -> Option<AcpEvent> {
-        match self {
-            Self::Glxy(client) => client.next_event().await,
-        }
-    }
-
-    pub async fn resolve_permission_request(
-        &self,
-        request_id: RequestId,
-        decision: GlxyAcpPermissionDecision,
-    ) -> std::io::Result<()> {
-        match self {
-            Self::Glxy(client) => {
-                client
-                    .resolve_permission_request(request_id, decision)
-                    .await
-            }
-        }
-    }
-
-    pub async fn shutdown(self) -> std::io::Result<()> {
-        match self {
-            Self::Glxy(client) => client.shutdown().await,
-        }
-    }
-
-    pub fn request_handle(&self) -> AcpRequestHandle {
-        match self {
-            Self::Glxy(client) => AcpRequestHandle::Glxy(client.request_handle()),
-        }
-    }
-}

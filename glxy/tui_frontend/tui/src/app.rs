@@ -50,8 +50,9 @@ use color_eyre::eyre::WrapErr;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
+use galaxy_code_acp_client::AcpPermissionDecision;
 use galaxy_code_acp_client::AcpRequestHandle;
-use galaxy_code_acp_client::GlxyAcpPermissionDecision;
+use galaxy_code_acp_client::SacpRequestError;
 use galaxy_code_acp_client::TurnLifecycleEvent;
 
 use galaxy_code_acp_protocol::McpServerStatus;
@@ -90,6 +91,11 @@ use galaxy_code_protocol::protocol::SandboxPolicy;
 
 use galaxy_code_protocol::protocol::TokenUsage;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
+use glxy_sdk::custom_requests::ExecutorConnectRequest;
+use glxy_sdk::custom_requests::ExecutorDisconnectRequest;
+use glxy_sdk::custom_requests::ExecutorInfo;
+use glxy_sdk::custom_requests::ExecutorListRequest;
+use glxy_sdk::custom_requests::ExecutorListResponse;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
@@ -179,21 +185,19 @@ fn command_execution_decision_to_review_decision(
 
 fn review_decision_to_acp_permission_decision(
     decision: &galaxy_code_protocol::protocol::ReviewDecision,
-) -> GlxyAcpPermissionDecision {
+) -> AcpPermissionDecision {
     match decision {
         galaxy_code_protocol::protocol::ReviewDecision::Approved => {
-            GlxyAcpPermissionDecision::AllowOnce
+            AcpPermissionDecision::AllowOnce
         }
         galaxy_code_protocol::protocol::ReviewDecision::ApprovedForSession => {
-            GlxyAcpPermissionDecision::AllowAlways
+            AcpPermissionDecision::AllowAlways
         }
-        galaxy_code_protocol::protocol::ReviewDecision::Denied => {
-            GlxyAcpPermissionDecision::RejectOnce
-        }
+        galaxy_code_protocol::protocol::ReviewDecision::Denied => AcpPermissionDecision::RejectOnce,
         galaxy_code_protocol::protocol::ReviewDecision::Abort
         | galaxy_code_protocol::protocol::ReviewDecision::ApprovedExecpolicyAmendment { .. }
         | galaxy_code_protocol::protocol::ReviewDecision::NetworkPolicyAmendment { .. } => {
-            GlxyAcpPermissionDecision::Cancel
+            AcpPermissionDecision::Cancel
         }
     }
 }
@@ -728,7 +732,7 @@ pub(crate) struct App {
     /// This is used after a confirmed thread rollback to ensure scrollback reflects the trimmed
     /// transcript cells.
     pub(crate) backtrack_render_pending: bool,
-    /// When set, the TUI uses a Goose ACP backend on this Unix domain socket path.
+    /// When set, the TUI uses the glxy session server on this Unix domain socket path.
     glxy_socket: Option<PathBuf>,
     /// Set when the user confirms an update; propagated on exit.
     pub(crate) pending_update_action: Option<UpdateAction>,
@@ -1340,100 +1344,35 @@ impl App {
         });
     }
 
-    fn executor_connect(&mut self, app_server: &AcpSession, name: String, uri: String) {
-        let request_handle = app_server.request_handle();
+    fn send_executor_request<R: sacp::JsonRpcRequest>(
+        &self,
+        session: &AcpSession,
+        request: R,
+        event: impl FnOnce(Result<R::Response, SacpRequestError>) -> AppEvent + Send + 'static,
+    ) {
+        let handle = session.request_handle();
         let app_event_tx = self.app_event_tx.clone();
         tokio::spawn(async move {
-            let result = request_handle
-                .send_raw_request(
-                    "_glxy/executor/connect",
-                    serde_json::json!({ "name": name, "uri": uri }),
-                )
-                .await
-                .map(|v| {
-                    let n = v["name"].as_str().unwrap_or("executor");
-                    format!("Connected executor '{n}'.")
-                })
-                .map_err(|e| e.to_string());
-            app_event_tx.send(AppEvent::ExecutorConnectResult { result });
+            let result = handle.send_sacp_request(request).await;
+            app_event_tx.send(event(result));
         });
     }
 
-    fn handle_executor_connect_result(&mut self, result: Result<String, String>) {
-        match result {
-            Ok(msg) => self.chat_widget.add_info_message(msg, None),
-            Err(err) => self
-                .chat_widget
-                .add_error_message(format!("/connect failed: {err}")),
-        }
-    }
-
-    fn executor_disconnect(&mut self, app_server: &AcpSession, name: String) {
-        let request_handle = app_server.request_handle();
-        let app_event_tx = self.app_event_tx.clone();
-        tokio::spawn(async move {
-            let result = request_handle
-                .send_raw_request(
-                    "_glxy/executor/disconnect",
-                    serde_json::json!({ "name": name }),
-                )
-                .await
-                .map(|v| {
-                    let n = v["name"].as_str().unwrap_or("executor");
-                    format!("Disconnected executor '{n}'.")
-                })
-                .map_err(|e| e.to_string());
-            app_event_tx.send(AppEvent::ExecutorDisconnectResult { result });
-        });
-    }
-
-    fn handle_executor_disconnect_result(&mut self, result: Result<String, String>) {
-        match result {
-            Ok(msg) => self.chat_widget.add_info_message(msg, None),
-            Err(err) => self
-                .chat_widget
-                .add_error_message(format!("/disconnect failed: {err}")),
-        }
-    }
-
-    fn executor_list(&mut self, app_server: &AcpSession) {
-        let request_handle = app_server.request_handle();
-        let app_event_tx = self.app_event_tx.clone();
-        tokio::spawn(async move {
-            let result = request_handle
-                .send_raw_request("_glxy/executor/list", serde_json::json!({}))
-                .await
-                .map(|v| {
-                    v["executors"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|e| {
-                            let name = e["name"].as_str().unwrap_or("").to_string();
-                            let uri = e["uri"].as_str().unwrap_or("").to_string();
-                            let default = e["default"].as_bool().unwrap_or(false);
-                            (name, uri, default)
-                        })
-                        .collect()
-                })
-                .map_err(|e| e.to_string());
-            app_event_tx.send(AppEvent::ExecutorListResult { result });
-        });
-    }
-
-    fn handle_executor_list_result(&mut self, result: Result<Vec<(String, String, bool)>, String>) {
+    fn handle_executor_list_result(
+        &mut self,
+        result: Result<ExecutorListResponse, SacpRequestError>,
+    ) {
         match result {
             Err(err) => self
                 .chat_widget
                 .add_error_message(format!("/executors failed: {err}")),
-            Ok(executors) if executors.is_empty() => self
+            Ok(ExecutorListResponse { executors }) if executors.is_empty() => self
                 .chat_widget
                 .add_info_message("No executors connected.".to_string(), None),
-            Ok(executors) => {
+            Ok(ExecutorListResponse { executors }) => {
                 let lines: Vec<String> = executors
                     .into_iter()
-                    .map(|(name, uri, default)| {
+                    .map(|ExecutorInfo { name, uri, default }| {
                         if default {
                             format!("  {name} (default)  {uri}")
                         } else {
@@ -3514,21 +3453,43 @@ impl App {
                 self.handle_mcp_inventory_result(result);
             }
             AppEvent::ExecutorConnect { name, uri } => {
-                self.executor_connect(app_server, name, uri);
+                self.send_executor_request(
+                    app_server,
+                    ExecutorConnectRequest { name, uri },
+                    AppEvent::ExecutorConnectResult,
+                );
             }
-            AppEvent::ExecutorConnectResult { result } => {
-                self.handle_executor_connect_result(result);
-            }
+            AppEvent::ExecutorConnectResult(result) => match result {
+                Ok(response) => self
+                    .chat_widget
+                    .add_info_message(format!("Connected executor '{}'.", response.name), None),
+                Err(err) => self
+                    .chat_widget
+                    .add_error_message(format!("/connect failed: {err}")),
+            },
             AppEvent::ExecutorDisconnect { name } => {
-                self.executor_disconnect(app_server, name);
+                self.send_executor_request(
+                    app_server,
+                    ExecutorDisconnectRequest { name },
+                    AppEvent::ExecutorDisconnectResult,
+                );
             }
-            AppEvent::ExecutorDisconnectResult { result } => {
-                self.handle_executor_disconnect_result(result);
-            }
+            AppEvent::ExecutorDisconnectResult(result) => match result {
+                Ok(response) => self
+                    .chat_widget
+                    .add_info_message(format!("Disconnected executor '{}'.", response.name), None),
+                Err(err) => self
+                    .chat_widget
+                    .add_error_message(format!("/disconnect failed: {err}")),
+            },
             AppEvent::ExecutorList => {
-                self.executor_list(app_server);
+                self.send_executor_request(
+                    app_server,
+                    ExecutorListRequest {},
+                    AppEvent::ExecutorListResult,
+                );
             }
-            AppEvent::ExecutorListResult { result } => {
+            AppEvent::ExecutorListResult(result) => {
                 self.handle_executor_list_result(result);
             }
             AppEvent::RefreshRateLimits { request_id } => {

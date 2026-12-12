@@ -1,17 +1,11 @@
-use std::path::Path;
+use std::process::Command;
 
 use anyhow::Result;
 use galaxy_code_state::StateRuntime;
 use galaxy_code_state::state_db_path;
-use predicates::str::contains;
+use pretty_assertions::assert_eq;
 use sqlx::SqlitePool;
 use tempfile::TempDir;
-
-fn galaxy_code_command(galaxy_code_home: &Path) -> Result<assert_cmd::Command> {
-    let mut cmd = assert_cmd::Command::new(galaxy_code_utils_cargo_bin::cargo_bin("glxy")?);
-    cmd.env("CODEX_HOME", galaxy_code_home);
-    Ok(cmd)
-}
 
 #[tokio::test]
 async fn debug_clear_memories_resets_state_and_removes_memory_dir() -> Result<()> {
@@ -110,11 +104,15 @@ INSERT INTO jobs (
     std::fs::write(memory_root.join("memory_summary.md"), "stale memory")?;
     drop(pool);
 
-    let mut cmd = galaxy_code_command(galaxy_code_home.path())?;
-    cmd.args(["debug", "clear-memories"])
-        .assert()
-        .success()
-        .stdout(contains("Cleared memory state"));
+    let output = Command::new(env!("CARGO_BIN_EXE_glxy"))
+        .env("GLXY_HOME", galaxy_code_home.path())
+        .args(["debug", "clear-memories"])
+        .output()?;
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout)?.trim(),
+        "Cleared memory state"
+    );
 
     let pool = SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await?;
     let stage1_outputs_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stage1_outputs")

@@ -24,7 +24,6 @@ clap = { workspace = true, features = ["derive"] }
 galaxy-code-ansi-escape = { workspace = true }
 galaxy-code-acp-client = { workspace = true }
 galaxy-code-acp-protocol = { workspace = true }
-galaxy-code-arg0 = { workspace = true }
 galaxy-code-config = { workspace = true }
 galaxy-code-core = { workspace = true }
 galaxy-code-features = { workspace = true }
@@ -37,7 +36,6 @@ galaxy-code-shell-command = { workspace = true }
 galaxy-code-terminal-detection = { workspace = true }
 galaxy-code-utils-absolute-path = { workspace = true }
 galaxy-code-utils-approval-presets = { workspace = true }
-galaxy-code-utils-cli = { workspace = true }
 galaxy-code-utils-elapsed = { workspace = true }
 galaxy-code-utils-fuzzy-match = { workspace = true }
 galaxy-code-utils-home-dir = { workspace = true }
@@ -75,15 +73,7 @@ supports-color = { workspace = true }
 tempfile = { workspace = true }
 textwrap = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = [
-    "io-std",
-    "macros",
-    "process",
-    "rt-multi-thread",
-    "signal",
-    "test-util",
-    "time",
-] }
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "test-util", "time"] }
 tokio-stream = { workspace = true, features = ["sync"] }
 toml = { workspace = true }
 tracing = { workspace = true, features = ["log"] }
@@ -100,6 +90,7 @@ uuid = { workspace = true }
 
 sacp = { workspace = true }
 tokio-util = { workspace = true, features = ["time"] }
+glxy-sdk.workspace = true
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 cpal = "0.15"

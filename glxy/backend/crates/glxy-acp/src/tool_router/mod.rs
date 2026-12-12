@@ -58,10 +58,8 @@ use registry::ExecutorRegistry;
 /// Extension name under which the ToolRouter is registered in the agent.
 pub(crate) const EXTENSION_NAME: &str = "executor-tools";
 
-/// `ToolRouter` is the single `McpClientTrait` implementation used by the
-/// session server for all tool calls. It reads from the live
-/// `ExecutorRegistry` on every call so hot-plugged executors are immediately
-/// visible.
+/// Routes executor tools through the registry captured at session setup.
+/// Changes to the server registry only reach newly initialized sessions.
 pub(crate) struct ToolRouter {
     registry: Arc<RwLock<ExecutorRegistry>>,
     cx: ConnectionTo<Client>,

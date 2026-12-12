@@ -14,7 +14,7 @@ use crate::app_event::AppEvent;
 use crate::bottom_pane::ApprovalRequest;
 use crate::exec_command::split_command_string;
 use galaxy_code_acp_client::AcpEvent;
-use galaxy_code_acp_client::GlxyAcpPermissionRequest;
+use galaxy_code_acp_client::AcpPermissionRequest;
 use galaxy_code_acp_client::TurnLifecycleEvent;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::ServerRequest;
@@ -206,7 +206,7 @@ impl App {
         }
     }
 
-    fn handle_acp_permission_request(&mut self, request: GlxyAcpPermissionRequest) {
+    fn handle_acp_permission_request(&mut self, request: AcpPermissionRequest) {
         let thread_id = match ThreadId::from_string(&request.thread_id) {
             Ok(thread_id) => thread_id,
             Err(err) => {
@@ -253,7 +253,7 @@ impl App {
     }
 }
 
-fn command_from_permission_request(request: &GlxyAcpPermissionRequest) -> Vec<String> {
+fn command_from_permission_request(request: &AcpPermissionRequest) -> Vec<String> {
     command_from_raw_input(request.raw_input.as_ref()).unwrap_or_else(|| {
         request
             .title

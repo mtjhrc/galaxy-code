@@ -1,66 +1,27 @@
 # galaxy-code-acp-client
 
-Shared in-process ACP client used by conversational CLI surfaces:
+The [TUI](../../../tui_frontend/tui/src/acp_session.rs) uses this crate to
+connect to a running `glxy session` process over a Unix socket. The caller
+supplies the socket path, client name and queue capacity in `AcpConnectArgs`.
 
-- `galaxy-code-exec`
-- `galaxy-code-tui`
+## Connection lifecycle
 
-## Purpose
+1. [`AcpClient::connect`](src/glxy.rs) opens the socket and starts a worker.
+   The worker sends `initialize` through SACP before processing queued commands.
+   Socket and initialization timeouts are each ten seconds. Initialization
+   failures arrive asynchronously as `AcpEvent::Disconnected`.
+2. Call `request_handle()` to send typed requests and notifications. The TUI
+   starts or loads a session, applies config options and sends prompts.
+   Executor management uses the [SDK request types](../glxy-sdk/src/custom_requests.rs).
+   A request returns its typed response or a `SacpRequestError`.
+3. Keep consuming `next_event()` while requests are in flight. Both queues
+   are bounded. A prompt may need a [permission decision](../../../docs/command_execution_approval_flow.md)
+   before it can finish. Pass the event's request ID to
+   `resolve_permission_request` to answer it.
+4. Call `shutdown()` to stop the worker. The client drops the event receiver
+   and aborts the worker if it fails to exit within the join timeout.
 
-This crate centralizes startup and lifecycle management for an in-process
-`glxy backend` runtime, so CLI clients do not need to duplicate:
-
-- backend bootstrap and initialize handshake
-- in-memory request/event transport wiring
-- lifecycle orchestration around caller-provided startup identity
-- graceful shutdown behavior
-
-## Startup identity
-
-Callers pass both the backend `SessionSource` and the initialize
-`client_info.name` explicitly when starting the facade.
-
-That keeps thread metadata (for example in `thread/list` and `thread/read`)
-aligned with the originating runtime without baking TUI/exec-specific policy
-into the shared client layer.
-
-## Transport model
-
-The in-process path uses typed channels:
-
-- client -> server: `ClientRequest` / `ClientNotification`
-- server -> client: `InProcessServerEvent`
-  - `ServerRequest`
-  - `ServerNotification`
-  - `LegacyNotification`
-
-JSON serialization is still used at external transport boundaries
-(stdio/websocket), but the in-process hot path is typed.
-
-Typed requests still receive backend responses through the JSON-RPC
-result envelope internally. That is intentional: the in-process path is
-meant to preserve ACP semantics while removing the process boundary.
-
-## Bootstrap behavior
-
-The client facade starts an already-initialized in-process runtime, but
-thread bootstrap still follows normal ACP flow:
-
-- caller sends `thread/start` or `thread/resume`
-- backend returns the immediate typed response
-- richer session metadata may arrive later as a `SessionConfigured`
-  legacy event
-
-Surfaces such as TUI and exec may therefore need a short bootstrap
-phase where they reconcile startup response data with later events.
-
-## Backpressure and shutdown
-
-- Queues are bounded and use `DEFAULT_IN_PROCESS_CHANNEL_CAPACITY` by default.
-- Full queues return explicit overload behavior instead of unbounded growth.
-- `shutdown()` performs a bounded graceful shutdown and then aborts if timeout
-  is exceeded.
-
-If the client falls behind on event consumption, the worker emits
-`InProcessServerEvent::Lagged` and may reject pending server requests so
-approval flows do not hang indefinitely behind a saturated queue.
+[`AcpEvent::SessionNotification`](src/lib.rs) carries an ACP notification
+directly. The TUI currently adds its own turn lifecycle events around prompt
+requests. See [ACP integration status](../../../docs/acp-migration.md) for
+the remaining work.

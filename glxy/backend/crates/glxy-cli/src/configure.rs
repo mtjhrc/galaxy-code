@@ -34,6 +34,7 @@ use glxy::posthog::TELEMETRY_ENABLED_KEY;
 use glxy::posthog::get_telemetry_choice;
 use glxy::providers::RetryConfig;
 use glxy::providers::base::ConfigKey;
+use glxy::providers::base::ProviderMetadata;
 use glxy::providers::create;
 use glxy::providers::formats::anthropic::supports_adaptive_thinking;
 use glxy::providers::provider_test::test_provider_configuration;
@@ -338,14 +339,19 @@ async fn handle_existing_config() -> anyhow::Result<()> {
 }
 
 /// Helper function to handle OAuth configuration for a provider
-async fn handle_oauth_configuration(provider_name: &str, key_name: &str) -> anyhow::Result<()> {
+async fn handle_oauth_configuration(
+    provider: &ProviderMetadata,
+    key_name: &str,
+) -> anyhow::Result<()> {
     let _ = cliclack::log::info(format!(
         "Configuring {} using OAuth device code flow...",
         key_name
     ));
 
     // Create a temporary provider instance to handle OAuth
-    let temp_model = ModelConfig::new("temp")?.with_canonical_limits(provider_name);
+    let provider_name = &provider.name;
+    let temp_model =
+        ModelConfig::new(&provider.default_model)?.with_canonical_limits(provider_name);
     match create(provider_name, temp_model, Vec::new()).await {
         Ok(provider) => match provider.configure_oauth().await {
             Ok(_) => {
@@ -452,7 +458,7 @@ fn interactive_model_search(models: &[String]) -> anyhow::Result<String> {
 
 fn select_model_from_list(
     models: &[String],
-    provider_meta: &glxy::providers::base::ProviderMetadata,
+    provider_meta: &ProviderMetadata,
 ) -> anyhow::Result<String> {
     const MAX_MODELS: usize = 10;
     const UNLISTED_MODEL_KEY: &str = "__unlisted__";
@@ -525,9 +531,7 @@ fn select_model_from_list(
     }
 }
 
-fn prompt_unlisted_model(
-    provider_meta: &glxy::providers::base::ProviderMetadata,
-) -> anyhow::Result<String> {
+fn prompt_unlisted_model(provider_meta: &ProviderMetadata) -> anyhow::Result<String> {
     let model: String = cliclack::input("Enter the model name:")
         .placeholder(&provider_meta.default_model)
         .validate(|input: &String| {
@@ -557,8 +561,7 @@ fn try_store_secret(config: &Config, key_name: &str, value: String) -> anyhow::R
 
 async fn configure_single_key(
     config: &Config,
-    provider_name: &str,
-    display_name: &str,
+    provider: &ProviderMetadata,
     key: &ConfigKey,
 ) -> anyhow::Result<bool> {
     let from_env = std::env::var(&key.name).ok();
@@ -592,7 +595,7 @@ async fn configure_single_key(
                     let _ = cliclack::log::info(format!("{} is already configured", key.name));
                     if cliclack::confirm("Would you like to update this value?").interact()? {
                         if key.oauth_flow {
-                            handle_oauth_configuration(provider_name, &key.name).await?;
+                            handle_oauth_configuration(provider, &key.name).await?;
                         } else {
                             let value: String = if key.secret {
                                 cliclack::password(format!("Enter new value for {}", key.name))
@@ -619,7 +622,7 @@ async fn configure_single_key(
                 }
                 Err(_) => {
                     if key.oauth_flow {
-                        handle_oauth_configuration(provider_name, &key.name).await?;
+                        handle_oauth_configuration(provider, &key.name).await?;
                     } else if !key.required && key.secret {
                         if cliclack::confirm(format!(
                             "Would you like to set {}? (optional)",
@@ -640,7 +643,7 @@ async fn configure_single_key(
                         let prompt = if key.required {
                             format!(
                                 "Provider {} requires {}, please enter a value",
-                                display_name, key.name
+                                provider.display_name, key.name
                             )
                         } else {
                             format!("Enter {} (optional, press Enter to skip)", key.name)
@@ -716,7 +719,7 @@ pub async fn configure_provider_dialog() -> anyhow::Result<bool> {
         .iter()
         .filter(|k| k.primary || k.oauth_flow)
     {
-        if !configure_single_key(config, provider_name, &provider_meta.display_name, key).await? {
+        if !configure_single_key(config, provider_meta, key).await? {
             return Ok(false);
         }
     }
@@ -732,9 +735,7 @@ pub async fn configure_provider_dialog() -> anyhow::Result<bool> {
             .interact()?
     {
         for key in non_primary_keys {
-            if !configure_single_key(config, provider_name, &provider_meta.display_name, key)
-                .await?
-            {
+            if !configure_single_key(config, provider_meta, key).await? {
                 return Ok(false);
             }
         }
@@ -854,7 +855,7 @@ pub async fn configure_provider_dialog() -> anyhow::Result<bool> {
     }
 }
 
-/// Configure extensions that can be used with goose
+/// Configure extensions that can be used with glxy
 /// Dialog for toggling which extensions are enabled/disabled
 pub fn toggle_extensions_dialog() -> anyhow::Result<()> {
     for warning in glxy::config::get_warnings() {
@@ -1102,13 +1103,11 @@ fn configure_stdio_extension() -> anyhow::Result<()> {
 
     let timeout = prompt_extension_timeout()?;
 
-    let mut parts = crate::session::split_quoted(&command_str)?;
-    let cmd = if parts.is_empty() {
-        String::new()
-    } else {
-        parts.remove(0)
-    };
-    let args = parts;
+    let mut parts = crate::command_line::split_quoted(&command_str)?.into_iter();
+    let cmd = parts
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("Missing extension command"))?;
+    let args = parts.collect();
 
     let description = prompt_extension_description()?;
     let (envs, env_keys) = collect_env_vars()?;
@@ -1313,7 +1312,7 @@ pub async fn configure_settings_dialog() -> anyhow::Result<()> {
 
     match setting_type {
         "glxy_mode" => {
-            configure_goose_mode_dialog()?;
+            configure_mode_dialog()?;
         }
         #[cfg(feature = "telemetry")]
         "telemetry" => {
@@ -1346,7 +1345,7 @@ pub async fn configure_settings_dialog() -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn configure_goose_mode_dialog() -> anyhow::Result<()> {
+pub fn configure_mode_dialog() -> anyhow::Result<()> {
     let config = Config::global();
 
     if std::env::var("GLXY_MODE").is_ok() {
@@ -1517,7 +1516,7 @@ pub fn configure_keyring_dialog() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Configure experiment features that can be used with goose
+/// Configure experiment features that can be used with glxy
 /// Dialog for toggling which experiments are enabled/disabled
 pub fn toggle_experiments_dialog() -> anyhow::Result<()> {
     let experiments = ExperimentManager::get_all()?;

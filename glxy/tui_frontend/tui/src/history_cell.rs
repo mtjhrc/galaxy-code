@@ -10,6 +10,8 @@
 //! bumps the active-cell revision tracked by `ChatWidget`, so the cache key changes whenever the
 //! rendered transcript output can change.
 
+mod format_env_display;
+
 use crate::diff_render::create_diff_summary;
 use crate::diff_render::display_path_for;
 use crate::exec_cell::CommandOutput;
@@ -50,6 +52,7 @@ use galaxy_code_core::web_search::web_search_detail;
 use galaxy_code_mcp::mcp::qualified_mcp_tool_name_prefix;
 use galaxy_code_otel::RuntimeMetricsSummary;
 
+use format_env_display::format_env_display;
 #[cfg(test)]
 use galaxy_code_protocol::mcp::Resource;
 #[cfg(test)]
@@ -67,7 +70,6 @@ use galaxy_code_protocol::protocol::SessionConfiguredEvent;
 use galaxy_code_protocol::request_user_input::RequestUserInputAnswer;
 use galaxy_code_protocol::request_user_input::RequestUserInputQuestion;
 use galaxy_code_protocol::user_input::TextElement;
-use galaxy_code_utils_cli::format_env_display::format_env_display;
 use image::DynamicImage;
 use image::ImageReader;
 use ratatui::prelude::*;

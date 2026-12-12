@@ -1,0 +1,40 @@
+---
+source: entrypoint/glxy/src/main.rs
+expression: "lines.join(\"\\n\")"
+---
+Usage: glxy [OPTIONS] [PROMPT] [COMMAND]
+
+Commands:
+  session   Run the session server (LLM orchestration, sessions) over a Unix domain socket
+  executor  Run the executor (command execution + filesystem) over a socket
+  setup     Run the interactive setup flow
+  debug     Debug commands for local state
+  help      Print this message or the help of the given subcommand(s)
+
+Arguments:
+  [PROMPT]
+          Optional user prompt to start the session
+
+Options:
+  -i, --image <FILE>...
+          Optional image(s) to attach to the initial prompt
+
+  -m, --model <MODEL>
+          Model the agent should use
+
+      --glxy-socket <PATH>
+          Connect to the session server on this Unix socket
+
+  -C, --cd <DIR>
+          Set the working directory for the session
+
+      --no-alt-screen
+          Disable alternate screen mode
+
+          Runs the TUI in inline mode, preserving terminal scrollback history. This is useful in terminal multiplexers like Zellij that follow the xterm spec strictly and disable scrollback in alternate screen buffers.
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version

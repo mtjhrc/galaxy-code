@@ -10,9 +10,8 @@ pub use app::ExitReason;
 use color_eyre::eyre::WrapErr;
 use cwd_prompt::CwdPromptAction;
 use galaxy_code_acp_client::AcpClient;
-use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
-use galaxy_code_acp_client::GlxyAcpClient;
-use galaxy_code_acp_client::GlxyAcpConnectArgs;
+use galaxy_code_acp_client::AcpConnectArgs;
+use galaxy_code_acp_client::DEFAULT_CHANNEL_CAPACITY;
 use sacp::schema::SessionInfo;
 
 use galaxy_code_core::config::Config;
@@ -100,22 +99,20 @@ pub(crate) mod test_support;
 
 use crate::tui::Tui;
 pub use cli::Cli;
-use galaxy_code_arg0::Arg0DispatchPaths;
 pub use markdown_render::render_markdown_text;
 pub use public_widgets::composer_input::ComposerAction;
 pub use public_widgets::composer_input::ComposerInput;
 // (tests access modules directly within the crate)
 
 async fn connect_glxy_backend(socket_path: PathBuf) -> color_eyre::Result<AcpClient> {
-    let app_server = GlxyAcpClient::connect(GlxyAcpConnectArgs {
+    AcpClient::connect(AcpConnectArgs {
         socket_path,
         client_name: "galaxy-code-tui".to_string(),
         client_version: env!("CARGO_PKG_VERSION").to_string(),
-        channel_capacity: DEFAULT_IN_PROCESS_CHANNEL_CAPACITY,
+        channel_capacity: DEFAULT_CHANNEL_CAPACITY,
     })
     .await
-    .wrap_err("failed to connect to glxy backend")?;
-    Ok(AcpClient::Glxy(app_server))
+    .wrap_err("failed to connect to glxy backend")
 }
 
 pub(crate) async fn start_acp_backend_for_picker(
@@ -243,32 +240,22 @@ fn latest_session_cwd_filter<'a>(
     }
 }
 
-pub async fn run_main(
-    cli: Cli,
-    _arg0_paths: Arg0DispatchPaths,
-    glxy_socket: Option<String>,
-) -> std::io::Result<AppExitInfo> {
-    let glxy_socket_path = glxy_socket.as_ref().map(PathBuf::from).ok_or_else(|| {
+pub async fn run_main(mut cli: Cli) -> std::io::Result<AppExitInfo> {
+    let glxy_socket_path = cli.glxy_socket.take().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "glxy requires --glxy-socket to connect to the backend",
         )
     })?;
     let remote_cwd_override = cli.cwd.clone();
-
-    let cwd = cli
-        .cwd
-        .clone()
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-
-    #[allow(clippy::print_stderr)]
-    let config = match Config::load(cwd) {
-        Ok(config) => config,
-        Err(err) => {
-            eprintln!("Error loading configuration: {err}");
-            std::process::exit(1);
-        }
+    let cwd = match &cli.cwd {
+        Some(path) => path.clone(),
+        None => std::env::current_dir()?,
     };
+    let mut config = Config::load(cwd)?;
+    if let Some(model) = cli.model.take() {
+        config.model = Some(model);
+    }
 
     let log_dir = config.galaxy_code_home.join("logs");
     std::fs::create_dir_all(&log_dir)?;
@@ -300,7 +287,7 @@ pub async fn run_main(
 
     let _ = tracing_subscriber::registry().with(file_layer).try_init();
 
-    run_ratatui_app(cli, remote_cwd_override, config, Some(glxy_socket_path))
+    run_ratatui_app(cli, remote_cwd_override, config, glxy_socket_path)
         .await
         .map_err(|err| std::io::Error::other(err.to_string()))
 }
@@ -309,9 +296,9 @@ async fn run_ratatui_app(
     cli: Cli,
     remote_cwd_override: Option<PathBuf>,
     initial_config: Config,
-    glxy_socket: Option<PathBuf>,
+    glxy_socket_path: PathBuf,
 ) -> color_eyre::Result<AppExitInfo> {
-    let remote_mode = true; // Always true — only goose backend exists
+    let remote_mode = true;
     color_eyre::install()?;
 
     // Forward panic reports through tracing so they appear in the UI status
@@ -352,12 +339,6 @@ async fn run_ratatui_app(
         || cli.fork_session_id.is_some()
         || cli.resume_picker
         || cli.fork_picker;
-    let glxy_socket_path = glxy_socket.clone().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "glxy requires --glxy-socket to connect to the backend",
-        )
-    })?;
     let mut session_lookup_session = if needs_session_lookup {
         Some(
             AcpSession::new(connect_glxy_backend(glxy_socket_path.clone()).await?)
@@ -559,7 +540,7 @@ async fn run_ratatui_app(
 
     let use_alt_screen = determine_alt_screen_mode(no_alt_screen, AltScreenMode::Auto);
     tui.set_alt_screen_enabled(use_alt_screen);
-    let app_server = match connect_glxy_backend(glxy_socket_path).await {
+    let app_server = match connect_glxy_backend(glxy_socket_path.clone()).await {
         Ok(app_server) => app_server,
         Err(err) => {
             terminal_restore_guard.restore_silently();
@@ -574,7 +555,7 @@ async fn run_ratatui_app(
         prompt,
         images,
         session_selection,
-        glxy_socket,
+        Some(glxy_socket_path),
     )
     .await;
 

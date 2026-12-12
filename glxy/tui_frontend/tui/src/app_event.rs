@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 
+use galaxy_code_acp_client::SacpRequestError;
 use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_acp_protocol::McpServerStatus;
 use galaxy_code_acp_protocol::PluginInstallResponse;
@@ -24,6 +25,9 @@ use galaxy_code_protocol::protocol::Op;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use galaxy_code_utils_approval_presets::ApprovalPreset;
+use glxy_sdk::custom_requests::ExecutorConnectResponse;
+use glxy_sdk::custom_requests::ExecutorDisconnectResponse;
+use glxy_sdk::custom_requests::ExecutorListResponse;
 
 use crate::bottom_pane::ApprovalRequest;
 use crate::bottom_pane::StatusLineItem;
@@ -390,25 +394,19 @@ pub(crate) enum AppEvent {
         uri: String,
     },
     /// Result of an executor connect attempt.
-    ExecutorConnectResult {
-        result: Result<String, String>,
-    },
+    ExecutorConnectResult(Result<ExecutorConnectResponse, SacpRequestError>),
 
     /// Disconnect a named executor from the session server.
     ExecutorDisconnect {
         name: String,
     },
     /// Result of an executor disconnect attempt.
-    ExecutorDisconnectResult {
-        result: Result<String, String>,
-    },
+    ExecutorDisconnectResult(Result<ExecutorDisconnectResponse, SacpRequestError>),
 
     /// Fetch the list of connected executors.
     ExecutorList,
     /// Result of fetching the executor list.
-    ExecutorListResult {
-        result: Result<Vec<(String, String, bool)>, String>,
-    },
+    ExecutorListResult(Result<ExecutorListResponse, SacpRequestError>),
 }
 
 /// The exit strategy requested by the UI layer.

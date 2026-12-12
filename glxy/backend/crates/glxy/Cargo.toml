@@ -72,13 +72,11 @@ arboard = "3"
 anyhow = "1.0"
 thiserror = "1.0"
 futures = "0.3"
-dirs = "5.0"
 reqwest = { version = "0.13", default-features = false, features = ["json", "cookies", "gzip", "brotli", "deflate", "zstd", "charset", "http2", "stream", "blocking", "multipart", "system-proxy", "form"] }
 tokio = { version = "1.49", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_urlencoded = "0.7"
-jsonschema = "0.30.0"
 uuid = { version = "1.11", features = ["v4"] }
 regex = "1.12"
 async-trait = "0.1"
@@ -142,8 +140,6 @@ tempfile = "3"
 dashmap = "6.1"
 ahash = "0.8"
 tokio-util = { version = "0.7", features = ["compat"] }
-agent-client-protocol-schema = { version = "0.11", features = ["unstable"] }
-sacp = { git = "https://github.com/agentclientprotocol/symposium-acp", rev = "14086c9", features = ["unstable"] }
 unicode-normalization = "0.1"
 
 # For local Whisper transcription (optional, behind "local-inference" feature)
@@ -165,16 +161,6 @@ shellexpand = "3.1"
 indexmap = "2.12.0"
 ignore = "0.4.25"
 rayon = "1.10"
-tree-sitter = "0.25.10"
-tree-sitter-go = "0.25"
-tree-sitter-java = "0.23"
-tree-sitter-javascript = "0.25"
-tree-sitter-kotlin-ng = "1.1"
-tree-sitter-python = "0.25"
-tree-sitter-ruby = "0.23"
-tree-sitter-rust = "0.24"
-tree-sitter-swift = "0.7"
-tree-sitter-typescript = "0.23"
 which = "8.0.0"
 pulldown-cmark = "0.13.0"
 llama-cpp-2 = { version = "0.1.143", features = ["sampler"], optional = true }
@@ -185,6 +171,9 @@ pem = { version = "3", optional = true }
 pkcs1 = { version = "0.7", default-features = false, features = ["pkcs8"], optional = true }
 pkcs8 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
 sec1 = { version = "0.7", default-features = false, features = ["der", "pkcs8"], optional = true }
+sacp.workspace = true
+dirs.workspace = true
+agent-client-protocol-schema.workspace = true
 
 
 [target.'cfg(target_os = "windows")'.dependencies]

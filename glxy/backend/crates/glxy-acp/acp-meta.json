@@ -94,6 +94,21 @@
       "method": "_goose/session/unarchive",
       "requestType": "UnarchiveSessionRequest",
       "responseType": "EmptyResponse"
+    },
+    {
+      "method": "_glxy/executor/connect",
+      "requestType": "ExecutorConnectRequest",
+      "responseType": "ExecutorConnectResponse"
+    },
+    {
+      "method": "_glxy/executor/disconnect",
+      "requestType": "ExecutorDisconnectRequest",
+      "responseType": "ExecutorDisconnectResponse"
+    },
+    {
+      "method": "_glxy/executor/list",
+      "requestType": "ExecutorListRequest",
+      "responseType": "ExecutorListResponse"
     }
   ]
 }

@@ -10,29 +10,18 @@ alias c := glxy
 glxy *args:
     cargo run --bin glxy -- "$@"
 
-# `glxy exec`
-exec *args:
-    cargo run --bin glxy -- exec "$@"
-
-# Build glxy and run a live OpenAI-backed smoke test.
-smoke-openai prompt='Reply with exactly: API smoke test OK':
-    cargo build -p galaxy-code-cli
-    ./target/debug/glxy exec --color never --output-last-message /tmp/galaxy-code-smoke-last.txt "{{prompt}}"
-    cat /tmp/galaxy-code-smoke-last.txt
-
-# Start galaxy-code-exec-server and run galaxy-code-tui.
-[no-cd]
-tui-with-exec-server *args:
-    ./scripts/run_tui_with_exec_server.sh "$@"
-
 # Run the CLI version of the file-search crate.
 file-search *args:
     cargo run --bin galaxy-code-file-search -- "$@"
 
-# Build the CLI and run the ACP test client
-acp-test-client *args:
-    cargo build -p galaxy-code-cli
-    cargo run -p galaxy-code-acp-test-client -- --glxy-bin ./target/debug/glxy "$@"
+# Send a prompt to a running session server over a Unix socket.
+acp-test-client socket prompt:
+    cargo run -p glxy-sdk --example acp_client -- "$@"
+
+# Check the lockfile and reject duplicate sources for the same package.
+check-deps:
+    cargo tree --locked --workspace --depth 0 > /dev/null
+    python3 scripts/check_dependency_sources.py
 
 # format code
 fmt:
@@ -57,21 +46,16 @@ install:
 test:
     cargo nextest run --no-fail-fast
 
-# Run the MCP server
-mcp-server-run *args:
-    cargo run -p galaxy-code-mcp-server -- "$@"
-
-# Regenerate the json schema for config.toml from the current config types.
-write-config-schema:
-    cargo run -p galaxy-code-core --bin galaxy-code-write-config-schema
+# Regenerate the session server's custom ACP schema and method list.
+write-acp-extensions:
+    cargo run -p glxy-acp --bin generate-acp-schema > /dev/null
 
 # Regenerate vendored ACP protocol schema artifacts.
 write-acp-schema *args:
     cargo run -p galaxy-code-acp-protocol --bin write_schema_fixtures -- "$@"
 
-[no-cd]
 write-hooks-schema:
-    cargo run --manifest-path ./glxy/Cargo.toml -p galaxy-code-hooks --bin write_hooks_schema_fixtures
+    cargo run -p galaxy-code-hooks --bin write_hooks_schema_fixtures
 
 # Tail logs from the state SQLite database
 log *args:

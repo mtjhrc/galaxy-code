@@ -1,50 +1,25 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "GooseExtensions",
   "$defs": {
     "AddExtensionRequest": {
-      "type": "object",
+      "description": "Add an extension to an active session.",
       "properties": {
+        "config": {
+          "default": null,
+          "description": "Extension configuration (see ExtensionConfig variants: Stdio, StreamableHttp, Builtin, Platform)."
+        },
         "sessionId": {
           "type": "string"
-        },
-        "config": {
-          "description": "Extension configuration (see ExtensionConfig variants: Stdio, StreamableHttp, Builtin, Platform).",
-          "default": null
         }
       },
       "required": [
         "sessionId"
       ],
-      "description": "Add an extension to an active session.",
-      "x-side": "agent",
-      "x-method": "_goose/extensions/add"
-    },
-    "EmptyResponse": {
       "type": "object",
-      "description": "Empty success response for operations that return no data.",
+      "x-method": "_goose/extensions/add",
       "x-side": "agent"
     },
-    "RemoveExtensionRequest": {
-      "type": "object",
-      "properties": {
-        "sessionId": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sessionId",
-        "name"
-      ],
-      "description": "Remove an extension from an active session.",
-      "x-side": "agent",
-      "x-method": "_goose/extensions/remove"
-    },
-    "GetToolsRequest": {
-      "type": "object",
+    "ArchiveSessionRequest": {
+      "description": "Archive a session (soft delete).",
       "properties": {
         "sessionId": {
           "type": "string"
@@ -53,271 +28,12 @@
       "required": [
         "sessionId"
       ],
-      "description": "List all tools available in a session.",
-      "x-side": "agent",
-      "x-method": "_goose/tools"
-    },
-    "GetToolsResponse": {
       "type": "object",
-      "properties": {
-        "tools": {
-          "type": "array",
-          "items": {},
-          "description": "Array of tool info objects with `name`, `description`, `parameters`, and optional `permission`."
-        }
-      },
-      "required": [
-        "tools"
-      ],
-      "description": "Tools response.",
-      "x-side": "agent",
-      "x-method": "_goose/tools"
-    },
-    "ReadResourceRequest": {
-      "type": "object",
-      "properties": {
-        "sessionId": {
-          "type": "string"
-        },
-        "uri": {
-          "type": "string"
-        },
-        "extensionName": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sessionId",
-        "uri",
-        "extensionName"
-      ],
-      "description": "Read a resource from an extension.",
-      "x-side": "agent",
-      "x-method": "_goose/resource/read"
-    },
-    "ReadResourceResponse": {
-      "type": "object",
-      "properties": {
-        "result": {
-          "description": "The resource result from the extension (MCP ReadResourceResult).",
-          "default": null
-        }
-      },
-      "description": "Resource read response.",
-      "x-side": "agent",
-      "x-method": "_goose/resource/read"
-    },
-    "UpdateWorkingDirRequest": {
-      "type": "object",
-      "properties": {
-        "sessionId": {
-          "type": "string"
-        },
-        "workingDir": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sessionId",
-        "workingDir"
-      ],
-      "description": "Update the working directory for a session.",
-      "x-side": "agent",
-      "x-method": "_goose/working_dir/update"
-    },
-    "DeleteSessionRequest": {
-      "type": "object",
-      "properties": {
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sessionId"
-      ],
-      "description": "Delete a session.",
-      "x-side": "agent",
-      "x-method": "session/delete"
-    },
-    "GetExtensionsRequest": {
-      "type": "object",
-      "description": "List configured extensions and any warnings.",
-      "x-side": "agent",
-      "x-method": "_goose/config/extensions"
-    },
-    "GetExtensionsResponse": {
-      "type": "object",
-      "properties": {
-        "extensions": {
-          "type": "array",
-          "items": {},
-          "description": "Array of ExtensionEntry objects with `enabled` flag and config details."
-        },
-        "warnings": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "extensions",
-        "warnings"
-      ],
-      "description": "List configured extensions and any warnings.",
-      "x-side": "agent",
-      "x-method": "_goose/config/extensions"
-    },
-    "UpdateProviderRequest": {
-      "type": "object",
-      "properties": {
-        "sessionId": {
-          "type": "string"
-        },
-        "provider": {
-          "type": "string"
-        },
-        "model": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "contextLimit": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint",
-          "minimum": 0
-        },
-        "requestParams": {
-          "type": [
-            "object",
-            "null"
-          ],
-          "additionalProperties": {}
-        }
-      },
-      "required": [
-        "sessionId",
-        "provider"
-      ],
-      "description": "Atomically update the provider for a live session.",
-      "x-side": "agent",
-      "x-method": "_goose/session/provider/update"
-    },
-    "UpdateProviderResponse": {
-      "type": "object",
-      "properties": {
-        "configOptions": {
-          "type": "array",
-          "items": {},
-          "description": "Refreshed session config options after the provider/model change."
-        }
-      },
-      "required": [
-        "configOptions"
-      ],
-      "description": "Provider update response.",
-      "x-side": "agent",
-      "x-method": "_goose/session/provider/update"
-    },
-    "ListProvidersRequest": {
-      "type": "object",
-      "description": "List providers available through goose, including the config-default sentinel.",
-      "x-side": "agent",
-      "x-method": "_goose/providers/list"
-    },
-    "ListProvidersResponse": {
-      "type": "object",
-      "properties": {
-        "providers": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ProviderListEntry"
-          }
-        }
-      },
-      "required": [
-        "providers"
-      ],
-      "description": "Provider list response.",
-      "x-side": "agent",
-      "x-method": "_goose/providers/list"
-    },
-    "ProviderListEntry": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "label"
-      ]
-    },
-    "ReadConfigRequest": {
-      "type": "object",
-      "properties": {
-        "key": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "key"
-      ],
-      "description": "Read a single non-secret config value.",
-      "x-side": "agent",
-      "x-method": "_goose/config/read"
-    },
-    "ReadConfigResponse": {
-      "type": "object",
-      "properties": {
-        "value": {
-          "default": null
-        }
-      },
-      "description": "Config read response.",
-      "x-side": "agent",
-      "x-method": "_goose/config/read"
-    },
-    "UpsertConfigRequest": {
-      "type": "object",
-      "properties": {
-        "key": {
-          "type": "string"
-        },
-        "value": {}
-      },
-      "required": [
-        "key",
-        "value"
-      ],
-      "description": "Upsert a single non-secret config value.",
-      "x-side": "agent",
-      "x-method": "_goose/config/upsert"
-    },
-    "RemoveConfigRequest": {
-      "type": "object",
-      "properties": {
-        "key": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "key"
-      ],
-      "description": "Remove a single non-secret config value.",
-      "x-side": "agent",
-      "x-method": "_goose/config/remove"
+      "x-method": "_goose/session/archive",
+      "x-side": "agent"
     },
     "CheckSecretRequest": {
-      "type": "object",
+      "description": "Check whether a secret exists. Never returns the actual value.",
       "properties": {
         "key": {
           "type": "string"
@@ -326,12 +42,12 @@
       "required": [
         "key"
       ],
-      "description": "Check whether a secret exists. Never returns the actual value.",
-      "x-side": "agent",
-      "x-method": "_goose/secret/check"
+      "type": "object",
+      "x-method": "_goose/secret/check",
+      "x-side": "agent"
     },
     "CheckSecretResponse": {
-      "type": "object",
+      "description": "Secret check response.",
       "properties": {
         "exists": {
           "type": "boolean"
@@ -340,42 +56,138 @@
       "required": [
         "exists"
       ],
-      "description": "Secret check response.",
-      "x-side": "agent",
-      "x-method": "_goose/secret/check"
-    },
-    "UpsertSecretRequest": {
       "type": "object",
-      "properties": {
-        "key": {
-          "type": "string"
-        },
-        "value": {}
-      },
-      "required": [
-        "key",
-        "value"
-      ],
-      "description": "Set a secret value (write-only).",
-      "x-side": "agent",
-      "x-method": "_goose/secret/upsert"
+      "x-method": "_goose/secret/check",
+      "x-side": "agent"
     },
-    "RemoveSecretRequest": {
-      "type": "object",
+    "DeleteSessionRequest": {
+      "description": "Delete a session.",
       "properties": {
-        "key": {
+        "sessionId": {
           "type": "string"
         }
       },
       "required": [
-        "key"
+        "sessionId"
       ],
-      "description": "Remove a secret.",
-      "x-side": "agent",
-      "x-method": "_goose/secret/remove"
+      "type": "object",
+      "x-method": "session/delete",
+      "x-side": "agent"
+    },
+    "EmptyResponse": {
+      "description": "Empty success response for operations that return no data.",
+      "type": "object",
+      "x-side": "agent"
+    },
+    "ExecutorConnectRequest": {
+      "description": "Connect a new executor to the session server.",
+      "properties": {
+        "name": {
+          "description": "Name to assign to this executor.",
+          "type": "string"
+        },
+        "uri": {
+          "description": "URI of the executor socket. Supported: `unixstream:///path`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "uri"
+      ],
+      "type": "object",
+      "x-method": "_glxy/executor/connect",
+      "x-side": "agent"
+    },
+    "ExecutorConnectResponse": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "uri"
+      ],
+      "type": "object",
+      "x-method": "_glxy/executor/connect",
+      "x-side": "agent"
+    },
+    "ExecutorDisconnectRequest": {
+      "description": "Disconnect a named executor from the session server.",
+      "properties": {
+        "name": {
+          "description": "Name of the executor to disconnect.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object",
+      "x-method": "_glxy/executor/disconnect",
+      "x-side": "agent"
+    },
+    "ExecutorDisconnectResponse": {
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object",
+      "x-method": "_glxy/executor/disconnect",
+      "x-side": "agent"
+    },
+    "ExecutorInfo": {
+      "properties": {
+        "default": {
+          "description": "True for the first-registered executor (used when no `executor=` param given).",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "uri",
+        "default"
+      ],
+      "type": "object"
+    },
+    "ExecutorListRequest": {
+      "description": "List all currently connected executors.",
+      "type": "object",
+      "x-method": "_glxy/executor/list",
+      "x-side": "agent"
+    },
+    "ExecutorListResponse": {
+      "properties": {
+        "executors": {
+          "items": {
+            "$ref": "#/$defs/ExecutorInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "executors"
+      ],
+      "type": "object",
+      "x-method": "_glxy/executor/list",
+      "x-side": "agent"
     },
     "ExportSessionRequest": {
-      "type": "object",
+      "description": "Export a session as a JSON string.",
       "properties": {
         "sessionId": {
           "type": "string"
@@ -384,26 +196,12 @@
       "required": [
         "sessionId"
       ],
-      "description": "Export a session as a JSON string.",
-      "x-side": "agent",
-      "x-method": "_goose/session/export"
+      "type": "object",
+      "x-method": "_goose/session/export",
+      "x-side": "agent"
     },
     "ExportSessionResponse": {
-      "type": "object",
-      "properties": {
-        "data": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "data"
-      ],
       "description": "Export session response — raw JSON of the goose session with `conversation`.",
-      "x-side": "agent",
-      "x-method": "_goose/session/export"
-    },
-    "ImportSessionRequest": {
-      "type": "object",
       "properties": {
         "data": {
           "type": "string"
@@ -412,69 +210,9 @@
       "required": [
         "data"
       ],
-      "description": "Import a session from a JSON string.",
-      "x-side": "agent",
-      "x-method": "_goose/session/import"
-    },
-    "ImportSessionResponse": {
       "type": "object",
-      "properties": {
-        "sessionId": {
-          "type": "string"
-        },
-        "title": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "updatedAt": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "messageCount": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "sessionId",
-        "messageCount"
-      ],
-      "description": "Import session response — metadata about the newly created session.",
-      "x-side": "agent",
-      "x-method": "_goose/session/import"
-    },
-    "ArchiveSessionRequest": {
-      "type": "object",
-      "properties": {
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sessionId"
-      ],
-      "description": "Archive a session (soft delete).",
-      "x-side": "agent",
-      "x-method": "_goose/session/archive"
-    },
-    "UnarchiveSessionRequest": {
-      "type": "object",
-      "properties": {
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sessionId"
-      ],
-      "description": "Unarchive a previously archived session.",
-      "x-side": "agent",
-      "x-method": "_goose/session/unarchive"
+      "x-method": "_goose/session/export",
+      "x-side": "agent"
     },
     "ExtRequest": {
       "properties": {
@@ -658,6 +396,33 @@
                   ],
                   "description": "Params for _goose/session/unarchive",
                   "title": "UnarchiveSessionRequest"
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutorConnectRequest"
+                    }
+                  ],
+                  "description": "Params for _glxy/executor/connect",
+                  "title": "ExecutorConnectRequest"
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutorDisconnectRequest"
+                    }
+                  ],
+                  "description": "Params for _glxy/executor/disconnect",
+                  "title": "ExecutorDisconnectRequest"
+                },
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ExecutorListRequest"
+                    }
+                  ],
+                  "description": "Params for _glxy/executor/list",
+                  "title": "ExecutorListRequest"
                 }
               ]
             },
@@ -768,6 +533,30 @@
                         }
                       ],
                       "title": "ImportSessionResponse"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/ExecutorConnectResponse"
+                        }
+                      ],
+                      "title": "ExecutorConnectResponse"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/ExecutorDisconnectResponse"
+                        }
+                      ],
+                      "title": "ExecutorDisconnectResponse"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/ExecutorListResponse"
+                        }
+                      ],
+                      "title": "ExecutorListResponse"
                     }
                   ]
                 },
@@ -786,20 +575,20 @@
         {
           "properties": {
             "error": {
-              "type": "object",
               "properties": {
                 "code": {
                   "type": "integer"
                 },
+                "data": {},
                 "message": {
                   "type": "string"
-                },
-                "data": {}
+                }
               },
               "required": [
                 "code",
                 "message"
-              ]
+              ],
+              "type": "object"
             },
             "id": {
               "type": "string"
@@ -814,8 +603,376 @@
         }
       ],
       "x-docs-ignore": true
+    },
+    "GetExtensionsRequest": {
+      "description": "List configured extensions and any warnings.",
+      "type": "object",
+      "x-method": "_goose/config/extensions",
+      "x-side": "agent"
+    },
+    "GetExtensionsResponse": {
+      "description": "List configured extensions and any warnings.",
+      "properties": {
+        "extensions": {
+          "description": "Array of ExtensionEntry objects with `enabled` flag and config details.",
+          "items": {},
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "extensions",
+        "warnings"
+      ],
+      "type": "object",
+      "x-method": "_goose/config/extensions",
+      "x-side": "agent"
+    },
+    "GetToolsRequest": {
+      "description": "List all tools available in a session.",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "type": "object",
+      "x-method": "_goose/tools",
+      "x-side": "agent"
+    },
+    "GetToolsResponse": {
+      "description": "Tools response.",
+      "properties": {
+        "tools": {
+          "description": "Array of tool info objects with `name`, `description`, `parameters`, and optional `permission`.",
+          "items": {},
+          "type": "array"
+        }
+      },
+      "required": [
+        "tools"
+      ],
+      "type": "object",
+      "x-method": "_goose/tools",
+      "x-side": "agent"
+    },
+    "ImportSessionRequest": {
+      "description": "Import a session from a JSON string.",
+      "properties": {
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "type": "object",
+      "x-method": "_goose/session/import",
+      "x-side": "agent"
+    },
+    "ImportSessionResponse": {
+      "description": "Import session response — metadata about the newly created session.",
+      "properties": {
+        "messageCount": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sessionId",
+        "messageCount"
+      ],
+      "type": "object",
+      "x-method": "_goose/session/import",
+      "x-side": "agent"
+    },
+    "ListProvidersRequest": {
+      "description": "List providers available through goose, including the config-default sentinel.",
+      "type": "object",
+      "x-method": "_goose/providers/list",
+      "x-side": "agent"
+    },
+    "ListProvidersResponse": {
+      "description": "Provider list response.",
+      "properties": {
+        "providers": {
+          "items": {
+            "$ref": "#/$defs/ProviderListEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "providers"
+      ],
+      "type": "object",
+      "x-method": "_goose/providers/list",
+      "x-side": "agent"
+    },
+    "ProviderListEntry": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "ReadConfigRequest": {
+      "description": "Read a single non-secret config value.",
+      "properties": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object",
+      "x-method": "_goose/config/read",
+      "x-side": "agent"
+    },
+    "ReadConfigResponse": {
+      "description": "Config read response.",
+      "properties": {
+        "value": {
+          "default": null
+        }
+      },
+      "type": "object",
+      "x-method": "_goose/config/read",
+      "x-side": "agent"
+    },
+    "ReadResourceRequest": {
+      "description": "Read a resource from an extension.",
+      "properties": {
+        "extensionName": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "uri",
+        "extensionName"
+      ],
+      "type": "object",
+      "x-method": "_goose/resource/read",
+      "x-side": "agent"
+    },
+    "ReadResourceResponse": {
+      "description": "Resource read response.",
+      "properties": {
+        "result": {
+          "default": null,
+          "description": "The resource result from the extension (MCP ReadResourceResult)."
+        }
+      },
+      "type": "object",
+      "x-method": "_goose/resource/read",
+      "x-side": "agent"
+    },
+    "RemoveConfigRequest": {
+      "description": "Remove a single non-secret config value.",
+      "properties": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object",
+      "x-method": "_goose/config/remove",
+      "x-side": "agent"
+    },
+    "RemoveExtensionRequest": {
+      "description": "Remove an extension from an active session.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "name"
+      ],
+      "type": "object",
+      "x-method": "_goose/extensions/remove",
+      "x-side": "agent"
+    },
+    "RemoveSecretRequest": {
+      "description": "Remove a secret.",
+      "properties": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object",
+      "x-method": "_goose/secret/remove",
+      "x-side": "agent"
+    },
+    "UnarchiveSessionRequest": {
+      "description": "Unarchive a previously archived session.",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "type": "object",
+      "x-method": "_goose/session/unarchive",
+      "x-side": "agent"
+    },
+    "UpdateProviderRequest": {
+      "description": "Atomically update the provider for a live session.",
+      "properties": {
+        "contextLimit": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "requestParams": {
+          "additionalProperties": {},
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "provider"
+      ],
+      "type": "object",
+      "x-method": "_goose/session/provider/update",
+      "x-side": "agent"
+    },
+    "UpdateProviderResponse": {
+      "description": "Provider update response.",
+      "properties": {
+        "configOptions": {
+          "description": "Refreshed session config options after the provider/model change.",
+          "items": {},
+          "type": "array"
+        }
+      },
+      "required": [
+        "configOptions"
+      ],
+      "type": "object",
+      "x-method": "_goose/session/provider/update",
+      "x-side": "agent"
+    },
+    "UpdateWorkingDirRequest": {
+      "description": "Update the working directory for a session.",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "workingDir": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "workingDir"
+      ],
+      "type": "object",
+      "x-method": "_goose/working_dir/update",
+      "x-side": "agent"
+    },
+    "UpsertConfigRequest": {
+      "description": "Upsert a single non-secret config value.",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "type": "object",
+      "x-method": "_goose/config/upsert",
+      "x-side": "agent"
+    },
+    "UpsertSecretRequest": {
+      "description": "Set a secret value (write-only).",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "type": "object",
+      "x-method": "_goose/secret/upsert",
+      "x-side": "agent"
     }
   },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
     {
       "allOf": [
@@ -835,5 +992,6 @@
       "description": "Extension response (agent → client)",
       "title": "Response"
     }
-  ]
+  ],
+  "title": "GlxyExtensions"
 }
