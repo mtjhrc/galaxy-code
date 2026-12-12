@@ -18,13 +18,10 @@ glxy/.logs/
 *.log
 *.tgz
 
-# Vendored Goose runtime state
-glxy/vendor/backend/data/sessions/sessions.db
-glxy/vendor/backend/data/sessions/sessions.db-shm
-glxy/vendor/backend/data/sessions/sessions.db-wal
-glxy/backend/data/sessions/sessions.db
-glxy/backend/data/sessions/sessions.db-shm
-glxy/backend/data/sessions/sessions.db-wal
+# Local backend state, including credentials and SQLite sidecars
+/glxy/backend/config/
+/glxy/backend/data/
+/glxy/backend/state/
 
 # Environment files
 .env*
