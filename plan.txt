@@ -1,3 +1,6 @@
+Historical model identity proposal. The app-server bridge described below has been removed.
+See glxy/docs/acp-migration.md and ACP_DELEGATION_TODO.md for current work.
+
   # Fix Remote Model Identity And /model Listing
 
   ## Summary

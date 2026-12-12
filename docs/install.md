@@ -1,64 +1,52 @@
-## Installing & building
+# Building Galaxy Code
 
-### System requirements
+Use a Unix environment with rustup, a C/C++ toolchain, CMake, pkg-config
+and OpenSSL development headers. Run Cargo from
+the [workspace](../glxy/) so rustup selects the
+[pinned toolchain and components](../glxy/rust-toolchain.toml).
 
-| Requirement                 | Details                                                         |
-| --------------------------- | --------------------------------------------------------------- |
-| Operating systems           | macOS 12+, Ubuntu 20.04+/Debian 10+, or Windows 11 **via WSL2** |
-| Git (optional, recommended) | 2.23+ for built-in PR helpers                                   |
-| RAM                         | 4-GB minimum (8-GB recommended)                                 |
-
-### DotSlash
-
-The GitHub Release also contains a [DotSlash](https://dotslash-cli.com/) file for the Galaxy Code named `glxy`. Using a DotSlash file makes it possible to make a lightweight commit to source control to ensure all contributors use the same version of an executable, regardless of what platform they use for development.
-
-### Build from source
-
-```bash
-# Clone the repository and navigate to the root of the Cargo workspace.
-git clone https://github.com/openai/glxy.git
+```sh
 cd glxy
+rustup show active-toolchain
+cargo build --locked -p galaxy-code-cli
+./target/debug/glxy --help
+```
 
-# Install the Rust toolchain, if necessary.
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-source "$HOME/.cargo/env"
-rustup component add rustfmt
-rustup component add clippy
-# Install helper tools used by the workspace justfile:
-cargo install just
-# Optional: install nextest for the `just test` helper
-cargo install --locked cargo-nextest
+These examples assume Cargo's default target directory. See
+[getting started](getting-started.md) for provider setup and startup order.
 
-# Build Galaxy Code.
-cargo build
+## Development checks
 
-# Launch the TUI with a sample prompt.
-cargo run --bin glxy -- "explain this codebase to me"
+Use a package name from the crate's `Cargo.toml`. For example, to test
+changes to the TUI, run the following from `glxy/`.
 
-# After making changes, use the root justfile helpers (they default to glxy):
-just fmt
-just fix -p <crate-you-touched>
-
-# Run the relevant tests (project-specific is fastest), for example:
+```sh
 cargo test -p galaxy-code-tui
-# If you have cargo-nextest installed, `just test` runs the test suite via nextest:
-just test
-# Avoid `--all-features` for routine local runs because it increases build
-# time and `target/` disk usage by compiling additional feature combinations.
-# If you specifically want full feature coverage, use:
-cargo test --all-features
 ```
 
-## Tracing / verbose logging
+The [justfile](../justfile) provides `just fix -p galaxy-code-tui` for Clippy
+fixes and `just fmt` for formatting. See the [contributor instructions](../AGENTS.md)
+for test scope, snapshot review and the order of checks.
 
-Galaxy Code is written in Rust, so it honors the `RUST_LOG` environment variable to configure its logging behavior.
+The TUI package still has tests that import removed Codex APIs. Until
+[those fixtures are ported](../ACP_DELEGATION_TODO.md#test-coverage), run
+`cargo test --locked -p galaxy-code-tui --test executor_requests` to check
+executor request handling independently. The CLI and ACP server tests use
+local sockets and temporary storage.
 
-The TUI defaults to `RUST_LOG=galaxy_code_core=info,galaxy_code_tui=info,galaxy_code_rmcp_client=info` and log messages are written to `~/.glxy/log/galaxy-code-tui.log` by default. For a single run, you can override the log directory with `-c log_dir=...` (for example, `-c log_dir=./.galaxy-code-log`).
+## Dependency sources
 
-```bash
-tail -F ~/.glxy/log/galaxy-code-tui.log
-```
+Run `just check-deps` with Python 3.11 or newer. It checks Cargo's locked
+workspace resolution and reports packages split across paths, Git revisions
+or registries. If you need a fork, select it consistently from
+[the workspace manifest](../glxy/Cargo.toml) and update
+[the lockfile](../glxy/Cargo.lock) and [Nix hashes](../glxy/default.nix).
+Multiple versions from one registry can remain when different APIs are
+required. Review them with `cargo tree --workspace --duplicates`.
 
-By comparison, the non-interactive mode (`glxy exec`) defaults to `RUST_LOG=error`, but messages are printed inline, so there is no need to monitor a separate file.
+## TUI logs
 
-See the Rust documentation on [`RUST_LOG`](https://docs.rs/env_logger/latest/env_logger/#enabling-logging) for more information on the configuration options.
+The TUI writes `logs/galaxy-code-tui.log` under its
+[configuration directory](config.md#terminal-interface). Use `RUST_LOG`
+to change the log filter for a process. For example, set
+`RUST_LOG=galaxy_code_tui=debug` when launching the TUI.

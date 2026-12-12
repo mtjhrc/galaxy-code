@@ -1,13 +1,14 @@
-# Product: galaxy code - glxy
-- this is a new command line coding agent
-- focused on multi process archticature (3 processes)
-   - console tui (connected to backend via unix domain socket) - forked from openai/codex
-   - backend (connect to the internet, stores chat history session history etc... drives the actuall llm turn based loop) - forked from goose
-   - executor (filesystem+command acess) - not yet implemented currently part of backend
-- note there might still be referenced to old names such as "app-server" old protocol openai codex used, replaced by 
-  goose ACP with custom extensions
-- goose will be renamed to glxy eventually it will be just "glxy backend"
-- there is no other backend than the one we have vendored here (forked from goose)! 
+# Galaxy Code (`glxy`)
+
+The Rust workspace builds one binary with three process roles.
+
+- The console TUI, forked from Codex, connects to the session server over a Unix socket.
+- The glxy backend, forked from Goose, drives the model loop, stores sessions and routes tool calls. It is the only backend.
+- A separate executor provides command and filesystem access. A session can start without an executor.
+
+The TUI and session server use ACP with custom extensions. See the [crate map](glxy/README.md)
+and [ACP status](glxy/docs/acp-migration.md). Some inherited names remain in stored data and wire methods.
+
 - *CRITICAL*: NEVER handle backwards compatiblity for possibly imaginary backends that dont exist anymore (codex app-server protocol)
 - *CRITICAL*: do not introduce shims/stubs for compatibility between components just use the components directly and fix the API! - we are forking
   everything here and do not need compatibility!  
@@ -27,7 +28,7 @@ In the glxy folder where the rust code lives:
 - Newly added traits should include doc comments that explain their role and how implementations are expected to use them.
 - When writing tests, prefer comparing the equality of entire objects over fields one by one.
 - When making a change that adds or changes an API, ensure that the documentation in the `docs/` folder is up to date if applicable.
-- If you change `ConfigToml` or nested config types, run `just write-config-schema` to update `glxy/core/config.schema.json`.
+- If you change `ConfigToml` or nested config types, run `just write-config-schema` to update `glxy/backend/crates/core/config.schema.json`. The generator and recipe currently need to be restored. See [the backlog](ACP_DELEGATION_TODO.md#settings-and-updates).
 - Do not create small helper methods that are referenced only once.
 - Avoid large modules:
   - Prefer adding new modules instead of growing existing ones.

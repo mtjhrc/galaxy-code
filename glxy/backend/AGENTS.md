@@ -1,109 +1,32 @@
-# AGENTS Instructions
+# Backend development
 
-goose is an AI agent framework in Rust with CLI and Electron desktop interfaces.
+Follow the [repository instructions](../../AGENTS.md) for workspace checks,
+Rust conventions, and the boundaries between TUI, session server and executor.
+See the [crate map](../README.md) for paths. The executable starts at
+[entrypoint/glxy](../entrypoint/glxy/src/main.rs).
 
-## Setup
-```bash
-source bin/activate-hermit
-cargo build
-```
+## Workflow
 
-## Commands
+Run commands from `glxy/`. Run build, test and lint commands when requested
+by the user or required by the repository instructions.
 
-### Build
-```bash
-cargo build                   # debug
-cargo build --release         # release  
-just release-binary           # release + openapi
-```
+- Use `cargo add -p <package>` and `cargo remove -p <package>` to manage dependencies.
+- Build with `cargo build --locked -p galaxy-code-cli`. Prefer focused tests,
+  for example `cargo test --locked -p glxy-acp`. Prefer the crate's `tests/`
+  directory for integration tests.
+- Run `just write-acp-extensions` when changing the custom ACP schema.
+- Run `just fix -p <package>` and `just fmt` as directed by the root instructions.
+  Never skip formatting or merge without running Clippy.
+- Sign off commits with `git commit -s` for the DCO.
 
-### Test
-```bash
-cargo test                   # all tests
-cargo test -p goose          # specific crate
-cargo test --package goose --test mcp_integration_test
-just record-mcp-tests        # record MCP
-```
+## Code quality
 
-### Lint/Format
-```bash
-cargo fmt
-cargo clippy --all-targets -- -D warnings
-```
-
-### UI
-```bash
-just generate-openapi        # after server changes
-just run-ui                  # start desktop
-cd ui/desktop && pnpm test   # test UI
-```
-
-### Git
-```bash
-git commit -s                # required for DCO sign-off
-```
-
-## Structure
-```
-crates/
-├── goose              # core logic
-├── goose-acp          # Agent Client Protocol
-├── goose-acp-macros   # ACP proc macros
-├── goose-cli          # CLI entry
-├── goose-server       # backend (binary: goosed)
-├── goose-mcp          # MCP extensions
-├── goose-test         # test utilities
-└── goose-test-support # test helpers
-
-evals/open-model-gym/  # benchmarking / evals
-ui/desktop/            # Electron app
-```
-
-## Development Loop
-```bash
-# 1. source bin/activate-hermit
-# 2. Make changes
-# 3. cargo fmt
-```
-
-### Run these only if the user has asked you to build/test your changes:
-```
-# 1. cargo build
-# 2. cargo test -p <crate>
-# 3. cargo clippy --all-targets -- -D warnings
-# 4. [if server] just generate-openapi
-```
-
-## Rules
-
-Test: Prefer tests/ folder, e.g. crates/goose/tests/
-Test: When adding features, update goose-self-test.yaml, rebuild, then run `goose run --recipe goose-self-test.yaml` to validate
-Error: Use anyhow::Result
-Provider: Implement Provider trait see providers/base.rs
-MCP: Extensions in crates/goose-mcp/
-Server: Changes need just generate-openapi
-
-## Code Quality
-
-Comments: Write self-documenting code - prefer clear names over comments
-Comments: Never add comments that restate what code does
-Comments: Only comment for complex algorithms, non-obvious business logic, or "why" not "what"
-Simplicity: Don't make things optional that don't need to be - the compiler will enforce
-Simplicity: Booleans should default to false, not be optional
-Errors: Don't add error context that doesn't add useful information (e.g., `.context("Failed to X")` when error already says it failed)
-Simplicity: Avoid overly defensive code - trust Rust's type system
-Logging: Clean up existing logs, don't add more unless for errors or security events
-
-## Never
-
-Never: Edit ui/desktop/openapi.json manually
-Never: Edit Cargo.toml use cargo add
-Never: Skip cargo fmt
-Never: Merge without running clippy
-Never: Comment self-evident operations (`// Initialize`, `// Return result`), getters/setters, constructors, or standard Rust idioms
-
-## Entry Points
-- CLI: crates/goose-cli/src/main.rs
-- Server: crates/goose-server/src/main.rs
-- UI: ui/desktop/src/main.ts
-- Agent: crates/goose/src/agents/agent.rs
+- Implement providers using the [Provider trait](crates/glxy/src/providers/base.rs).
+  MCP extensions live in [glxy-mcp](crates/glxy-mcp/).
+- Use `anyhow::Result` for application errors. Add context only when it
+  conveys information missing from the original error.
+- Prefer clear names and Rust's type system. Keep required values required.
+  Default boolean settings to false and avoid optional booleans.
+- Explain non-obvious decisions and algorithms. Avoid comments that repeat
+  operations, getters, setters, constructors or standard idioms.
+- Keep logging concise. Limit new log entries to errors and security events.

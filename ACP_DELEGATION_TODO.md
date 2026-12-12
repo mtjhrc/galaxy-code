@@ -1,123 +1,73 @@
-# TUI Features Pending ACP Delegation
+# TUI and session server backlog
 
-Features that are currently stubbed, no-op, or hardcoded in the TUI and need
-proper ACP backend support before they can be fully implemented.
+See [ACP integration status](glxy/docs/acp-migration.md) for the methods
+already in use and the remaining session lifecycle work. This list tracks
+behavior that is still missing or incomplete in the running product.
 
----
+## Executor access
 
-## 1. Config Persistence
+- [ ] Keep active tool routers in sync with the executor registry. In
+  [session setup](glxy/backend/crates/glxy-acp/src/server.rs), each session
+  copies the handles and mount rules. A disconnected executor can remain
+  usable. Test connecting the first executor during chat, replacing a name,
+  removing the default and removing the last executor in a running session.
+- [ ] Match the [tool schemas](glxy/backend/crates/glxy-acp/src/tool_router/mod.rs)
+  to dispatch. The router handles `read` without listing it, and `shell`,
+  `write` and `edit` accept an executor name without declaring it. Discovery
+  still asks for `working_dir` and mentions recipes, although the executor
+  now discovers only user-level skills and agents.
+- [ ] Reconcile the shell working directory with the selected workspace.
+  The [shell backend](glxy/backend/crates/glxy-acp/src/tool_router/backend.rs)
+  currently starts commands at `/` with `tty: false`. The executor already
+  supports PTYs. Expose interactive sessions only with matching input,
+  output, cancellation and cleanup behavior.
 
-**Current state:** 13 `AppEvent::Persist*` variants in `app.rs` all log
-`"config editing not yet implemented — edit config.toml directly"` and do
-nothing.
+## Prompts and commands
 
-**Affected events:**
-- `PersistPersonalitySelection`
-- `PersistServiceTierSelection`
-- `PersistPlanModeReasoningEffort`
-- `PersistModelMigrationPromptAcknowledged`
-- `PersistFullAccessWarningAcknowledged`
-- `PersistRateLimitSwitchPromptHidden`
-- `StatusLineSetup`
-- `TerminalTitleSetup`
-- `SyntaxThemeSelected`
-- `SetAppEnabled`
+- [ ] Preserve supported non-text prompt content in
+  [`AcpSession::send_prompt`](glxy/tui_frontend/tui/src/acp_session.rs).
+  Non-text items currently become empty text. Report unsupported input to
+  the user before sending the prompt.
+- [ ] Handle steering, renaming, compaction, direct shell commands, background
+  terminal cleanup and config reload. Their TUI methods currently return
+  success without sending a request. Hide unavailable actions or show a
+  clear error until each operation works. Shell execution belongs on the
+  executor.
+- [ ] Review and rollback already return unsupported errors in the TUI.
+  Define the backend behavior before exposing these actions as working.
+  There is no `/undo` or `/memory` command.
+- [ ] Decide whether to expose skill browsing. The server already includes
+  skill descriptions from the default executor in the system prompt. The
+  TUI has no `/skills` command.
 
-**Required:** ACP `config/write` or `config/batchWrite` endpoint on the
-backend. The backend's `config/batchWrite` handler currently returns
-`-32601 not supported`.
+## Settings and updates
 
----
+- [ ] Apply mode, config option, available command and session info changes
+  in [the chat widget](glxy/tui_frontend/tui/src/chatwidget.rs). These
+  `SessionUpdate` variants are currently ignored. Render file diffs from
+  `ToolCallUpdate` alongside text output.
+- [ ] Keep presentation settings in the TUI. Model selection already writes
+  to `config.toml`. Status line, title, theme and notice persistence only
+  log warnings in [the app](glxy/tui_frontend/tui/src/app.rs).
+- [ ] Decide which server-owned choices to expose through ACP. Feature flags,
+  personality, service tier, plan reasoning and app enablement still have
+  warning-only handlers. The [collaboration picker](glxy/tui_frontend/tui/src/collaboration_modes.rs)
+  builds Default and Plan locally. Model presets also assign a fixed reasoning
+  level without provider capability data.
+- [ ] Apply the configured [alternate screen setting](docs/tui-alternate-screen.md)
+  when starting the TUI. Keep the explicit CLI override.
+- [ ] Restore generation for the [config schema](glxy/backend/crates/core/config.schema.json).
+  The former `write-config-schema` recipe referenced a removed executable.
 
-## 2. Skills API
+## Test coverage
 
-**Current state:** No `/skills` slash command exists. The backend's
-`skills/list` always returns an empty list. `ServerNotification::SkillsChanged`
-and `EventMsg::ListSkillsResponse` / `SkillsUpdateAvailable` are silently
-dropped in the TUI.
-
-**Required:** Backend to implement skills listing and change notifications.
-TUI to render skills and provide a `/skills` command.
-
----
-
-## 3. Collaboration Mode / Model Presets from Backend
-
-**Current state:** `filtered_presets()` in `collaboration_modes.rs` discards
-the `available_models` parameter and returns a hardcoded 2-item list (Default,
-Plan).
-
-**Required:** Backend `model/list` to return real model presets with mode
-information. TUI to use the response to populate collaboration modes
-dynamically.
-
----
-
-## 4. `AccountLoginCompleted` Notification
-
-**Current state:** Silently dropped in `chatwidget.rs` (no-op arm).
-
-**Required:** Could trigger a UI refresh (re-fetch account state, update auth
-indicators). Low priority.
-
----
-
-## 5. Silently Ignored Server Notifications
-
-The following `ServerNotification` variants arrive from the backend but are
-silently discarded in the TUI with `=> {}`:
-
-- `ThreadStarted` — could update thread list / tab bar
-- `ThreadStatusChanged` — could show thread status indicator
-- `ThreadArchived` / `ThreadUnarchived` — could update resume picker
-- `RawResponseItemCompleted` — raw response passthrough
-- `CommandExecOutputDelta` — could show live command output
-- `McpToolCallProgress` — could show MCP tool progress
-- `McpServerOauthLoginCompleted` — could update MCP auth status
-- `AppListUpdated` — could refresh app/plugin list
-- `FsChanged` — could show filesystem change indicators
-- `ContextCompacted` — could show compaction notification
-
-Each of these may need TUI rendering logic once the feature matures.
-
----
-
-## 6. Thread Rollback / Undo
-
-**Current state:** `/undo` slash command was removed (was commented out).
-`on_undo_started`/`on_undo_completed` handlers exist and are now available in
-production. Backend `thread/rollback` returns `-32601 not supported`.
-
-**Required:** Backend to implement `thread/rollback`. TUI to re-add `/undo`
-slash command wired to the ACP endpoint.
-
----
-
-## 7. Feature Flags from Backend
-
-**Current state:** `update_feature_flags()` in `app.rs` receives feature flag
-updates but only logs a warning and does not persist.
-
-**Required:** Backend to provide feature flag state via ACP. TUI to apply
-flags from backend rather than local config.
-
----
-
-## 8. Dynamic Tool Calls
-
-**Current state:** `ServerRequest::DynamicToolCall` is auto-rejected with
-"Dynamic tool calls are not supported." in `acp_requests.rs`.
-
-**Required:** If dynamic tool execution in the TUI is desired in the future,
-this needs a proper handler. Currently the rejection is correct since the TUI
-should not execute tools (per GOAL.md).
-
----
-
-## 9. Memory Management
-
-**Current state:** `/memory drop` and `/memory update` slash commands were
-removed (were stubs). No ACP endpoints exist for memory operations.
-
-**Required:** Backend memory management API (`memory/drop`, `memory/update`
-or similar). TUI to re-add slash commands wired to ACP.
+- [x] Verify typed executor replies, invalid responses and connection reuse
+  in [the TUI socket test](glxy/tui_frontend/tui/tests/executor_requests.rs).
+- [x] Check [session socket shutdown and path ownership](glxy/entrypoint/glxy/tests/session_socket.rs)
+  and [mode and model persistence across session switches](glxy/backend/crates/glxy-acp/tests/common_tests/mod.rs).
+- [ ] Port the remaining TUI fixtures. `cargo test -p galaxy-code-tui`
+  still fails to compile tests importing `galaxy_code_models_manager`,
+  removed `galaxy_code_core::test_support` helpers and old approval types.
+  Use the active ACP API in those tests and keep their snapshot coverage.
+- [ ] Run the ignored ACP shell, filesystem and discovery cases with a
+  connected executor. These tests need a real executor fixture.

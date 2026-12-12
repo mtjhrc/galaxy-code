@@ -1,91 +1,81 @@
 # Configuration
 
-For basic configuration instructions, see [this documentation](https://developers.openai.com/glxy/config-basic).
+The terminal interface and session server own separate settings. They exchange
+session choices over ACP. The session server also accepts a separate TOML file
+listing the executors it should connect to.
 
-For advanced configuration instructions, see [this documentation](https://developers.openai.com/glxy/config-advanced).
+## Terminal interface
 
-For a full configuration reference, see [this documentation](https://developers.openai.com/glxy/config-reference).
+The TUI reads `config.toml` in `GLXY_HOME`. If that variable is unset, it
+checks `CODEX_HOME` and finally uses `~/.glxy`. An explicit home directory
+must already exist.
 
-## Connecting to MCP servers
+The [TUI config loader](../glxy/backend/crates/core/src/config/mod.rs) reads
+`model_provider`, `model`, `tui_theme`, `tui_terminal_title`, `tui_status_line`,
+`tui_alternate_screen`, `animations`, `show_tooltips` and `disable_paste_burst`.
+When starting a new session, the TUI sends any configured provider and model
+over ACP. Leave both unset to use the server's selection. Choosing a model
+in the picker can write that choice back to the TUI config. The command-line
+`-m` or `--model` option overrides the startup model for that invocation.
 
-Galaxy Code can connect to MCP servers configured in `~/.glxy/config.toml`. See the configuration reference for the latest MCP server options:
+For inline mode, use [`--no-alt-screen`](tui-alternate-screen.md). The TUI
+currently uses automatic detection even when `tui_alternate_screen` is set.
 
-- https://developers.openai.com/glxy/config-reference
+## Session server
 
-## MCP tool approvals
+Run `glxy setup` to configure a provider, its credentials and a model.
+`GLXY_PROVIDER` and `GLXY_MODEL` override the server defaults. The backend
+uses the platform configuration, data and state directories for `galaxy`.
+Setting `GALAXY_PATH_ROOT` places them under `config/`, `data/` and `state/`
+within that root. Use the same setting for `setup` and `session` so they
+find the same `config/config.yaml`.
 
-Galaxy Code stores per-tool approval overrides for custom MCP servers under
-`mcp_servers` in `~/.glxy/config.toml`:
+If upgrading a Goose-based checkout, replace `GOOSE_PROVIDER` and `GOOSE_MODEL`
+with `GLXY_PROVIDER` and `GLXY_MODEL` in your launch environment. Run
+`glxy setup` again if the backend config still uses old keys. Existing session
+databases retain the stored `goose_mode` field. No database rename is needed.
+
+### Connecting to MCP servers
+
+Manage enabled extensions through `glxy setup`. The session server loads
+extensions from its own configuration during agent setup. The TUI sends
+an empty MCP server list when it creates a session.
+
+## Executors
+
+Pass the file to `glxy session --socket PATH --executors-config FILE`. Each
+`[[executor]]` table identifies a running executor. Use absolute socket paths
+visible to the session server.
 
 ```toml
-[mcp_servers.docs.tools.search]
-approval_mode = "approve"
+[[executor]]
+name = "local"
+uri = "unix:///path/to/local.sock"
+
+[[executor]]
+name = "container"
+uri = "unix:///path/to/container.sock"
+mounts = ["/home/user/project:/workspace"]
 ```
 
-## Apps (Connectors)
+- The session server accepts `unix://` and `unixstream://` URIs. Specify
+  `--listen unix:///path/to/socket` on the executor because its default
+  listener uses WebSocket.
+- The first registered name is the default. Use `/executors` to inspect the
+  registry, `/connect NAME URI` to add or replace an executor, and
+  `/disconnect NAME` to remove it. These changes are in memory. Start a new
+  session to use the updated registry. Existing sessions can still use
+  handles to disconnected executors.
+- If the config file is omitted or missing, the server starts with an empty
+  registry. A parse or connection error also leaves the entire registry
+  empty. Check the server logs if a configured executor is missing.
+- `mounts` maps absolute paths for ACP clients that support filesystem
+  operations. The longest matching executor path wins. The server tries
+  the client path first and falls back to the executor. A single path maps
+  to itself. These entries do not mount host directories into containers.
+  The bundled TUI does not advertise filesystem capabilities, so its file
+  operations go to the executor.
 
-Use `$` in the composer to insert a ChatGPT connector; the popover lists accessible
-apps. The `/apps` command lists available and installed apps. Connected apps appear first
-and are labeled as connected; others are marked as can be installed.
-
-## Notify
-
-Galaxy Code can run a notification hook when the agent finishes a turn. See the configuration reference for the latest notification settings:
-
-- https://developers.openai.com/glxy/config-reference
-
-When Galaxy Code knows which client started the turn, the legacy notify JSON payload also includes a top-level `client` field. The TUI reports `galaxy-code-tui`, and the app server reports the `clientInfo.name` value from `initialize`.
-
-## JSON Schema
-
-The generated JSON Schema for `config.toml` lives at `glxy/core/config.schema.json`.
-
-## SQLite State DB
-
-Galaxy Code stores the SQLite-backed state DB under `sqlite_home` (config key) or the
-`CODEX_SQLITE_HOME` environment variable. When unset, WorkspaceWrite sandbox
-sessions default to a temp directory; other modes default to `GLXY_HOME`.
-
-## Custom CA Certificates
-
-Galaxy Code can trust a custom root CA bundle for outbound HTTPS and secure websocket
-connections when enterprise proxies or gateways intercept TLS. This applies to
-login flows and to Galaxy Code's other external connections, including Galaxy Code
-components that build reqwest clients or secure websocket clients through the
-shared `galaxy-code-client` CA-loading path and remote MCP connections that use it.
-
-Set `CODEX_CA_CERTIFICATE` to the path of a PEM file containing one or more
-certificate blocks to use a Galaxy Code-specific CA bundle. If
-`CODEX_CA_CERTIFICATE` is unset, Galaxy Code falls back to `SSL_CERT_FILE`. If
-neither variable is set, Galaxy Code uses the system root certificates.
-
-`CODEX_CA_CERTIFICATE` takes precedence over `SSL_CERT_FILE`. Empty values are
-treated as unset.
-
-The PEM file may contain multiple certificates. Galaxy Code also tolerates OpenSSL
-`TRUSTED CERTIFICATE` labels and ignores well-formed `X509 CRL` sections in the
-same bundle. If the file is empty, unreadable, or malformed, the affected Galaxy Code
-HTTP or secure websocket connection reports a user-facing error that points
-back to these environment variables.
-
-## Notices
-
-Galaxy Code stores "do not show again" flags for some UI prompts under the `[notice]` table.
-
-## Plan mode defaults
-
-`plan_mode_reasoning_effort` lets you set a Plan-mode-specific default reasoning
-effort override. When unset, Plan mode uses the built-in Plan preset default
-(currently `medium`). When explicitly set (including `none`), it overrides the
-Plan preset. The string value `none` means "no reasoning" (an explicit Plan
-override), not "inherit the global default". There is currently no separate
-config value for "follow the global default in Plan mode".
-
-## Realtime start instructions
-
-`experimental_realtime_start_instructions` lets you replace the built-in
-developer message Galaxy Code inserts when realtime becomes active. It only affects
-the realtime start message in prompt history and does not change websocket
-backend prompt settings or the realtime end/inactive message.
-
-Ctrl+C/Ctrl+D quitting uses a ~1 second double-press hint (`ctrl + c again to quit`).
+The executor discovers skills in `~/.agents/skills` and `glxy/skills` under
+its platform config directory. Agent definitions use `~/.agents/agents` and
+`glxy/agents` respectively. These paths belong to the executor's environment.
