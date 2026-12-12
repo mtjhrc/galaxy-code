@@ -94,14 +94,14 @@ fn main() -> anyhow::Result<()> {
 
         match top_cli.command {
             Some(Command::Session(session)) => {
-                if let Err(err) = goose_cli::logging::setup_logging(Some("session")) {
+                if let Err(err) = glxy_cli::logging::setup_logging(Some("session")) {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
-                goose_acp::server::run_socket(session.socket, session.executors_config).await?;
+                glxy_acp::server::run_socket(session.socket, session.executors_config).await?;
                 Ok(())
             }
             Some(Command::Executor(executor)) => {
-                if let Err(err) = goose_cli::logging::setup_logging(Some("executor")) {
+                if let Err(err) = glxy_cli::logging::setup_logging(Some("executor")) {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
                 galaxy_code_executor::run_main_with_listen_url(&executor.listen)
@@ -110,11 +110,11 @@ fn main() -> anyhow::Result<()> {
                 Ok(())
             }
             Some(Command::Setup) => {
-                if let Err(err) = goose_cli::logging::setup_logging(None) {
+                if let Err(err) = glxy_cli::logging::setup_logging(None) {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
 
-                goose_cli::commands::configure::handle_configure().await
+                glxy_cli::commands::configure::handle_configure().await
             }
             Some(Command::Debug(debug)) => match debug.command {
                 DebugCommand::ClearMemories => clear_memories().await,

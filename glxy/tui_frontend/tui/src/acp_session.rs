@@ -6,7 +6,7 @@ use color_eyre::eyre::WrapErr;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpEvent;
 use galaxy_code_acp_client::AcpRequestHandle;
-use galaxy_code_acp_client::GooseAcpPermissionDecision;
+use galaxy_code_acp_client::GlxyAcpPermissionDecision;
 use galaxy_code_acp_client::SacpRequestError;
 use galaxy_code_acp_client::TurnLifecycleEvent;
 use galaxy_code_acp_protocol::AuthMode;
@@ -92,7 +92,7 @@ impl AcpSession {
     }
 
     pub(crate) fn is_remote(&self) -> bool {
-        matches!(self.client, AcpClient::Goose(_))
+        matches!(self.client, AcpClient::Glxy(_))
     }
 
     pub(crate) async fn next_event(&mut self) -> Option<AcpEvent> {
@@ -461,7 +461,7 @@ impl AcpSession {
     pub(crate) async fn resolve_permission_request(
         &self,
         request_id: RequestId,
-        decision: GooseAcpPermissionDecision,
+        decision: GlxyAcpPermissionDecision,
     ) -> std::io::Result<()> {
         self.client
             .resolve_permission_request(request_id, decision)
@@ -531,7 +531,7 @@ fn goose_mode_id_for_policy(
 }
 
 fn normalized_provider_id(provider_id: String) -> String {
-    if provider_id == "goose" {
+    if provider_id == "glxy" {
         String::new()
     } else {
         provider_id

@@ -51,7 +51,7 @@ use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use galaxy_code_acp_client::AcpRequestHandle;
-use galaxy_code_acp_client::GooseAcpPermissionDecision;
+use galaxy_code_acp_client::GlxyAcpPermissionDecision;
 use galaxy_code_acp_client::TurnLifecycleEvent;
 
 use galaxy_code_acp_protocol::McpServerStatus;
@@ -179,21 +179,21 @@ fn command_execution_decision_to_review_decision(
 
 fn review_decision_to_acp_permission_decision(
     decision: &galaxy_code_protocol::protocol::ReviewDecision,
-) -> GooseAcpPermissionDecision {
+) -> GlxyAcpPermissionDecision {
     match decision {
         galaxy_code_protocol::protocol::ReviewDecision::Approved => {
-            GooseAcpPermissionDecision::AllowOnce
+            GlxyAcpPermissionDecision::AllowOnce
         }
         galaxy_code_protocol::protocol::ReviewDecision::ApprovedForSession => {
-            GooseAcpPermissionDecision::AllowAlways
+            GlxyAcpPermissionDecision::AllowAlways
         }
         galaxy_code_protocol::protocol::ReviewDecision::Denied => {
-            GooseAcpPermissionDecision::RejectOnce
+            GlxyAcpPermissionDecision::RejectOnce
         }
         galaxy_code_protocol::protocol::ReviewDecision::Abort
         | galaxy_code_protocol::protocol::ReviewDecision::ApprovedExecpolicyAmendment { .. }
         | galaxy_code_protocol::protocol::ReviewDecision::NetworkPolicyAmendment { .. } => {
-            GooseAcpPermissionDecision::Cancel
+            GlxyAcpPermissionDecision::Cancel
         }
     }
 }
@@ -729,7 +729,7 @@ pub(crate) struct App {
     /// transcript cells.
     pub(crate) backtrack_render_pending: bool,
     /// When set, the TUI uses a Goose ACP backend on this Unix domain socket path.
-    goose_socket: Option<PathBuf>,
+    glxy_socket: Option<PathBuf>,
     /// Set when the user confirms an update; propagated on exit.
     pub(crate) pending_update_action: Option<UpdateAction>,
 
@@ -2784,7 +2784,7 @@ impl App {
         initial_prompt: Option<String>,
         initial_images: Vec<PathBuf>,
         session_selection: SessionSelection,
-        goose_socket: Option<PathBuf>,
+        glxy_socket: Option<PathBuf>,
     ) -> Result<AppExitInfo> {
         use tokio_stream::StreamExt;
         let (app_event_tx, mut app_event_rx) = unbounded_channel();
@@ -2924,7 +2924,7 @@ impl App {
             terminal_title_invalid_items_warned: terminal_title_invalid_items_warned.clone(),
             backtrack: BacktrackState::default(),
             backtrack_render_pending: false,
-            goose_socket,
+            glxy_socket,
             pending_update_action: None,
             pending_shutdown_exit_thread_id: None,
             thread_event_channels: HashMap::new(),
@@ -3151,7 +3151,7 @@ impl App {
                 {
                     SessionSelection::Resume(target_session) => {
                         let current_cwd = self.config.cwd.to_path_buf();
-                        let resume_cwd = if self.goose_socket.is_some() {
+                        let resume_cwd = if self.glxy_socket.is_some() {
                             current_cwd.clone()
                         } else {
                             match crate::resolve_cwd_for_resume_or_fork(
@@ -6963,7 +6963,7 @@ guardian_approval = true
             terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
             backtrack: BacktrackState::default(),
             backtrack_render_pending: false,
-            goose_socket: None,
+            glxy_socket: None,
             pending_update_action: None,
             pending_shutdown_exit_thread_id: None,
             thread_event_channels: HashMap::new(),
@@ -7006,7 +7006,7 @@ guardian_approval = true
                 terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
                 backtrack: BacktrackState::default(),
                 backtrack_render_pending: false,
-                goose_socket: None,
+                glxy_socket: None,
                 pending_update_action: None,
                 pending_shutdown_exit_thread_id: None,
                 thread_event_channels: HashMap::new(),

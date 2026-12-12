@@ -1,15 +1,15 @@
 [workspace]
 members = [
-    # Backend (goose)
-    "backend/crates/goose",
-    "backend/crates/goose-acp",
-    "backend/crates/goose-acp-macros",
-    "backend/crates/goose-cli",
-    "backend/crates/goose-mcp",
-    "backend/crates/goose-sdk",
+    # Backend (glxy)
+    "backend/crates/glxy",
+    "backend/crates/glxy-acp",
+    "backend/crates/glxy-acp-macros",
+    "backend/crates/glxy-cli",
+    "backend/crates/glxy-mcp",
+    "backend/crates/glxy-sdk",
 
-    "backend/crates/goose-test",
-    "backend/crates/goose-test-support",
+    "backend/crates/glxy-test",
+    "backend/crates/glxy-test-support",
 
     # TUI frontend
     "tui_frontend/tui",
@@ -305,7 +305,7 @@ tracing-test = "0.2.5"
 tree-sitter = "0.25.10"
 tree-sitter-bash = "0.25"
 ts-rs = "11"
-sacp = { path = "/var/home/mtjhrc/.cargo/git/checkouts/symposium-acp-c65967c185f678eb/14086c9/src/sacp" }
+sacp = { git = "https://github.com/agentclientprotocol/symposium-acp", rev = "14086c9", features = ["unstable"] }
 tungstenite = { version = "0.27.0", features = ["deflate", "proxy"] }
 uds_windows = "1.1.0"
 unicode-segmentation = "1.12.0"

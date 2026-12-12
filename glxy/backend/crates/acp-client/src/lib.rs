@@ -1,15 +1,15 @@
 //! Goose-backed client facade for conversational CLI surfaces.
 
-mod goose;
+mod glxy;
 
 use std::error::Error;
 use std::fmt;
 
-pub use crate::goose::GooseAcpClient;
-pub use crate::goose::GooseAcpConnectArgs;
-pub use crate::goose::GooseAcpPermissionDecision;
-pub use crate::goose::GooseAcpPermissionRequest;
-pub use crate::goose::GooseAcpRequestHandle;
+pub use crate::glxy::GlxyAcpClient;
+pub use crate::glxy::GlxyAcpConnectArgs;
+pub use crate::glxy::GlxyAcpPermissionDecision;
+pub use crate::glxy::GlxyAcpPermissionRequest;
+pub use crate::glxy::GlxyAcpRequestHandle;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::Result as JsonRpcResult;
@@ -40,7 +40,7 @@ pub enum AcpEvent {
     SessionNotification(sacp::schema::SessionNotification),
     /// A TUI-synthesized turn lifecycle event (turn started / completed).
     TurnLifecycle(TurnLifecycleEvent),
-    PermissionRequest(GooseAcpPermissionRequest),
+    PermissionRequest(GlxyAcpPermissionRequest),
     ServerRequest(ServerRequest),
     Disconnected {
         message: String,
@@ -69,22 +69,22 @@ impl Error for SacpRequestError {}
 
 #[derive(Clone)]
 pub enum AcpRequestHandle {
-    Goose(GooseAcpRequestHandle),
+    Glxy(GlxyAcpRequestHandle),
 }
 
 pub enum AcpClient {
-    Goose(GooseAcpClient),
+    Glxy(GlxyAcpClient),
 }
 
-impl From<GooseAcpClient> for AcpClient {
-    fn from(value: GooseAcpClient) -> Self {
-        Self::Goose(value)
+impl From<GlxyAcpClient> for AcpClient {
+    fn from(value: GlxyAcpClient) -> Self {
+        Self::Glxy(value)
     }
 }
 
-impl From<GooseAcpRequestHandle> for AcpRequestHandle {
-    fn from(value: GooseAcpRequestHandle) -> Self {
-        Self::Goose(value)
+impl From<GlxyAcpRequestHandle> for AcpRequestHandle {
+    fn from(value: GlxyAcpRequestHandle) -> Self {
+        Self::Glxy(value)
     }
 }
 
@@ -99,7 +99,7 @@ impl AcpRequestHandle {
         R::Response: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
     {
         match self {
-            Self::Goose(handle) => handle.send_sacp_request(request).await,
+            Self::Glxy(handle) => handle.send_sacp_request(request).await,
         }
     }
 
@@ -113,7 +113,7 @@ impl AcpRequestHandle {
         params: serde_json::Value,
     ) -> Result<serde_json::Value, SacpRequestError> {
         match self {
-            Self::Goose(handle) => handle.send_raw_request(method, params).await,
+            Self::Glxy(handle) => handle.send_raw_request(method, params).await,
         }
     }
 
@@ -123,7 +123,7 @@ impl AcpRequestHandle {
         N: sacp::JsonRpcNotification + Send + 'static,
     {
         match self {
-            Self::Goose(handle) => handle.send_sacp_notification(notification).await,
+            Self::Glxy(handle) => handle.send_sacp_notification(notification).await,
         }
     }
 
@@ -131,7 +131,7 @@ impl AcpRequestHandle {
     /// TurnLifecycle) from the TUI side.
     pub fn event_tx(&self) -> &tokio::sync::mpsc::Sender<AcpEvent> {
         match self {
-            Self::Goose(handle) => handle.event_tx(),
+            Self::Glxy(handle) => handle.event_tx(),
         }
     }
 }
@@ -143,7 +143,7 @@ impl AcpClient {
         result: JsonRpcResult,
     ) -> std::io::Result<()> {
         match self {
-            Self::Goose(client) => client.resolve_server_request(request_id, result).await,
+            Self::Glxy(client) => client.resolve_server_request(request_id, result).await,
         }
     }
 
@@ -153,23 +153,23 @@ impl AcpClient {
         error: JSONRPCErrorError,
     ) -> std::io::Result<()> {
         match self {
-            Self::Goose(client) => client.reject_server_request(request_id, error).await,
+            Self::Glxy(client) => client.reject_server_request(request_id, error).await,
         }
     }
 
     pub async fn next_event(&mut self) -> Option<AcpEvent> {
         match self {
-            Self::Goose(client) => client.next_event().await,
+            Self::Glxy(client) => client.next_event().await,
         }
     }
 
     pub async fn resolve_permission_request(
         &self,
         request_id: RequestId,
-        decision: GooseAcpPermissionDecision,
+        decision: GlxyAcpPermissionDecision,
     ) -> std::io::Result<()> {
         match self {
-            Self::Goose(client) => {
+            Self::Glxy(client) => {
                 client
                     .resolve_permission_request(request_id, decision)
                     .await
@@ -179,13 +179,13 @@ impl AcpClient {
 
     pub async fn shutdown(self) -> std::io::Result<()> {
         match self {
-            Self::Goose(client) => client.shutdown().await,
+            Self::Glxy(client) => client.shutdown().await,
         }
     }
 
     pub fn request_handle(&self) -> AcpRequestHandle {
         match self {
-            Self::Goose(client) => AcpRequestHandle::Goose(client.request_handle()),
+            Self::Glxy(client) => AcpRequestHandle::Glxy(client.request_handle()),
         }
     }
 }

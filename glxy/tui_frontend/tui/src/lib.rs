@@ -11,8 +11,8 @@ use color_eyre::eyre::WrapErr;
 use cwd_prompt::CwdPromptAction;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
-use galaxy_code_acp_client::GooseAcpClient;
-use galaxy_code_acp_client::GooseAcpConnectArgs;
+use galaxy_code_acp_client::GlxyAcpClient;
+use galaxy_code_acp_client::GlxyAcpConnectArgs;
 use sacp::schema::SessionInfo;
 
 use galaxy_code_core::config::Config;
@@ -107,7 +107,7 @@ pub use public_widgets::composer_input::ComposerInput;
 // (tests access modules directly within the crate)
 
 async fn connect_glxy_backend(socket_path: PathBuf) -> color_eyre::Result<AcpClient> {
-    let app_server = GooseAcpClient::connect(GooseAcpConnectArgs {
+    let app_server = GlxyAcpClient::connect(GlxyAcpConnectArgs {
         socket_path,
         client_name: "galaxy-code-tui".to_string(),
         client_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -115,7 +115,7 @@ async fn connect_glxy_backend(socket_path: PathBuf) -> color_eyre::Result<AcpCli
     })
     .await
     .wrap_err("failed to connect to glxy backend")?;
-    Ok(AcpClient::Goose(app_server))
+    Ok(AcpClient::Glxy(app_server))
 }
 
 pub(crate) async fn start_acp_backend_for_picker(
@@ -131,7 +131,7 @@ pub(crate) async fn start_acp_backend_for_picker(
 pub(crate) async fn start_embedded_acp_backend_for_picker(
     config: &Config,
 ) -> color_eyre::Result<AcpSession> {
-    start_acp_backend_for_picker(config, PathBuf::from("/tmp/goose.sock")).await
+    start_acp_backend_for_picker(config, PathBuf::from("/tmp/glxy.sock")).await
 }
 
 async fn shutdown_acp_backend_if_present(app_server: Option<AcpSession>) {
