@@ -1,0 +1,8 @@
+---
+source: src/scenarios/chat.rs
+expression: glxy.transcript().await?
+---
+› ping
+
+
+• pong from the mock

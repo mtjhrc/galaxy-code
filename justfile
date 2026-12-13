@@ -46,6 +46,11 @@ install:
 test:
     cargo nextest run --no-fail-fast
 
+# Build glxy and run the end-to-end tests in tests/. Arguments go to the runner.
+e2e *args:
+    cargo build --locked -p galaxy-code-cli
+    cargo run --locked --manifest-path ../tests/Cargo.toml -- "$@"
+
 # Regenerate the session server's custom ACP schema and method list.
 write-acp-extensions:
     cargo run -p glxy-acp --bin generate-acp-schema > /dev/null

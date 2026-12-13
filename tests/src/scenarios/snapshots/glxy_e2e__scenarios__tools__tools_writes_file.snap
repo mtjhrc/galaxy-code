@@ -1,0 +1,13 @@
+---
+source: src/scenarios/tools.rs
+expression: glxy.transcript().await?
+---
+› write the notes
+
+
+✔ You approved Galaxy Code to run 'executor-tools: write' this time
+
+• Ran executor-tools: write '·' [WORKSPACE]/notes.txt
+  └ (no output)
+
+• notes written
