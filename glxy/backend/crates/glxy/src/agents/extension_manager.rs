@@ -45,7 +45,6 @@ use super::types::SharedProvider;
 use crate::agents::extension::Envs;
 use crate::agents::extension::ProcessExit;
 use crate::agents::extension_malware_check;
-use crate::agents::mcp_client::GlxyMcpClientCapabilities;
 use crate::agents::mcp_client::McpClient;
 use crate::agents::mcp_client::McpClientTrait;
 use crate::builtin_extension::get_builtin_extension;
@@ -134,10 +133,6 @@ impl Extension {
     }
 }
 
-pub struct ExtensionManagerCapabilities {
-    pub mcpui: bool,
-}
-
 /// Manages goose extensions / MCP clients and their interactions
 pub struct ExtensionManager {
     extensions: Mutex<HashMap<String, Extension>>,
@@ -145,8 +140,6 @@ pub struct ExtensionManager {
     provider: SharedProvider,
     tools_cache: Mutex<Option<Arc<Vec<Tool>>>>,
     tools_cache_version: AtomicU64,
-    client_name: String,
-    capabilities: ExtensionManagerCapabilities,
 }
 
 /// A flattened representation of a resource used by the agent to prepare inference
@@ -268,8 +261,6 @@ async fn child_process_client(
     timeout: &Option<u64>,
     provider: SharedProvider,
     working_dir: &PathBuf,
-    client_name: String,
-    capabilities: GlxyMcpClientCapabilities,
 ) -> ExtensionResult<McpClient> {
     configure_subprocess(&mut command);
 
@@ -304,8 +295,6 @@ async fn child_process_client(
         transport,
         Duration::from_secs(resolve_timeout(*timeout)),
         provider,
-        client_name,
-        capabilities,
         working_dir.clone(),
     )
     .await;
@@ -436,8 +425,6 @@ async fn create_streamable_http_client(
     headers: &HashMap<String, String>,
     name: &str,
     provider: SharedProvider,
-    client_name: String,
-    capabilities: GlxyMcpClientCapabilities,
     roots_dir: &std::path::Path,
 ) -> ExtensionResult<Box<dyn McpClientTrait>> {
     let mut default_headers = HeaderMap::new();
@@ -473,8 +460,6 @@ async fn create_streamable_http_client(
         transport,
         timeout_duration,
         provider.clone(),
-        client_name.clone(),
-        capabilities.clone(),
         roots_dir.to_path_buf(),
     )
     .await;
@@ -503,8 +488,6 @@ async fn create_streamable_http_client(
                         transport,
                         timeout_duration,
                         provider,
-                        client_name,
-                        capabilities,
                         roots_dir.to_path_buf(),
                     )
                     .await?,
@@ -521,8 +504,6 @@ impl ExtensionManager {
     pub fn new(
         provider: SharedProvider,
         session_manager: Arc<crate::session::SessionManager>,
-        client_name: String,
-        capabilities: ExtensionManagerCapabilities,
     ) -> Self {
         Self {
             extensions: Mutex::new(HashMap::new()),
@@ -534,19 +515,12 @@ impl ExtensionManager {
             provider,
             tools_cache: Mutex::new(None),
             tools_cache_version: AtomicU64::new(0),
-            client_name,
-            capabilities,
         }
     }
 
     pub fn new_without_provider(data_dir: std::path::PathBuf) -> Self {
         let session_manager = Arc::new(crate::session::SessionManager::new(data_dir));
-        Self::new(
-            Arc::new(Mutex::new(None)),
-            session_manager,
-            "glxy-cli".to_string(),
-            ExtensionManagerCapabilities { mcpui: false },
-        )
+        Self::new(Arc::new(Mutex::new(None)), session_manager)
     }
 
     pub fn get_context(&self) -> &PlatformExtensionContext {
@@ -614,18 +588,12 @@ impl ExtensionManager {
                     .iter()
                     .map(|(k, v)| (k.clone(), substitute_env_vars(v, &all_envs)))
                     .collect();
-                let capability = GlxyMcpClientCapabilities {
-                    mcpui: self.capabilities.mcpui,
-                };
-
                 create_streamable_http_client(
                     &resolved_uri,
                     *timeout,
                     &resolved_headers,
                     name,
                     self.provider.clone(),
-                    self.client_name.clone(),
-                    capability,
                     &effective_working_dir,
                 )
                 .await?
@@ -663,17 +631,11 @@ impl ExtensionManager {
                     let (client_read, server_write) = tokio::io::duplex(65536);
                     extension_fn(server_read, server_write);
 
-                    let capabilities = GlxyMcpClientCapabilities {
-                        mcpui: self.capabilities.mcpui,
-                    };
-
                     Box::new(
                         McpClient::connect(
                             (client_read, client_write),
                             Duration::from_secs(timeout_secs),
                             self.provider.clone(),
-                            self.client_name.clone(),
-                            capabilities,
                             effective_working_dir.clone(),
                         )
                         .await?,
@@ -704,16 +666,11 @@ impl ExtensionManager {
                     command.args(args).envs(all_envs);
                 });
 
-                let capabilities = GlxyMcpClientCapabilities {
-                    mcpui: self.capabilities.mcpui,
-                };
                 let client = child_process_client(
                     command,
                     timeout,
                     self.provider.clone(),
                     &effective_working_dir,
-                    self.client_name.clone(),
-                    capabilities,
                 )
                 .await?;
                 Box::new(client)

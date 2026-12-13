@@ -87,7 +87,6 @@ use glxy::agents::extension::Envs;
 use glxy::agents::Agent;
 use glxy::agents::AgentConfig;
 use glxy::agents::ExtensionConfig;
-use glxy::agents::GlxyPlatform;
 use glxy::agents::SessionConfig;
 use glxy::builtin_extension::register_builtin_extensions;
 use glxy::config::base::CONFIG_YAML_NAME;
@@ -677,7 +676,6 @@ impl GlxyAcpAgent {
                     None,
                     glxy_mode,
                     disable_session_naming,
-                    GlxyPlatform::GlxyCli,
                 )));
 
                 let config_path = config_dir.join(CONFIG_YAML_NAME);

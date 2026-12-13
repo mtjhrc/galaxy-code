@@ -1,6 +1,5 @@
 use crate::agents::Agent;
 use crate::agents::AgentConfig;
-use crate::agents::GlxyPlatform;
 use crate::config::paths::Paths;
 use crate::config::permission::PermissionManager;
 use crate::config::Config;
@@ -117,7 +116,6 @@ impl AgentManager {
             Config::global()
                 .get_glxy_disable_session_naming()
                 .unwrap_or(false),
-            GlxyPlatform::GlxyDesktop,
         );
         let agent = Arc::new(Agent::with_config(config));
 

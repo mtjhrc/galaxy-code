@@ -711,7 +711,6 @@ impl SummonClient {
             None,
             GlxyMode::Auto,
             true, // disable session naming for subagents
-            crate::agents::GlxyPlatform::GlxyCli,
         );
 
         let subagent_session = self
@@ -975,7 +974,6 @@ impl SummonClient {
             None,
             GlxyMode::Auto,
             true, // disable session naming for subagents
-            crate::agents::GlxyPlatform::GlxyCli,
         );
 
         let subagent_session = self

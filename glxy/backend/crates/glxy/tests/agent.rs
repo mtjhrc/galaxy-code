@@ -4,252 +4,12 @@ use anyhow::Result;
 use futures::StreamExt;
 use glxy::agents::Agent;
 use glxy::agents::AgentEvent;
-use glxy::agents::GlxyPlatform;
 use glxy::config::extensions::set_extension;
 use glxy::config::extensions::ExtensionEntry;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[cfg(test)]
-    mod schedule_tool_tests {
-        use super::*;
-        use async_trait::async_trait;
-        use chrono::DateTime;
-        use chrono::Utc;
-        use glxy::agents::platform_tools::PLATFORM_MANAGE_SCHEDULE_TOOL_NAME;
-        use glxy::agents::AgentConfig;
-        use glxy::config::permission::PermissionManager;
-        use glxy::config::GlxyMode;
-        use glxy::scheduler::ScheduledJob;
-        use glxy::scheduler::SchedulerError;
-        use glxy::scheduler_trait::SchedulerTrait;
-        use glxy::session::Session;
-        use glxy::session::SessionManager;
-        use std::sync::Arc;
-        use tempfile::TempDir;
-
-        struct MockScheduler {
-            jobs: tokio::sync::Mutex<Vec<ScheduledJob>>,
-        }
-
-        impl MockScheduler {
-            fn new() -> Self {
-                Self {
-                    jobs: tokio::sync::Mutex::new(Vec::new()),
-                }
-            }
-        }
-
-        #[async_trait]
-        impl SchedulerTrait for MockScheduler {
-            async fn add_scheduled_job(&self, job: ScheduledJob) -> Result<(), SchedulerError> {
-                let mut jobs = self.jobs.lock().await;
-                jobs.push(job);
-                Ok(())
-            }
-
-            async fn list_scheduled_jobs(&self) -> Vec<ScheduledJob> {
-                let jobs = self.jobs.lock().await;
-                jobs.clone()
-            }
-
-            async fn remove_scheduled_job(
-                &self,
-                id: &str,
-                _remove: bool,
-            ) -> Result<(), SchedulerError> {
-                let mut jobs = self.jobs.lock().await;
-                if let Some(pos) = jobs.iter().position(|job| job.id == id) {
-                    jobs.remove(pos);
-                    Ok(())
-                } else {
-                    Err(SchedulerError::JobNotFound(id.to_string()))
-                }
-            }
-
-            async fn pause_schedule(&self, _id: &str) -> Result<(), SchedulerError> {
-                Ok(())
-            }
-
-            async fn unpause_schedule(&self, _id: &str) -> Result<(), SchedulerError> {
-                Ok(())
-            }
-
-            async fn run_now(&self, _id: &str) -> Result<String, SchedulerError> {
-                Ok("test_session_123".to_string())
-            }
-
-            async fn sessions(
-                &self,
-                _sched_id: &str,
-                _limit: usize,
-            ) -> Result<Vec<(String, Session)>, SchedulerError> {
-                Ok(vec![])
-            }
-
-            async fn update_schedule(
-                &self,
-                _sched_id: &str,
-                _new_cron: String,
-            ) -> Result<(), SchedulerError> {
-                Ok(())
-            }
-
-            async fn kill_running_job(&self, _sched_id: &str) -> Result<(), SchedulerError> {
-                Ok(())
-            }
-
-            async fn get_running_job_info(
-                &self,
-                _sched_id: &str,
-            ) -> Result<Option<(String, DateTime<Utc>)>, SchedulerError> {
-                Ok(None)
-            }
-        }
-
-        #[tokio::test]
-        async fn test_schedule_management_tool_list() {
-            let temp_dir = TempDir::new().unwrap();
-            let data_dir = temp_dir.path().to_path_buf();
-            let session_manager = Arc::new(SessionManager::new(data_dir.clone()));
-            let permission_manager = Arc::new(PermissionManager::new(data_dir));
-            let mock_scheduler = Arc::new(MockScheduler::new());
-            let config = AgentConfig::new(
-                session_manager,
-                permission_manager,
-                Some(mock_scheduler),
-                GlxyMode::Auto,
-                false,
-                GlxyPlatform::GlxyCli,
-            );
-            let agent = Agent::with_config(config);
-
-            let tools = agent.list_tools("test-session-id", None).await;
-            let schedule_tool = tools
-                .iter()
-                .find(|tool| tool.name == PLATFORM_MANAGE_SCHEDULE_TOOL_NAME);
-            assert!(schedule_tool.is_some());
-
-            let tool = schedule_tool.unwrap();
-            assert!(tool
-                .description
-                .clone()
-                .unwrap_or_default()
-                .contains("Manage glxy's internal scheduled job execution"));
-        }
-
-        #[tokio::test]
-        async fn test_no_schedule_management_tool_without_scheduler() {
-            let agent = Agent::new();
-
-            let tools = agent.list_tools("test-session-id", None).await;
-            let schedule_tool = tools
-                .iter()
-                .find(|tool| tool.name == PLATFORM_MANAGE_SCHEDULE_TOOL_NAME);
-            assert!(schedule_tool.is_none());
-        }
-
-        #[tokio::test]
-        async fn test_schedule_management_tool_in_platform_tools() {
-            let temp_dir = TempDir::new().unwrap();
-            let data_dir = temp_dir.path().to_path_buf();
-            let session_manager = Arc::new(SessionManager::new(data_dir.clone()));
-            let permission_manager = Arc::new(PermissionManager::new(data_dir));
-            let mock_scheduler = Arc::new(MockScheduler::new());
-            let config = AgentConfig::new(
-                session_manager,
-                permission_manager,
-                Some(mock_scheduler),
-                GlxyMode::Auto,
-                false,
-                GlxyPlatform::GlxyCli,
-            );
-            let agent = Agent::with_config(config);
-
-            let tools = agent
-                .list_tools("test-session-id", Some("platform".to_string()))
-                .await;
-
-            // Check that the schedule management tool is included in platform tools
-            let schedule_tool = tools
-                .iter()
-                .find(|tool| tool.name == PLATFORM_MANAGE_SCHEDULE_TOOL_NAME);
-            assert!(schedule_tool.is_some());
-
-            let tool = schedule_tool.unwrap();
-            assert!(tool
-                .description
-                .clone()
-                .unwrap_or_default()
-                .contains("Manage glxy's internal scheduled job execution"));
-
-            // Verify the tool has the expected actions in its schema
-            if let Some(properties) = tool.input_schema.get("properties") {
-                if let Some(action_prop) = properties.get("action") {
-                    if let Some(enum_values) = action_prop.get("enum") {
-                        let actions: Vec<String> = enum_values
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .map(|v| v.as_str().unwrap().to_string())
-                            .collect();
-
-                        // Check that our session_content action is included
-                        assert!(actions.contains(&"session_content".to_string()));
-                        assert!(actions.contains(&"list".to_string()));
-                        assert!(actions.contains(&"create".to_string()));
-                        assert!(actions.contains(&"sessions".to_string()));
-                    }
-                }
-            }
-        }
-
-        #[tokio::test]
-        async fn test_schedule_management_tool_schema_validation() {
-            let temp_dir = TempDir::new().unwrap();
-            let data_dir = temp_dir.path().to_path_buf();
-            let session_manager = Arc::new(SessionManager::new(data_dir.clone()));
-            let permission_manager = Arc::new(PermissionManager::new(data_dir));
-            let mock_scheduler = Arc::new(MockScheduler::new());
-            let config = AgentConfig::new(
-                session_manager,
-                permission_manager,
-                Some(mock_scheduler),
-                GlxyMode::Auto,
-                false,
-                GlxyPlatform::GlxyCli,
-            );
-            let agent = Agent::with_config(config);
-
-            let tools = agent.list_tools("test-session-id", None).await;
-            let schedule_tool = tools
-                .iter()
-                .find(|tool| tool.name == PLATFORM_MANAGE_SCHEDULE_TOOL_NAME);
-            assert!(schedule_tool.is_some());
-
-            let tool = schedule_tool.unwrap();
-
-            // Verify the tool schema has the session_id parameter for session_content action
-            if let Some(properties) = tool.input_schema.get("properties") {
-                assert!(properties.get("session_id").is_some());
-
-                if let Some(session_id_prop) = properties.get("session_id") {
-                    assert_eq!(
-                        session_id_prop.get("type").unwrap().as_str().unwrap(),
-                        "string"
-                    );
-                    assert!(session_id_prop
-                        .get("description")
-                        .unwrap()
-                        .as_str()
-                        .unwrap()
-                        .contains("Session identifier for session_content action"));
-                }
-            }
-        }
-    }
 
     #[cfg(test)]
     mod max_turns_tests {
@@ -689,7 +449,6 @@ mod tests {
                 None,
                 GlxyMode::default(),
                 false,
-                GlxyPlatform::GlxyCli,
             );
 
             let agent = Agent::with_config(config);
@@ -893,7 +652,6 @@ mod tests {
                 None,
                 GlxyMode::Auto,
                 true, // disable session naming so it doesn't consume a provider call
-                GlxyPlatform::GlxyCli,
             );
             let agent = Agent::with_config(config);
             let provider = Arc::new(MultiStepProvider::new(cancel_token.clone()));

@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -27,7 +26,6 @@ use crate::agents::extension::ExtensionResult;
 use crate::agents::extension::ToolInfo;
 use crate::agents::extension_manager::get_parameter_names;
 use crate::agents::extension_manager::ExtensionManager;
-use crate::agents::extension_manager::ExtensionManagerCapabilities;
 use crate::agents::platform_extensions::MANAGE_EXTENSIONS_TOOL_NAME_COMPLETE;
 use crate::agents::platform_tools::PLATFORM_MANAGE_SCHEDULE_TOOL_NAME;
 use crate::agents::prompt_manager::PromptManager;
@@ -113,21 +111,6 @@ pub struct ExtensionLoadResult {
     pub error: Option<String>,
 }
 
-#[derive(Clone, Debug)]
-pub enum GlxyPlatform {
-    GlxyDesktop,
-    GlxyCli,
-}
-
-impl fmt::Display for GlxyPlatform {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            GlxyPlatform::GlxyCli => write!(f, "glxy-cli"),
-            GlxyPlatform::GlxyDesktop => write!(f, "glxy-desktop"),
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct AgentConfig {
     pub session_manager: Arc<SessionManager>,
@@ -135,7 +118,6 @@ pub struct AgentConfig {
     pub scheduler_service: Option<Arc<dyn SchedulerTrait>>,
     pub glxy_mode: GlxyMode,
     pub disable_session_naming: bool,
-    pub goose_platform: GlxyPlatform,
 }
 
 impl AgentConfig {
@@ -145,7 +127,6 @@ impl AgentConfig {
         scheduler_service: Option<Arc<dyn SchedulerTrait>>,
         glxy_mode: GlxyMode,
         disable_session_naming: bool,
-        goose_platform: GlxyPlatform,
     ) -> Self {
         Self {
             session_manager,
@@ -153,7 +134,6 @@ impl AgentConfig {
             scheduler_service,
             glxy_mode,
             disable_session_naming,
-            goose_platform,
         }
     }
 }
@@ -242,7 +222,6 @@ impl Agent {
             None,
             config.get_glxy_mode().unwrap_or_default(),
             config.get_glxy_disable_session_naming().unwrap_or(false),
-            GlxyPlatform::GlxyCli,
         ))
     }
 
@@ -250,24 +229,14 @@ impl Agent {
         let (tool_tx, tool_rx) = mpsc::channel(32);
         let provider = Arc::new(Mutex::new(None));
 
-        let goose_platform = config.goose_platform.clone();
         let initial_mode = config.glxy_mode;
-        let capabilities = match config.goose_platform {
-            GlxyPlatform::GlxyDesktop => ExtensionManagerCapabilities { mcpui: true },
-            GlxyPlatform::GlxyCli => ExtensionManagerCapabilities { mcpui: false },
-        };
         let session_manager = Arc::clone(&config.session_manager);
         let permission_manager = Arc::clone(&config.permission_manager);
         Self {
             provider: provider.clone(),
             config,
             current_goose_mode: Mutex::new(initial_mode),
-            extension_manager: Arc::new(ExtensionManager::new(
-                provider.clone(),
-                session_manager,
-                goose_platform.to_string(),
-                capabilities,
-            )),
+            extension_manager: Arc::new(ExtensionManager::new(provider.clone(), session_manager)),
             frontend_tools: Mutex::new(HashMap::new()),
             frontend_instructions: Mutex::new(None),
             prompt_manager: Mutex::new(PromptManager::new()),

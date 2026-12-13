@@ -23,7 +23,6 @@ use rmcp::model::CreateMessageRequestParams;
 use rmcp::model::CreateMessageResult;
 use rmcp::model::ElicitationAction;
 use rmcp::model::ErrorCode;
-use rmcp::model::ExtensionCapabilities;
 use rmcp::model::Extensions;
 /// MCP client implementation for Goose
 use rmcp::model::GetPromptRequestParams;
@@ -179,12 +178,13 @@ pub trait McpClientTrait: Send + Sync {
     }
 }
 
+/// Name the backend reports to MCP servers it connects to.
+pub const MCP_CLIENT_NAME: &str = "glxy";
+
 pub struct GlxyClient {
     notification_handlers: Arc<Mutex<Vec<Sender<ServerNotification>>>>,
     provider: SharedProvider,
     session_id: Mutex<Option<String>>,
-    client_name: String,
-    capabilities: GlxyMcpClientCapabilities,
     working_dir: Arc<tokio::sync::RwLock<PathBuf>>,
 }
 
@@ -192,16 +192,12 @@ impl GlxyClient {
     pub fn new(
         handlers: Arc<Mutex<Vec<Sender<ServerNotification>>>>,
         provider: SharedProvider,
-        client_name: String,
-        capabilities: GlxyMcpClientCapabilities,
         working_dir: PathBuf,
     ) -> Self {
         GlxyClient {
             notification_handlers: handlers,
             provider,
             session_id: Mutex::new(None),
-            client_name,
-            capabilities,
             working_dir: Arc::new(tokio::sync::RwLock::new(working_dir)),
         }
     }
@@ -414,42 +410,20 @@ impl ClientHandler for GlxyClient {
     }
 
     fn get_info(&self) -> ClientInfo {
-        let mut extensions = ExtensionCapabilities::new();
-
-        if self.capabilities.mcpui {
-            // Build MCP Apps UI extension capability
-            // See: https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx
-            let mut ui_extension_settings = JsonObject::new();
-            ui_extension_settings.insert(
-                "mimeTypes".to_string(),
-                serde_json::json!(["text/html;profile=mcp-app"]),
-            );
-            extensions.insert(
-                "io.modelcontextprotocol/ui".to_string(),
-                ui_extension_settings,
-            );
-        }
-
         InitializeRequestParams::new(
             ClientCapabilities::builder()
                 .enable_roots()
-                .enable_extensions_with(extensions)
                 .enable_sampling()
                 .enable_elicitation()
                 .build(),
             Implementation::new(
-                self.client_name.clone(),
+                MCP_CLIENT_NAME,
                 std::env::var("GLXY_MCP_CLIENT_VERSION")
                     .unwrap_or(env!("CARGO_PKG_VERSION").to_owned()),
             ),
         )
         .with_protocol_version(ProtocolVersion::V_2025_03_26)
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct GlxyMcpClientCapabilities {
-    pub mcpui: bool,
 }
 
 /// The MCP client is the interface for MCP operations.
@@ -465,8 +439,6 @@ impl McpClient {
         transport: T,
         timeout: std::time::Duration,
         provider: SharedProvider,
-        client_name: String,
-        capabilities: GlxyMcpClientCapabilities,
         working_dir: PathBuf,
     ) -> Result<Self, ClientInitializeError>
     where
@@ -476,13 +448,7 @@ impl McpClient {
         let notification_subscribers =
             Arc::new(Mutex::new(Vec::<mpsc::Sender<ServerNotification>>::new()));
 
-        let client = GlxyClient::new(
-            notification_subscribers.clone(),
-            provider,
-            client_name.clone(),
-            capabilities.clone(),
-            working_dir,
-        );
+        let client = GlxyClient::new(notification_subscribers.clone(), provider, working_dir);
         let client: rmcp::service::RunningService<rmcp::RoleClient, GlxyClient> =
             client.serve(transport).await?;
         let server_info = client.peer_info().cloned();
@@ -806,21 +772,13 @@ fn inject_session_context_into_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::GlxyPlatform;
     use serde_json::json;
     use test_case::test_case;
 
-    fn new_client(platform: GlxyPlatform) -> GlxyClient {
-        let capabilities = match platform {
-            GlxyPlatform::GlxyDesktop => GlxyMcpClientCapabilities { mcpui: true },
-            GlxyPlatform::GlxyCli => GlxyMcpClientCapabilities { mcpui: false },
-        };
-
+    fn new_client() -> GlxyClient {
         GlxyClient::new(
             Arc::new(Mutex::new(Vec::new())),
             Arc::new(Mutex::new(None)),
-            platform.to_string(),
-            capabilities,
             std::env::current_dir().unwrap_or_default(),
         )
     }
@@ -900,7 +858,7 @@ mod tests {
     ) {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let client = new_client(GlxyPlatform::GlxyCli);
+            let client = new_client();
             if let Some(session_id) = current_session {
                 client.set_session_id(session_id).await;
             }
@@ -1012,30 +970,14 @@ mod tests {
     }
 
     #[test]
-    fn test_client_info_advertises_mcp_apps_ui_extension() {
-        let client = new_client(GlxyPlatform::GlxyDesktop);
-        let info = ClientHandler::get_info(&client);
-
-        // Verify the client advertises the MCP Apps UI extension capability
-        let extensions = info
-            .capabilities
-            .extensions
-            .expect("capabilities should have extensions");
-
-        let ui_ext = extensions
-            .get("io.modelcontextprotocol/ui")
-            .expect("should have io.modelcontextprotocol/ui extension");
-
-        let mime_types = ui_ext
-            .get("mimeTypes")
-            .expect("ui extension should have mimeTypes");
-
-        assert_eq!(mime_types, &json!(["text/html;profile=mcp-app"]));
+    fn test_client_info_names_glxy() {
+        let info = ClientHandler::get_info(&new_client());
+        assert_eq!(info.client_info.name, "glxy");
     }
 
     #[test]
     fn test_client_capabilities_advertise_roots() {
-        let client = new_client(GlxyPlatform::GlxyCli);
+        let client = new_client();
         let info = ClientHandler::get_info(&client);
         assert!(
             info.capabilities.roots.is_some(),

@@ -23,8 +23,6 @@ pub(crate) struct CwdParams {
     /// Directory to change to, absolute or relative to the working directory.
     /// Omit to show the working directory.
     pub path: Option<String>,
-    /// Name of the executor to use. Omit to use the default executor.
-    pub executor: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

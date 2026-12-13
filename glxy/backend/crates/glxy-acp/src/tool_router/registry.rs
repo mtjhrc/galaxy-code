@@ -14,7 +14,7 @@ pub struct ExecutorHandle {
     /// JSON-RPC client connected to this executor.
     pub client: ExecServerClient,
     /// Filesystem routing rules for this executor (built from mounts config).
-    pub fs_router: FsRouter,
+    pub(crate) fs_router: FsRouter,
 }
 
 /// Thread-safe registry of named executors supporting runtime add/remove.

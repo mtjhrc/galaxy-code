@@ -8,7 +8,6 @@ members = [
     "backend/crates/glxy-mcp",
     "backend/crates/glxy-sdk",
 
-    "backend/crates/glxy-test",
     "backend/crates/glxy-test-support",
 
     # TUI frontend

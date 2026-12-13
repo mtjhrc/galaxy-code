@@ -7,11 +7,11 @@ use super::backend::ToolBackend;
 use super::backend::ToolBackendError;
 
 /// A single mount mapping between host (ACP frontend) and executor path namespaces.
-pub struct Mount {
+pub(crate) struct Mount {
     /// Path prefix as seen inside the executor (container side).
-    pub container_prefix: AbsolutePathBuf,
+    pub(crate) container_prefix: AbsolutePathBuf,
     /// Corresponding prefix on the host (ACP frontend side).
-    pub host_prefix: AbsolutePathBuf,
+    pub(crate) host_prefix: AbsolutePathBuf,
 }
 
 /// Decides whether a given file path should go to the executor directly or
@@ -19,14 +19,14 @@ pub struct Mount {
 ///
 /// Mount syntax: `"host_path:container_path"` (podman-style). If only one
 /// path is given the same path is used on both sides.
-pub struct FsRouter {
+pub(crate) struct FsRouter {
     /// ACP frontend backend. `None` if no ACP client or no mounts configured.
-    pub acp: Option<Arc<AcpFsBackend>>,
+    pub(crate) acp: Option<Arc<AcpFsBackend>>,
     /// Mount mappings for ACP fallback, ordered (longest prefix wins).
-    pub mounts: Vec<Mount>,
+    pub(crate) mounts: Vec<Mount>,
 }
 
-pub enum FsResolution {
+pub(crate) enum FsResolution {
     /// Path is not covered by any mount — go directly to executor.
     Executor,
     /// Path is covered by a mount — try ACP first, fall back to executor.
@@ -40,7 +40,7 @@ pub enum FsResolution {
 
 impl FsRouter {
     /// Create an `FsRouter` with no ACP backend (all paths → executor).
-    pub fn executor_only() -> Self {
+    pub(crate) fn executor_only() -> Self {
         Self {
             acp: None,
             mounts: Vec::new(),
@@ -53,7 +53,7 @@ impl FsRouter {
     /// Returns `AcpWithFallback` when a mount covers the path. Returns `Executor`
     /// when no mount matches or there are no mounts. The actual decision of
     /// whether to use ACP (based on `self.acp`) is made by `fs_read`/`fs_write`.
-    pub fn resolve(&self, path: &AbsolutePathBuf) -> FsResolution {
+    pub(crate) fn resolve(&self, path: &AbsolutePathBuf) -> FsResolution {
         if self.mounts.is_empty() {
             return FsResolution::Executor;
         }
@@ -84,7 +84,7 @@ impl FsRouter {
     }
 
     /// Perform a filesystem read, routing through ACP or executor as appropriate.
-    pub async fn fs_read(
+    pub(crate) async fn fs_read(
         &self,
         executor_backend: &dyn ToolBackend,
         path: &AbsolutePathBuf,
@@ -111,7 +111,7 @@ impl FsRouter {
     }
 
     /// Perform a filesystem write, routing through ACP or executor as appropriate.
-    pub async fn fs_write(
+    pub(crate) async fn fs_write(
         &self,
         executor_backend: &dyn ToolBackend,
         path: &AbsolutePathBuf,
@@ -144,7 +144,7 @@ fn is_path_prefix(prefix: &std::path::Path, path: &std::path::Path) -> bool {
 /// Parse a mount spec string in `"host_path:container_path"` or `"path"` format.
 ///
 /// Returns `None` if either path component cannot be resolved to an absolute path.
-pub fn parse_mount(spec: &str) -> Option<Mount> {
+pub(crate) fn parse_mount(spec: &str) -> Option<Mount> {
     let (host, container) = if let Some((h, c)) = spec.split_once(':') {
         (h, c)
     } else {

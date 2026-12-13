@@ -23,7 +23,6 @@ pub use agent::Agent;
 pub use agent::AgentConfig;
 pub use agent::AgentEvent;
 pub use agent::ExtensionLoadResult;
-pub use agent::GlxyPlatform;
 pub use execute_commands::COMPACT_TRIGGERS;
 pub use extension::ExtensionConfig;
 pub use extension::ExtensionError;

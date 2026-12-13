@@ -33,32 +33,18 @@ pub(crate) enum ToolBackendError {
     Executor(#[from] ExecServerError),
     #[error("ACP frontend error: {0}")]
     Acp(String),
-    #[error("operation not supported by this backend")]
-    NotSupported,
     #[error("base64 decode error: {0}")]
     Base64(#[from] base64::DecodeError),
     #[error("file is not valid UTF-8: {0}")]
     Utf8(#[from] std::string::FromUtf8Error),
-    #[error("path is not absolute: {0}")]
-    NotAbsolute(String),
 }
 
-/// A backend that can execute shell commands and/or filesystem operations
-/// on behalf of the ToolRouter.
-///
-/// Implementations must be Send + Sync. Not all backends support all
-/// operations — callers must check `supports_shell()` before calling
-/// `exec_shell()`.
+/// Filesystem operations for the `ToolRouter`, served either by an
+/// executor or by the ACP client. The `FsRouter` picks one per path.
+/// Shell commands only ever run on an executor, through
+/// [`RpcToolBackend::exec_shell`].
 #[async_trait]
 pub(crate) trait ToolBackend: Send + Sync {
-    /// Runs `params.command` in `cwd`, a path in the executor's namespace.
-    async fn exec_shell(
-        &self,
-        params: ShellParams,
-        cwd: PathBuf,
-        ctx: &ToolCallContext,
-    ) -> Result<CallToolResult, ToolBackendError>;
-
     async fn fs_read(
         &self,
         path: &AbsolutePathBuf,
@@ -71,10 +57,6 @@ pub(crate) trait ToolBackend: Send + Sync {
         path: &AbsolutePathBuf,
         content: String,
     ) -> Result<(), ToolBackendError>;
-
-    /// Returns true only for `RpcToolBackend`.
-    /// `AcpFsBackend` returns false — shell must never route to ACP.
-    fn supports_shell(&self) -> bool;
 }
 
 // ---------------------------------------------------------------------------
@@ -110,9 +92,9 @@ fn error_result(msg: impl std::fmt::Display) -> CallToolResult {
     CallToolResult::error(vec![Content::text(msg.to_string()).with_priority(0.0)])
 }
 
-#[async_trait]
-impl ToolBackend for RpcToolBackend {
-    async fn exec_shell(
+impl RpcToolBackend {
+    /// Runs `params.command` in `cwd`, a path in the executor's namespace.
+    pub(crate) async fn exec_shell(
         &self,
         params: ShellParams,
         cwd: PathBuf,
@@ -147,7 +129,10 @@ impl ToolBackend for RpcToolBackend {
         session.unregister().await;
         Ok(result.with_acp_aware_meta())
     }
+}
 
+#[async_trait]
+impl ToolBackend for RpcToolBackend {
     async fn fs_read(
         &self,
         path: &AbsolutePathBuf,
@@ -176,10 +161,6 @@ impl ToolBackend for RpcToolBackend {
             .await?;
         Ok(())
     }
-
-    fn supports_shell(&self) -> bool {
-        true
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -194,16 +175,6 @@ pub(crate) struct AcpFsBackend {
 
 #[async_trait]
 impl ToolBackend for AcpFsBackend {
-    async fn exec_shell(
-        &self,
-        _params: ShellParams,
-        _cwd: PathBuf,
-        _ctx: &ToolCallContext,
-    ) -> Result<CallToolResult, ToolBackendError> {
-        // Shell must never route to ACP — callers must check supports_shell() first.
-        panic!("AcpFsBackend::exec_shell called — this is a bug; check supports_shell() before calling exec_shell()");
-    }
-
     async fn fs_read(
         &self,
         path: &AbsolutePathBuf,
@@ -236,10 +207,6 @@ impl ToolBackend for AcpFsBackend {
             .await
             .map_err(|e| ToolBackendError::Acp(e.to_string()))?;
         Ok(())
-    }
-
-    fn supports_shell(&self) -> bool {
-        false
     }
 }
 

@@ -28,6 +28,7 @@ use params::parse_args;
 use params::string_replace;
 use params::CwdParams;
 use params::FileEditParams;
+use params::FileReadParams;
 use params::FileWriteParams;
 use params::ShellParams;
 use rmcp::model::CallToolResult;
@@ -41,7 +42,6 @@ use rmcp::model::Tool;
 use rmcp::model::ToolAnnotations;
 use schemars::schema_for;
 use schemars::JsonSchema;
-use serde::Deserialize;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use tracing::error;
@@ -53,7 +53,6 @@ use galaxy_code_executor_protocol::ListSkillsParams;
 
 use crate::tools::AcpAwareToolMeta;
 use backend::RpcToolBackend;
-use backend::ToolBackend;
 use backend::ToolBackendError;
 use registry::ExecutorRegistry;
 use working_dir::WorkingDirs;
@@ -103,35 +102,6 @@ impl ToolRouter {
         Ok(working_dir::resolve(&base, path))
     }
 
-    /// Returns a system-prompt extension string describing available executors,
-    /// or `None` when no executors are registered.
-    pub async fn system_prompt_extension(&self) -> Option<String> {
-        let reg = self.registry.read().await;
-        if reg.is_empty() {
-            return None;
-        }
-        let names = reg.names();
-        if names.len() == 1 {
-            Some(format!(
-                "## Executor\n\nTool calls run inside the `{}` executor.",
-                names[0]
-            ))
-        } else {
-            let default = &names[0];
-            let list = names
-                .iter()
-                .map(|n| format!("- {n}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            Some(format!(
-                "## Executors\n\nTool calls run inside isolated executor environments.\n\n\
-                 Available executors:\n{list}\n\n\
-                 Pass `executor=\"<name>\"` to any tool to target a specific executor.\n\
-                 Default executor: `{default}`."
-            ))
-        }
-    }
-
     fn update_tool_call(&self, ctx: &ToolCallContext, fields: ToolCallUpdateFields) {
         if let Some(ref req_id) = ctx.tool_call_request_id {
             let _ = self
@@ -146,17 +116,6 @@ impl ToolRouter {
                 .inspect_err(|e| error!("error sending tool call update to client: {e}"));
         }
     }
-}
-
-// ---------------------------------------------------------------------------
-// Optional executor parameter schema
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Deserialize, JsonSchema)]
-struct ExecutorParam {
-    /// Name of the executor to use. Omit to use the default executor.
-    #[serde(default)]
-    executor: Option<String>,
 }
 
 fn error_result(msg: impl std::fmt::Display) -> CallToolResult {
@@ -458,16 +417,7 @@ impl McpClientTrait for ToolRouter {
             }
 
             "read" => {
-                // FileReadParams is not re-exported publicly from edit — inline parse.
-                #[derive(Debug, Deserialize)]
-                struct ReadParams {
-                    path: String,
-                    line: Option<u32>,
-                    limit: Option<u32>,
-                    #[allow(dead_code)]
-                    executor: Option<String>,
-                }
-                let params: ReadParams = match parse_args(arguments) {
+                let params: FileReadParams = match parse_args(arguments) {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
