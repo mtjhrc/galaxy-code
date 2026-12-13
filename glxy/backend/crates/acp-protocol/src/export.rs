@@ -2017,7 +2017,6 @@ mod tests {
     use super::*;
     use crate::protocol::v2;
     use crate::schema_fixtures::read_schema_fixture_subtree;
-    use anyhow::Context;
     use anyhow::Result;
     use pretty_assertions::assert_eq;
     use std::collections::BTreeSet;
@@ -2028,7 +2027,8 @@ mod tests {
     #[test]
     fn generated_ts_optional_nullable_fields_only_in_params() -> Result<()> {
         // Assert that "?: T | null" only appears in generated *Params types.
-        let fixture_tree = read_schema_fixture_subtree(&schema_root()?, "typescript")?;
+        let schema_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
+        let fixture_tree = read_schema_fixture_subtree(&schema_root, "typescript")?;
 
         let client_request_ts = std::str::from_utf8(
             fixture_tree
@@ -2244,18 +2244,6 @@ mod tests {
         );
 
         Ok(())
-    }
-
-    fn schema_root() -> Result<PathBuf> {
-        let typescript_index =
-            galaxy_code_utils_cargo_bin::find_resource!("schema/typescript/index.ts")
-                .context("resolve TypeScript schema index.ts")?;
-        let schema_root = typescript_index
-            .parent()
-            .and_then(|parent| parent.parent())
-            .context("derive schema root from schema/typescript/index.ts")?
-            .to_path_buf();
-        Ok(schema_root)
     }
 
     #[test]

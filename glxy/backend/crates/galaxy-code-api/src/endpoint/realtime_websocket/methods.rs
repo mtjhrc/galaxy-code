@@ -37,7 +37,6 @@ use tracing::debug;
 use tracing::error;
 use tracing::info;
 use tracing::trace;
-use tungstenite::protocol::WebSocketConfig;
 use url::Url;
 
 struct WsStream {
@@ -481,14 +480,12 @@ impl RealtimeWebsocketClient {
         let connector = maybe_build_rustls_client_config_with_custom_ca()
             .map_err(|err| ApiError::Stream(format!("failed to configure websocket TLS: {err}")))?
             .map(tokio_tungstenite::Connector::Rustls);
-        let (stream, response) = tokio_tungstenite::connect_async_tls_with_config(
-            request,
-            Some(websocket_config()),
-            false,
-            connector,
-        )
-        .await
-        .map_err(|err| ApiError::Stream(format!("failed to connect realtime websocket: {err}")))?;
+        let (stream, response) =
+            tokio_tungstenite::connect_async_tls_with_config(request, None, false, connector)
+                .await
+                .map_err(|err| {
+                    ApiError::Stream(format!("failed to connect realtime websocket: {err}"))
+                })?;
         info!(
             ws_url = %ws_url,
             status = %response.status(),
@@ -538,10 +535,6 @@ fn with_session_id_header(
         })?,
     );
     Ok(headers)
-}
-
-fn websocket_config() -> WebSocketConfig {
-    WebSocketConfig::default()
 }
 
 fn websocket_url_from_api_url(

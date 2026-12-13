@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 #[test]
 fn typescript_schema_fixtures_match_generated() -> Result<()> {
-    let schema_root = schema_root()?;
+    let schema_root = schema_root();
     let fixture_tree = read_tree(&schema_root, "typescript")?;
     let generated_tree = generate_typescript_schema_fixture_subtree_for_tests()
         .context("generate in-memory typescript schema fixtures")?;
@@ -31,7 +31,7 @@ fn assert_schema_fixtures_match_generated(
     label: &'static str,
     generate: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<()> {
-    let schema_root = schema_root()?;
+    let schema_root = schema_root();
     let fixture_tree = read_tree(&schema_root, label)?;
 
     let temp_dir = tempfile::tempdir().context("create temp dir")?;
@@ -104,35 +104,8 @@ Run `just write-acp-schema` to overwrite with your changes.\n\n{diff}",
     Ok(())
 }
 
-fn schema_root() -> Result<PathBuf> {
-    // In Bazel runfiles (especially manifest-only mode), resolving directories is not
-    // reliable. Resolve a known file, then walk up to the schema root.
-    let typescript_index =
-        galaxy_code_utils_cargo_bin::find_resource!("schema/typescript/index.ts")
-            .context("resolve TypeScript schema index.ts")?;
-    let schema_root = typescript_index
-        .parent()
-        .and_then(|p| p.parent())
-        .context("derive schema root from schema/typescript/index.ts")?
-        .to_path_buf();
-
-    // Sanity check that the JSON fixtures resolve to the same schema root.
-    let json_bundle = galaxy_code_utils_cargo_bin::find_resource!(
-        "schema/json/galaxy_code_acp_protocol.schemas.json"
-    )
-    .context("resolve JSON schema bundle")?;
-    let json_root = json_bundle
-        .parent()
-        .and_then(|p| p.parent())
-        .context("derive schema root from schema/json/galaxy_code_acp_protocol.schemas.json")?;
-    anyhow::ensure!(
-        schema_root == json_root,
-        "schema roots disagree: typescript={} json={}",
-        schema_root.display(),
-        json_root.display()
-    );
-
-    Ok(schema_root)
+fn schema_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema")
 }
 
 fn read_tree(root: &Path, label: &str) -> Result<BTreeMap<PathBuf, Vec<u8>>> {

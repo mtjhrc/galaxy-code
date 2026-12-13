@@ -174,14 +174,7 @@ pub(super) use tokio::sync::mpsc::error::TryRecvError;
 pub(super) use tokio::sync::mpsc::unbounded_channel;
 
 pub(super) fn chatwidget_snapshot_dir() -> PathBuf {
-    let snapshot_file = galaxy_code_utils_cargo_bin::find_resource!(
-        "src/chatwidget/snapshots/galaxy_code_tui__chatwidget__tests__chatwidget_tall.snap"
-    )
-    .expect("snapshot file");
-    snapshot_file
-        .parent()
-        .unwrap_or_else(|| panic!("snapshot file has no parent: {}", snapshot_file.display()))
-        .to_path_buf()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/chatwidget/snapshots")
 }
 
 macro_rules! assert_chatwidget_snapshot {

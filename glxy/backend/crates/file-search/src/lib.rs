@@ -486,8 +486,7 @@ fn matcher_worker(
     mut nucleo: Nucleo<Arc<str>>,
 ) -> anyhow::Result<()> {
     const TICK_TIMEOUT_MS: u64 = 10;
-    let config = Config::DEFAULT.match_paths();
-    let mut indices_matcher = inner.compute_indices.then(|| Matcher::new(config.clone()));
+    let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
     let cancel_requested = || inner.cancelled.load(Ordering::Relaxed);
     let shutdown_requested = || inner.shutdown.load(Ordering::Relaxed);
 
@@ -539,25 +538,24 @@ fn matcher_worker(
                 let status = nucleo.tick(TICK_TIMEOUT_MS);
                 if status.changed {
                     let snapshot = nucleo.snapshot();
-                    let limit = inner.limit.min(snapshot.matched_item_count() as usize);
                     let pattern = snapshot.pattern().column_pattern(0);
                     let matches: Vec<_> = snapshot
-                        .matches()
-                        .iter()
-                        .take(limit)
-                        .filter_map(|match_| {
-                            let item = snapshot.get_item(match_.idx)?;
+                        .matched_items(..)
+                        .take(inner.limit)
+                        .filter_map(|item| {
                             let full_path = item.data.as_ref();
                             let (root_idx, relative_path) = get_file_path(Path::new(full_path), &inner.search_directories)?;
-                            let indices = if let Some(indices_matcher) = indices_matcher.as_mut() {
-                                let mut idx_vec = Vec::<u32>::new();
-                                let haystack = item.matcher_columns[0].slice(..);
-                                let _ = pattern.indices(haystack, indices_matcher, &mut idx_vec);
-                                idx_vec.sort_unstable();
-                                idx_vec.dedup();
-                                Some(idx_vec)
+                            // Published nucleo exposes matched items without their scores.
+                            // Score only the displayed paths, collecting indices in the same pass.
+                            let haystack = item.matcher_columns[0].slice(..);
+                            let (score, indices) = if inner.compute_indices {
+                                let mut indices = Vec::new();
+                                let score = pattern.indices(haystack, &mut matcher, &mut indices)?;
+                                indices.sort_unstable();
+                                indices.dedup();
+                                (score, Some(indices))
                             } else {
-                                None
+                                (pattern.score(haystack, &mut matcher)?, None)
                             };
                             let match_type = if Path::new(full_path).is_dir() {
                                 MatchType::Directory
@@ -565,7 +563,7 @@ fn matcher_worker(
                                 MatchType::File
                             };
                             Some(FileMatch {
-                                score: match_.score,
+                                score,
                                 path: PathBuf::from(relative_path),
                                 match_type,
                                 root: inner.search_directories[root_idx].clone(),
@@ -955,6 +953,39 @@ mod tests {
 
         let updates = reporter.updates();
         assert_eq!(updates.len(), 1);
+    }
+
+    #[test]
+    fn highlighting_preserves_match_scores_and_order() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("abc.txt"), "").unwrap();
+        fs::write(dir.path().join("a-b-c.txt"), "").unwrap();
+        let roots = vec![dir.path().to_path_buf()];
+        let options = FileSearchOptions::default();
+        let mut plain = run(
+            "abc",
+            roots.clone(),
+            options.clone(),
+            /*cancel_flag*/ None,
+        )
+        .unwrap();
+        let highlighted = run(
+            "abc",
+            roots,
+            FileSearchOptions {
+                compute_indices: true,
+                ..options
+            },
+            /*cancel_flag*/ None,
+        )
+        .unwrap();
+
+        assert_eq!(plain.matches.len(), 2);
+        assert!(plain.matches[0].score > plain.matches[1].score);
+        assert!(plain.matches[1].score > 0);
+        plain.matches[0].indices = Some(vec![0, 1, 2]);
+        plain.matches[1].indices = Some(vec![0, 2, 4]);
+        assert_eq!(highlighted.matches, plain.matches);
     }
 
     #[test]
