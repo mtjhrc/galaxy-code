@@ -8,9 +8,12 @@ use crate::bottom_pane::CancellationEvent;
 use crate::bottom_pane::list_selection_view::ListSelectionView;
 use crate::bottom_pane::list_selection_view::SelectionItem;
 use crate::bottom_pane::list_selection_view::SelectionViewParams;
+use crate::bottom_pane::tool_call_approval::tool_call_lines;
+use crate::bottom_pane::tool_call_approval::truncate_for_prompt;
 use crate::diff_render::DiffSummary;
 use crate::exec_command::strip_bash_lc_and_escape;
 use crate::history_cell;
+use crate::history_cell::ApprovalSubject;
 use crate::key_hint;
 use crate::key_hint::KeyBinding;
 use crate::render::highlight::highlight_bash_to_lines;
@@ -54,6 +57,16 @@ pub(crate) enum ApprovalRequest {
         network_approval_context: Option<NetworkApprovalContext>,
         additional_permissions: Option<PermissionProfile>,
     },
+    /// A tool call that is not a shell command, approved once or declined.
+    ToolCall {
+        thread_id: ThreadId,
+        thread_label: Option<String>,
+        id: String,
+        /// The tool's display name, when the server sent one.
+        tool: Option<String>,
+        /// The arguments the model sent, when the server included them.
+        arguments: Option<serde_json::Value>,
+    },
     Permissions {
         thread_id: ThreadId,
         thread_label: Option<String>,
@@ -82,6 +95,7 @@ impl ApprovalRequest {
     fn thread_id(&self) -> ThreadId {
         match self {
             ApprovalRequest::Exec { thread_id, .. }
+            | ApprovalRequest::ToolCall { thread_id, .. }
             | ApprovalRequest::Permissions { thread_id, .. }
             | ApprovalRequest::ApplyPatch { thread_id, .. }
             | ApprovalRequest::McpElicitation { thread_id, .. } => *thread_id,
@@ -91,6 +105,7 @@ impl ApprovalRequest {
     fn thread_label(&self) -> Option<&str> {
         match self {
             ApprovalRequest::Exec { thread_label, .. }
+            | ApprovalRequest::ToolCall { thread_label, .. }
             | ApprovalRequest::Permissions { thread_label, .. }
             | ApprovalRequest::ApplyPatch { thread_label, .. }
             | ApprovalRequest::McpElicitation { thread_label, .. } => thread_label.as_deref(),
@@ -166,6 +181,14 @@ impl ApprovalOverlay {
                     },
                 ),
             ),
+            ApprovalRequest::ToolCall { .. } => (
+                exec_options(
+                    &[ReviewDecision::Approved, ReviewDecision::Abort],
+                    /*network_approval_context*/ None,
+                    /*additional_permissions*/ None,
+                ),
+                "Would you like to allow this tool call?".to_string(),
+            ),
             ApprovalRequest::Permissions { .. } => (
                 permissions_options(),
                 "Would you like to grant these permissions?".to_string(),
@@ -218,7 +241,15 @@ impl ApprovalOverlay {
         if let Some(request) = self.current_request.as_ref() {
             match (request, &option.decision) {
                 (ApprovalRequest::Exec { id, command, .. }, ApprovalDecision::Review(decision)) => {
-                    self.handle_exec_decision(id, command, decision.clone());
+                    let subject = ApprovalSubject::Command(command.clone());
+                    self.handle_exec_decision(id, subject, decision.clone());
+                }
+                (
+                    ApprovalRequest::ToolCall { id, tool, .. },
+                    ApprovalDecision::Review(decision),
+                ) => {
+                    let subject = tool_call_subject(tool.as_deref());
+                    self.handle_exec_decision(id, subject, decision.clone());
                 }
                 (
                     ApprovalRequest::Permissions {
@@ -249,13 +280,14 @@ impl ApprovalOverlay {
         self.advance_queue();
     }
 
-    fn handle_exec_decision(&self, id: &str, command: &[String], decision: ReviewDecision) {
+    /// Records the decision and answers a command or tool call approval.
+    fn handle_exec_decision(&self, id: &str, subject: ApprovalSubject, decision: ReviewDecision) {
         let Some(request) = self.current_request.as_ref() else {
             return;
         };
         if request.thread_label().is_none() {
             let cell = history_cell::new_approval_decision_cell(
-                command.to_vec(),
+                subject,
                 decision.clone(),
                 history_cell::ApprovalDecisionActor::User,
             );
@@ -421,7 +453,12 @@ impl BottomPaneView for ApprovalOverlay {
         {
             match request {
                 ApprovalRequest::Exec { id, command, .. } => {
-                    self.handle_exec_decision(id, command, ReviewDecision::Abort);
+                    let subject = ApprovalSubject::Command(command.clone());
+                    self.handle_exec_decision(id, subject, ReviewDecision::Abort);
+                }
+                ApprovalRequest::ToolCall { id, tool, .. } => {
+                    let subject = tool_call_subject(tool.as_deref());
+                    self.handle_exec_decision(id, subject, ReviewDecision::Abort);
                 }
                 ApprovalRequest::Permissions {
                     call_id,
@@ -537,6 +574,26 @@ fn build_header(request: &ApprovalRequest) -> Box<dyn Renderable> {
             }
             Box::new(Paragraph::new(header).wrap(Wrap { trim: false }))
         }
+        ApprovalRequest::ToolCall {
+            thread_label,
+            tool,
+            arguments,
+            ..
+        } => {
+            let mut header: Vec<Line<'static>> = Vec::new();
+            if let Some(thread_label) = thread_label {
+                header.push(Line::from(vec![
+                    "Thread: ".into(),
+                    thread_label.clone().bold(),
+                ]));
+                header.push(Line::from(""));
+            }
+            header.extend(truncate_for_prompt(tool_call_lines(
+                tool.as_deref(),
+                arguments.as_ref(),
+            )));
+            Box::new(Paragraph::new(header).wrap(Wrap { trim: false }))
+        }
         ApprovalRequest::Permissions {
             thread_label,
             reason,
@@ -616,6 +673,12 @@ fn build_header(request: &ApprovalRequest) -> Box<dyn Renderable> {
             Box::new(header)
         }
     }
+}
+
+/// The history subject of a tool call. Without a name the call is described
+/// generically rather than given an invented one.
+fn tool_call_subject(tool: Option<&str>) -> ApprovalSubject {
+    ApprovalSubject::Tool(tool.unwrap_or("a tool").to_string())
 }
 
 #[derive(Clone)]
@@ -973,6 +1036,47 @@ mod tests {
         assert_eq!(
             matches!(event, AppEvent::SelectAgentThread(id) if id == thread_id),
             true
+        );
+    }
+
+    #[test]
+    fn tool_call_prompt_shows_tool_and_arguments() {
+        let (tx, mut rx) = unbounded_channel::<AppEvent>();
+        let tx = AppEventSender::new(tx);
+        let mut view = ApprovalOverlay::new(
+            ApprovalRequest::ToolCall {
+                thread_id: ThreadId::new(),
+                thread_label: None,
+                id: "test".to_string(),
+                tool: Some("executor-tools: write".to_string()),
+                arguments: Some(serde_json::json!({
+                    "path": "notes.txt",
+                    "content": "first line\nsecond line\n",
+                })),
+            },
+            tx,
+            Features::with_defaults(),
+        );
+        assert_snapshot!(
+            "approval_overlay_tool_call_prompt",
+            render_overlay_lines(&view, /*width*/ 80)
+        );
+
+        view.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+        let history = std::iter::from_fn(|| rx.try_recv().ok())
+            .find_map(|event| match event {
+                AppEvent::InsertHistoryCell(cell) => Some(cell),
+                _ => None,
+            })
+            .expect("expected a decision history cell");
+        let rendered: Vec<String> = history
+            .display_lines(/*width*/ 80)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(
+            rendered,
+            vec!["✔ You approved Galaxy Code to use executor-tools: write this time"]
         );
     }
 
@@ -1414,7 +1518,7 @@ mod tests {
             "git add tui/src/render/mod.rs tui/src/render/renderable.rs".into(),
         ];
         let cell = history_cell::new_approval_decision_cell(
-            command,
+            ApprovalSubject::Command(command),
             ReviewDecision::Approved,
             history_cell::ApprovalDecisionActor::User,
         );

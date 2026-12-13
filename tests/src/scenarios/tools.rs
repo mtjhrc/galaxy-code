@@ -96,6 +96,21 @@ pub async fn writes_file(ctx: Ctx, provider: Provider) -> Result<()> {
     .await?;
 
     glxy.tui.submit("write the notes").await?;
+    // The prompt names the tool and its arguments instead of a command.
+    glxy.tui
+        .wait_for("Would you like to allow this tool call?")
+        .await?;
+    let screen = glxy.tui.screen().await?;
+    for expected in ["Tool: executor-tools: write", "content: first line"] {
+        assert!(
+            screen.contains(expected),
+            "{expected:?} missing from\n{screen}"
+        );
+    }
+    assert!(
+        !screen.contains("$ "),
+        "the prompt shows a command:\n{screen}"
+    );
     glxy.approve().await?;
     glxy.tui.wait_for("notes written").await?;
 

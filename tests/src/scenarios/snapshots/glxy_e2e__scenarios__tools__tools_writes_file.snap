@@ -5,7 +5,7 @@ expression: glxy.transcript().await?
 › write the notes
 
 
-✔ You approved Galaxy Code to run 'executor-tools: write' this time
+✔ You approved Galaxy Code to use executor-tools: write this time
 
 • Ran executor-tools: write '·' [WORKSPACE]/notes.txt
   └ (no output)

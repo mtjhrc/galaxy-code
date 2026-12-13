@@ -3710,6 +3710,17 @@ impl App {
                         "E X E C".to_string(),
                     ));
                 }
+                ApprovalRequest::ToolCall {
+                    tool, arguments, ..
+                } => {
+                    let _ = tui.enter_alt_screen();
+                    let lines =
+                        crate::bottom_pane::tool_call_lines(tool.as_deref(), arguments.as_ref());
+                    self.overlay = Some(Overlay::new_static_with_renderables(
+                        vec![Box::new(Paragraph::new(lines).wrap(Wrap { trim: false }))],
+                        "T O O L".to_string(),
+                    ));
+                }
                 ApprovalRequest::Permissions {
                     permissions,
                     reason,

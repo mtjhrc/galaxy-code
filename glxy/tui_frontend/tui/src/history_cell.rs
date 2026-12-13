@@ -790,8 +790,33 @@ fn exec_snippet(command: &[String]) -> String {
     truncate_exec_snippet(&full_cmd)
 }
 
+/// What an approval decision was about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApprovalSubject {
+    /// A shell command, shown as its command line.
+    Command(Vec<String>),
+    /// Any other tool call, shown by the tool's display name.
+    Tool(String),
+}
+
+impl ApprovalSubject {
+    fn snippet(&self) -> Span<'static> {
+        match self {
+            Self::Command(command) => Span::from(exec_snippet(command)).dim(),
+            Self::Tool(tool) => Span::from(tool.clone()).dim(),
+        }
+    }
+
+    fn verb(&self) -> &'static str {
+        match self {
+            Self::Command(_) => "run",
+            Self::Tool(_) => "use",
+        }
+    }
+}
+
 pub fn new_approval_decision_cell(
-    command: Vec<String>,
+    subject: ApprovalSubject,
     decision: galaxy_code_protocol::protocol::ReviewDecision,
     actor: ApprovalDecisionActor,
 ) -> Box<dyn HistoryCell> {
@@ -799,19 +824,16 @@ pub fn new_approval_decision_cell(
     use galaxy_code_protocol::protocol::ReviewDecision::*;
 
     let (symbol, summary): (Span<'static>, Vec<Span<'static>>) = match decision {
-        Approved => {
-            let snippet = Span::from(exec_snippet(&command)).dim();
-            (
-                "✔ ".green(),
-                vec![
-                    actor.subject().into(),
-                    "approved".bold(),
-                    " Galaxy Code to run ".into(),
-                    snippet,
-                    " this time".bold(),
-                ],
-            )
-        }
+        Approved => (
+            "✔ ".green(),
+            vec![
+                actor.subject().into(),
+                "approved".bold(),
+                format!(" Galaxy Code to {} ", subject.verb()).into(),
+                subject.snippet(),
+                " this time".bold(),
+            ],
+        ),
         ApprovedExecpolicyAmendment {
             proposed_execpolicy_amendment,
         } => {
@@ -826,19 +848,16 @@ pub fn new_approval_decision_cell(
                 ],
             )
         }
-        ApprovedForSession => {
-            let snippet = Span::from(exec_snippet(&command)).dim();
-            (
-                "✔ ".green(),
-                vec![
-                    actor.subject().into(),
-                    "approved".bold(),
-                    " Galaxy Code to run ".into(),
-                    snippet,
-                    " every time this session".bold(),
-                ],
-            )
-        }
+        ApprovedForSession => (
+            "✔ ".green(),
+            vec![
+                actor.subject().into(),
+                "approved".bold(),
+                format!(" Galaxy Code to {} ", subject.verb()).into(),
+                subject.snippet(),
+                " every time this session".bold(),
+            ],
+        ),
         NetworkPolicyAmendment {
             network_policy_amendment,
         } => match network_policy_amendment.action {
@@ -863,35 +882,31 @@ pub fn new_approval_decision_cell(
             ),
         },
         Denied => {
-            let snippet = Span::from(exec_snippet(&command)).dim();
             let summary = match actor {
                 ApprovalDecisionActor::User => vec![
                     actor.subject().into(),
                     "did not approve".bold(),
-                    " Galaxy Code to run ".into(),
-                    snippet,
+                    format!(" Galaxy Code to {} ", subject.verb()).into(),
+                    subject.snippet(),
                 ],
                 ApprovalDecisionActor::Guardian => vec![
                     "Request ".into(),
                     "denied".bold(),
-                    " for Galaxy Code to run ".into(),
-                    snippet,
+                    format!(" for Galaxy Code to {} ", subject.verb()).into(),
+                    subject.snippet(),
                 ],
             };
             ("✗ ".red(), summary)
         }
-        Abort => {
-            let snippet = Span::from(exec_snippet(&command)).dim();
-            (
-                "✗ ".red(),
-                vec![
-                    actor.subject().into(),
-                    "canceled".bold(),
-                    " the request to run ".into(),
-                    snippet,
-                ],
-            )
-        }
+        Abort => (
+            "✗ ".red(),
+            vec![
+                actor.subject().into(),
+                "canceled".bold(),
+                format!(" the request to {} ", subject.verb()).into(),
+                subject.snippet(),
+            ],
+        ),
     };
 
     Box::new(PrefixedWrappedHistoryCell::new(

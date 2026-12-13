@@ -16,8 +16,10 @@ the decision over ACP. A separate executor runs approved shell commands.
    and emits `AcpEvent::PermissionRequest` with a local request ID.
 3. The [TUI adapter](../tui_frontend/tui/src/app/acp_adapter.rs) opens an
    approval prompt. The [app](../tui_frontend/tui/src/app.rs) uses that local
-   ID to resolve the pending request. The default prompt offers approval
-   for this call or cancellation. The server also supports persistent
+   ID to resolve the pending request. A request whose arguments carry a
+   `command` is shown as that command. Any other tool is shown by its name
+   and arguments, so a file write never looks like a shell command. The
+   default prompt offers approval for this call or cancellation. The server also supports persistent
    per-tool decisions, which can affect later sessions.
 4. The server forwards the result to `Agent::handle_confirmation`. A failed
    permission response, cancellation or rejection prevents dispatch.

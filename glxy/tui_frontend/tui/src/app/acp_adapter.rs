@@ -200,15 +200,26 @@ impl App {
 
         let thread_label = (self.current_displayed_thread_id() != Some(thread_id))
             .then(|| self.thread_label(thread_id));
-        let approval_request = ApprovalRequest::Exec {
-            thread_id,
-            thread_label,
-            id: request.request_id.to_string(),
-            command: command_from_permission_request(&request),
-            reason: request.title,
-            available_decisions: default_exec_approval_decisions(None, None, None, None),
-            network_approval_context: None,
-            additional_permissions: None,
+        // Only a request that carries a command is shown as one. Any other
+        // tool shows its name and arguments.
+        let approval_request = match command_from_raw_input(request.raw_input.as_ref()) {
+            Some(command) => ApprovalRequest::Exec {
+                thread_id,
+                thread_label,
+                id: request.request_id.to_string(),
+                command,
+                reason: None,
+                available_decisions: default_exec_approval_decisions(None, None, None, None),
+                network_approval_context: None,
+                additional_permissions: None,
+            },
+            None => ApprovalRequest::ToolCall {
+                thread_id,
+                thread_label,
+                id: request.request_id.to_string(),
+                tool: request.title,
+                arguments: request.raw_input,
+            },
         };
         self.chat_widget.push_approval_request(approval_request);
     }
@@ -233,32 +244,11 @@ impl App {
     }
 }
 
-fn command_from_permission_request(request: &AcpPermissionRequest) -> Vec<String> {
-    command_from_raw_input(request.raw_input.as_ref()).unwrap_or_else(|| {
-        request
-            .title
-            .clone()
-            .map(|title| vec![title])
-            .unwrap_or_else(|| vec!["tool call".to_string()])
-    })
-}
-
+/// The command of a shell tool call, from its `command` argument.
 fn command_from_raw_input(raw_input: Option<&serde_json::Value>) -> Option<Vec<String>> {
-    let raw_input = raw_input?.as_object()?;
-
-    for key in ["command", "cmd"] {
-        if let Some(command) = raw_input.get(key).and_then(command_tokens_from_value) {
-            return Some(command);
-        }
-    }
-
-    for key in ["args", "arguments"] {
-        if let Some(command) = raw_input.get(key).and_then(command_tokens_from_value) {
-            return Some(command);
-        }
-    }
-
-    None
+    raw_input?
+        .get("command")
+        .and_then(command_tokens_from_value)
 }
 
 fn command_tokens_from_value(value: &serde_json::Value) -> Option<Vec<String>> {

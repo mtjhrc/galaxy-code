@@ -46,6 +46,7 @@ mod multi_select_picker;
 mod request_user_input;
 mod status_line_setup;
 mod title_setup;
+mod tool_call_approval;
 pub(crate) use app_link_view::AppLinkElicitationTarget;
 pub(crate) use app_link_view::AppLinkSuggestionType;
 pub(crate) use app_link_view::AppLinkView;
@@ -56,6 +57,7 @@ pub(crate) use approval_overlay::format_requested_permissions_rule;
 pub(crate) use mcp_server_elicitation::McpServerElicitationFormRequest;
 pub(crate) use mcp_server_elicitation::McpServerElicitationOverlay;
 pub(crate) use request_user_input::RequestUserInputOverlay;
+pub(crate) use tool_call_approval::tool_call_lines;
 mod bottom_pane_view;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
