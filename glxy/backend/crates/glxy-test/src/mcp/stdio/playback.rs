@@ -56,7 +56,7 @@ fn load_log_file(file_path: &str) -> io::Result<Vec<LogEntry>> {
 
 pub fn playback(log_file_path: &String) -> io::Result<()> {
     let entries = load_log_file(log_file_path)?;
-    let errors_file = File::create(format!("{}.errors.txt", log_file_path))?;
+    let errors_file = File::create(format!("{log_file_path}.errors.txt"))?;
 
     let stdin = io::stdin();
     let mut stdout = io::stdout();

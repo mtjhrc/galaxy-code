@@ -23,13 +23,13 @@ use glxy::providers::base::Provider;
 #[cfg(feature = "aws-providers")]
 use glxy::providers::bedrock::BEDROCK_DEFAULT_MODEL;
 use glxy::providers::claude_code::CLAUDE_CODE_DEFAULT_MODEL;
-use glxy::providers::codex::CODEX_DEFAULT_MODEL;
 use glxy::providers::create_with_named_model;
 use glxy::providers::databricks::DATABRICKS_DEFAULT_MODEL;
 use glxy::providers::errors::ProviderError;
 use glxy::providers::google::GOOGLE_DEFAULT_MODEL;
 use glxy::providers::litellm::LITELLM_DEFAULT_MODEL;
 use glxy::providers::openai::OPEN_AI_DEFAULT_MODEL;
+use glxy::providers::openai_cli::CODEX_DEFAULT_MODEL;
 #[cfg(feature = "aws-providers")]
 use glxy::providers::sagemaker_tgi::SAGEMAKER_TGI_DEFAULT_MODEL;
 use glxy::providers::snowflake::SNOWFLAKE_DEFAULT_MODEL;

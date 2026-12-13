@@ -137,7 +137,7 @@ mod tests {
                 .description
                 .clone()
                 .unwrap_or_default()
-                .contains("Manage glxy's internal scheduled recipe execution"));
+                .contains("Manage glxy's internal scheduled job execution"));
         }
 
         #[tokio::test]
@@ -183,7 +183,7 @@ mod tests {
                 .description
                 .clone()
                 .unwrap_or_default()
-                .contains("Manage glxy's internal scheduled recipe execution"));
+                .contains("Manage glxy's internal scheduled job execution"));
 
             // Verify the tool has the expected actions in its schema
             if let Some(properties) = tool.input_schema.get("properties") {
@@ -385,6 +385,7 @@ mod tests {
                         responses.push(response);
                     }
                     Ok(AgentEvent::McpNotification(_)) => {}
+                    Ok(AgentEvent::ToolOutput { .. }) => {}
                     Ok(AgentEvent::HistoryReplaced(_updated_conversation)) => {
                         // We should update the conversation here, but we're not reading it
                     }

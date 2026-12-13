@@ -1,3 +1,4 @@
+use anyhow::Context;
 use cliclack::spinner;
 use console::style;
 use glxy::agents::Agent;
@@ -344,8 +345,7 @@ async fn handle_oauth_configuration(
     key_name: &str,
 ) -> anyhow::Result<()> {
     let _ = cliclack::log::info(format!(
-        "Configuring {} using OAuth device code flow...",
-        key_name
+        "Configuring {key_name} using OAuth device code flow..."
     ));
 
     // Create a temporary provider instance to handle OAuth
@@ -359,20 +359,15 @@ async fn handle_oauth_configuration(
                 Ok(())
             }
             Err(e) => {
-                let _ = cliclack::log::error(format!("Failed to authenticate: {}", e));
+                let _ = cliclack::log::error(format!("Failed to authenticate: {e}"));
                 Err(anyhow::anyhow!(
-                    "OAuth authentication failed for {}: {}",
-                    key_name,
-                    e
+                    "OAuth authentication failed for {key_name}: {e}"
                 ))
             }
         },
         Err(e) => {
-            let _ = cliclack::log::error(format!("Failed to create provider for OAuth: {}", e));
-            Err(anyhow::anyhow!(
-                "Failed to create provider for OAuth: {}",
-                e
-            ))
+            let _ = cliclack::log::error(format!("Failed to create provider for OAuth: {e}"));
+            Err(anyhow::anyhow!("Failed to create provider for OAuth: {e}"))
         }
     }
 }
@@ -551,8 +546,7 @@ fn try_store_secret(config: &Config, key_name: &str, value: String) -> anyhow::R
         Err(ConfigError::FallbackToFileStorage) => Ok(true),
         Err(e) => {
             cliclack::outro(style(format!(
-                "Failed to store {} securely: {}. Please ensure your system's secure storage is accessible. Alternatively you can run with GLXY_DISABLE_KEYRING=true or set the key in your environment variables",
-                key_name, e
+                "Failed to store {key_name} securely: {e}. Please ensure your system's secure storage is accessible. Alternatively you can run with GLXY_DISABLE_KEYRING=true or set the key in your environment variables"
             )).on_red().white())?;
             Ok(false)
         }
@@ -604,8 +598,8 @@ async fn configure_single_key(
                             } else {
                                 let mut input =
                                     cliclack::input(format!("Enter new value for {}", key.name));
-                                if key.default.is_some() {
-                                    input = input.default_input(&key.default.clone().unwrap());
+                                if let Some(default) = &key.default {
+                                    input = input.default_input(default);
                                 }
                                 input.interact()?
                             };
@@ -653,8 +647,8 @@ async fn configure_single_key(
                             cliclack::password(&prompt).mask('▪').interact()?
                         } else {
                             let mut input = cliclack::input(&prompt);
-                            if key.default.is_some() {
-                                input = input.default_input(&key.default.clone().unwrap());
+                            if let Some(default) = &key.default {
+                                input = input.default_input(default);
                             }
                             if !key.required {
                                 input = input.required(false);
@@ -712,7 +706,7 @@ pub async fn configure_provider_dialog() -> anyhow::Result<bool> {
     let (provider_meta, _) = available_providers
         .iter()
         .find(|(p, _)| &p.name == provider_name)
-        .expect("Selected provider must exist in metadata");
+        .context("the selected provider is missing from the provider list")?;
 
     for key in provider_meta
         .config_keys
@@ -859,7 +853,7 @@ pub async fn configure_provider_dialog() -> anyhow::Result<bool> {
 /// Dialog for toggling which extensions are enabled/disabled
 pub fn toggle_extensions_dialog() -> anyhow::Result<()> {
     for warning in glxy::config::get_warnings() {
-        eprintln!("{}", style(format!("Warning: {}", warning)).yellow());
+        eprintln!("{}", style(format!("Warning: {warning}")).yellow());
     }
 
     let extensions = get_all_extensions();
@@ -874,7 +868,7 @@ pub fn toggle_extensions_dialog() -> anyhow::Result<()> {
     // Create a list of extension names and their enabled status
     let mut extension_status: Vec<(String, bool)> = extensions
         .iter()
-        .map(|entry| (entry.config.name().to_string(), entry.enabled))
+        .map(|entry| (entry.config.name(), entry.enabled))
         .collect();
 
     // Sort extensions alphabetically by name
@@ -1206,7 +1200,7 @@ pub fn configure_extensions_dialog() -> anyhow::Result<()> {
 
 pub fn remove_extension_dialog() -> anyhow::Result<()> {
     for warning in glxy::config::get_warnings() {
-        eprintln!("{}", style(format!("Warning: {}", warning)).yellow());
+        eprintln!("{}", style(format!("Warning: {warning}")).yellow());
     }
 
     let extensions = get_all_extensions();
@@ -1214,7 +1208,7 @@ pub fn remove_extension_dialog() -> anyhow::Result<()> {
     // Create a list of extension names and their enabled status
     let mut extension_status: Vec<(String, bool)> = extensions
         .iter()
-        .map(|entry| (entry.config.name().to_string(), entry.enabled))
+        .map(|entry| (entry.config.name(), entry.enabled))
         .collect();
 
     // Sort extensions alphabetically by name
@@ -1239,7 +1233,7 @@ pub fn remove_extension_dialog() -> anyhow::Result<()> {
     let disabled_extensions: Vec<_> = extensions
         .iter()
         .filter(|entry| !entry.enabled)
-        .map(|entry| (entry.config.name().to_string(), entry.enabled))
+        .map(|entry| (entry.config.name(), entry.enabled))
         .collect();
 
     let selected = cliclack::multiselect("Select extensions to remove (note: you can only remove disabled extensions - use \"space\" to toggle and \"enter\" to submit)")
@@ -1405,7 +1399,7 @@ pub fn configure_telemetry_dialog() -> anyhow::Result<()> {
         None => "Not set",
     };
 
-    let _ = cliclack::log::info(format!("Current telemetry status: {}", current_status));
+    let _ = cliclack::log::info(format!("Current telemetry status: {current_status}"));
 
     let enabled = cliclack::confirm("Share anonymous usage data to help improve glxy?")
         .initial_value(current_choice.unwrap_or(true))
@@ -1472,7 +1466,7 @@ pub fn configure_keyring_dialog() -> anyhow::Result<()> {
         "Enabled (using system keyring)"
     };
 
-    let _ = cliclack::log::info(format!("Current secret storage: {}", current_status));
+    let _ = cliclack::log::info(format!("Current secret storage: {current_status}"));
     let secrets_path = Paths::config_dir().join("secrets.yaml");
     let _ = cliclack::log::warning(format!(
         "Note: Disabling the keyring stores secrets in a plain text file ({})",
@@ -1559,7 +1553,7 @@ pub fn toggle_experiments_dialog() -> anyhow::Result<()> {
 pub async fn configure_tool_permissions_dialog() -> anyhow::Result<()> {
     let mut extensions: Vec<String> = get_enabled_extensions()
         .into_iter()
-        .map(|ext| ext.name().clone())
+        .map(|ext| ext.name())
         .collect();
     extensions.push("platform".to_string());
 
@@ -1579,11 +1573,11 @@ pub async fn configure_tool_permissions_dialog() -> anyhow::Result<()> {
 
     let provider_name: String = config
         .get_glxy_provider()
-        .expect("No provider configured. Please set model provider first");
+        .context("No provider configured. Please set model provider first")?;
 
     let model: String = config
         .get_glxy_model()
-        .expect("No model configured. Please set model first");
+        .context("No model configured. Please set model first")?;
     let model_config = ModelConfig::new(&model)?.with_canonical_limits(&provider_name);
 
     let agent = Agent::new();
@@ -1634,7 +1628,7 @@ pub async fn configure_tool_permissions_dialog() -> anyhow::Result<()> {
                 &tool.name,
                 tool.description
                     .as_ref()
-                    .map(|d| d.as_ref())
+                    .map(std::convert::AsRef::as_ref)
                     .unwrap_or_default(),
                 get_parameter_names(&tool),
                 permission_manager.get_user_permission(&tool.name),
@@ -1664,7 +1658,7 @@ pub async fn configure_tool_permissions_dialog() -> anyhow::Result<()> {
     let tool = selected_tools
         .iter()
         .find(|tool| tool.name == tool_name)
-        .unwrap();
+        .context("the selected tool is missing from the tool list")?;
 
     // Display tool description and current permission level
     let current_permission = match tool.permission {
@@ -1751,8 +1745,7 @@ pub fn configure_max_turns_dialog() -> anyhow::Result<()> {
     config.set_param("GLXY_MAX_TURNS", max_turns)?;
 
     cliclack::outro(format!(
-        "Set maximum turns to {} - glxy will ask for input after {} consecutive actions",
-        max_turns, max_turns
+        "Set maximum turns to {max_turns} - glxy will ask for input after {max_turns} consecutive actions"
     ))?;
 
     Ok(())
@@ -1786,7 +1779,7 @@ pub async fn handle_openrouter_auth() -> anyhow::Result<()> {
     let model_config = match glxy::model::ModelConfig::new(&configured_model) {
         Ok(config) => config.with_canonical_limits("openrouter"),
         Err(e) => {
-            eprintln!("⚠️  Invalid model configuration: {}", e);
+            eprintln!("⚠️  Invalid model configuration: {e}");
             eprintln!("Your settings have been saved. Please check your model configuration.");
             return Ok(());
         }
@@ -1832,7 +1825,7 @@ pub async fn handle_openrouter_auth() -> anyhow::Result<()> {
                     cliclack::outro("OpenRouter setup complete! You can now use glxy.")?;
                 }
                 Err(e) => {
-                    eprintln!("⚠️  Configuration test failed: {}", e);
+                    eprintln!("⚠️  Configuration test failed: {e}");
                     eprintln!(
                         "Your settings have been saved, but there may be an issue with the connection."
                     );
@@ -1840,7 +1833,7 @@ pub async fn handle_openrouter_auth() -> anyhow::Result<()> {
             }
         }
         Err(e) => {
-            eprintln!("⚠️  Failed to create provider for testing: {}", e);
+            eprintln!("⚠️  Failed to create provider for testing: {e}");
             eprintln!("Your settings have been saved. Please check your configuration.");
         }
     }
@@ -1867,7 +1860,7 @@ pub async fn handle_tetrate_auth() -> anyhow::Result<()> {
     let model_config = match glxy::model::ModelConfig::new(&configured_model) {
         Ok(config) => config.with_canonical_limits("tetrate"),
         Err(e) => {
-            eprintln!("⚠️  Invalid model configuration: {}", e);
+            eprintln!("⚠️  Invalid model configuration: {e}");
             eprintln!("Your settings have been saved. Please check your model configuration.");
             return Ok(());
         }
@@ -1905,7 +1898,7 @@ pub async fn handle_tetrate_auth() -> anyhow::Result<()> {
                     )?;
                 }
                 Err(e) => {
-                    eprintln!("⚠️  Configuration test failed: {}", e);
+                    eprintln!("⚠️  Configuration test failed: {e}");
                     eprintln!(
                         "Your settings have been saved, but there may be an issue with the connection."
                     );
@@ -1913,7 +1906,7 @@ pub async fn handle_tetrate_auth() -> anyhow::Result<()> {
             }
         }
         Err(e) => {
-            eprintln!("⚠️  Failed to create provider for testing: {}", e);
+            eprintln!("⚠️  Failed to create provider for testing: {e}");
             eprintln!("Your settings have been saved. Please check your configuration.");
         }
     }
@@ -1943,7 +1936,7 @@ fn collect_custom_headers() -> anyhow::Result<Option<std::collections::HashMap<S
             break;
         }
 
-        let header_value: String = cliclack::password(format!("Value for '{}':", header_name))
+        let header_value: String = cliclack::password(format!("Value for '{header_name}':"))
             .mask('▪')
             .interact()?;
 
@@ -2063,7 +2056,7 @@ fn add_provider() -> anyhow::Result<()> {
         base_path,
     })?;
 
-    cliclack::outro(format!("Custom provider added: {}", display_name))?;
+    cliclack::outro(format!("Custom provider added: {display_name}"))?;
     Ok(())
 }
 
@@ -2096,7 +2089,7 @@ async fn remove_provider() -> anyhow::Result<()> {
     }
 
     remove_custom_provider(selected_id)?;
-    cliclack::outro(format!("Removed custom provider: {}", selected_id))?;
+    cliclack::outro(format!("Removed custom provider: {selected_id}"))?;
     Ok(())
 }
 

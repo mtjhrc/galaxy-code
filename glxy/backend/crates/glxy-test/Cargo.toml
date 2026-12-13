@@ -15,5 +15,5 @@ name = "capture"
 path = "src/bin/capture.rs"
 
 [dependencies]
-clap = { workspace = true }
+clap = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

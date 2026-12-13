@@ -29,7 +29,7 @@ fn handle_output_stream<R: BufRead + Send + 'static>(
                 Ok(line) => {
                     let _ = sender.send((stream_type.clone(), line.clone()));
 
-                    if writeln!(output_writer, "{}", line).is_err() {
+                    if writeln!(output_writer, "{line}").is_err() {
                         break;
                     }
                 }
@@ -51,7 +51,7 @@ fn handle_stdin_stream(
                 Ok(line) => {
                     let _ = sender.send((StreamType::Stdin, line.clone()));
 
-                    if writeln!(child_stdin, "{}", line).is_err() {
+                    if writeln!(child_stdin, "{line}").is_err() {
                         break;
                     }
                 }
@@ -78,9 +78,10 @@ pub fn record(log_file_path: &String, cmd: &String, cmd_args: &[String]) -> io::
         .spawn()
         .inspect_err(|e| eprintln!("Failed to execute command '{}': {}", &cmd, e))?;
 
-    let child_stdin = child.stdin.take().unwrap();
-    let child_stdout = child.stdout.take().unwrap();
-    let child_stderr = child.stderr.take().unwrap();
+    let piped = |name: &str| io::Error::other(format!("the child's {name} is not piped"));
+    let child_stdin = child.stdin.take().ok_or_else(|| piped("stdin"))?;
+    let child_stdout = child.stdout.take().ok_or_else(|| piped("stdout"))?;
+    let child_stderr = child.stderr.take().ok_or_else(|| piped("stderr"))?;
 
     let stdin_handle = handle_stdin_stream(child_stdin, tx.clone());
     let stdout_handle = handle_output_stream(
@@ -91,7 +92,7 @@ pub fn record(log_file_path: &String, cmd: &String, cmd_args: &[String]) -> io::
     );
     let stderr_handle = handle_output_stream(
         BufReader::new(child_stderr),
-        tx.clone(),
+        tx,
         StreamType::Stderr,
         Box::new(io::stderr()),
     );
@@ -104,8 +105,8 @@ pub fn record(log_file_path: &String, cmd: &String, cmd_args: &[String]) -> io::
                 StreamType::Stdout => "STDOUT",
                 StreamType::Stderr => "STDERR",
             };
-            if let Err(e) = writeln!(log_file, "{}: {}", prefix, line) {
-                eprintln!("Error writing to log file: {}", e);
+            if let Err(e) = writeln!(log_file, "{prefix}: {line}") {
+                eprintln!("Error writing to log file: {e}");
             }
             log_file.flush().ok();
         }

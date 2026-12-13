@@ -1454,7 +1454,8 @@ impl Agent {
                                     .collect();
 
                                 for request in frontend_requests.iter().chain(remaining_requests.iter()) {
-                                    if request.tool_call.is_ok() {
+                                    match &request.tool_call {
+                                    Ok(_) => {
                                         let mut request_msg = Message::assistant()
                                             .with_id(format!("msg_{}", Uuid::new_v4()));
 
@@ -1477,11 +1478,9 @@ impl Agent {
                                             .unwrap_or_else(|| Message::user().with_generated_id());
                                         yield AgentEvent::Message(final_response.clone());
                                         messages_to_add.push(final_response);
-                                    } else {
-                                        error!(
-                                            "Tool call could not be parsed: {}",
-                                            request.tool_call.as_ref().unwrap_err(),
-                                        );
+                                    }
+                                    Err(err) => {
+                                        error!("Tool call could not be parsed: {err}");
                                         yield AgentEvent::Message(
                                             Message::assistant().with_text(
                                                 "A tool call could not be parsed — the response may have been truncated. Try breaking the task into smaller steps or resending your message."
@@ -1489,6 +1488,7 @@ impl Agent {
                                         );
                                         exit_chat = true;
                                         break;
+                                    }
                                     }
                                 }
 

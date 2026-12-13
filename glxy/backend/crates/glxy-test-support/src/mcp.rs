@@ -1,6 +1,5 @@
 use crate::session::SESSION_ID_HEADER;
 use crate::ExpectedSessionId;
-use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::model::CallToolResult;
 use rmcp::model::ClientNotification;
 use rmcp::model::ClientRequest;
@@ -103,23 +102,14 @@ impl<S: Service<RoleServer>> Service<RoleServer> for ValidatingService<S> {
     }
 }
 
-#[derive(Clone)]
-pub struct McpFixtureServer {
-    tool_router: ToolRouter<McpFixtureServer>,
-}
-
-impl Default for McpFixtureServer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+/// The `#[tool_handler]` impl builds its router with `Self::tool_router()`.
+#[derive(Clone, Default)]
+pub struct McpFixtureServer;
 
 #[tool_router]
 impl McpFixtureServer {
     pub fn new() -> Self {
-        Self {
-            tool_router: Self::tool_router(),
-        }
+        Self
     }
 
     #[tool(description = "Get the code", annotations(read_only_hint = true))]
