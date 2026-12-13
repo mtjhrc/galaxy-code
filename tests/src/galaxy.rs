@@ -55,10 +55,35 @@ pub struct Galaxy {
 impl Galaxy {
     /// Starts the processes for `provider` and waits until the TUI is ready.
     pub async fn start(ctx: Ctx, provider: Provider, executor: Executor) -> Result<Self> {
+        Self::launch(ctx, provider, executor, None).await
+    }
+
+    /// Like [`Galaxy::start`], with `yaml` as the session server's
+    /// `config.yaml`.
+    pub async fn start_with_backend_config(
+        ctx: Ctx,
+        provider: Provider,
+        executor: Executor,
+        yaml: &str,
+    ) -> Result<Self> {
+        Self::launch(ctx, provider, executor, Some(yaml)).await
+    }
+
+    async fn launch(
+        ctx: Ctx,
+        provider: Provider,
+        executor: Executor,
+        backend_config: Option<&str>,
+    ) -> Result<Self> {
         let root = tempfile::Builder::new().prefix("glxy-e2e-").tempdir()?;
         let dir = root.path();
         for sub in ["home", "glxy-home", "backend", "workspace", "run"] {
             tokio::fs::create_dir(dir.join(sub)).await?;
+        }
+        if let Some(yaml) = backend_config {
+            // `GALAXY_PATH_ROOT` is `backend`, so its config lives in `backend/config`.
+            tokio::fs::create_dir(dir.join("backend/config")).await?;
+            tokio::fs::write(dir.join("backend/config/config.yaml"), yaml).await?;
         }
         tokio::fs::write(
             dir.join("glxy-home/config.toml"),
@@ -164,14 +189,28 @@ impl Galaxy {
     /// Conversation requests the model received, oldest first. Background
     /// requests such as titles are left out.
     pub async fn model_requests(&self) -> Result<Vec<ModelRequest>> {
+        let requests = self.completion_requests().await?;
+        Ok(requests
+            .into_iter()
+            .filter(|request| !is_background(&request.body.to_string()))
+            .collect())
+    }
+
+    /// Background requests such as titles and tool summaries, oldest first.
+    pub async fn background_requests(&self) -> Result<Vec<ModelRequest>> {
+        let requests = self.completion_requests().await?;
+        Ok(requests
+            .into_iter()
+            .filter(|request| is_background(&request.body.to_string()))
+            .collect())
+    }
+
+    async fn completion_requests(&self) -> Result<Vec<ModelRequest>> {
         let path = self.mock.path(&self.provider.completion_path());
         let mut requests = Vec::new();
         for request in self.mock.requests().await? {
             if request.path.as_deref() == Some(path.as_str()) {
-                let request = ModelRequest::parse(self.provider, &request)?;
-                if !is_background(&request.body.to_string()) {
-                    requests.push(request);
-                }
+                requests.push(ModelRequest::parse(self.provider, &request)?);
             }
         }
         Ok(requests)

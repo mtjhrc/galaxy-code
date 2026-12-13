@@ -2,6 +2,7 @@
 //! the provider it runs against.
 
 mod chat;
+mod models;
 mod tools;
 
 use std::future::Future;
@@ -30,6 +31,18 @@ pub fn all() -> Vec<Test> {
         "chat::recovers_from_provider_errors",
         one,
         chat::recovers_from_provider_errors,
+    );
+    // Gemini names the model in the URL path, which the mock routes by.
+    let model_in_body = &[Provider::OpenAi, Provider::Anthropic, Provider::Ollama];
+    tests.add(
+        "models::titles_use_session_model",
+        model_in_body,
+        models::titles_use_session_model,
+    );
+    tests.add(
+        "models::titles_use_configured_fast_model",
+        model_in_body,
+        models::titles_use_configured_fast_model,
     );
     tests.add("tools::runs_shell", all, tools::runs_shell);
     tests.add("tools::writes_file", all, tools::writes_file);

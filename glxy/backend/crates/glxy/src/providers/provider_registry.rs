@@ -3,6 +3,8 @@ use super::base::Provider;
 use super::base::ProviderDef;
 use super::base::ProviderMetadata;
 use super::base::ProviderType;
+use crate::config::Config;
+use crate::config::ConfigError;
 use crate::config::DeclarativeProviderConfig;
 use crate::config::ExtensionConfig;
 use crate::model::ModelConfig;
@@ -32,7 +34,9 @@ impl ProviderEntry {
         &self.metadata
     }
 
-    fn normalize_model_config(&self, mut model: ModelConfig) -> ModelConfig {
+    /// Fills in limits for `model`, and the fast model if `GLXY_FAST_MODEL`
+    /// names one. Without it, fast requests use `model` itself.
+    fn normalize_model_config(&self, mut model: ModelConfig) -> Result<ModelConfig> {
         model = model.with_canonical_limits(&self.metadata.name);
 
         if model.context_limit.is_none() {
@@ -46,7 +50,12 @@ impl ProviderEntry {
             }
         }
 
-        model
+        match Config::global().get_glxy_fast_model() {
+            Ok(fast_model) => model = model.with_fast(&fast_model, &self.metadata.name)?,
+            Err(ConfigError::NotFound(_)) => {}
+            Err(err) => return Err(err.into()),
+        }
+        Ok(model)
     }
 
     pub async fn create_with_default_model(
@@ -54,7 +63,8 @@ impl ProviderEntry {
         extensions: Vec<ExtensionConfig>,
     ) -> Result<Arc<dyn Provider>> {
         let default_model = &self.metadata.default_model;
-        let model_config = self.normalize_model_config(ModelConfig::new(default_model.as_str())?);
+        let model_config =
+            self.normalize_model_config(ModelConfig::new(default_model.as_str())?)?;
         (self.constructor)(model_config, extensions).await
     }
 
@@ -63,7 +73,7 @@ impl ProviderEntry {
         model: ModelConfig,
         extensions: Vec<ExtensionConfig>,
     ) -> Result<Arc<dyn Provider>> {
-        let model = self.normalize_model_config(model);
+        let model = self.normalize_model_config(model)?;
         (self.constructor)(model, extensions).await
     }
 }

@@ -55,7 +55,6 @@ const DEFAULT_TIMEOUT_SECS: u64 = 600;
 
 const DATABRICKS_PROVIDER_NAME: &str = "databricks";
 pub const DATABRICKS_DEFAULT_MODEL: &str = "databricks-claude-sonnet-4";
-const DATABRICKS_DEFAULT_FAST_MODEL: &str = "databricks-claude-haiku-4-5";
 pub const DATABRICKS_KNOWN_MODELS: &[&str] = &[
     "databricks-claude-sonnet-4-5",
     "databricks-meta-llama-3-3-70b-instruct",
@@ -188,19 +187,16 @@ impl DatabricksProvider {
         let api_client =
             ApiClient::with_timeout(host, auth_method, Duration::from_secs(DEFAULT_TIMEOUT_SECS))?;
 
-        let mut provider = Self {
+        Ok(Self {
             api_client,
             auth,
-            model: model.clone(),
+            model,
             image_format: ImageFormat::OpenAi,
             retry_config,
             fast_retry_config,
             name: DATABRICKS_PROVIDER_NAME.to_string(),
             token_cache,
-        };
-        provider.model =
-            model.with_fast(DATABRICKS_DEFAULT_FAST_MODEL, DATABRICKS_PROVIDER_NAME)?;
-        Ok(provider)
+        })
     }
 
     fn load_retry_config(config: &crate::config::Config) -> RetryConfig {

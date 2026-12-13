@@ -30,6 +30,17 @@ impl ModelRequest {
         Ok(Self { provider, body })
     }
 
+    /// The model named in the body. Gemini names it in the URL path instead.
+    pub fn model(&self) -> Result<String> {
+        match self.provider {
+            Provider::OpenAi | Provider::Anthropic | Provider::Ollama => self.body["model"]
+                .as_str()
+                .map(str::to_string)
+                .context("the request names no model"),
+            Provider::Google => bail!("Gemini requests name the model in the URL path"),
+        }
+    }
+
     /// Names of the tools offered to the model, sorted.
     pub fn tool_names(&self) -> Vec<String> {
         let names: Vec<&Value> = match self.provider {

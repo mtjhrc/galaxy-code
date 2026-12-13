@@ -1060,6 +1060,7 @@ config_value!(GLXY_SEARCH_PATHS, Vec<String>);
 config_value!(GLXY_MODE, GlxyMode);
 config_value!(GLXY_PROVIDER, String);
 config_value!(GLXY_MODEL, String);
+config_value!(GLXY_FAST_MODEL, String);
 config_value!(GLXY_PROMPT_EDITOR, Option<String>);
 config_value!(GLXY_MAX_ACTIVE_AGENTS, usize);
 config_value!(GLXY_DISABLE_SESSION_NAMING, bool);

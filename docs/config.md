@@ -30,6 +30,12 @@ Setting `GALAXY_PATH_ROOT` places them under `config/`, `data/` and `state/`
 within that root. Use the same setting for `setup` and `session` so they
 find the same `config/config.yaml`.
 
+Background requests, such as session titles and tool-call summaries, use the
+session's model. Set `GLXY_FAST_MODEL` in the backend config to send them to
+another model of the same provider instead. Fast requests that fail are retried
+with the session's model. A declarative provider's own `fast_model` setting
+takes precedence.
+
 If upgrading a Goose-based checkout, replace `GOOSE_PROVIDER` and `GOOSE_MODEL`
 with `GLXY_PROVIDER` and `GLXY_MODEL` in your launch environment. Run
 `glxy setup` again if the backend config still uses old keys. Existing session
