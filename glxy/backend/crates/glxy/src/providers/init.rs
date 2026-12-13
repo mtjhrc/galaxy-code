@@ -22,8 +22,6 @@ use super::gemini_oauth::GeminiOAuthProvider;
 use super::githubcopilot::GithubCopilotProvider;
 use super::google::GoogleProvider;
 use super::litellm::LiteLLMProvider;
-#[cfg(feature = "local-inference")]
-use super::local_inference::LocalInferenceProvider;
 use super::nanogpt::NanoGptProvider;
 use super::ollama::OllamaProvider;
 use super::openai::OpenAiProvider;
@@ -55,8 +53,6 @@ async fn init_registry() -> RwLock<ProviderRegistry> {
         registry.register::<AzureProvider>(false);
         #[cfg(feature = "aws-providers")]
         registry.register::<BedrockProvider>(false);
-        #[cfg(feature = "local-inference")]
-        registry.register::<LocalInferenceProvider>(false);
         registry.register::<ChatGptCodexProvider>(true);
         registry.register::<ClaudeAcpProvider>(false);
         registry.register::<ClaudeCodeProvider>(true);
