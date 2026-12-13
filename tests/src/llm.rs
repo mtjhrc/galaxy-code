@@ -186,7 +186,7 @@ pub struct Script {
 #[derive(Clone, Debug)]
 enum When {
     UserSaid(String),
-    ToolResult,
+    ToolResult(String),
 }
 
 impl Script {
@@ -200,10 +200,9 @@ impl Script {
         self
     }
 
-    /// Answer when the latest message is a tool result. Matching by tool name
-    /// is left out because providers identify results differently.
-    pub fn on_tool_result(mut self, reply: Reply) -> Self {
-        self.turns.push((When::ToolResult, reply));
+    /// Answer when the latest message carries the result of a `tool` call.
+    pub fn on_tool_result(mut self, tool: &str, reply: Reply) -> Self {
+        self.turns.push((When::ToolResult(tool.to_string()), reply));
         self
     }
 
@@ -216,7 +215,7 @@ impl Script {
         for (index, (when, reply)) in self.turns.iter().enumerate() {
             let turn = match when {
                 When::UserSaid(text) => llm::turn().when_latest_message_contains(text),
-                When::ToolResult => llm::turn().when_latest_message_role(llm::Role::TOOL),
+                When::ToolResult(tool) => llm::turn().when_contains_tool_result_for(tool),
             };
             conversation = conversation.turn(turn.responding_with(reply.completion(index)));
         }

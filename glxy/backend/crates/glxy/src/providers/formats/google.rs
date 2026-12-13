@@ -14,6 +14,7 @@ use rmcp::model::Role;
 use rmcp::model::Tool;
 use serde::Serialize;
 use std::borrow::Cow;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::conversation::message::Message;
@@ -71,8 +72,11 @@ fn build_function_response_part(name: &str, text: String) -> Map<String, Value> 
     part
 }
 
-/// Convert internal Message format to Google's API message specification
-pub fn format_messages(messages: &[Message]) -> Vec<Value> {
+/// Convert internal Message format to Google's API message specification.
+///
+/// Fails if a tool response has no matching tool request, because Gemini
+/// identifies a function response by the name of the call it answers.
+pub fn format_messages(messages: &[Message]) -> Result<Vec<Value>> {
     let filtered: Vec<_> = messages
         .iter()
         .filter(|m| m.is_agent_visible())
@@ -86,6 +90,25 @@ pub fn format_messages(messages: &[Message]) -> Vec<Value> {
         })
         .collect();
 
+    let call_names: HashMap<&str, String> = filtered
+        .iter()
+        .flat_map(|message| message.content.iter())
+        .filter_map(|content| match content {
+            MessageContent::ToolRequest(request) => request
+                .tool_call
+                .as_ref()
+                .ok()
+                .map(|call| (request.id.as_str(), sanitize_function_name(&call.name))),
+            _ => None,
+        })
+        .collect();
+    let call_name = |id: &str| {
+        call_names
+            .get(id)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("tool response {id} has no matching tool request"))
+    };
+
     let active_loop_start_idx = filtered
         .iter()
         .enumerate()
@@ -93,132 +116,127 @@ pub fn format_messages(messages: &[Message]) -> Vec<Value> {
         .find(|(_, m)| is_user_loop_boundary(m))
         .map(|(i, _)| i);
 
-    filtered
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, message)| {
-            let role = if message.role == Role::User {
-                "user"
-            } else {
-                "model"
-            };
-            let include_signature = active_loop_start_idx.is_none_or(|start_idx| idx >= start_idx);
-            // Only the first model tool call in a turn is guaranteed to carry
-            // a signature for loop continuity.
-            let mut needs_synthetic_for_first_model_tool_call =
-                include_signature && message.role != Role::User;
-            let mut parts = Vec::new();
-            for message_content in message.content.iter() {
-                match message_content {
-                    MessageContent::Text(text) => {
-                        if !text.text.is_empty() {
-                            parts.push(json!({"text": text.text}));
-                        }
+    let mut formatted = Vec::new();
+    for (idx, message) in filtered.iter().enumerate() {
+        let role = if message.role == Role::User {
+            "user"
+        } else {
+            "model"
+        };
+        let include_signature = active_loop_start_idx.is_none_or(|start_idx| idx >= start_idx);
+        // Only the first model tool call in a turn is guaranteed to carry
+        // a signature for loop continuity.
+        let mut needs_synthetic_for_first_model_tool_call =
+            include_signature && message.role != Role::User;
+        let mut parts = Vec::new();
+        for message_content in message.content.iter() {
+            match message_content {
+                MessageContent::Text(text) => {
+                    if !text.text.is_empty() {
+                        parts.push(json!({"text": text.text}));
                     }
-                    MessageContent::ToolRequest(request) => match &request.tool_call {
-                        Ok(tool_call) => {
-                            let mut function_call_part = Map::new();
-                            function_call_part.insert(
-                                "name".to_string(),
-                                json!(sanitize_function_name(&tool_call.name)),
-                            );
-
-                            if let Some(args) = &tool_call.arguments {
-                                if !args.is_empty() {
-                                    function_call_part
-                                        .insert("args".to_string(), args.clone().into());
-                                }
-                            }
-
-                            let mut part = Map::new();
-                            part.insert("functionCall".to_string(), json!(function_call_part));
-
-                            if include_signature {
-                                if let Some(signature) = get_thought_signature(&request.metadata) {
-                                    insert_thought_signature(&mut part, signature);
-                                } else if needs_synthetic_for_first_model_tool_call {
-                                    insert_thought_signature(
-                                        &mut part,
-                                        SYNTHETIC_THOUGHT_SIGNATURE,
-                                    );
-                                }
-                            }
-                            needs_synthetic_for_first_model_tool_call = false;
-
-                            parts.push(json!(part));
-                        }
-                        Err(e) => {
-                            parts.push(json!({"text":format!("Error: {}", e)}));
-                        }
-                    },
-                    MessageContent::ToolResponse(response) => match &response.tool_result {
-                        Ok(result) => {
-                            let mut tool_content = Vec::new();
-                            for content in result.content.iter().map(|c| c.raw.clone()) {
-                                match content {
-                                    RawContent::Image(image) => {
-                                        parts.push(json!({
-                                            "inline_data": {
-                                                "mime_type": image.mime_type,
-                                                "data": image.data,
-                                            }
-                                        }));
-                                    }
-                                    _ => {
-                                        tool_content.push(content.no_annotation());
-                                    }
-                                }
-                            }
-                            let mut text = tool_content
-                                .iter()
-                                .filter_map(|c| match c.deref() {
-                                    RawContent::Text(t) => Some(t.text.clone()),
-                                    RawContent::Resource(raw_embedded_resource) => Some(
-                                        raw_embedded_resource.clone().no_annotation().get_text(),
-                                    ),
-                                    _ => None,
-                                })
-                                .collect::<Vec<_>>()
-                                .join("\n");
-
-                            if text.is_empty() {
-                                text = "Tool call is done.".to_string();
-                            }
-                            let mut part = build_function_response_part(&response.id, text);
-                            if include_signature {
-                                maybe_insert_signature_from_metadata(&mut part, &response.metadata);
-                            }
-                            parts.push(json!(part));
-                        }
-                        Err(e) => {
-                            let mut part =
-                                build_function_response_part(&response.id, format!("Error: {}", e));
-                            if include_signature {
-                                maybe_insert_signature_from_metadata(&mut part, &response.metadata);
-                            }
-                            parts.push(json!(part));
-                        }
-                    },
-                    MessageContent::Thinking(_) => {}
-                    MessageContent::Image(image) => {
-                        parts.push(json!({
-                            "inline_data": {
-                                "mime_type": image.mime_type,
-                                "data": image.data,
-                            }
-                        }));
-                    }
-
-                    _ => {}
                 }
+                MessageContent::ToolRequest(request) => match &request.tool_call {
+                    Ok(tool_call) => {
+                        let mut function_call_part = Map::new();
+                        function_call_part.insert(
+                            "name".to_string(),
+                            json!(sanitize_function_name(&tool_call.name)),
+                        );
+
+                        if let Some(args) = &tool_call.arguments {
+                            if !args.is_empty() {
+                                function_call_part.insert("args".to_string(), args.clone().into());
+                            }
+                        }
+
+                        let mut part = Map::new();
+                        part.insert("functionCall".to_string(), json!(function_call_part));
+
+                        if include_signature {
+                            if let Some(signature) = get_thought_signature(&request.metadata) {
+                                insert_thought_signature(&mut part, signature);
+                            } else if needs_synthetic_for_first_model_tool_call {
+                                insert_thought_signature(&mut part, SYNTHETIC_THOUGHT_SIGNATURE);
+                            }
+                        }
+                        needs_synthetic_for_first_model_tool_call = false;
+
+                        parts.push(json!(part));
+                    }
+                    Err(e) => {
+                        parts.push(json!({"text":format!("Error: {}", e)}));
+                    }
+                },
+                MessageContent::ToolResponse(response) => match &response.tool_result {
+                    Ok(result) => {
+                        let mut tool_content = Vec::new();
+                        for content in result.content.iter().map(|c| c.raw.clone()) {
+                            match content {
+                                RawContent::Image(image) => {
+                                    parts.push(json!({
+                                        "inline_data": {
+                                            "mime_type": image.mime_type,
+                                            "data": image.data,
+                                        }
+                                    }));
+                                }
+                                _ => {
+                                    tool_content.push(content.no_annotation());
+                                }
+                            }
+                        }
+                        let mut text = tool_content
+                            .iter()
+                            .filter_map(|c| match c.deref() {
+                                RawContent::Text(t) => Some(t.text.clone()),
+                                RawContent::Resource(raw_embedded_resource) => {
+                                    Some(raw_embedded_resource.clone().no_annotation().get_text())
+                                }
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n");
+
+                        if text.is_empty() {
+                            text = "Tool call is done.".to_string();
+                        }
+                        let mut part =
+                            build_function_response_part(&call_name(&response.id)?, text);
+                        if include_signature {
+                            maybe_insert_signature_from_metadata(&mut part, &response.metadata);
+                        }
+                        parts.push(json!(part));
+                    }
+                    Err(e) => {
+                        let mut part = build_function_response_part(
+                            &call_name(&response.id)?,
+                            format!("Error: {}", e),
+                        );
+                        if include_signature {
+                            maybe_insert_signature_from_metadata(&mut part, &response.metadata);
+                        }
+                        parts.push(json!(part));
+                    }
+                },
+                MessageContent::Thinking(_) => {}
+                MessageContent::Image(image) => {
+                    parts.push(json!({
+                        "inline_data": {
+                            "mime_type": image.mime_type,
+                            "data": image.data,
+                        }
+                    }));
+                }
+
+                _ => {}
             }
-            if parts.is_empty() {
-                None
-            } else {
-                Some(json!({"role": role, "parts": parts}))
-            }
-        })
-        .collect()
+        }
+        if !parts.is_empty() {
+            formatted.push(json!({"role": role, "parts": parts}));
+        }
+    }
+    Ok(formatted)
 }
 
 pub fn format_tools(tools: &[Tool]) -> Vec<Value> {
@@ -625,7 +643,7 @@ pub fn create_request(
         system_instruction: SystemInstruction {
             parts: [TextPart { text: system }],
         },
-        contents: format_messages(messages),
+        contents: format_messages(messages)?,
         tools: tools_wrapper,
         generation_config,
     };
@@ -701,7 +719,7 @@ mod tests {
             set_up_text_message("Hello", Role::User),
             set_up_text_message("World", Role::Assistant),
         ];
-        let payload = format_messages(&messages);
+        let payload = format_messages(&messages).unwrap();
         assert_eq!(payload.len(), 2);
         assert_eq!(payload[0]["role"], "user");
         assert_eq!(payload[0]["parts"][0]["text"], "Hello");
@@ -727,7 +745,7 @@ mod tests {
                 MessageContent::Image(image.no_annotation()),
             ],
         )];
-        let payload = format_messages(&messages);
+        let payload = format_messages(&messages).unwrap();
 
         assert_eq!(payload.len(), 1);
         assert_eq!(payload[0]["role"], "user");
@@ -757,7 +775,7 @@ mod tests {
                 CallToolRequestParams::new("tool_name_2").with_arguments(object(arguments.clone())),
             ),
         ];
-        let payload = format_messages(&messages);
+        let payload = format_messages(&messages).unwrap();
         assert_eq!(payload.len(), 1);
         assert_eq!(payload[0]["role"], "user");
         assert_eq!(payload[0]["parts"][0]["functionCall"]["args"], arguments);
@@ -766,17 +784,33 @@ mod tests {
     #[test]
     fn test_message_to_google_spec_tool_result_message() {
         let tool_result: Vec<Content> = vec![Content::text("Hello")];
-        let messages = vec![set_up_tool_response_message("response_id", tool_result)];
-        let payload = format_messages(&messages);
-        assert_eq!(payload.len(), 1);
-        assert_eq!(payload[0]["role"], "model");
+        let messages = vec![
+            set_up_tool_request_message("response_id", CallToolRequestParams::new("tool_name")),
+            set_up_tool_response_message("response_id", tool_result),
+        ];
+        let payload = format_messages(&messages).unwrap();
+        assert_eq!(payload.len(), 2);
+        assert_eq!(payload[1]["role"], "model");
         assert_eq!(
-            payload[0]["parts"][0]["functionResponse"]["name"],
-            "response_id"
+            payload[1]["parts"][0]["functionResponse"]["name"],
+            "tool_name"
         );
         assert_eq!(
-            payload[0]["parts"][0]["functionResponse"]["response"]["content"]["text"],
+            payload[1]["parts"][0]["functionResponse"]["response"]["content"]["text"],
             "Hello"
+        );
+    }
+
+    #[test]
+    fn test_tool_result_without_request_is_rejected() {
+        let messages = vec![set_up_tool_response_message(
+            "orphan_id",
+            vec![Content::text("Hello")],
+        )];
+        let error = format_messages(&messages).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "tool response orphan_id has no matching tool request"
         );
     }
 
@@ -788,15 +822,18 @@ mod tests {
             Content::embedded_text("test_uri", "This is a test."),
         ];
 
-        let messages = vec![set_up_tool_response_message("response_id", tool_result)];
-        let payload = format_messages(&messages);
+        let messages = vec![
+            set_up_tool_request_message("response_id", CallToolRequestParams::new("tool_name")),
+            set_up_tool_response_message("response_id", tool_result),
+        ];
+        let payload = format_messages(&messages).unwrap();
 
-        let expected_payload = vec![json!({
+        let expected_response = json!({
             "role": "model",
             "parts": [
                 {
                     "functionResponse": {
-                        "name": "response_id",
+                        "name": "tool_name",
                         "response": {
                             "content": {
                                 "text": "Hello\nWorld\nThis is a test."
@@ -805,9 +842,9 @@ mod tests {
                     }
                 }
             ]
-        })];
+        });
 
-        assert_eq!(payload, expected_payload);
+        assert_eq!(payload[1], expected_response);
     }
 
     #[test]
@@ -945,15 +982,18 @@ mod tests {
     fn test_response_to_message_with_empty_content() {
         let tool_result: Vec<Content> = Vec::new();
 
-        let messages = vec![set_up_tool_response_message("response_id", tool_result)];
-        let payload = format_messages(&messages);
+        let messages = vec![
+            set_up_tool_request_message("response_id", CallToolRequestParams::new("tool_name")),
+            set_up_tool_response_message("response_id", tool_result),
+        ];
+        let payload = format_messages(&messages).unwrap();
 
-        let expected_payload = vec![json!({
+        let expected_response = json!({
             "role": "model",
             "parts": [
                 {
                     "functionResponse": {
-                        "name": "response_id",
+                        "name": "tool_name",
                         "response": {
                             "content": {
                                 "text": "Tool call is done."
@@ -962,9 +1002,9 @@ mod tests {
                     }
                 }
             ]
-        })];
+        });
 
-        assert_eq!(payload, expected_payload);
+        assert_eq!(payload[1], expected_response);
     }
 
     #[test]
@@ -1033,7 +1073,7 @@ mod tests {
         );
         let user_prompt = set_up_text_message("List files", Role::User);
         let google_out =
-            format_messages(&[user_prompt.clone(), native.clone(), tool_response.clone()]);
+            format_messages(&[user_prompt.clone(), native.clone(), tool_response.clone()]).unwrap();
         assert_eq!(google_out[1]["parts"][0]["thoughtSignature"], SIG);
         assert_eq!(google_out[2]["parts"][0]["thoughtSignature"], SIG);
 
@@ -1042,7 +1082,8 @@ mod tests {
             "thoughtSignature": "sig_456"
         })]))
         .unwrap();
-        let google_multi = format_messages(&[user_prompt, native, tool_response, second_assistant]);
+        let google_multi =
+            format_messages(&[user_prompt, native, tool_response, second_assistant]).unwrap();
         assert_eq!(google_multi[1]["parts"][0]["thoughtSignature"], SIG);
         assert_eq!(google_multi[2]["parts"][0]["thoughtSignature"], SIG);
         assert_eq!(google_multi[3]["parts"][0]["thoughtSignature"], "sig_456");
@@ -1085,7 +1126,7 @@ mod tests {
         })]))
         .unwrap();
 
-        let formatted = format_messages(&[user_prompt, thinking_only, reasoning_only]);
+        let formatted = format_messages(&[user_prompt, thinking_only, reasoning_only]).unwrap();
         assert_eq!(formatted.len(), 1);
         assert_eq!(formatted[0]["role"], "user");
         assert_eq!(formatted[0]["parts"][0]["text"], "hello");
@@ -1099,7 +1140,7 @@ mod tests {
         })]))
         .unwrap();
 
-        let formatted = format_messages(&[user_prompt, assistant_tool]);
+        let formatted = format_messages(&[user_prompt, assistant_tool]).unwrap();
         assert_eq!(
             formatted[1]["parts"][0][THOUGHT_SIGNATURE_KEY],
             SYNTHETIC_THOUGHT_SIGNATURE

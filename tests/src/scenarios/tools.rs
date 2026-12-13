@@ -26,7 +26,7 @@ pub async fn runs_shell(ctx: Ctx, provider: Provider) -> Result<()> {
                 "compute the answer",
                 Reply::tool_call(SHELL, json!({ "command": "echo e2e-$((6 * 7))" })),
             )
-            .on_tool_result(Reply::text("the answer is 42")),
+            .on_tool_result(SHELL, Reply::text("the answer is 42")),
     )
     .await?;
 
@@ -59,7 +59,7 @@ pub async fn declines_shell(ctx: Ctx, provider: Provider) -> Result<()> {
                     json!({ "command": format!("touch {}", marker.display()) }),
                 ),
             )
-            .on_tool_result(Reply::text("understood, not touching it")),
+            .on_tool_result(SHELL, Reply::text("understood, not touching it")),
     )
     .await?;
 
@@ -91,7 +91,7 @@ pub async fn writes_file(ctx: Ctx, provider: Provider) -> Result<()> {
                     json!({ "path": path.display().to_string(), "content": "first line\nsecond line\n" }),
                 ),
             )
-            .on_tool_result(Reply::text("notes written")),
+            .on_tool_result(WRITE, Reply::text("notes written")),
     )
     .await?;
 
@@ -118,7 +118,7 @@ pub async fn shell_runs_in_workspace(ctx: Ctx, provider: Provider) -> Result<()>
                 "where am I",
                 Reply::tool_call(SHELL, json!({ "command": command })),
             )
-            .on_tool_result(Reply::text("located")),
+            .on_tool_result(SHELL, Reply::text("located")),
     )
     .await?;
 
@@ -148,8 +148,8 @@ pub async fn shell_workdir(ctx: Ctx, provider: Provider) -> Result<()> {
                 "check both",
                 Reply::tool_call(SHELL, json!({ "command": "pwd", "workdir": "sub" })),
             )
-            .on_tool_result(Reply::tool_call(SHELL, json!({ "command": "pwd" })))
-            .on_tool_result(Reply::text("checked")),
+            .on_tool_result(SHELL, Reply::tool_call(SHELL, json!({ "command": "pwd" })))
+            .on_tool_result(SHELL, Reply::text("checked")),
     )
     .await?;
 
@@ -179,12 +179,12 @@ pub async fn changes_directory(ctx: Ctx, provider: Provider) -> Result<()> {
                 "move to sub",
                 Reply::tool_call(CWD, json!({ "path": "sub" })),
             )
-            .on_tool_result(Reply::tool_call(SHELL, json!({ "command": "pwd" })))
-            .on_tool_result(Reply::tool_call(
-                WRITE,
-                json!({ "path": "note.txt", "content": "here\n" }),
-            ))
-            .on_tool_result(Reply::text("moved")),
+            .on_tool_result(CWD, Reply::tool_call(SHELL, json!({ "command": "pwd" })))
+            .on_tool_result(
+                SHELL,
+                Reply::tool_call(WRITE, json!({ "path": "note.txt", "content": "here\n" })),
+            )
+            .on_tool_result(WRITE, Reply::text("moved")),
     )
     .await?;
 
