@@ -281,8 +281,9 @@ async fn poll_process_output(
             }
         }
 
-        if !response.chunks.is_empty() {
-            after_seq = response.chunks.last().map(|c| c.seq + 1);
+        // The executor returns chunks after `after_seq`, exclusive.
+        if let Some(last) = response.chunks.last() {
+            after_seq = Some(last.seq);
         }
 
         if let Some(code) = response.exit_code {
