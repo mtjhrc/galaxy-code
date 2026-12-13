@@ -28,11 +28,18 @@ the decision over ACP. A separate executor runs approved shell commands.
 For the `executor-tools` extension, the [tool router](../backend/crates/glxy-acp/src/tool_router/mod.rs)
 selects the named executor or the session default. The
 [RPC backend](../backend/crates/glxy-acp/src/tool_router/backend.rs) sends
-the shell request to the [executor](../backend/crates/executor/src/server/process_handler.rs)
-with `/` as its working directory. Use absolute paths in the executor's
-filesystem for project files. The session server streams tool updates back
-through ACP.
+the shell request to the [executor](../backend/crates/executor/src/server/process_handler.rs).
+The session server streams tool updates back through ACP.
 
+- Each executor starts in the session's working directory. The `cwd` tool
+  shows it or moves one executor for the rest of the session. The
+  [working directory state](../backend/crates/glxy-acp/src/tool_router/working_dir.rs)
+  is kept in memory and added to the model's per-turn context after a change.
+- Shell commands run in that directory unless the call passes `workdir`.
+  Relative paths in the other executor tools resolve against it. Paths
+  name the executor's filesystem, and `~` is not expanded.
+- Commands inherit the executor process's environment. The session server
+  adds only `PAGER=cat` and `GIT_PAGER=cat`.
 - With no connected executors, the router advertises no tools. The server
   copies its executor registry when setting up a session. Start a new session
   to pick up connections or disconnections made after setup.

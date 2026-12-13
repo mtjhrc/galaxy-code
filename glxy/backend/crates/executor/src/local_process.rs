@@ -31,6 +31,7 @@ use tokio::sync::Mutex;
 use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
+use tracing::warn;
 
 use crate::rpc::RpcNotificationSender;
 use crate::rpc::RpcServerOutboundMessage;
@@ -171,12 +172,25 @@ impl LocalProcess {
             process_map.insert(process_id.clone(), ProcessEntry::Starting);
         }
 
+        // Commands run in the executor's environment with the client's variables on top.
+        let mut env = HashMap::new();
+        for (key, value) in std::env::vars_os() {
+            match (key.into_string(), value.into_string()) {
+                (Ok(key), Ok(value)) => {
+                    env.insert(key, value);
+                }
+                (Ok(key), Err(_)) => warn!(%key, "not passing a non-UTF-8 environment variable"),
+                (Err(key), _) => warn!(?key, "not passing a non-UTF-8 environment variable"),
+            }
+        }
+        env.extend(params.env.clone());
+
         let spawned_result = if params.tty {
             galaxy_code_utils_pty::spawn_pty_process(
                 program,
                 args,
                 params.cwd.as_path(),
-                &params.env,
+                &env,
                 &params.arg0,
                 TerminalSize::default(),
             )
@@ -186,7 +200,7 @@ impl LocalProcess {
                 program,
                 args,
                 params.cwd.as_path(),
-                &params.env,
+                &env,
                 &params.arg0,
             )
             .await

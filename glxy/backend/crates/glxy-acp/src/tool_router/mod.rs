@@ -3,6 +3,7 @@ pub mod config;
 pub(crate) mod fs_router;
 pub(crate) mod params;
 pub mod registry;
+pub(crate) mod working_dir;
 
 use std::sync::Arc;
 
@@ -24,8 +25,8 @@ use glxy::agents::mcp_client::Error as McpError;
 use glxy::agents::mcp_client::McpClientTrait;
 use glxy::agents::ToolCallContext;
 use params::parse_args;
-use params::resolve_path;
 use params::string_replace;
+use params::CwdParams;
 use params::FileEditParams;
 use params::FileWriteParams;
 use params::ShellParams;
@@ -45,6 +46,7 @@ use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 
+use galaxy_code_acp_protocol::FsGetMetadataParams;
 use galaxy_code_executor_protocol::AnalyzeParams;
 use galaxy_code_executor_protocol::ListAgentsParams;
 use galaxy_code_executor_protocol::ListSkillsParams;
@@ -54,6 +56,7 @@ use backend::RpcToolBackend;
 use backend::ToolBackend;
 use backend::ToolBackendError;
 use registry::ExecutorRegistry;
+use working_dir::WorkingDirs;
 
 /// Extension name under which the ToolRouter is registered in the agent.
 pub(crate) const EXTENSION_NAME: &str = "executor-tools";
@@ -65,6 +68,7 @@ pub(crate) struct ToolRouter {
     cx: ConnectionTo<Client>,
     session_id: SessionId,
     info: InitializeResult,
+    working_dirs: WorkingDirs,
 }
 
 impl ToolRouter {
@@ -80,7 +84,23 @@ impl ToolRouter {
             cx,
             session_id,
             info,
+            working_dirs: WorkingDirs::default(),
         }
+    }
+
+    /// Resolves a tool path against `executor`'s working directory.
+    async fn resolve_path(
+        &self,
+        executor: &str,
+        ctx: &ToolCallContext,
+        path: &str,
+    ) -> Result<std::path::PathBuf, CallToolResult> {
+        let base = self
+            .working_dirs
+            .get(executor, ctx.working_dir.as_deref())
+            .await
+            .map_err(error_result)?;
+        Ok(working_dir::resolve(&base, path))
     }
 
     /// Returns a system-prompt extension string describing available executors,
@@ -222,6 +242,21 @@ fn build_tools(executor_names: &[String]) -> Vec<Tool> {
             Some(true),
             Some(false),
             Some(true),
+        )),
+        Tool::new(
+            "cwd".to_string(),
+            format!(
+                "Show the working directory, or change it for the rest of the session. \
+                 Shell commands run there, and relative paths resolve against it.{executor_suffix}"
+            ),
+            tool_schema::<CwdParams>(),
+        )
+        .annotate(ToolAnnotations::from_raw(
+            Some("Working Directory".to_string()),
+            Some(true),
+            Some(false),
+            Some(true),
+            Some(false),
         )),
         Tool::new(
             "analyze".to_string(),
@@ -374,11 +409,52 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
+                let workdir = params.workdir.as_deref().unwrap_or(".");
+                let cwd = match self.resolve_path(&handle.name, ctx, workdir).await {
+                    Ok(cwd) => cwd,
+                    Err(result) => return Ok(result),
+                };
                 self.update_tool_call(ctx, ToolCallUpdateFields::new().kind(ToolKind::Execute));
                 executor_backend
-                    .exec_shell(params, ctx)
+                    .exec_shell(params, cwd, ctx)
                     .await
                     .unwrap_or_else(backend_error_result)
+            }
+
+            "cwd" => {
+                let params: CwdParams = match parse_args(arguments) {
+                    Ok(p) => p,
+                    Err(e) => return Ok(error_result(format!("Error: {e}"))),
+                };
+                let path = params.path.as_deref().unwrap_or(".");
+                let dir = match self.resolve_path(&handle.name, ctx, path).await {
+                    Ok(dir) => dir,
+                    Err(result) => return Ok(result),
+                };
+                let abs_dir = match to_absolute(&dir) {
+                    Ok(p) => p,
+                    Err(e) => return Ok(error_result(e)),
+                };
+                // Check the directory on the executor, whose filesystem it names.
+                match handle
+                    .client
+                    .fs_get_metadata(FsGetMetadataParams { path: abs_dir })
+                    .await
+                {
+                    Ok(metadata) if metadata.is_directory => {
+                        if params.path.is_some() {
+                            self.working_dirs.set(&handle.name, dir.clone()).await;
+                        }
+                        CallToolResult::success(vec![Content::text(format!(
+                            "Working directory of executor `{}`: {}",
+                            handle.name,
+                            dir.display()
+                        ))
+                        .with_priority(0.0)])
+                    }
+                    Ok(_) => error_result(format!("Not a directory: {}", dir.display())),
+                    Err(e) => error_result(format!("Cannot use {}: {e}", dir.display())),
+                }
             }
 
             "read" => {
@@ -395,7 +471,10 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = resolve_path(&params.path, ctx.working_dir.as_deref());
+                let path = match self.resolve_path(&handle.name, ctx, &params.path).await {
+                    Ok(path) => path,
+                    Err(result) => return Ok(result),
+                };
                 let abs_path = match to_absolute(&path) {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(e)),
@@ -417,7 +496,10 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = resolve_path(&params.path, ctx.working_dir.as_deref());
+                let path = match self.resolve_path(&handle.name, ctx, &params.path).await {
+                    Ok(path) => path,
+                    Err(result) => return Ok(result),
+                };
                 self.update_tool_call(
                     ctx,
                     ToolCallUpdateFields::new()
@@ -457,7 +539,10 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = resolve_path(&params.path, ctx.working_dir.as_deref());
+                let path = match self.resolve_path(&handle.name, ctx, &params.path).await {
+                    Ok(path) => path,
+                    Err(result) => return Ok(result),
+                };
                 self.update_tool_call(
                     ctx,
                     ToolCallUpdateFields::new()
@@ -537,7 +622,10 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = resolve_path(&params.path, ctx.working_dir.as_deref());
+                let path = match self.resolve_path(&handle.name, ctx, &params.path).await {
+                    Ok(path) => path,
+                    Err(result) => return Ok(result),
+                };
                 let rpc_params = AnalyzeParams {
                     path,
                     focus: params.focus,
@@ -621,5 +709,9 @@ impl McpClientTrait for ToolRouter {
 
     fn get_info(&self) -> Option<&InitializeResult> {
         Some(&self.info)
+    }
+
+    async fn get_moim(&self, _session_id: &str) -> Option<String> {
+        self.working_dirs.describe().await
     }
 }

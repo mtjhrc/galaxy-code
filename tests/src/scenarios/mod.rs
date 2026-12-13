@@ -18,8 +18,6 @@ type Run = Arc<dyn Fn(Ctx) -> Pin<Box<dyn Future<Output = Result<()>>>> + Send +
 pub struct Test {
     pub name: String,
     pub run: Run,
-    /// Known failures, run only with `--ignored`.
-    pub ignored: bool,
 }
 
 pub fn all() -> Vec<Test> {
@@ -36,11 +34,13 @@ pub fn all() -> Vec<Test> {
     tests.add("tools::runs_shell", all, tools::runs_shell);
     tests.add("tools::writes_file", all, tools::writes_file);
     tests.add("tools::declines_shell", one, tools::declines_shell);
-    tests.known_bug(
+    tests.add(
         "tools::shell_runs_in_workspace",
         one,
         tools::shell_runs_in_workspace,
     );
+    tests.add("tools::shell_workdir", one, tools::shell_workdir);
+    tests.add("tools::changes_directory", all, tools::changes_directory);
     tests.0
 }
 
@@ -54,28 +54,10 @@ impl Registry {
         F: Fn(Ctx, Provider) -> Fut + Copy + Send + Sync + 'static,
         Fut: Future<Output = Result<()>> + 'static,
     {
-        self.register(name, providers, scenario, false);
-    }
-
-    /// Like [`Registry::add`] for a scenario that fails until a bug is fixed.
-    fn known_bug<F, Fut>(&mut self, name: &str, providers: &[Provider], scenario: F)
-    where
-        F: Fn(Ctx, Provider) -> Fut + Copy + Send + Sync + 'static,
-        Fut: Future<Output = Result<()>> + 'static,
-    {
-        self.register(name, providers, scenario, true);
-    }
-
-    fn register<F, Fut>(&mut self, name: &str, providers: &[Provider], scenario: F, ignored: bool)
-    where
-        F: Fn(Ctx, Provider) -> Fut + Copy + Send + Sync + 'static,
-        Fut: Future<Output = Result<()>> + 'static,
-    {
         for &provider in providers {
             self.0.push(Test {
                 name: format!("{name}::{provider}"),
                 run: Arc::new(move |ctx| Box::pin(scenario(ctx, provider))),
-                ignored,
             });
         }
     }

@@ -1,5 +1,6 @@
 //! Tool calls executed by a local executor.
 
+use anyhow::Context;
 use anyhow::Result;
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -13,6 +14,7 @@ use crate::llm::Script;
 
 const SHELL: &str = "executor-tools__shell";
 const WRITE: &str = "executor-tools__write";
+const CWD: &str = "executor-tools__cwd";
 
 /// An approved shell command runs on the executor, and its output goes back
 /// to the model.
@@ -105,15 +107,16 @@ pub async fn writes_file(ctx: Ctx, provider: Provider) -> Result<()> {
     glxy.shutdown().await
 }
 
-/// Shell commands should run in the session's working directory. Ignored
-/// until the shell backend stops hardcoding `/` as the working directory.
+/// Shell commands start in the session's working directory with the
+/// executor's environment and no pager.
 pub async fn shell_runs_in_workspace(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let command = r#"pwd; echo "home=$HOME pager=$PAGER git_pager=$GIT_PAGER""#;
     glxy.script(
         Script::new()
             .on_user(
                 "where am I",
-                Reply::tool_call(SHELL, json!({ "command": "pwd" })),
+                Reply::tool_call(SHELL, json!({ "command": command })),
             )
             .on_tool_result(Reply::text("located")),
     )
@@ -124,11 +127,92 @@ pub async fn shell_runs_in_workspace(ctx: Ctx, provider: Provider) -> Result<()>
     glxy.tui.wait_for("located").await?;
 
     let requests = glxy.model_requests().await?;
-    let results = requests[1].tool_results();
-    let workspace = glxy.workspace.display().to_string();
+    assert_eq!(
+        requests[1].tool_results(),
+        vec![format!(
+            "{}\nhome={} pager=cat git_pager=cat\n",
+            glxy.workspace.display(),
+            glxy.home.display()
+        )]
+    );
+    glxy.shutdown().await
+}
+
+/// `workdir` runs one command elsewhere without moving the working directory.
+pub async fn shell_workdir(ctx: Ctx, provider: Provider) -> Result<()> {
+    let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    tokio::fs::create_dir(glxy.workspace.join("sub")).await?;
+    glxy.script(
+        Script::new()
+            .on_user(
+                "check both",
+                Reply::tool_call(SHELL, json!({ "command": "pwd", "workdir": "sub" })),
+            )
+            .on_tool_result(Reply::tool_call(SHELL, json!({ "command": "pwd" })))
+            .on_tool_result(Reply::text("checked")),
+    )
+    .await?;
+
+    glxy.tui.submit("check both").await?;
+    glxy.approve().await?;
+    glxy.approve().await?;
+    glxy.tui.wait_for("checked").await?;
+
+    let workspace = glxy.workspace.display();
+    let requests = glxy.model_requests().await?;
+    assert_eq!(
+        requests[2].tool_results(),
+        vec![format!("{workspace}/sub\n"), format!("{workspace}\n")]
+    );
+    glxy.shutdown().await
+}
+
+/// `cwd` moves the executor for the rest of the session: shell commands run
+/// there, relative paths resolve against it, and the model is reminded of it.
+pub async fn changes_directory(ctx: Ctx, provider: Provider) -> Result<()> {
+    let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let sub = glxy.workspace.join("sub");
+    tokio::fs::create_dir(&sub).await?;
+    glxy.script(
+        Script::new()
+            .on_user(
+                "move to sub",
+                Reply::tool_call(CWD, json!({ "path": "sub" })),
+            )
+            .on_tool_result(Reply::tool_call(SHELL, json!({ "command": "pwd" })))
+            .on_tool_result(Reply::tool_call(
+                WRITE,
+                json!({ "path": "note.txt", "content": "here\n" }),
+            ))
+            .on_tool_result(Reply::text("moved")),
+    )
+    .await?;
+
+    glxy.tui.submit("move to sub").await?;
+    // cwd, shell and write each ask first in the default approval mode.
+    glxy.approve().await?;
+    glxy.approve().await?;
+    glxy.approve().await?;
+    glxy.tui.wait_for("moved").await?;
+
+    assert_eq!(
+        tokio::fs::read_to_string(sub.join("note.txt")).await?,
+        "here\n"
+    );
+    let requests = glxy.model_requests().await?;
+    let last = requests.last().context("no model requests")?;
+    assert_eq!(
+        last.tool_results(),
+        vec![
+            format!("Working directory of executor `local`: {}", sub.display()),
+            format!("{}\n", sub.display()),
+            "Wrote note.txt (1 lines)".to_string(),
+        ]
+    );
+    let reminder = format!("Executor `local` working directory: {}", sub.display());
     assert!(
-        results.iter().any(|result| result.contains(&workspace)),
-        "pwd was not {workspace}: {results:?}"
+        last.body.to_string().contains(&reminder),
+        "the model was not told about the new directory"
     );
     glxy.shutdown().await
 }

@@ -21,6 +21,12 @@ pub const ROWS: u16 = 40;
 /// How long to wait for text to appear. Generous because the debug binary is slow.
 const WAIT: Duration = Duration::from_secs(30);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Visibility {
+    Shown,
+    Gone,
+}
+
 pub struct Tui {
     session: Session,
 }
@@ -89,9 +95,18 @@ impl Tui {
 
     /// Waits until `text` is on screen.
     pub async fn wait_for(&self, text: &str) -> Result<()> {
+        self.expect(text, Visibility::Shown).await
+    }
+
+    /// Waits until `text` is no longer on screen.
+    pub async fn wait_gone(&self, text: &str) -> Result<()> {
+        self.expect(text, Visibility::Gone).await
+    }
+
+    async fn expect(&self, text: &str, visibility: Visibility) -> Result<()> {
         let selector = text.to_string();
         let options = LocatorExpectOptions {
-            not: false,
+            not: visibility == Visibility::Gone,
             timeout_ms: Some(WAIT.as_millis() as u64),
         };
         let result = self
@@ -99,7 +114,9 @@ impl Tui {
             .await;
         if let Err(err) = result {
             let screen = self.screen().await?;
-            return Err(err.context(format!("waiting for {text:?}; screen:\n{screen}")));
+            return Err(err.context(format!(
+                "waiting for {text:?} to be {visibility:?}; screen:\n{screen}"
+            )));
         }
         Ok(())
     }

@@ -12,7 +12,6 @@ Gemini and Ollama APIs. This is a separate Cargo workspace with its own
 ```sh
 just e2e                       # build glxy, run every test
 just e2e tools::               # name filter
-just e2e --ignored             # known bugs only
 just e2e --list
 ```
 

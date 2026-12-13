@@ -101,7 +101,7 @@ impl ModelRequest {
                 .items("contents")
                 .flat_map(|m| m["parts"].as_array().into_iter().flatten())
                 .filter_map(|part| part.get("functionResponse"))
-                .map(|response| response["response"].to_string())
+                .map(|response| texts(&response["response"]).join("\n"))
                 .collect(),
         }
     }

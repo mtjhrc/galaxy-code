@@ -1,6 +1,4 @@
-/// Tool parameter types and pure helper functions used by `ToolRouter`.
-use std::path::Path;
-use std::path::PathBuf;
+//! Tool parameter types and pure helper functions used by `ToolRouter`.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -13,8 +11,20 @@ use serde::Deserialize;
 pub(crate) struct ShellParams {
     /// Shell command to execute.
     pub command: String,
+    /// Directory to run this command in, absolute or relative to the working
+    /// directory. Defaults to the working directory, which it does not change.
+    pub workdir: Option<String>,
     /// Maximum seconds before the command is killed.
     pub timeout_secs: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct CwdParams {
+    /// Directory to change to, absolute or relative to the working directory.
+    /// Omit to show the working directory.
+    pub path: Option<String>,
+    /// Name of the executor to use. Omit to use the default executor.
+    pub executor: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -58,20 +68,6 @@ pub(crate) fn parse_args<T: serde::de::DeserializeOwned>(
         .map(serde_json::Value::Object)
         .ok_or_else(|| "Missing arguments".to_string())?;
     serde_json::from_value(value).map_err(|e| format!("Failed to parse arguments: {e}"))
-}
-
-/// Resolve a path against the working directory, falling back to cwd.
-pub(crate) fn resolve_path(path: &str, working_dir: Option<&Path>) -> PathBuf {
-    let path = PathBuf::from(path);
-    if path.is_absolute() {
-        path
-    } else {
-        working_dir
-            .map(Path::to_path_buf)
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(path)
-    }
 }
 
 /// Replace the unique occurrence of `before` with `after` in `content`.

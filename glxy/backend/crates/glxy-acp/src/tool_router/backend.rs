@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use super::params::ShellParams;
@@ -50,9 +51,11 @@ pub(crate) enum ToolBackendError {
 /// `exec_shell()`.
 #[async_trait]
 pub(crate) trait ToolBackend: Send + Sync {
+    /// Runs `params.command` in `cwd`, a path in the executor's namespace.
     async fn exec_shell(
         &self,
         params: ShellParams,
+        cwd: PathBuf,
         ctx: &ToolCallContext,
     ) -> Result<CallToolResult, ToolBackendError>;
 
@@ -94,15 +97,13 @@ fn shell_argv(command: &str) -> Vec<String> {
     }
 }
 
-fn default_executor_env() -> HashMap<String, String> {
-    let mut env = HashMap::new();
-    env.insert(
-        "PATH".to_string(),
-        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".to_string(),
-    );
-    env.insert("HOME".to_string(), "/root".to_string());
-    env.insert("TERM".to_string(), "xterm-256color".to_string());
-    env
+/// Variables set on top of the executor's environment so that commands
+/// never wait for a pager.
+fn non_interactive_env() -> HashMap<String, String> {
+    HashMap::from([
+        ("PAGER".to_string(), "cat".to_string()),
+        ("GIT_PAGER".to_string(), "cat".to_string()),
+    ])
 }
 
 fn error_result(msg: impl std::fmt::Display) -> CallToolResult {
@@ -114,6 +115,7 @@ impl ToolBackend for RpcToolBackend {
     async fn exec_shell(
         &self,
         params: ShellParams,
+        cwd: PathBuf,
         ctx: &ToolCallContext,
     ) -> Result<CallToolResult, ToolBackendError> {
         let process_id = ProcessId::new(format!("shell-{}", uuid::Uuid::now_v7()));
@@ -123,8 +125,8 @@ impl ToolBackend for RpcToolBackend {
             .exec(ExecParams {
                 process_id: process_id.clone(),
                 argv: shell_argv(&params.command),
-                cwd: std::path::PathBuf::from("/"),
-                env: default_executor_env(),
+                cwd,
+                env: non_interactive_env(),
                 tty: false,
                 arg0: None,
             })
@@ -195,6 +197,7 @@ impl ToolBackend for AcpFsBackend {
     async fn exec_shell(
         &self,
         _params: ShellParams,
+        _cwd: PathBuf,
         _ctx: &ToolCallContext,
     ) -> Result<CallToolResult, ToolBackendError> {
         // Shell must never route to ACP — callers must check supports_shell() first.

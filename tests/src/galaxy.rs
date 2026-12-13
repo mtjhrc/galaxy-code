@@ -44,6 +44,8 @@ pub struct Galaxy {
     pub provider: Provider,
     /// The TUI's and executor's working directory.
     pub workspace: PathBuf,
+    /// `HOME` of every process.
+    pub home: PathBuf,
     session: Child,
     _executor: Option<Child>,
     root: TempDir,
@@ -143,6 +145,7 @@ impl Galaxy {
             mock: ctx.mock,
             provider,
             workspace,
+            home: dir.join("home"),
             session,
             _executor: executor_child,
             root,
@@ -176,8 +179,11 @@ impl Galaxy {
 
     /// Accepts the pending approval prompt.
     pub async fn approve(&self) -> Result<()> {
-        self.tui.wait_for("Yes, proceed (y)").await?;
-        self.tui.press("y").await
+        const PROMPT: &str = "Yes, proceed (y)";
+        self.tui.wait_for(PROMPT).await?;
+        self.tui.press("y").await?;
+        // A following approval must not match this prompt.
+        self.tui.wait_gone(PROMPT).await
     }
 
     /// The conversation below the header and above the composer, with the

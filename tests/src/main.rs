@@ -104,12 +104,10 @@ fn main() -> ExitCode {
         .into_iter()
         .map(|test| {
             let suite = suite.clone();
-            let ignored = test.ignored;
             Trial::test(test.name.clone(), move || match &suite {
                 Some(suite) => suite.run(&test),
                 None => Err("the suite was not started".into()),
             })
-            .with_ignored_flag(ignored)
         })
         .collect();
     let conclusion = libtest_mimic::run(&args, trials);

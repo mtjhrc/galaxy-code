@@ -63,6 +63,7 @@ pub struct ExecParams {
     pub process_id: ProcessId,
     pub argv: Vec<String>,
     pub cwd: PathBuf,
+    /// Variables set on top of the executor's own environment.
     pub env: HashMap<String, String>,
     pub tty: bool,
     pub arg0: Option<String>,
