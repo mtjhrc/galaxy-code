@@ -4152,9 +4152,6 @@ mod tests {
     use galaxy_code_acp_protocol::ServerRequest;
     use galaxy_code_acp_protocol::ThreadClosedNotification;
     use galaxy_code_acp_protocol::ThreadItem;
-    use galaxy_code_acp_protocol::ThreadTokenUsage;
-    use galaxy_code_acp_protocol::ThreadTokenUsageUpdatedNotification;
-    use galaxy_code_acp_protocol::TokenUsageBreakdown;
     use galaxy_code_acp_protocol::Turn;
     use galaxy_code_acp_protocol::TurnCompletedNotification;
     use galaxy_code_acp_protocol::TurnStartedNotification;
@@ -6055,34 +6052,6 @@ mod tests {
     fn thread_closed_notification(thread_id: ThreadId) -> ServerNotification {
         ServerNotification::ThreadClosed(ThreadClosedNotification {
             thread_id: thread_id.to_string(),
-        })
-    }
-
-    fn token_usage_notification(
-        thread_id: ThreadId,
-        turn_id: &str,
-        model_context_window: Option<i64>,
-    ) -> ServerNotification {
-        ServerNotification::ThreadTokenUsageUpdated(ThreadTokenUsageUpdatedNotification {
-            thread_id: thread_id.to_string(),
-            turn_id: turn_id.to_string(),
-            token_usage: ThreadTokenUsage {
-                total: TokenUsageBreakdown {
-                    total_tokens: 10,
-                    input_tokens: 4,
-                    cached_input_tokens: 1,
-                    output_tokens: 5,
-                    reasoning_output_tokens: 0,
-                },
-                last: TokenUsageBreakdown {
-                    total_tokens: 10,
-                    input_tokens: 4,
-                    cached_input_tokens: 1,
-                    output_tokens: 5,
-                    reasoning_output_tokens: 0,
-                },
-                model_context_window,
-            },
         })
     }
 

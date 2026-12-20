@@ -62,7 +62,6 @@ use galaxy_code_protocol::protocol::ExecCommandStatus;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::ItemCompletedEvent;
 #[cfg(test)]
-use galaxy_code_protocol::protocol::TokenUsage;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::TurnAbortReason;
 #[cfg(test)]
@@ -320,17 +319,6 @@ pub(super) fn thread_snapshot_events(
         .iter()
         .flat_map(|turn| turn_snapshot_events(thread_id, turn, show_raw_agent_reasoning))
         .collect()
-}
-
-#[cfg(test)]
-fn token_usage_from_acp(value: galaxy_code_acp_protocol::TokenUsageBreakdown) -> TokenUsage {
-    TokenUsage {
-        input_tokens: value.input_tokens,
-        cached_input_tokens: value.cached_input_tokens,
-        output_tokens: value.output_tokens,
-        reasoning_output_tokens: value.reasoning_output_tokens,
-        total_tokens: value.total_tokens,
-    }
 }
 
 /// Expand a single `Turn` into the event sequence the TUI would have
