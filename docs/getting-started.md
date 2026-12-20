@@ -60,23 +60,3 @@ the client closes it. Start the server again before reconnecting. If a
 previous run stopped before accepting a client, use a fresh socket path.
 The server refuses to overwrite an existing path.
 Stop the executor separately when you are finished.
-
-## Distrobox development launcher
-
-From the repository root, `./run.sh` builds the CLI in Distrobox and starts
-an executor with host Podman via `distrobox-host-exec`. It connects the session
-server and TUI and cleans up the container on exit. The container mounts only the
-read-only binary and a private socket directory.
-Use the local executor instructions above to work on files in the checkout.
-
-On a fresh dev home, export `GLXY_MODEL` with the ID of an available model.
-The default provider is a local Lemonade server on port 13305. To use
-another provider, export `GLXY_PROVIDER` and its credentials as well.
-Keep these variables set for subsequent runs or configure the same backend
-home with `glxy setup`.
-
-The dev root defaults to `.local/glxy-dev`. It contains `home/` for the TUI,
-`path-root/` for the backend and `logs/` for build and process logs. Existing
-settings are preserved. Check `home/config.toml` for old model overrides.
-Use `GLXY_LOCAL_RUNTIME_ROOT` to change the root. Set `GLXY_EXECUTOR_IMAGE`
-to change the Fedora 45 image if the executable requires different libraries.
