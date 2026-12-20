@@ -12,6 +12,7 @@ use crate::ToolHandlerSpec;
 use crate::ToolRegistryPlanAppTool;
 use crate::ToolsConfigParams;
 use crate::WaitAgentTimeoutOptions;
+use crate::create_apply_patch_freeform_tool;
 use crate::mcp_call_tool_result_output_schema;
 use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_features::Feature;
