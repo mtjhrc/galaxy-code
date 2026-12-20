@@ -161,18 +161,6 @@ pub mod web_search {
     }
 }
 
-pub mod otel_init {
-    pub fn build_provider(
-        _config: &crate::config::Config,
-        _version: &str,
-        _service_name: Option<&str>,
-    ) -> Result<Option<OtelProvider>, String> {
-        Ok(None)
-    }
-
-    pub struct OtelProvider;
-}
-
 pub use galaxy_code_features::FEATURES;
 pub use galaxy_code_features::Feature;
 pub mod file_watcher {

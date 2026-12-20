@@ -19,7 +19,6 @@ chrono = { workspace = true, features = ["serde"] }
 galaxy-code-file-search = { workspace = true }
 galaxy-code-git-utils = { workspace = true }
 galaxy-code-login = { workspace = true }
-galaxy-code-otel = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-state = { workspace = true }
 galaxy-code-utils-path = { workspace = true }

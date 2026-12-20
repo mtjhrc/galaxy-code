@@ -20,8 +20,6 @@ pub mod logging;
 pub mod mcp_utils;
 pub mod model;
 pub mod oauth;
-#[cfg(feature = "otel")]
-pub mod otel;
 pub mod permission;
 #[cfg(feature = "telemetry")]
 pub mod posthog;
@@ -36,5 +34,4 @@ pub mod subprocess;
 pub mod token_counter;
 pub mod tool_inspection;
 pub mod tool_monitor;
-pub mod tracing;
 pub mod utils;

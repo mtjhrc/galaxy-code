@@ -19,10 +19,9 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "json"
 tracing-appender = { workspace = true }
 
 [features]
-default = ["aws-providers", "telemetry", "otel", "rustls-tls"]
+default = ["aws-providers", "telemetry", "rustls-tls"]
 aws-providers = ["glxy/aws-providers"]
 telemetry = ["glxy/telemetry"]
-otel = ["glxy/otel"]
 rustls-tls = ["glxy/rustls-tls"]
 native-tls = ["glxy/native-tls"]
 

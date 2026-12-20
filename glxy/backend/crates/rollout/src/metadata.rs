@@ -18,9 +18,6 @@ use galaxy_code_protocol::protocol::SessionSource;
 use galaxy_code_state::BackfillState;
 use galaxy_code_state::BackfillStats;
 use galaxy_code_state::BackfillStatus;
-use galaxy_code_state::DB_ERROR_METRIC;
-use galaxy_code_state::DB_METRIC_BACKFILL;
-use galaxy_code_state::DB_METRIC_BACKFILL_DURATION_MS;
 use galaxy_code_state::ExtractionOutcome;
 use galaxy_code_state::ThreadMetadataBuilder;
 use galaxy_code_state::apply_rollout_item;
@@ -137,10 +134,6 @@ pub(crate) async fn backfill_sessions(
     runtime: &galaxy_code_state::StateRuntime,
     config: &impl RolloutConfigView,
 ) {
-    let metric_client = galaxy_code_otel::metrics::global();
-    let timer = metric_client
-        .as_ref()
-        .and_then(|otel| otel.start_timer(DB_METRIC_BACKFILL_DURATION_MS, &[]).ok());
     let backfill_state = match runtime.get_backfill_state().await {
         Ok(state) => state,
         Err(err) => {
@@ -234,15 +227,6 @@ pub(crate) async fn backfill_sessions(
             stats.scanned = stats.scanned.saturating_add(1);
             match extract_metadata_from_rollout(&rollout.path, config.model_provider_id()).await {
                 Ok(outcome) => {
-                    if outcome.parse_errors > 0
-                        && let Some(ref metric_client) = metric_client
-                    {
-                        let _ = metric_client.counter(
-                            DB_ERROR_METRIC,
-                            outcome.parse_errors as i64,
-                            &[("stage", "backfill_sessions")],
-                        );
-                    }
                     let mut metadata = outcome.metadata;
                     metadata.cwd = normalize_cwd_for_state_db(&metadata.cwd);
                     let memory_mode = outcome.memory_mode.unwrap_or_else(|| "enabled".to_string());
@@ -330,28 +314,6 @@ pub(crate) async fn backfill_sessions(
         "state db backfill scanned={}, upserted={}, failed={}",
         stats.scanned, stats.upserted, stats.failed
     );
-    if let Some(metric_client) = metric_client {
-        let _ = metric_client.counter(
-            DB_METRIC_BACKFILL,
-            stats.upserted as i64,
-            &[("status", "upserted")],
-        );
-        let _ = metric_client.counter(
-            DB_METRIC_BACKFILL,
-            stats.failed as i64,
-            &[("status", "failed")],
-        );
-    }
-    if let Some(timer) = timer.as_ref() {
-        let status = if stats.failed == 0 {
-            "success"
-        } else if stats.upserted == 0 {
-            "failed"
-        } else {
-            "partial_failure"
-        };
-        let _ = timer.record(&[("status", status)]);
-    }
 }
 
 #[derive(Debug, Clone)]

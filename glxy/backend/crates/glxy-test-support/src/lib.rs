@@ -1,5 +1,4 @@
 pub mod mcp;
-pub mod otel;
 pub mod session;
 
 pub use mcp::McpFixture;

@@ -17,7 +17,6 @@ use std::sync::Mutex as StdMutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use std::time::Instant;
 
 use crate::mcp::GALAXY_CODE_APPS_MCP_SERVER_NAME;
 use crate::mcp::McpConfig;
@@ -105,9 +104,6 @@ const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 
 const GALAXY_CODE_APPS_TOOLS_CACHE_SCHEMA_VERSION: u8 = 1;
 const GALAXY_CODE_APPS_TOOLS_CACHE_DIR: &str = "cache/galaxy_code_apps_tools";
-const MCP_TOOLS_LIST_DURATION_METRIC: &str = "codex.mcp.tools.list.duration_ms";
-const MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC: &str = "codex.mcp.tools.fetch_uncached.duration_ms";
-const MCP_TOOLS_CACHE_WRITE_DURATION_METRIC: &str = "codex.mcp.tools.cache_write.duration_ms";
 
 fn sha1_hex(s: &str) -> String {
     let mut hasher = Sha1::new();
@@ -362,25 +358,11 @@ struct ManagedClient {
 
 impl ManagedClient {
     fn listed_tools(&self) -> Vec<ToolInfo> {
-        let total_start = Instant::now();
         if let Some(cache_context) = self.galaxy_code_apps_tools_cache_context.as_ref()
             && let CachedGalaxyCodeAppsToolsLoad::Hit(tools) =
                 load_cached_galaxy_code_apps_tools(cache_context)
         {
-            emit_duration(
-                MCP_TOOLS_LIST_DURATION_METRIC,
-                total_start.elapsed(),
-                &[("cache", "hit")],
-            );
             return filter_tools(tools, &self.tool_filter);
-        }
-
-        if self.galaxy_code_apps_tools_cache_context.is_some() {
-            emit_duration(
-                MCP_TOOLS_LIST_DURATION_METRIC,
-                total_start.elapsed(),
-                &[("cache", "miss")],
-            );
         }
 
         self.tools.clone()
@@ -839,8 +821,6 @@ impl McpConnectionManager {
             .await
             .context("failed to get client")?;
 
-        let list_start = Instant::now();
-        let fetch_start = Instant::now();
         let tools = list_tools_for_client_uncached(
             GALAXY_CODE_APPS_MCP_SERVER_NAME,
             &managed_client.client,
@@ -850,21 +830,11 @@ impl McpConnectionManager {
         .with_context(|| {
             format!("failed to refresh tools for MCP server '{GALAXY_CODE_APPS_MCP_SERVER_NAME}'")
         })?;
-        emit_duration(
-            MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC,
-            fetch_start.elapsed(),
-            &[],
-        );
 
         write_cached_galaxy_code_apps_tools_if_needed(
             GALAXY_CODE_APPS_MCP_SERVER_NAME,
             managed_client.galaxy_code_apps_tools_cache_context.as_ref(),
             &tools,
-        );
-        emit_duration(
-            MCP_TOOLS_LIST_DURATION_METRIC,
-            list_start.elapsed(),
-            &[("cache", "miss")],
         );
         Ok(qualify_tools(filter_tools(
             tools,
@@ -1375,28 +1345,14 @@ async fn start_server_task(
         .await
         .map_err(StartupOutcomeError::from)?;
 
-    let list_start = Instant::now();
-    let fetch_start = Instant::now();
     let tools = list_tools_for_client_uncached(&server_name, &client, startup_timeout)
         .await
         .map_err(StartupOutcomeError::from)?;
-    emit_duration(
-        MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC,
-        fetch_start.elapsed(),
-        &[],
-    );
     write_cached_galaxy_code_apps_tools_if_needed(
         &server_name,
         galaxy_code_apps_tools_cache_context.as_ref(),
         &tools,
     );
-    if server_name == GALAXY_CODE_APPS_MCP_SERVER_NAME {
-        emit_duration(
-            MCP_TOOLS_LIST_DURATION_METRIC,
-            list_start.elapsed(),
-            &[("cache", "miss")],
-        );
-    }
     let tools = filter_tools(tools, &tool_filter);
 
     let server_supports_sandbox_state_capability = initialize_result
@@ -1485,13 +1441,7 @@ fn write_cached_galaxy_code_apps_tools_if_needed(
     }
 
     if let Some(cache_context) = cache_context {
-        let cache_write_start = Instant::now();
         write_cached_galaxy_code_apps_tools(cache_context, tools);
-        emit_duration(
-            MCP_TOOLS_CACHE_WRITE_DURATION_METRIC,
-            cache_write_start.elapsed(),
-            &[],
-        );
     }
 }
 
@@ -1571,12 +1521,6 @@ fn filter_disallowed_galaxy_code_apps_tools(tools: Vec<ToolInfo>) -> Vec<ToolInf
                 .is_none_or(is_connector_id_allowed)
         })
         .collect()
-}
-
-fn emit_duration(metric: &str, duration: Duration, tags: &[(&str, &str)]) {
-    if let Some(metrics) = galaxy_code_otel::metrics::global() {
-        let _ = metrics.record_duration(metric, duration, tags);
-    }
 }
 
 fn transport_origin(transport: &McpServerTransportConfig) -> Option<String> {

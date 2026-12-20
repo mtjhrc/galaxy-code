@@ -4,18 +4,13 @@ use tracing_appender::rolling::Rotation;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::Layer;
 use tracing_subscriber::Registry;
-use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
-#[cfg(feature = "otel")]
-use glxy::otel::otlp;
-use glxy::tracing::langfuse_layer;
-
 const DEFAULT_FILTER: &str = "warn,mcp_client=info,glxy=info,glxy_cli=info";
 
-/// Install the file logger and any configured telemetry layers at process startup.
+/// Install the file logger at process startup. `RUST_LOG` overrides the default filter.
 pub fn setup_logging(name: Option<&str>) -> Result<()> {
     let log_dir = glxy::logging::prepare_log_directory("cli", true)?;
     let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
@@ -37,14 +32,7 @@ pub fn setup_logging(name: Option<&str>) -> Result<()> {
         .with_ansi(false)
         .json()
         .with_filter(env_filter);
-    let mut layers = vec![file_layer.boxed()];
-
-    #[cfg(feature = "otel")]
-    layers.extend(otlp::init_otlp_layers(glxy::config::Config::global()));
-
-    if let Some(langfuse) = langfuse_layer::create_langfuse_observer() {
-        layers.push(langfuse.with_filter(LevelFilter::DEBUG).boxed());
-    }
+    let layers = vec![file_layer.boxed()];
 
     Registry::default()
         .with(layers)

@@ -17,7 +17,6 @@ async-channel = { workspace = true }
 galaxy-code-async-utils = { workspace = true }
 galaxy-code-config = { workspace = true }
 galaxy-code-login = { workspace = true }
-galaxy-code-otel = { workspace = true }
 galaxy-code-plugin = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-rmcp-client = { workspace = true }

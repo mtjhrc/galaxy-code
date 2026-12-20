@@ -5,7 +5,6 @@
 
 use galaxy_code_login::AuthManager;
 use galaxy_code_login::CodexAuth;
-use galaxy_code_otel::SessionTelemetry;
 use galaxy_code_protocol::protocol::Event;
 use galaxy_code_protocol::protocol::EventMsg;
 use galaxy_code_protocol::protocol::WarningEvent;
@@ -114,8 +113,6 @@ pub enum Feature {
     ShellSnapshot,
     /// Enable git commit attribution guidance via model instructions.
     GalaxyCodeGitCommit,
-    /// Enable runtime metrics snapshots via a manual reader.
-    RuntimeMetrics,
     /// Persist rollout metadata to a local SQLite database.
     Sqlite,
     /// Enable startup memory extraction and file-backed memory consolidation.
@@ -325,24 +322,6 @@ impl Features {
 
     pub fn legacy_feature_usages(&self) -> impl Iterator<Item = &LegacyFeatureUsage> + '_ {
         self.legacy_usages.iter()
-    }
-
-    pub fn emit_metrics(&self, otel: &SessionTelemetry) {
-        for feature in FEATURES {
-            if matches!(feature.stage, Stage::Removed) {
-                continue;
-            }
-            if self.enabled(feature.id) != feature.default_enabled {
-                otel.counter(
-                    "codex.feature.state",
-                    /*inc*/ 1,
-                    &[
-                        ("feature", feature.key),
-                        ("value", &self.enabled(feature.id).to_string()),
-                    ],
-                );
-            }
-        }
     }
 
     /// Apply a table of key -> bool toggles (e.g. from TOML).
@@ -557,12 +536,6 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: Feature::GalaxyCodeGitCommit,
         key: "galaxy_code_git_commit",
-        stage: Stage::UnderDevelopment,
-        default_enabled: false,
-    },
-    FeatureSpec {
-        id: Feature::RuntimeMetrics,
-        key: "runtime_metrics",
         stage: Stage::UnderDevelopment,
         default_enabled: false,
     },

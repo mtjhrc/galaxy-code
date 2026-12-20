@@ -143,10 +143,10 @@ the decider can auto-allow network requests originating from that command.
 **Important:** Explicit deny rules still win. The decider only gets a chance to override
 `not_allowed` (allowlist misses), not `denied` or `not_allowed_local`.
 
-## OTEL Audit Events (embedded/managed)
+## Audit Events (embedded/managed)
 
 When `galaxy-code-network-proxy` is embedded in managed Galaxy Code runtime, policy decisions emit structured
-OTEL-compatible events with `target=galaxy_code_otel.network_proxy`.
+`tracing` events with `target=galaxy_code_network_proxy::audit`.
 
 Event name:
 

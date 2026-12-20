@@ -74,7 +74,6 @@ pub(super) use galaxy_code_core::config::Constrained;
 pub(super) use galaxy_code_features::FEATURES;
 pub(super) use galaxy_code_features::Feature;
 pub(super) use galaxy_code_git_utils::CommitLogEntry;
-pub(super) use galaxy_code_otel::RuntimeMetricsSummary;
 pub(super) use galaxy_code_protocol::ThreadId;
 pub(super) use galaxy_code_protocol::account::PlanType;
 pub(super) use galaxy_code_protocol::config_types::CollaborationMode;

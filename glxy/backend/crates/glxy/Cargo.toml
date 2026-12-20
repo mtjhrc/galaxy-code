@@ -8,16 +8,8 @@ repository = "https://github.com/aaif-goose/goose"
 description = "An AI agent"
 
 [features]
-default = ["aws-providers", "telemetry", "otel", "rustls-tls"]
+default = ["aws-providers", "telemetry", "rustls-tls"]
 telemetry = []
-otel = [
-    "dep:tracing-opentelemetry",
-    "dep:opentelemetry",
-    "dep:opentelemetry_sdk",
-    "dep:opentelemetry-appender-tracing",
-    "dep:opentelemetry-otlp",
-    "dep:opentelemetry-stdout",
-]
 aws-providers = [
     "dep:aws-config",
     "dep:aws-smithy-types",
@@ -86,12 +78,6 @@ lazy_static = "1.5.0"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 tracing-futures = { version = "0.2", features = ["futures-03"] }
-tracing-opentelemetry = { version = "0.32", optional = true }
-opentelemetry = { version = "0.31", optional = true }
-opentelemetry_sdk = { version = "0.31", features = ["metrics"], optional = true }
-opentelemetry-appender-tracing = { version = "0.31", optional = true }
-opentelemetry-otlp = { version = "0.31", optional = true }
-opentelemetry-stdout = { version = "0.31", features = ["trace", "metrics", "logs"], optional = true }
 keyring = { version = "3.6.2", default-features = false, features = ["crypto-rust"] }
 serde_yaml = "0.9"
 strum = { version = "0.27", features = ["derive"] }
@@ -177,7 +163,6 @@ ctor = "0.2.9"
 test-case = "3.3.1"
 env-lock = "1.0.1"
 rmcp = { version = "=1.2.0", features = ["transport-streamable-http-server", "schemars", "auth"] }
-opentelemetry_sdk = { version = "0.31", features = ["testing"] }
 glxy-test-support = { path = "../glxy-test-support" }
 bytes = "1"
 http = "1.0"

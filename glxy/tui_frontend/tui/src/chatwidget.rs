@@ -107,7 +107,6 @@ use galaxy_code_git_utils::current_branch_name;
 use galaxy_code_git_utils::get_git_repo_root;
 use galaxy_code_git_utils::local_git_branches;
 use galaxy_code_git_utils::recent_commits;
-use galaxy_code_otel::RuntimeMetricsSummary;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::account::PlanType;
 use galaxy_code_protocol::approvals::ElicitationRequestEvent;
@@ -883,8 +882,6 @@ pub(crate) struct ChatWidget {
     // This lets the separator show per-chunk work time (since the previous separator) rather than
     // the total task-running time reported by the status indicator.
     last_separator_elapsed_secs: Option<u64>,
-    // Runtime metrics accumulated across delta snapshots for the active turn.
-    turn_runtime_metrics: RuntimeMetricsSummary,
     last_rendered_width: std::cell::Cell<Option<usize>>,
     // Current session rollout path (if known)
     current_rollout_path: Option<PathBuf>,
@@ -1855,30 +1852,6 @@ impl ChatWidget {
         self.refresh_status_surfaces();
     }
 
-    fn collect_runtime_metrics_delta(&mut self) {
-        // telemetry removed
-    }
-
-    fn apply_runtime_metrics_delta(&mut self, delta: RuntimeMetricsSummary) {
-        let should_log_timing = has_websocket_timing_metrics(delta);
-        self.turn_runtime_metrics.merge(delta);
-        if should_log_timing {
-            self.log_websocket_timing_totals(delta);
-        }
-    }
-
-    fn log_websocket_timing_totals(&mut self, delta: RuntimeMetricsSummary) {
-        if let Some(label) = history_cell::runtime_metrics_label(delta.responses_api_summary()) {
-            self.add_plain_history_lines(vec![
-                vec!["• ".dim(), format!("WebSocket timing: {label}").dark_gray()].into(),
-            ]);
-        }
-    }
-
-    fn refresh_runtime_metrics(&mut self) {
-        self.collect_runtime_metrics_delta();
-    }
-
     fn restore_retry_status_header_if_present(&mut self) {
         if let Some(header) = self.retry_status_header.take() {
             self.set_status_header(header);
@@ -2202,7 +2175,6 @@ impl ChatWidget {
         self.adaptive_chunking.reset();
         self.plan_stream_controller = None;
         self.pending_turn_copyable_output = None;
-        self.turn_runtime_metrics = RuntimeMetricsSummary::default();
         self.bottom_pane.clear_quit_shortcut_hint();
         self.quit_shortcut_expires_at = None;
         self.quit_shortcut_key = None;
@@ -2235,25 +2207,14 @@ impl ChatWidget {
         }
         self.flush_unified_exec_wait_streak();
         if !from_replay {
-            self.collect_runtime_metrics_delta();
-            let runtime_metrics =
-                (!self.turn_runtime_metrics.is_empty()).then_some(self.turn_runtime_metrics);
-            let show_work_separator = self.needs_final_message_separator && self.had_work_activity;
-            if show_work_separator || runtime_metrics.is_some() {
-                let elapsed_seconds = if show_work_separator {
-                    self.bottom_pane
-                        .status_widget()
-                        .map(super::status_indicator_widget::StatusIndicatorWidget::elapsed_seconds)
-                        .map(|current| self.worked_elapsed_from(current))
-                } else {
-                    None
-                };
-                self.add_to_history(history_cell::FinalMessageSeparator::new(
-                    elapsed_seconds,
-                    runtime_metrics,
-                ));
+            if self.needs_final_message_separator && self.had_work_activity {
+                let elapsed_seconds = self
+                    .bottom_pane
+                    .status_widget()
+                    .map(super::status_indicator_widget::StatusIndicatorWidget::elapsed_seconds)
+                    .map(|current| self.worked_elapsed_from(current));
+                self.add_to_history(history_cell::FinalMessageSeparator::new(elapsed_seconds));
             }
-            self.turn_runtime_metrics = RuntimeMetricsSummary::default();
             self.needs_final_message_separator = false;
             self.had_work_activity = false;
             self.request_status_line_branch_refresh();
@@ -4012,10 +3973,6 @@ impl ChatWidget {
             self.maybe_restore_status_indicator_after_stream_idle();
             self.app_event_tx.send(AppEvent::StopCommitAnimation);
         }
-
-        if self.agent_turn_running {
-            self.refresh_runtime_metrics();
-        }
     }
 
     fn flush_interrupt_queue(&mut self) {
@@ -4064,10 +4021,7 @@ impl ChatWidget {
                     .status_widget()
                     .map(super::status_indicator_widget::StatusIndicatorWidget::elapsed_seconds)
                     .map(|current| self.worked_elapsed_from(current));
-                self.add_to_history(history_cell::FinalMessageSeparator::new(
-                    elapsed_seconds,
-                    /*runtime_metrics*/ None,
-                ));
+                self.add_to_history(history_cell::FinalMessageSeparator::new(elapsed_seconds));
                 self.needs_final_message_separator = false;
                 self.had_work_activity = false;
             } else if self.needs_final_message_separator {
@@ -4612,7 +4566,6 @@ impl ChatWidget {
             plan_delta_buffer: String::new(),
             plan_item_active: false,
             last_separator_elapsed_secs: None,
-            turn_runtime_metrics: RuntimeMetricsSummary::default(),
             last_rendered_width: std::cell::Cell::new(None),
             current_rollout_path: None,
             current_cwd,
@@ -6916,10 +6869,6 @@ impl ChatWidget {
                     self.on_agent_message_item_completed(item);
                 }
             }
-        }
-
-        if !from_replay && self.agent_turn_running {
-            self.refresh_runtime_metrics();
         }
     }
 
@@ -9783,15 +9732,6 @@ impl ChatWidget {
         // Ensure the UI redraws to reflect placeholder removal.
         self.request_redraw();
     }
-}
-
-fn has_websocket_timing_metrics(summary: RuntimeMetricsSummary) -> bool {
-    summary.responses_api_overhead_ms > 0
-        || summary.responses_api_inference_time_ms > 0
-        || summary.responses_api_engine_iapi_ttft_ms > 0
-        || summary.responses_api_engine_service_ttft_ms > 0
-        || summary.responses_api_engine_iapi_tbt_ms > 0
-        || summary.responses_api_engine_service_tbt_ms > 0
 }
 
 impl Drop for ChatWidget {

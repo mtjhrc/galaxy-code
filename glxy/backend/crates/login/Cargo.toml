@@ -17,7 +17,6 @@ galaxy-code-client = { workspace = true }
 galaxy-code-config = { workspace = true }
 galaxy-code-keyring-store = { workspace = true }
 galaxy-code-model-provider-info = { workspace = true }
-galaxy-code-otel = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-terminal-detection = { workspace = true }
 galaxy-code-utils-template = { workspace = true }
