@@ -7,10 +7,10 @@ use std::time::Duration;
 
 use anyhow::Result;
 use base64::Engine;
-use core_test_support::skip_if_no_network;
 use galaxy_code_login::ServerOptions;
 use galaxy_code_login::auth::AuthCredentialsStoreMode;
 use galaxy_code_login::run_login_server;
+use galaxy_code_login::skip_if_no_network;
 use tempfile::tempdir;
 
 // See spawn.rs for details

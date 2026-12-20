@@ -2,6 +2,7 @@ pub mod api_bridge;
 pub mod auth;
 pub mod auth_env_telemetry;
 pub mod provider_auth;
+pub mod test_support;
 pub mod token_data;
 
 mod device_code_auth;
