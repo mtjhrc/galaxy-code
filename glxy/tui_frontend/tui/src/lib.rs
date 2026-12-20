@@ -15,7 +15,6 @@ use galaxy_code_acp_client::AcpConnectArgs;
 use galaxy_code_acp_client::DEFAULT_CHANNEL_CAPACITY;
 
 use galaxy_code_core::config::Config;
-use galaxy_code_core::read_session_meta_line;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::config_types::AltScreenMode;
 use galaxy_code_terminal_detection::terminal_info;
@@ -110,15 +109,6 @@ async fn connect_glxy_backend(socket_path: PathBuf) -> color_eyre::Result<AcpCli
     })
     .await
     .wrap_err("failed to connect to glxy backend")
-}
-
-pub(crate) async fn start_acp_backend_for_picker(
-    config: &Config,
-    socket_path: PathBuf,
-) -> color_eyre::Result<AcpSession> {
-    let _ = config;
-    let app_server = connect_glxy_backend(socket_path).await?;
-    Ok(AcpSession::new(app_server))
 }
 
 async fn shutdown_acp_backend_if_present(app_server: Option<AcpSession>) {
@@ -551,19 +541,6 @@ async fn run_ratatui_app(
 
     terminal_restore_guard.restore_silently();
     app_result
-}
-
-pub(crate) async fn resolve_session_thread_id(
-    path: &Path,
-    id_str_if_uuid: Option<&str>,
-) -> Option<ThreadId> {
-    match id_str_if_uuid {
-        Some(id_str) => ThreadId::from_string(id_str).ok(),
-        None => read_session_meta_line(path)
-            .await
-            .ok()
-            .map(|meta_line| meta_line.meta.id),
-    }
 }
 
 pub(crate) fn cwds_differ(current_cwd: &Path, session_cwd: &Path) -> bool {
