@@ -735,7 +735,6 @@ pub(crate) struct ChatWidget {
     token_info: Option<TokenUsageInfo>,
     rate_limit_snapshots_by_limit_id: BTreeMap<String, RateLimitSnapshotDisplay>,
     refreshing_status_outputs: Vec<(u64, StatusHistoryHandle)>,
-    next_status_refresh_request_id: u64,
     plan_type: Option<PlanType>,
     rate_limit_warnings: RateLimitWarningState,
     rate_limit_switch_prompt: RateLimitSwitchPromptState,
@@ -1787,16 +1786,6 @@ impl ChatWidget {
         tracing::info!("Status line setup canceled by user");
     }
 
-    /// Applies status-line item selection from the setup view to in-memory config.
-    ///
-    /// An empty selection persists as an explicit empty list.
-    pub(crate) fn setup_status_line(&mut self, items: Vec<StatusLineItem>) {
-        tracing::info!("status line setup confirmed with items: {items:#?}");
-        let ids = items.iter().map(ToString::to_string).collect::<Vec<_>>();
-        self.config.tui_status_line = Some(ids);
-        self.refresh_status_line();
-    }
-
     /// Applies a temporary terminal-title selection while the setup UI is open.
     pub(crate) fn preview_terminal_title(&mut self, items: Vec<TerminalTitleItem>) {
         if self.terminal_title_setup_original_items.is_none() {
@@ -1823,18 +1812,6 @@ impl ChatWidget {
     pub(crate) fn cancel_terminal_title_setup(&mut self) {
         tracing::info!("Terminal title setup canceled by user");
         self.revert_terminal_title_setup_preview();
-    }
-
-    /// Commits a confirmed terminal-title selection, ending the setup session.
-    ///
-    /// After this call, `revert_terminal_title_setup_preview` becomes a no-op
-    /// because the original config snapshot is discarded.
-    pub(crate) fn setup_terminal_title(&mut self, items: Vec<TerminalTitleItem>) {
-        tracing::info!("terminal title setup confirmed with items: {items:#?}");
-        let ids = items.iter().map(ToString::to_string).collect::<Vec<_>>();
-        self.terminal_title_setup_original_items = None;
-        self.config.tui_terminal_title = Some(ids);
-        self.refresh_terminal_title();
     }
 
     /// Stores async git-branch lookup results for the current status-line cwd.
@@ -4499,7 +4476,6 @@ impl ChatWidget {
             token_info: None,
             rate_limit_snapshots_by_limit_id: BTreeMap::new(),
             refreshing_status_outputs: Vec::new(),
-            next_status_refresh_request_id: 0,
             plan_type: initial_plan_type,
             rate_limit_warnings: RateLimitWarningState::default(),
             rate_limit_switch_prompt: RateLimitSwitchPromptState::default(),
@@ -8432,19 +8408,6 @@ impl ChatWidget {
         self.has_chatgpt_account
     }
 
-    pub(crate) fn update_account_state(
-        &mut self,
-        status_account_display: Option<StatusAccountDisplay>,
-        plan_type: Option<PlanType>,
-        has_chatgpt_account: bool,
-    ) {
-        self.status_account_display = status_account_display;
-        self.plan_type = plan_type;
-        self.has_chatgpt_account = has_chatgpt_account;
-        self.bottom_pane
-            .set_connectors_enabled(self.connectors_enabled());
-    }
-
     pub(crate) fn should_show_fast_status(
         &self,
         model: &str,
@@ -9437,29 +9400,6 @@ impl ChatWidget {
         if trigger_pending_force_refetch {
             self.prefetch_connectors_with_options(/*force_refetch*/ true);
         }
-    }
-
-    pub(crate) fn update_connector_enabled(&mut self, connector_id: &str, enabled: bool) {
-        let ConnectorsCacheState::Ready(mut snapshot) = self.connectors_cache.clone() else {
-            return;
-        };
-
-        let mut changed = false;
-        for connector in &mut snapshot.connectors {
-            if connector.id == connector_id {
-                changed = connector.is_enabled != enabled;
-                connector.is_enabled = enabled;
-                break;
-            }
-        }
-
-        if !changed {
-            return;
-        }
-
-        self.refresh_connectors_popup_if_open(&snapshot.connectors);
-        self.connectors_cache = ConnectorsCacheState::Ready(snapshot.clone());
-        self.bottom_pane.set_connectors_snapshot(Some(snapshot));
     }
 
     pub(crate) fn refresh_plugin_mentions(&mut self) {

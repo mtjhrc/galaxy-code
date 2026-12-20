@@ -4302,16 +4302,6 @@ mod tests {
     use galaxy_code_acp_protocol::AdditionalPermissionProfile;
     use galaxy_code_acp_protocol::AgentMessageDeltaNotification;
     use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
-    use galaxy_code_acp_protocol::HookCompletedNotification;
-    use galaxy_code_acp_protocol::HookEventName as AppServerHookEventName;
-    use galaxy_code_acp_protocol::HookExecutionMode as AppServerHookExecutionMode;
-    use galaxy_code_acp_protocol::HookHandlerType as AppServerHookHandlerType;
-    use galaxy_code_acp_protocol::HookOutputEntry as AppServerHookOutputEntry;
-    use galaxy_code_acp_protocol::HookOutputEntryKind as AppServerHookOutputEntryKind;
-    use galaxy_code_acp_protocol::HookRunStatus as AppServerHookRunStatus;
-    use galaxy_code_acp_protocol::HookRunSummary as AppServerHookRunSummary;
-    use galaxy_code_acp_protocol::HookScope as AppServerHookScope;
-    use galaxy_code_acp_protocol::HookStartedNotification;
 
     use galaxy_code_acp_protocol::NetworkApprovalContext as AppServerNetworkApprovalContext;
     use galaxy_code_acp_protocol::NetworkApprovalProtocol as AppServerNetworkApprovalProtocol;
@@ -6258,59 +6248,6 @@ mod tests {
         })
     }
 
-    fn hook_started_notification(thread_id: ThreadId, turn_id: &str) -> ServerNotification {
-        ServerNotification::HookStarted(HookStartedNotification {
-            thread_id: thread_id.to_string(),
-            turn_id: Some(turn_id.to_string()),
-            run: AppServerHookRunSummary {
-                id: "user-prompt-submit:0:/tmp/hooks.json".to_string(),
-                event_name: AppServerHookEventName::UserPromptSubmit,
-                handler_type: AppServerHookHandlerType::Command,
-                execution_mode: AppServerHookExecutionMode::Sync,
-                scope: AppServerHookScope::Turn,
-                source_path: PathBuf::from("/tmp/hooks.json"),
-                display_order: 0,
-                status: AppServerHookRunStatus::Running,
-                status_message: Some("checking go-workflow input policy".to_string()),
-                started_at: 1,
-                completed_at: None,
-                duration_ms: None,
-                entries: Vec::new(),
-            },
-        })
-    }
-
-    fn hook_completed_notification(thread_id: ThreadId, turn_id: &str) -> ServerNotification {
-        ServerNotification::HookCompleted(HookCompletedNotification {
-            thread_id: thread_id.to_string(),
-            turn_id: Some(turn_id.to_string()),
-            run: AppServerHookRunSummary {
-                id: "user-prompt-submit:0:/tmp/hooks.json".to_string(),
-                event_name: AppServerHookEventName::UserPromptSubmit,
-                handler_type: AppServerHookHandlerType::Command,
-                execution_mode: AppServerHookExecutionMode::Sync,
-                scope: AppServerHookScope::Turn,
-                source_path: PathBuf::from("/tmp/hooks.json"),
-                display_order: 0,
-                status: AppServerHookRunStatus::Stopped,
-                status_message: Some("checking go-workflow input policy".to_string()),
-                started_at: 1,
-                completed_at: Some(11),
-                duration_ms: Some(10),
-                entries: vec![
-                    AppServerHookOutputEntry {
-                        kind: AppServerHookOutputEntryKind::Warning,
-                        text: "go-workflow must start from PlanMode".to_string(),
-                    },
-                    AppServerHookOutputEntry {
-                        kind: AppServerHookOutputEntryKind::Stop,
-                        text: "prompt blocked".to_string(),
-                    },
-                ],
-            },
-        })
-    }
-
     fn agent_message_delta_notification(
         thread_id: ThreadId,
         turn_id: &str,
@@ -6449,10 +6386,6 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
-    }
-
-    fn app_enabled_in_effective_config(_config: &Config, _app_id: &str) -> Option<bool> {
-        None
     }
 
     #[test]
