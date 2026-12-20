@@ -38,7 +38,6 @@ mod app_backtrack;
 mod app_command;
 mod app_event;
 mod app_event_sender;
-mod ascii_animation;
 
 mod bottom_pane;
 mod chatwidget;
@@ -53,7 +52,6 @@ mod diff_render;
 mod exec_cell;
 mod exec_command;
 mod external_editor;
-mod frames;
 mod get_git_diff;
 mod history_cell;
 mod hyperlink;
