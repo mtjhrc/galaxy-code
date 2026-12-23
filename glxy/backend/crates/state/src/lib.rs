@@ -5,7 +5,6 @@
 //! orchestration and rollout scanning live in `galaxy-code-core`.
 
 mod extract;
-pub mod log_db;
 mod migrations;
 mod model;
 mod paths;
