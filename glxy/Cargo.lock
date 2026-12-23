@@ -4234,22 +4234,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-tools"
-version = "0.0.0"
-dependencies = [
- "galaxy-code-acp-protocol",
- "galaxy-code-features",
- "galaxy-code-protocol",
- "galaxy-code-utils-absolute-path",
- "galaxy-code-utils-pty",
- "pretty_assertions",
- "rmcp 0.15.0",
- "serde",
- "serde_json",
- "tracing",
-]
-
-[[package]]
 name = "galaxy-code-tui"
 version = "0.0.0"
 dependencies = [

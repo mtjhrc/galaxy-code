@@ -55,7 +55,6 @@ members = [
     "backend/crates/state",
     "backend/crates/stdio-to-uds",
     "backend/crates/terminal-detection",
-    "backend/crates/tools",
 
     # Utilities
     "utils/absolute-path",
