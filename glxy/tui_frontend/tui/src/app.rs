@@ -3571,31 +3571,6 @@ impl App {
         self.chat_widget.set_personality(personality);
     }
 
-    fn sync_tui_theme_selection(&mut self, name: String) {
-        self.config.tui_theme = Some(name.clone());
-        self.chat_widget.set_tui_theme(Some(name));
-    }
-
-    fn restore_runtime_theme_from_config(&self) {
-        if let Some(name) = self.config.tui_theme.as_deref()
-            && let Some(theme) = crate::render::highlight::resolve_theme_by_name(
-                name,
-                Some(&self.config.galaxy_code_home),
-            )
-        {
-            crate::render::highlight::set_syntax_theme(theme);
-            return;
-        }
-
-        let auto_theme_name = crate::render::highlight::adaptive_default_theme_name();
-        if let Some(theme) = crate::render::highlight::resolve_theme_by_name(
-            auto_theme_name,
-            Some(&self.config.galaxy_code_home),
-        ) {
-            crate::render::highlight::set_syntax_theme(theme);
-        }
-    }
-
     async fn launch_external_editor(&mut self, tui: &mut tui::Tui) {
         let editor_cmd = match external_editor::resolve_editor_command() {
             Ok(cmd) => cmd,
@@ -6007,19 +5982,6 @@ mod tests {
 
         assert_eq!(app.config.cwd, app.chat_widget.config_ref().cwd);
         Ok(())
-    }
-
-    #[tokio::test]
-    async fn sync_tui_theme_selection_updates_chat_widget_config_copy() {
-        let mut app = make_test_app().await;
-
-        app.sync_tui_theme_selection("dracula".to_string());
-
-        assert_eq!(app.config.tui_theme.as_deref(), Some("dracula"));
-        assert_eq!(
-            app.chat_widget.config_ref().tui_theme.as_deref(),
-            Some("dracula")
-        );
     }
 
     #[tokio::test]
