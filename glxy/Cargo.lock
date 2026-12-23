@@ -3562,34 +3562,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-mcp"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-channel",
- "futures",
- "galaxy-code-async-utils",
- "galaxy-code-config",
- "galaxy-code-login",
- "galaxy-code-plugin",
- "galaxy-code-protocol",
- "galaxy-code-rmcp-client",
- "galaxy-code-utils-plugins",
- "pretty_assertions",
- "regex-lite",
- "rmcp 0.15.0",
- "serde",
- "serde_json",
- "sha1",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "galaxy-code-model-provider-info"
 version = "0.0.0"
 dependencies = [
@@ -3832,7 +3804,6 @@ dependencies = [
  "galaxy-code-features",
  "galaxy-code-git-utils",
  "galaxy-code-login",
- "galaxy-code-mcp",
  "galaxy-code-model-provider-info",
  "galaxy-code-protocol",
  "galaxy-code-shell-command",
