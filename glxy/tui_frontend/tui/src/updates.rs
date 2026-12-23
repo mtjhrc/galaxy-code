@@ -5,8 +5,8 @@ use crate::update_action::UpdateAction;
 use chrono::DateTime;
 use chrono::Duration;
 use chrono::Utc;
+use galaxy_code_client::build_reqwest_client_with_custom_ca;
 use galaxy_code_core::config::Config;
-use galaxy_code_login::default_client::create_client;
 use serde::Deserialize;
 use serde::Serialize;
 use std::path::Path;
@@ -80,9 +80,12 @@ fn read_version_info(version_file: &Path) -> anyhow::Result<VersionInfo> {
 }
 
 async fn check_for_update(version_file: &Path) -> anyhow::Result<()> {
+    let client = build_reqwest_client_with_custom_ca(
+        reqwest::Client::builder().user_agent(format!("galaxy-code-tui/{CODEX_CLI_VERSION}")),
+    )?;
     let latest_version = match update_action::get_update_action() {
         Some(UpdateAction::BrewUpgrade) => {
-            let HomebrewCaskInfo { version } = create_client()
+            let HomebrewCaskInfo { version } = client
                 .get(HOMEBREW_CASK_API_URL)
                 .send()
                 .await?
@@ -94,7 +97,7 @@ async fn check_for_update(version_file: &Path) -> anyhow::Result<()> {
         _ => {
             let ReleaseInfo {
                 tag_name: latest_tag_name,
-            } = create_client()
+            } = client
                 .get(LATEST_RELEASE_URL)
                 .send()
                 .await?

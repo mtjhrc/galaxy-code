@@ -45,6 +45,7 @@ pub(crate) fn session_config(
         tui_notification_method: Default::default(),
         animations: true,
         show_tooltips: true,
+        check_for_update_on_startup: true,
         disable_paste_burst: false,
         realtime_audio: Default::default(),
         permissions: Default::default(),

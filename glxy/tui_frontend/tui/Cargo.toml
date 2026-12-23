@@ -24,12 +24,12 @@ clap = { workspace = true, features = ["derive"] }
 galaxy-code-ansi-escape = { workspace = true }
 galaxy-code-acp-client = { workspace = true }
 galaxy-code-acp-protocol = { workspace = true }
+galaxy-code-client = { workspace = true }
 galaxy-code-config = { workspace = true }
 galaxy-code-core = { workspace = true }
 galaxy-code-features = { workspace = true }
 galaxy-code-git-utils = { workspace = true }
 galaxy-code-model-provider-info = { workspace = true }
-galaxy-code-login = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-shell-command = { workspace = true }
 galaxy-code-terminal-detection = { workspace = true }
@@ -62,6 +62,7 @@ ratatui = { workspace = true, features = [
 ] }
 ratatui-macros = { workspace = true }
 regex-lite = { workspace = true }
+reqwest = { workspace = true, features = ["json"] }
 rmcp = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
