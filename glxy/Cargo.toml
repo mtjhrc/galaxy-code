@@ -46,7 +46,6 @@ members = [
     "backend/crates/protocol",
     "backend/crates/rmcp-client",
     "backend/crates/rollout",
-    "backend/crates/sandboxing",
     "backend/crates/secrets",
     "backend/crates/shell-command",
     "backend/crates/state",

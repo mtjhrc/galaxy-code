@@ -4102,23 +4102,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-sandboxing"
-version = "0.0.0"
-dependencies = [
- "dunce",
- "galaxy-code-network-proxy",
- "galaxy-code-protocol",
- "galaxy-code-utils-absolute-path",
- "libc",
- "pretty_assertions",
- "serde_json",
- "tempfile",
- "tracing",
- "url",
- "which",
-]
-
-[[package]]
 name = "galaxy-code-secrets"
 version = "0.0.0"
 dependencies = [
