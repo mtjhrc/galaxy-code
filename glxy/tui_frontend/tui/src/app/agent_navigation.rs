@@ -32,8 +32,8 @@ use std::collections::HashMap;
 /// spawn-order traversal, picker copy, and active-agent labels together and separately testable.
 ///
 /// The core invariant is that `order` records first-seen thread ids exactly once, while `threads`
-/// stores the latest metadata for those ids. Mutation is intentionally funneled through `upsert`,
-/// `remove`, and `clear` so those two collections do not drift semantically even if they are
+/// stores the latest metadata for those ids. Mutation is intentionally funneled through `upsert`
+/// and `clear` so those two collections do not drift semantically even if they are
 /// temporarily out of sync during teardown races.
 #[derive(Debug, Default)]
 pub(crate) struct AgentNavigationState {
@@ -103,16 +103,6 @@ impl AgentNavigationState {
     pub(crate) fn clear(&mut self) {
         self.threads.clear();
         self.order.clear();
-    }
-
-    /// Removes a tracked thread entirely from picker metadata and traversal order.
-    ///
-    /// This is reserved for entries that were only discovered opportunistically and never became
-    /// replayable local threads. Keeping those around after the backend confirms they are gone
-    /// would leave ghost rows in `/agent`.
-    pub(crate) fn remove(&mut self, thread_id: ThreadId) {
-        self.threads.remove(&thread_id);
-        self.order.retain(|candidate| *candidate != thread_id);
     }
 
     /// Returns whether there is at least one tracked thread other than the primary one.

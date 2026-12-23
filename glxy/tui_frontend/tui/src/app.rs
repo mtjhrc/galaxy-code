@@ -65,7 +65,6 @@ use galaxy_code_acp_protocol::Turn;
 use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
 use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_ansi_escape::ansi_escape_line;
-use galaxy_code_config::types::ApprovalsReviewer;
 use galaxy_code_core::config::Config;
 
 use galaxy_code_features::Feature;
@@ -668,11 +667,6 @@ impl App {
         }
     }
 
-    fn set_approvals_reviewer_in_app_and_widget(&mut self, reviewer: ApprovalsReviewer) {
-        self.config.approvals_reviewer = reviewer;
-        self.chat_widget.set_approvals_reviewer(reviewer);
-    }
-
     fn try_set_approval_policy_on_config(
         &mut self,
         config: &mut Config,
@@ -888,16 +882,6 @@ impl App {
         };
         let mut store = channel.store.lock().await;
         store.note_outbound_op(op);
-    }
-
-    async fn note_active_thread_outbound_op(&mut self, op: &AppCommand) {
-        if !ThreadEventStore::op_can_change_pending_replay_state(op) {
-            return;
-        }
-        let Some(thread_id) = self.active_thread_id else {
-            return;
-        };
-        self.note_thread_outbound_op(thread_id, op).await;
     }
 
     async fn active_turn_id_for_thread(&self, thread_id: ThreadId) -> Option<String> {
@@ -1993,39 +1977,6 @@ impl App {
             );
         }
         true
-    }
-
-    async fn session_state_for_thread_read(
-        &self,
-        thread_id: ThreadId,
-        thread: &galaxy_code_acp_protocol::Thread,
-    ) -> ThreadSessionState {
-        let mut session = self
-            .primary_session_configured
-            .clone()
-            .unwrap_or(ThreadSessionState {
-                thread_id,
-                forked_from_id: None,
-                thread_name: None,
-                model: self.chat_widget.current_model().to_string(),
-                model_provider_id: self.config.model_provider_id.clone(),
-                service_tier: self.chat_widget.current_service_tier(),
-                approval_policy: self.config.permissions.approval_policy.value(),
-                approvals_reviewer: self.config.approvals_reviewer,
-                sandbox_policy: self.config.permissions.sandbox_policy.get().clone(),
-                cwd: thread.cwd.clone(),
-                reasoning_effort: self.chat_widget.current_reasoning_effort(),
-                history_log_id: 0,
-                history_entry_count: 0,
-                network_proxy: None,
-                rollout_path: thread.path.clone(),
-            });
-        session.thread_id = thread_id;
-        session.thread_name = thread.name.clone();
-        session.model_provider_id = thread.model_provider.clone();
-        session.cwd = thread.cwd.clone();
-        session.rollout_path = thread.path.clone();
-        session
     }
 
     /// Materializes a live thread into local replay state when the picker knows about it but the
@@ -3624,24 +3575,6 @@ impl App {
         Ok(())
     }
 
-    fn reasoning_label(reasoning_effort: Option<ReasoningEffortConfig>) -> &'static str {
-        match reasoning_effort {
-            Some(ReasoningEffortConfig::Minimal) => "minimal",
-            Some(ReasoningEffortConfig::Low) => "low",
-            Some(ReasoningEffortConfig::Medium) => "medium",
-            Some(ReasoningEffortConfig::High) => "high",
-            Some(ReasoningEffortConfig::XHigh) => "xhigh",
-            None | Some(ReasoningEffortConfig::None) => "default",
-        }
-    }
-
-    fn reasoning_label_for(
-        model: &str,
-        reasoning_effort: Option<ReasoningEffortConfig>,
-    ) -> Option<&'static str> {
-        (!model.starts_with("galaxy-code-auto-")).then(|| Self::reasoning_label(reasoning_effort))
-    }
-
     pub(crate) fn token_usage(&self) -> galaxy_code_protocol::protocol::TokenUsage {
         self.chat_widget.token_usage()
     }
@@ -3680,14 +3613,6 @@ impl App {
             Some(&self.config.galaxy_code_home),
         ) {
             crate::render::highlight::set_syntax_theme(theme);
-        }
-    }
-
-    fn personality_label(personality: Personality) -> &'static str {
-        match personality {
-            Personality::None => "None",
-            Personality::Friendly => "Friendly",
-            Personality::Pragmatic => "Pragmatic",
         }
     }
 
@@ -4016,6 +3941,7 @@ mod tests {
     use galaxy_code_acp_protocol::AdditionalPermissionProfile;
     use galaxy_code_acp_protocol::AgentMessageDeltaNotification;
     use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
+    use galaxy_code_config::types::ApprovalsReviewer;
 
     use galaxy_code_acp_protocol::NetworkApprovalContext as AppServerNetworkApprovalContext;
     use galaxy_code_acp_protocol::NetworkApprovalProtocol as AppServerNetworkApprovalProtocol;

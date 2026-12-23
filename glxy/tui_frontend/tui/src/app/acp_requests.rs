@@ -212,16 +212,6 @@ impl PendingAcpRequests {
         };
         Ok(resolution)
     }
-
-    pub(super) fn resolve_notification(&mut self, request_id: &AppServerRequestId) {
-        self.exec_approvals.retain(|_, value| value != request_id);
-        self.file_change_approvals
-            .retain(|_, value| value != request_id);
-        self.permissions_approvals
-            .retain(|_, value| value != request_id);
-        self.user_inputs.retain(|_, value| value != request_id);
-        self.mcp_requests.retain(|_, value| value != request_id);
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
