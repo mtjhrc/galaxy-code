@@ -33,7 +33,7 @@ use std::collections::HashMap;
 ///
 /// The core invariant is that `order` records first-seen thread ids exactly once, while `threads`
 /// stores the latest metadata for those ids. Mutation is intentionally funneled through `upsert`,
-/// `mark_closed`, and `clear` so those two collections do not drift semantically even if they are
+/// `remove`, and `clear` so those two collections do not drift semantically even if they are
 /// temporarily out of sync during teardown races.
 #[derive(Debug, Default)]
 pub(crate) struct AgentNavigationState {
@@ -94,23 +94,6 @@ impl AgentNavigationState {
                 is_closed,
             },
         );
-    }
-
-    /// Marks a thread as closed without removing it from the traversal cache.
-    ///
-    /// Closed threads stay in the picker and in spawn order so users can still review them and so
-    /// next/previous navigation does not reshuffle around disappearing entries. If a caller "cleans
-    /// this up" by deleting the entry instead, wraparound navigation will silently change shape
-    /// mid-session.
-    pub(crate) fn mark_closed(&mut self, thread_id: ThreadId) {
-        if let Some(entry) = self.threads.get_mut(&thread_id) {
-            entry.is_closed = true;
-        } else {
-            self.upsert(
-                thread_id, /*agent_nickname*/ None, /*agent_role*/ None,
-                /*is_closed*/ true,
-            );
-        }
     }
 
     /// Drops all cached picker state.

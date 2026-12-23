@@ -250,45 +250,6 @@ impl PendingInteractiveReplayState {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn note_server_notification(
-        &mut self,
-        notification: &galaxy_code_acp_protocol::ServerNotification,
-    ) {
-        use galaxy_code_acp_protocol::ServerNotification;
-        use galaxy_code_acp_protocol::ThreadItem;
-        match notification {
-            ServerNotification::ItemStarted(notification) => match &notification.item {
-                ThreadItem::CommandExecution { id, .. } => {
-                    self.exec_approval_call_ids.remove(id);
-                    Self::remove_call_id_from_turn_map(
-                        &mut self.exec_approval_call_ids_by_turn_id,
-                        id,
-                    );
-                }
-                ThreadItem::FileChange { id, .. } => {
-                    self.patch_approval_call_ids.remove(id);
-                    Self::remove_call_id_from_turn_map(
-                        &mut self.patch_approval_call_ids_by_turn_id,
-                        id,
-                    );
-                }
-                _ => {}
-            },
-            ServerNotification::TurnCompleted(notification) => {
-                self.clear_exec_approval_turn(&notification.turn.id);
-                self.clear_patch_approval_turn(&notification.turn.id);
-                self.clear_request_permissions_turn(&notification.turn.id);
-                self.clear_request_user_input_turn(&notification.turn.id);
-            }
-            ServerNotification::ServerRequestResolved(notification) => {
-                self.remove_request(&notification.request_id);
-            }
-            ServerNotification::ThreadClosed(_) => self.clear(),
-            _ => {}
-        }
-    }
-
     pub(super) fn note_turn_completed(&mut self, turn_id: &str) {
         self.clear_exec_approval_turn(turn_id);
         self.clear_patch_approval_turn(turn_id);
@@ -486,52 +447,6 @@ impl PendingInteractiveReplayState {
         self.request_user_input_call_ids.clear();
         self.request_user_input_call_ids_by_turn_id.clear();
         self.pending_requests_by_request_id.clear();
-    }
-
-    fn remove_request(&mut self, request_id: &AppServerRequestId) {
-        let Some(pending) = self.pending_requests_by_request_id.remove(request_id) else {
-            return;
-        };
-        match pending {
-            PendingInteractiveRequest::ExecApproval {
-                turn_id,
-                approval_id,
-            } => {
-                self.exec_approval_call_ids.remove(&approval_id);
-                Self::remove_call_id_from_turn_map_entry(
-                    &mut self.exec_approval_call_ids_by_turn_id,
-                    &turn_id,
-                    &approval_id,
-                );
-            }
-            PendingInteractiveRequest::PatchApproval { turn_id, item_id } => {
-                self.patch_approval_call_ids.remove(&item_id);
-                Self::remove_call_id_from_turn_map_entry(
-                    &mut self.patch_approval_call_ids_by_turn_id,
-                    &turn_id,
-                    &item_id,
-                );
-            }
-            PendingInteractiveRequest::Elicitation(key) => {
-                self.elicitation_requests.remove(&key);
-            }
-            PendingInteractiveRequest::RequestPermissions { turn_id, item_id } => {
-                self.request_permissions_call_ids.remove(&item_id);
-                Self::remove_call_id_from_turn_map_entry(
-                    &mut self.request_permissions_call_ids_by_turn_id,
-                    &turn_id,
-                    &item_id,
-                );
-            }
-            PendingInteractiveRequest::RequestUserInput { turn_id, item_id } => {
-                self.request_user_input_call_ids.remove(&item_id);
-                Self::remove_call_id_from_turn_map_entry(
-                    &mut self.request_user_input_call_ids_by_turn_id,
-                    &turn_id,
-                    &item_id,
-                );
-            }
-        }
     }
 
     fn request_matches_server_request(

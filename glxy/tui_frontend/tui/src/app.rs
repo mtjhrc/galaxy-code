@@ -195,38 +195,6 @@ fn review_decision_to_acp_permission_decision(
     }
 }
 
-/// Extracts `receiver_thread_ids` from collab agent tool-call notifications.
-///
-/// Only `ItemStarted` and `ItemCompleted` notifications with a `CollabAgentToolCall` item carry
-/// receiver thread ids. All other notification variants return `None`.
-#[cfg(test)]
-fn collab_receiver_thread_ids(
-    notification: &galaxy_code_acp_protocol::ServerNotification,
-) -> Option<&[String]> {
-    use galaxy_code_acp_protocol::ThreadItem;
-    match notification {
-        galaxy_code_acp_protocol::ServerNotification::ItemStarted(notification) => {
-            match &notification.item {
-                ThreadItem::CollabAgentToolCall {
-                    receiver_thread_ids,
-                    ..
-                } => Some(receiver_thread_ids),
-                _ => None,
-            }
-        }
-        galaxy_code_acp_protocol::ServerNotification::ItemCompleted(notification) => {
-            match &notification.item {
-                ThreadItem::CollabAgentToolCall {
-                    receiver_thread_ids,
-                    ..
-                } => Some(receiver_thread_ids),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
 fn default_exec_approval_decisions(
     network_approval_context: Option<&galaxy_code_protocol::protocol::NetworkApprovalContext>,
     proposed_execpolicy_amendment: Option<&galaxy_code_protocol::approvals::ExecPolicyAmendment>,
@@ -1671,52 +1639,6 @@ impl App {
         Ok(())
     }
 
-    /// Eagerly fetches nickname and role for receiver threads referenced by a collab notification.
-    ///
-    /// This runs on every buffered thread notification before it reaches rendering. For each
-    /// receiver thread id that the navigation cache does not yet have metadata for, it issues a
-    /// `thread/read` RPC and registers the result in both `AgentNavigationState` and the
-    /// `ChatWidget` metadata map. Threads that already have a nickname or role cached are skipped,
-    /// so the cost is at most one RPC per thread over the lifetime of a session.
-    ///
-    /// Failures are logged and silently ignored -- the worst outcome is that a rendered item shows
-    /// a thread id instead of a human-readable name, which is the same behavior the TUI had before
-    /// this change.
-    #[cfg(test)]
-    async fn hydrate_collab_agent_metadata_for_notification(
-        &mut self,
-        _app_server: &mut AcpSession,
-        notification: &galaxy_code_acp_protocol::ServerNotification,
-    ) {
-        let Some(receiver_thread_ids) = collab_receiver_thread_ids(notification) else {
-            return;
-        };
-
-        for receiver_thread_id in receiver_thread_ids {
-            let Ok(thread_id) = ThreadId::from_string(receiver_thread_id) else {
-                tracing::warn!(
-                    thread_id = receiver_thread_id,
-                    "ignoring collab receiver with invalid thread id during metadata hydration"
-                );
-                continue;
-            };
-
-            if self
-                .agent_navigation
-                .get(&thread_id)
-                .is_some_and(|entry| entry.agent_nickname.is_some() || entry.agent_role.is_some())
-            {
-                continue;
-            }
-
-            // TODO: re-implement via ACP once thread/read is available
-            tracing::debug!(
-                thread_id = %thread_id,
-                "skipping collab receiver metadata hydration (thread/read not available via SACP)"
-            );
-        }
-    }
-
     async fn enqueue_thread_request(
         &mut self,
         thread_id: ThreadId,
@@ -2061,15 +1983,6 @@ impl App {
         );
         self.agent_navigation
             .upsert(thread_id, agent_nickname, agent_role, is_closed);
-        self.sync_active_agent_label();
-    }
-
-    /// Marks a cached picker thread closed and recomputes the contextual footer label.
-    ///
-    /// Closing a thread is not the same as removing it: users can still inspect finished agent
-    /// transcripts, and the stable next/previous traversal order should not collapse around them.
-    fn mark_agent_picker_thread_closed(&mut self, thread_id: ThreadId) {
-        self.agent_navigation.mark_closed(thread_id);
         self.sync_active_agent_label();
     }
 
