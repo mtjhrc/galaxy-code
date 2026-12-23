@@ -1694,13 +1694,6 @@ pub(crate) fn new_web_search_call(
 /// This intentionally returns at most one cell: the first image in `CallToolResult.content` that
 /// successfully base64-decodes and parses as an image. This is used as a lightweight “image output
 /// exists” affordance separate from the main MCP tool call cell.
-///
-/// Manual testing tip:
-/// - Run the rmcp stdio test server (`glxy/rmcp-client/src/bin/test_stdio_server.rs`) and
-///   register it as an MCP server via `glxy mcp add`.
-/// - Use its `image_scenario` tool with cases like `text_then_image`,
-///   `invalid_base64_then_image`, or `invalid_image_bytes_then_image` to ensure this path triggers
-///   even when the first block is not a valid image.
 fn try_new_completed_mcp_tool_call_with_image_output(
     result: &Result<galaxy_code_protocol::mcp::CallToolResult, String>,
 ) -> Option<CompletedMcpToolCallWithImageOutput> {

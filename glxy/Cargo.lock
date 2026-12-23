@@ -3659,40 +3659,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-rmcp-client"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "axum",
- "futures",
- "galaxy-code-client",
- "galaxy-code-keyring-store",
- "galaxy-code-protocol",
- "galaxy-code-utils-cargo-bin",
- "galaxy-code-utils-home-dir",
- "galaxy-code-utils-pty",
- "keyring",
- "oauth2",
- "pretty_assertions",
- "reqwest 0.12.28",
- "rmcp 0.15.0",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "serial_test",
- "sha2",
- "sse-stream",
- "tempfile",
- "thiserror 2.0.18",
- "tiny_http",
- "tokio",
- "tracing",
- "urlencoding",
- "webbrowser",
- "which",
-]
-
-[[package]]
 name = "galaxy-code-rollout"
 version = "0.0.0"
 dependencies = [
@@ -8033,33 +7999,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1bef41ebc9ebed2c1b1d90203e9d1756091e8a00bbc3107676151f39868ca0ee"
 dependencies = [
  "async-trait",
- "axum",
  "base64 0.22.1",
- "bytes",
  "chrono",
  "futures",
- "http 1.4.0",
- "http-body 1.0.1",
- "http-body-util",
- "oauth2",
  "pastey",
  "pin-project-lite",
- "process-wrap",
- "rand 0.9.2",
- "reqwest 0.12.28",
  "rmcp-macros 0.15.0",
  "schemars 1.2.1",
  "serde",
  "serde_json",
- "sse-stream",
  "thiserror 2.0.18",
  "tokio",
- "tokio-stream",
  "tokio-util",
- "tower-service",
  "tracing",
- "url",
- "uuid",
 ]
 
 [[package]]
