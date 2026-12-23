@@ -112,7 +112,6 @@ use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::unbounded_channel;
 use tokio::task::JoinHandle;
-use toml::Value as TomlValue;
 
 #[path = "app/acp_adapter.rs"]
 pub(crate) mod acp_adapter;
@@ -552,8 +551,6 @@ pub(crate) struct App {
     pub(crate) chat_widget: ChatWidget,
     /// Config is stored here so we can recreate ChatWidgets as needed.
     pub(crate) config: Config,
-    pub(crate) active_profile: Option<String>,
-    cli_kv_overrides: Vec<(String, TomlValue)>,
     runtime_approval_policy_override: Option<AskForApproval>,
     runtime_sandbox_policy_override: Option<SandboxPolicy>,
 
@@ -2564,8 +2561,6 @@ impl App {
         let app_event_tx = AppEventSender::new(app_event_tx);
 
         let is_first_run = false;
-        let active_profile: Option<String> = None;
-        let cli_kv_overrides: Vec<(String, TomlValue)> = Vec::new();
         let has_chatgpt_account = false;
         let status_account_display: Option<crate::status::StatusAccountDisplay> = None;
         let initial_plan_type: Option<galaxy_code_protocol::account::PlanType> = None;
@@ -2683,8 +2678,6 @@ impl App {
             app_event_tx,
             chat_widget,
             config,
-            active_profile,
-            cli_kv_overrides,
             runtime_approval_policy_override: None,
             runtime_sandbox_policy_override: None,
             enhanced_keys_supported,
@@ -5914,8 +5907,6 @@ mod tests {
             app_event_tx,
             chat_widget,
             config,
-            active_profile: None,
-            cli_kv_overrides: Vec::new(),
             runtime_approval_policy_override: None,
             runtime_sandbox_policy_override: None,
             transcript_cells: Vec::new(),
@@ -5957,8 +5948,6 @@ mod tests {
                 app_event_tx,
                 chat_widget,
                 config,
-                active_profile: None,
-                cli_kv_overrides: Vec::new(),
                 runtime_approval_policy_override: None,
                 runtime_sandbox_policy_override: None,
                 transcript_cells: Vec::new(),
