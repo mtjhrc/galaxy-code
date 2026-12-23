@@ -3449,7 +3449,6 @@ dependencies = [
 name = "galaxy-code-features"
 version = "0.0.0"
 dependencies = [
- "galaxy-code-login",
  "galaxy-code-protocol",
  "pretty_assertions",
  "schemars 0.8.22",
