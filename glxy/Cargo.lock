@@ -3675,18 +3675,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-connectors"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "galaxy-code-acp-protocol",
- "pretty_assertions",
- "serde",
- "tokio",
- "urlencoding",
-]
-
-[[package]]
 name = "galaxy-code-core"
 version = "0.0.0"
 dependencies = [
@@ -3883,15 +3871,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-instructions"
-version = "0.0.0"
-dependencies = [
- "galaxy-code-protocol",
- "pretty_assertions",
- "serde",
-]
-
-[[package]]
 name = "galaxy-code-keyring-store"
 version = "0.0.0"
 dependencies = [
@@ -4062,17 +4041,6 @@ dependencies = [
  "tracing",
  "ts-rs",
  "uuid",
-]
-
-[[package]]
-name = "galaxy-code-response-debug-context"
-version = "0.0.0"
-dependencies = [
- "base64 0.22.1",
- "galaxy-code-api",
- "http 1.4.0",
- "pretty_assertions",
- "serde_json",
 ]
 
 [[package]]
