@@ -38,7 +38,6 @@ pub enum SlashCommand {
     Mcp,
     Apps,
     Plugins,
-    Logout,
     Quit,
     Exit,
     Rollout,
@@ -93,7 +92,6 @@ impl SlashCommand {
             SlashCommand::Mcp => "list configured MCP tools",
             SlashCommand::Apps => "manage apps",
             SlashCommand::Plugins => "browse plugins",
-            SlashCommand::Logout => "log out of GalaxyCode",
             SlashCommand::Rollout => "print the rollout file path",
             SlashCommand::TestApproval => "test approval request",
             SlashCommand::Connect => "connect an executor: /connect <name> <uri>",
@@ -137,8 +135,7 @@ impl SlashCommand {
             | SlashCommand::Experimental
             | SlashCommand::Review
             | SlashCommand::Plan
-            | SlashCommand::Clear
-            | SlashCommand::Logout => false,
+            | SlashCommand::Clear => false,
             SlashCommand::Diff
             | SlashCommand::Copy
             | SlashCommand::Rename

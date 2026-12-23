@@ -3337,7 +3337,6 @@ dependencies = [
  "galaxy-code-acp-protocol",
  "galaxy-code-config",
  "galaxy-code-features",
- "galaxy-code-login",
  "galaxy-code-plugin",
  "galaxy-code-protocol",
  "galaxy-code-utils-home-dir",

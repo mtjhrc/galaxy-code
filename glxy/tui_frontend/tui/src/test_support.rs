@@ -56,7 +56,6 @@ pub(crate) fn session_config(
         mcp_servers: Default::default(),
         active_profile: None,
         feedback_enabled: false,
-        cli_auth_credentials_store_mode: Default::default(),
         startup_warnings: Default::default(),
         windows_sandbox_mode: None,
         model_reasoning_effort: None,

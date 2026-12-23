@@ -16,7 +16,6 @@ workspace = true
 galaxy-code-acp-protocol = { workspace = true }
 galaxy-code-config = { workspace = true }
 galaxy-code-features = { workspace = true }
-galaxy-code-login = { workspace = true }
 galaxy-code-plugin = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-utils-home-dir = { workspace = true }
