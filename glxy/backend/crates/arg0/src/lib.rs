@@ -17,7 +17,6 @@ pub struct Arg0DispatchPaths {
     /// a test harness, where `current_exe()` can point at the harness binary
     /// instead of the real GalaxyCode.
     pub galaxy_code_self_exe: Option<PathBuf>,
-    pub galaxy_code_linux_sandbox_exe: Option<PathBuf>,
     pub main_execve_wrapper_exe: Option<PathBuf>,
 }
 
@@ -97,7 +96,6 @@ where
         let current_exe = std::env::current_exe().ok();
         let paths = Arg0DispatchPaths {
             galaxy_code_self_exe: current_exe.clone(),
-            galaxy_code_linux_sandbox_exe: None,
             main_execve_wrapper_exe: None,
         };
 
@@ -219,7 +217,6 @@ pub fn prepend_path_entry_for_galaxy_code_aliases() -> std::io::Result<Arg0PathE
 
     let paths = Arg0DispatchPaths {
         galaxy_code_self_exe: std::env::current_exe().ok(),
-        galaxy_code_linux_sandbox_exe: None,
         main_execve_wrapper_exe: None,
     };
 
@@ -272,15 +269,11 @@ fn try_lock_dir(dir: &Path) -> std::io::Result<Option<File>> {
 
 #[cfg(test)]
 mod tests {
-    use super::Arg0DispatchPaths;
-    use super::Arg0PathEntryGuard;
     use super::LOCK_FILENAME;
     use super::janitor_cleanup;
     use std::fs;
     use std::fs::File;
     use std::path::Path;
-    use std::path::PathBuf;
-    use tempfile::TempDir;
 
     fn create_lock(dir: &Path) -> std::io::Result<File> {
         let lock_path = dir.join(LOCK_FILENAME);
