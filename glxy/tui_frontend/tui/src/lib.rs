@@ -9,7 +9,6 @@ use app::App;
 pub use app::AppExitInfo;
 pub use app::ExitReason;
 use color_eyre::eyre::WrapErr;
-use cwd_prompt::CwdPromptAction;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpConnectArgs;
 use galaxy_code_acp_client::DEFAULT_CHANNEL_CAPACITY;
@@ -45,7 +44,6 @@ mod clipboard_text;
 mod collaboration_modes;
 mod color;
 pub mod custom_terminal;
-mod cwd_prompt;
 mod diff_render;
 mod exec_cell;
 mod exec_command;
@@ -457,51 +455,6 @@ async fn run_ratatui_app(
     };
     shutdown_acp_backend_if_present(session_lookup_session.take()).await;
 
-    let current_cwd = config.cwd.clone();
-    let allow_prompt = !remote_mode && cli.cwd.is_none();
-    let action_and_target_session_if_resume_or_fork = match &session_selection {
-        resume_picker::SessionSelection::Resume(target_session) => {
-            Some((CwdPromptAction::Resume, target_session))
-        }
-        resume_picker::SessionSelection::Fork(target_session) => {
-            Some((CwdPromptAction::Fork, target_session))
-        }
-        _ => None,
-    };
-    let _fallback_cwd = match action_and_target_session_if_resume_or_fork {
-        Some((action, target_session)) => {
-            if remote_mode {
-                Some(current_cwd.to_path_buf())
-            } else {
-                match resolve_cwd_for_resume_or_fork(
-                    &mut tui,
-                    &config,
-                    &current_cwd,
-                    target_session.thread_id,
-                    target_session.path.as_deref(),
-                    action,
-                    allow_prompt,
-                )
-                .await?
-                {
-                    ResolveCwdOutcome::Continue(cwd) => cwd,
-                    ResolveCwdOutcome::Exit => {
-                        terminal_restore_guard.restore_silently();
-
-                        return Ok(AppExitInfo {
-                            token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
-                            thread_id: None,
-                            thread_name: None,
-                            update_action: None,
-                            exit_reason: ExitReason::UserRequested,
-                        });
-                    }
-                }
-            }
-        }
-        None => None,
-    };
-
     // Configure syntax highlighting theme from the final config.
     let _ = crate::render::highlight::set_theme_override(
         config.tui_theme.clone(),
@@ -532,7 +485,6 @@ async fn run_ratatui_app(
         prompt,
         images,
         session_selection,
-        Some(glxy_socket_path),
     )
     .await;
 
@@ -548,27 +500,6 @@ pub(crate) fn cwds_differ(current_cwd: &Path, session_cwd: &Path) -> bool {
         (Ok(current), Ok(session)) => current != session,
         _ => current_cwd != session_cwd,
     }
-}
-
-pub(crate) enum ResolveCwdOutcome {
-    Continue(Option<PathBuf>),
-    Exit,
-}
-
-pub(crate) async fn resolve_cwd_for_resume_or_fork(
-    _tui: &mut Tui,
-    _config: &Config,
-    _current_cwd: &Path,
-    _thread_id: ThreadId,
-    _path: Option<&Path>,
-    _action: CwdPromptAction,
-    _allow_prompt: bool,
-) -> color_eyre::Result<ResolveCwdOutcome> {
-    // The session server owns the thread's cwd; the TUI no longer reads it
-    // from local rollout files or SQLite. Return None so the caller falls
-    // back to the current process cwd, while the backend will apply the
-    // correct cwd when the thread is resumed/forked.
-    Ok(ResolveCwdOutcome::Continue(None))
 }
 
 #[expect(
