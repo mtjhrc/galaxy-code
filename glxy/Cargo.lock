@@ -3942,7 +3942,6 @@ dependencies = [
 name = "galaxy-code-utils-plugins"
 version = "0.0.0"
 dependencies = [
- "galaxy-code-login",
  "serde",
  "serde_json",
  "tempfile",
