@@ -295,10 +295,6 @@ impl Tui {
         self.alt_screen_enabled = enabled;
     }
 
-    pub fn set_notification_method(&mut self, method: NotificationMethod) {
-        self.notification_backend = Some(detect_backend(method));
-    }
-
     pub fn frame_requester(&self) -> FrameRequester {
         self.frame_requester.clone()
     }
