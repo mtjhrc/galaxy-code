@@ -19,7 +19,6 @@ galaxy-code-features = { workspace = true }
 galaxy-code-login = { workspace = true }
 galaxy-code-plugin = { workspace = true }
 galaxy-code-protocol = { workspace = true }
-galaxy-code-rollout = { workspace = true }
 galaxy-code-utils-home-dir = { workspace = true }
 galaxy-code-utils-path = { workspace = true }
 galaxy-code-utils-plugins = { workspace = true }

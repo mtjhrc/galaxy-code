@@ -42,7 +42,6 @@ members = [
     "backend/crates/network-proxy",
     "backend/crates/plugin",
     "backend/crates/protocol",
-    "backend/crates/rollout",
     "backend/crates/shell-command",
     "backend/crates/state",
     "backend/crates/stdio-to-uds",
@@ -103,7 +102,6 @@ galaxy-code-model-provider-info = { path = "backend/crates/model-provider-info" 
 galaxy-code-network-proxy = { path = "backend/crates/network-proxy" }
 galaxy-code-plugin = { path = "backend/crates/plugin" }
 galaxy-code-protocol = { path = "backend/crates/protocol" }
-galaxy-code-rollout = { path = "backend/crates/rollout" }
 galaxy-code-shell-command = { path = "backend/crates/shell-command" }
 galaxy-code-state = { path = "backend/crates/state" }
 galaxy-code-terminal-detection = { path = "backend/crates/terminal-detection" }
