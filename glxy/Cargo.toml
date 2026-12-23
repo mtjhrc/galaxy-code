@@ -36,7 +36,6 @@ members = [
     "backend/crates/file-search",
     "backend/crates/git-utils",
     "backend/crates/hooks",
-    "backend/crates/keyring-store",
     "backend/crates/model-provider-info",
     "backend/crates/network-proxy",
     "backend/crates/plugin",
@@ -95,7 +94,6 @@ galaxy-code-experimental-api-macros = { path = "backend/crates/galaxy-code-exper
 galaxy-code-features = { path = "backend/crates/features" }
 galaxy-code-file-search = { path = "backend/crates/file-search" }
 galaxy-code-git-utils = { path = "backend/crates/git-utils" }
-galaxy-code-keyring-store = { path = "backend/crates/keyring-store" }
 galaxy-code-model-provider-info = { path = "backend/crates/model-provider-info" }
 galaxy-code-network-proxy = { path = "backend/crates/network-proxy" }
 galaxy-code-plugin = { path = "backend/crates/plugin" }

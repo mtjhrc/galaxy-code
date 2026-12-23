@@ -3490,14 +3490,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "galaxy-code-keyring-store"
-version = "0.0.0"
-dependencies = [
- "keyring",
- "tracing",
-]
-
-[[package]]
 name = "galaxy-code-model-provider-info"
 version = "0.0.0"
 dependencies = [
