@@ -31,7 +31,6 @@ use uuid::Uuid;
 
 mod acp_approval_conversions;
 mod acp_session;
-mod additional_dirs;
 mod app;
 mod app_backtrack;
 mod app_command;

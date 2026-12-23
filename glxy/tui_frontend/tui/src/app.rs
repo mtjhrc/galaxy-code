@@ -119,7 +119,6 @@ pub(crate) mod acp_adapter;
 #[path = "app/acp_requests.rs"]
 pub(crate) mod acp_requests;
 mod agent_navigation;
-mod loaded_threads;
 mod pending_interactive_replay;
 
 use self::acp_requests::PendingAcpRequests;
@@ -2397,17 +2396,6 @@ impl App {
         Ok(())
     }
 
-    /// Fetches all loaded threads from the app server and registers descendants of the primary
-    /// thread in the navigation cache and chat widget metadata.
-    ///
-    /// Called after `replace_chat_widget_with_app_server_thread` during resume, fork, and new
-    /// thread creation so that the `/agent` picker and keyboard navigation are pre-populated even
-    /// if the TUI did not witness the original spawn events.
-    ///
-    /// The loaded-thread list is fetched in full (no pagination) and the spawn tree is walked
-    /// by `find_loaded_subagent_threads_for_primary`. Each discovered subagent is registered via
-    /// `upsert_agent_picker_thread`, which writes to both `AgentNavigationState` and the
-    /// `ChatWidget` metadata map.
     async fn backfill_loaded_subagent_threads(&mut self, _app_server: &mut AcpSession) -> bool {
         // TODO: re-implement via ACP once thread/loadedList is available
         true
