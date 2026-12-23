@@ -61,7 +61,6 @@ use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::ServerRequest;
 
 use galaxy_code_acp_protocol::Turn;
-use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
 use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_ansi_escape::ansi_escape_line;
 use galaxy_code_core::config::Config;
@@ -549,26 +548,6 @@ pub(crate) struct App {
     primary_session_configured: Option<ThreadSessionState>,
     pending_primary_events: VecDeque<ThreadBufferedEvent>,
     pending_acp_requests: PendingAcpRequests,
-}
-
-fn active_turn_not_steerable_turn_error(
-    _error: &color_eyre::eyre::Error,
-) -> Option<AppServerTurnError> {
-    // turn/steer is now a ACP stub that returns Ok(()); structured server errors
-    // from the old protocol are no longer observable here.
-    None
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ActiveTurnSteerRace {
-    Missing,
-    ExpectedTurnMismatch { actual_turn_id: String },
-}
-
-fn active_turn_steer_race(_error: &color_eyre::eyre::Error) -> Option<ActiveTurnSteerRace> {
-    // turn/steer is now a ACP stub that returns Ok(()); structured race conditions
-    // from the old protocol are no longer observable here.
-    None
 }
 
 impl App {
@@ -1323,77 +1302,16 @@ impl App {
                 collaboration_mode: _,
                 personality: _,
             } => {
-                let mut should_start_turn = true;
                 if let Some(turn_id) = self.active_turn_id_for_thread(thread_id).await {
-                    let mut steer_turn_id = turn_id;
-                    let mut retried_after_turn_mismatch = false;
-                    loop {
-                        match app_server
-                            .turn_steer(thread_id, steer_turn_id.clone(), items.to_vec())
-                            .await
-                        {
-                            Ok(_) => return Ok(true),
-                            Err(error) => {
-                                if let Some(turn_error) =
-                                    active_turn_not_steerable_turn_error(&error)
-                                {
-                                    if !self.chat_widget.enqueue_rejected_steer() {
-                                        self.chat_widget.add_error_message(turn_error.message);
-                                    }
-                                    return Ok(true);
-                                }
-                                match active_turn_steer_race(&error) {
-                                    Some(ActiveTurnSteerRace::Missing) => {
-                                        if let Some(channel) =
-                                            self.thread_event_channels.get(&thread_id)
-                                        {
-                                            let mut store = channel.store.lock().await;
-                                            store.clear_active_turn_id();
-                                        }
-                                        should_start_turn = true;
-                                        break;
-                                    }
-                                    Some(ActiveTurnSteerRace::ExpectedTurnMismatch {
-                                        actual_turn_id,
-                                    }) if !retried_after_turn_mismatch
-                                        && actual_turn_id != steer_turn_id =>
-                                    {
-                                        // Review flows can swap the active turn before the TUI
-                                        // processes the corresponding notification. Retry once with
-                                        // the server-reported turn id so non-steerable review turns
-                                        // still fall through to the existing queueing behavior.
-                                        if let Some(channel) =
-                                            self.thread_event_channels.get(&thread_id)
-                                        {
-                                            let mut store = channel.store.lock().await;
-                                            store.active_turn_id = Some(actual_turn_id.clone());
-                                        }
-                                        steer_turn_id = actual_turn_id;
-                                        retried_after_turn_mismatch = true;
-                                    }
-                                    Some(ActiveTurnSteerRace::ExpectedTurnMismatch {
-                                        actual_turn_id,
-                                    }) => {
-                                        if let Some(channel) =
-                                            self.thread_event_channels.get(&thread_id)
-                                        {
-                                            let mut store = channel.store.lock().await;
-                                            store.active_turn_id = Some(actual_turn_id);
-                                        }
-                                        return Err(error);
-                                    }
-                                    None => return Err(error),
-                                }
-                            }
-                        }
-                    }
-                }
-                if should_start_turn {
-                    let session_id = thread_id.to_string();
                     app_server
-                        .send_prompt(session_id, items.to_vec(), Some(model))
+                        .turn_steer(thread_id, turn_id, items.to_vec())
                         .await?;
+                    return Ok(true);
                 }
+                let session_id = thread_id.to_string();
+                app_server
+                    .send_prompt(session_id, items.to_vec(), Some(model))
+                    .await?;
                 Ok(true)
             }
             AppCommandView::Compact => {
@@ -5867,30 +5785,6 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
-    }
-
-    #[test]
-    fn active_turn_not_steerable_turn_error_returns_none_for_generic_error() {
-        // turn/steer is now a ACP stub; structured server errors are not observable.
-        let error = color_eyre::eyre::eyre!("generic error");
-        assert_eq!(active_turn_not_steerable_turn_error(&error), None);
-    }
-
-    #[test]
-    fn active_turn_steer_race_returns_none_for_generic_error() {
-        // turn/steer is now a ACP stub; structured race conditions are not observable.
-        let error = color_eyre::eyre::eyre!("no active turn to steer");
-        assert_eq!(active_turn_steer_race(&error), None);
-        assert_eq!(active_turn_not_steerable_turn_error(&error), None);
-    }
-
-    #[test]
-    fn active_turn_steer_race_returns_none_for_mismatch_error() {
-        // turn/steer is now a ACP stub; structured race conditions are not observable.
-        let error = color_eyre::eyre::eyre!(
-            "expected active turn id `turn-expected` but found `turn-actual`"
-        );
-        assert_eq!(active_turn_steer_race(&error), None);
     }
 
     #[tokio::test]
