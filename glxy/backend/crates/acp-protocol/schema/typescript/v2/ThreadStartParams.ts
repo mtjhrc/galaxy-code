@@ -14,7 +14,7 @@ export type ThreadStartParams = {model?: string | null, modelProvider?: string |
  */
 approvalsReviewer?: ApprovalsReviewer | null, sandbox?: SandboxMode | null, config?: { [key in string]?: JsonValue } | null, serviceName?: string | null, baseInstructions?: string | null, developerInstructions?: string | null, personality?: Personality | null, ephemeral?: boolean | null, /**
  * If true, opt into emitting raw Responses API items on the event stream.
- * This is for internal use only (e.g. Galaxy Code Cloud).
+ * This is for internal use only (e.g. GalaxyCode Cloud).
  */
 experimentalRawEvents: boolean, /**
  * If true, persist additional rollout EventMsg variants required to

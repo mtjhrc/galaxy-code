@@ -286,13 +286,6 @@ export type { ThreadMetadataUpdateResponse } from "./ThreadMetadataUpdateRespons
 export type { ThreadNameUpdatedNotification } from "./ThreadNameUpdatedNotification";
 export type { ThreadReadParams } from "./ThreadReadParams";
 export type { ThreadReadResponse } from "./ThreadReadResponse";
-export type { ThreadRealtimeAudioChunk } from "./ThreadRealtimeAudioChunk";
-export type { ThreadRealtimeClosedNotification } from "./ThreadRealtimeClosedNotification";
-export type { ThreadRealtimeErrorNotification } from "./ThreadRealtimeErrorNotification";
-export type { ThreadRealtimeItemAddedNotification } from "./ThreadRealtimeItemAddedNotification";
-export type { ThreadRealtimeOutputAudioDeltaNotification } from "./ThreadRealtimeOutputAudioDeltaNotification";
-export type { ThreadRealtimeStartedNotification } from "./ThreadRealtimeStartedNotification";
-export type { ThreadRealtimeTranscriptUpdatedNotification } from "./ThreadRealtimeTranscriptUpdatedNotification";
 export type { ThreadResumeParams } from "./ThreadResumeParams";
 export type { ThreadResumeResponse } from "./ThreadResumeResponse";
 export type { ThreadRollbackParams } from "./ThreadRollbackParams";

@@ -64,63 +64,11 @@
       },
       "type": "object"
     },
-    "ApplyPatchApprovalParams": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "properties": {
-        "callId": {
-          "description": "Use to correlate this with [galaxy_code_protocol::protocol::PatchApplyBeginEvent] and [galaxy_code_protocol::protocol::PatchApplyEndEvent].",
-          "type": "string"
-        },
-        "conversationId": {
-          "$ref": "#/definitions/v2/ThreadId"
-        },
-        "fileChanges": {
-          "additionalProperties": {
-            "$ref": "#/definitions/FileChange"
-          },
-          "type": "object"
-        },
-        "grantRoot": {
-          "description": "When set, the agent is asking the user to allow writes under this root for the remainder of the session (unclear if this is honored today).",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "reason": {
-          "description": "Optional explanatory reason (e.g. request for extra write access).",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "callId",
-        "conversationId",
-        "fileChanges"
-      ],
-      "title": "ApplyPatchApprovalParams",
-      "type": "object"
-    },
-    "ApplyPatchApprovalResponse": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "properties": {
-        "decision": {
-          "$ref": "#/definitions/ReviewDecision"
-        }
-      },
-      "required": [
-        "decision"
-      ],
-      "title": "ApplyPatchApprovalResponse",
-      "type": "object"
-    },
     "ChatgptAuthTokensRefreshParams": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
         "previousAccountId": {
-          "description": "Workspace/account identifier that Galaxy Code was previously using.\n\nClients that manage multiple accounts/workspaces can use this as a hint to refresh the token for the correct workspace.\n\nThis may be `null` when the prior auth state did not include a workspace identifier (`chatgpt_account_id`).",
+          "description": "Workspace/account identifier that GalaxyCode was previously using.\n\nClients that manage multiple accounts/workspaces can use this as a hint to refresh the token for the correct workspace.\n\nThis may be `null` when the prior auth state did not include a workspace identifier (`chatgpt_account_id`).",
           "type": [
             "string",
             "null"
@@ -139,7 +87,7 @@
     "ChatgptAuthTokensRefreshReason": {
       "oneOf": [
         {
-          "description": "Galaxy Code attempted a backend request and received `401 Unauthorized`.",
+          "description": "GalaxyCode attempted a backend request and received `401 Unauthorized`.",
           "enum": [
             "unauthorized"
           ],
@@ -1609,30 +1557,6 @@
           ],
           "title": "Account/readRequest",
           "type": "object"
-        },
-        {
-          "properties": {
-            "id": {
-              "$ref": "#/definitions/v2/RequestId"
-            },
-            "method": {
-              "enum": [
-                "fuzzyFileSearch"
-              ],
-              "title": "FuzzyFileSearchRequestMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/FuzzyFileSearchParams"
-            }
-          },
-          "required": [
-            "id",
-            "method",
-            "params"
-          ],
-          "title": "FuzzyFileSearchRequest",
-          "type": "object"
         }
       ],
       "title": "ClientRequest"
@@ -1866,138 +1790,6 @@
       "title": "DynamicToolCallResponse",
       "type": "object"
     },
-    "ExecCommandApprovalParams": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "properties": {
-        "approvalId": {
-          "description": "Identifier for this specific approval callback.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "callId": {
-          "description": "Use to correlate this with [galaxy_code_protocol::protocol::ExecCommandBeginEvent] and [galaxy_code_protocol::protocol::ExecCommandEndEvent].",
-          "type": "string"
-        },
-        "command": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "conversationId": {
-          "$ref": "#/definitions/v2/ThreadId"
-        },
-        "cwd": {
-          "type": "string"
-        },
-        "parsedCmd": {
-          "items": {
-            "$ref": "#/definitions/ParsedCommand"
-          },
-          "type": "array"
-        },
-        "reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "callId",
-        "command",
-        "conversationId",
-        "cwd",
-        "parsedCmd"
-      ],
-      "title": "ExecCommandApprovalParams",
-      "type": "object"
-    },
-    "ExecCommandApprovalResponse": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "properties": {
-        "decision": {
-          "$ref": "#/definitions/ReviewDecision"
-        }
-      },
-      "required": [
-        "decision"
-      ],
-      "title": "ExecCommandApprovalResponse",
-      "type": "object"
-    },
-    "FileChange": {
-      "oneOf": [
-        {
-          "properties": {
-            "content": {
-              "type": "string"
-            },
-            "type": {
-              "enum": [
-                "add"
-              ],
-              "title": "AddFileChangeType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "content",
-            "type"
-          ],
-          "title": "AddFileChange",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "content": {
-              "type": "string"
-            },
-            "type": {
-              "enum": [
-                "delete"
-              ],
-              "title": "DeleteFileChangeType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "content",
-            "type"
-          ],
-          "title": "DeleteFileChange",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "move_path": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "type": {
-              "enum": [
-                "update"
-              ],
-              "title": "UpdateFileChangeType",
-              "type": "string"
-            },
-            "unified_diff": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "unified_diff"
-          ],
-          "title": "UpdateFileChange",
-          "type": "object"
-        }
-      ]
-    },
     "FileChangeApprovalDecision": {
       "oneOf": [
         {
@@ -2078,133 +1870,6 @@
       "title": "FileChangeRequestApprovalResponse",
       "type": "object"
     },
-    "FuzzyFileSearchMatchType": {
-      "enum": [
-        "file",
-        "directory"
-      ],
-      "type": "string"
-    },
-    "FuzzyFileSearchParams": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "properties": {
-        "cancellationToken": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "query": {
-          "type": "string"
-        },
-        "roots": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "query",
-        "roots"
-      ],
-      "title": "FuzzyFileSearchParams",
-      "type": "object"
-    },
-    "FuzzyFileSearchResponse": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "properties": {
-        "files": {
-          "items": {
-            "$ref": "#/definitions/FuzzyFileSearchResult"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "files"
-      ],
-      "title": "FuzzyFileSearchResponse",
-      "type": "object"
-    },
-    "FuzzyFileSearchResult": {
-      "description": "Superset of [`galaxy_code_file_search::FileMatch`]",
-      "properties": {
-        "file_name": {
-          "type": "string"
-        },
-        "indices": {
-          "items": {
-            "format": "uint32",
-            "minimum": 0.0,
-            "type": "integer"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "match_type": {
-          "$ref": "#/definitions/FuzzyFileSearchMatchType"
-        },
-        "path": {
-          "type": "string"
-        },
-        "root": {
-          "type": "string"
-        },
-        "score": {
-          "format": "uint32",
-          "minimum": 0.0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "file_name",
-        "match_type",
-        "path",
-        "root",
-        "score"
-      ],
-      "type": "object"
-    },
-    "FuzzyFileSearchSessionCompletedNotification": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "properties": {
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sessionId"
-      ],
-      "title": "FuzzyFileSearchSessionCompletedNotification",
-      "type": "object"
-    },
-    "FuzzyFileSearchSessionUpdatedNotification": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "properties": {
-        "files": {
-          "items": {
-            "$ref": "#/definitions/FuzzyFileSearchResult"
-          },
-          "type": "array"
-        },
-        "query": {
-          "type": "string"
-        },
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "files",
-        "query",
-        "sessionId"
-      ],
-      "title": "FuzzyFileSearchSessionUpdatedNotification",
-      "type": "object"
-    },
     "GrantedPermissionProfile": {
       "properties": {
         "fileSystem": {
@@ -2277,20 +1942,20 @@
     "InitializeResponse": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
-        "codexHome": {
+        "galaxyCodeHome": {
           "allOf": [
             {
               "$ref": "#/definitions/v2/AbsolutePathBuf"
             }
           ],
-          "description": "Absolute path to the server's $CODEX_HOME directory."
+          "description": "Absolute path to the server's home directory."
         },
         "platformFamily": {
-          "description": "Platform family for the running app-server target, for example `\"unix\"` or `\"windows\"`.",
+          "description": "Platform family for the running target, for example `\"unix\"` or `\"windows\"`.",
           "type": "string"
         },
         "platformOs": {
-          "description": "Operating system for the running app-server target, for example `\"macos\"`, `\"linux\"`, or `\"windows\"`.",
+          "description": "Operating system for the running target, for example `\"macos\"`, `\"linux\"`, or `\"windows\"`.",
           "type": "string"
         },
         "userAgent": {
@@ -2298,7 +1963,7 @@
         }
       },
       "required": [
-        "codexHome",
+        "galaxyCodeHome",
         "platformFamily",
         "platformOs",
         "userAgent"
@@ -3024,7 +2689,7 @@
           "type": "string"
         },
         "turnId": {
-          "description": "Active Galaxy Code turn when this elicitation was observed, if app-server could correlate one.\n\nThis is nullable because MCP models elicitation as a standalone server-to-client request identified by the MCP server request id. It may be triggered during a turn, but turn context is app-server correlation rather than part of the protocol identity of the elicitation itself.",
+          "description": "Active GalaxyCode turn when this elicitation was observed, if app-server could correlate one.\n\nThis is nullable because MCP models elicitation as a standalone server-to-client request identified by the MCP server request id. It may be triggered during a turn, but turn context is app-server correlation rather than part of the protocol identity of the elicitation itself.",
           "type": [
             "string",
             "null"
@@ -3093,117 +2758,6 @@
         "deny"
       ],
       "type": "string"
-    },
-    "ParsedCommand": {
-      "oneOf": [
-        {
-          "properties": {
-            "cmd": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "path": {
-              "description": "(Best effort) Path to the file being read by the command. When possible, this is an absolute path, though when relative, it should be resolved against the `cwd`` that will be used to run the command to derive the absolute path.",
-              "type": "string"
-            },
-            "type": {
-              "enum": [
-                "read"
-              ],
-              "title": "ReadParsedCommandType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "cmd",
-            "name",
-            "path",
-            "type"
-          ],
-          "title": "ReadParsedCommand",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "cmd": {
-              "type": "string"
-            },
-            "path": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "type": {
-              "enum": [
-                "list_files"
-              ],
-              "title": "ListFilesParsedCommandType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "cmd",
-            "type"
-          ],
-          "title": "ListFilesParsedCommand",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "cmd": {
-              "type": "string"
-            },
-            "path": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "query": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "type": {
-              "enum": [
-                "search"
-              ],
-              "title": "SearchParsedCommandType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "cmd",
-            "type"
-          ],
-          "title": "SearchParsedCommand",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "cmd": {
-              "type": "string"
-            },
-            "type": {
-              "enum": [
-                "unknown"
-              ],
-              "title": "UnknownParsedCommandType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "cmd",
-            "type"
-          ],
-          "title": "UnknownParsedCommand",
-          "type": "object"
-        }
-      ]
     },
     "PermissionGrantScope": {
       "enum": [
@@ -3302,86 +2856,6 @@
         }
       },
       "type": "object"
-    },
-    "ReviewDecision": {
-      "description": "User's decision in response to an ExecApprovalRequest.",
-      "oneOf": [
-        {
-          "description": "User has approved this command and the agent should execute it.",
-          "enum": [
-            "approved"
-          ],
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "User has approved this command and wants to apply the proposed execpolicy amendment so future matching commands are permitted.",
-          "properties": {
-            "approved_execpolicy_amendment": {
-              "properties": {
-                "proposed_execpolicy_amendment": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                }
-              },
-              "required": [
-                "proposed_execpolicy_amendment"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "approved_execpolicy_amendment"
-          ],
-          "title": "ApprovedExecpolicyAmendmentReviewDecision",
-          "type": "object"
-        },
-        {
-          "description": "User has approved this request and wants future prompts in the same session-scoped approval cache to be automatically approved for the remainder of the session.",
-          "enum": [
-            "approved_for_session"
-          ],
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "User chose to persist a network policy rule (allow/deny) for future requests to the same host.",
-          "properties": {
-            "network_policy_amendment": {
-              "properties": {
-                "network_policy_amendment": {
-                  "$ref": "#/definitions/NetworkPolicyAmendment"
-                }
-              },
-              "required": [
-                "network_policy_amendment"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "network_policy_amendment"
-          ],
-          "title": "NetworkPolicyAmendmentReviewDecision",
-          "type": "object"
-        },
-        {
-          "description": "User has denied this command and the agent should not execute it, but it should continue the session and try something else.",
-          "enum": [
-            "denied"
-          ],
-          "type": "string"
-        },
-        {
-          "description": "User has denied this command and the agent should not do anything until the user's next command.",
-          "enum": [
-            "abort"
-          ],
-          "type": "string"
-        }
-      ]
     },
     "ServerNotification": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -4192,166 +3666,6 @@
           "type": "object"
         },
         {
-          "properties": {
-            "method": {
-              "enum": [
-                "fuzzyFileSearch/sessionUpdated"
-              ],
-              "title": "FuzzyFileSearch/sessionUpdatedNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/FuzzyFileSearchSessionUpdatedNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "FuzzyFileSearch/sessionUpdatedNotification",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "enum": [
-                "fuzzyFileSearch/sessionCompleted"
-              ],
-              "title": "FuzzyFileSearch/sessionCompletedNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/FuzzyFileSearchSessionCompletedNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "FuzzyFileSearch/sessionCompletedNotification",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "enum": [
-                "thread/realtime/started"
-              ],
-              "title": "Thread/realtime/startedNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/v2/ThreadRealtimeStartedNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "Thread/realtime/startedNotification",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "enum": [
-                "thread/realtime/itemAdded"
-              ],
-              "title": "Thread/realtime/itemAddedNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/v2/ThreadRealtimeItemAddedNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "Thread/realtime/itemAddedNotification",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "enum": [
-                "thread/realtime/transcriptUpdated"
-              ],
-              "title": "Thread/realtime/transcriptUpdatedNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/v2/ThreadRealtimeTranscriptUpdatedNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "Thread/realtime/transcriptUpdatedNotification",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "enum": [
-                "thread/realtime/outputAudio/delta"
-              ],
-              "title": "Thread/realtime/outputAudio/deltaNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/v2/ThreadRealtimeOutputAudioDeltaNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "Thread/realtime/outputAudio/deltaNotification",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "enum": [
-                "thread/realtime/error"
-              ],
-              "title": "Thread/realtime/errorNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/v2/ThreadRealtimeErrorNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "Thread/realtime/errorNotification",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "enum": [
-                "thread/realtime/closed"
-              ],
-              "title": "Thread/realtime/closedNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/v2/ThreadRealtimeClosedNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "Thread/realtime/closedNotification",
-          "type": "object"
-        },
-        {
           "description": "Notifies the user of world-writable directories on Windows, which cannot be protected by the sandbox.",
           "properties": {
             "method": {
@@ -4591,56 +3905,6 @@
             "params"
           ],
           "title": "Account/chatgptAuthTokens/refreshRequest",
-          "type": "object"
-        },
-        {
-          "description": "DEPRECATED APIs below Request to approve a patch. This request is used for Turns started via the legacy APIs (i.e. SendUserTurn, SendUserMessage).",
-          "properties": {
-            "id": {
-              "$ref": "#/definitions/v2/RequestId"
-            },
-            "method": {
-              "enum": [
-                "applyPatchApproval"
-              ],
-              "title": "ApplyPatchApprovalRequestMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/ApplyPatchApprovalParams"
-            }
-          },
-          "required": [
-            "id",
-            "method",
-            "params"
-          ],
-          "title": "ApplyPatchApprovalRequest",
-          "type": "object"
-        },
-        {
-          "description": "Request to exec a command. This request is used for Turns started via the legacy APIs (i.e. SendUserTurn, SendUserMessage).",
-          "properties": {
-            "id": {
-              "$ref": "#/definitions/v2/RequestId"
-            },
-            "method": {
-              "enum": [
-                "execCommandApproval"
-              ],
-              "title": "ExecCommandApprovalRequestMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/ExecCommandApprovalParams"
-            }
-          },
-          "required": [
-            "id",
-            "method",
-            "params"
-          ],
-          "title": "ExecCommandApprovalRequest",
           "type": "object"
         }
       ],
@@ -5469,14 +4733,14 @@
         "description": "Authentication mode for OpenAI-backed providers.",
         "oneOf": [
           {
-            "description": "OpenAI API key provided by the caller and stored by Galaxy Code.",
+            "description": "OpenAI API key provided by the caller and stored by GalaxyCode.",
             "enum": [
               "apikey"
             ],
             "type": "string"
           },
           {
-            "description": "ChatGPT OAuth managed by Galaxy Code (tokens persisted and refreshed by Galaxy Code).",
+            "description": "ChatGPT OAuth managed by GalaxyCode (tokens persisted and refreshed by GalaxyCode).",
             "enum": [
               "chatgpt"
             ],
@@ -5727,7 +4991,7 @@
         "type": "string"
       },
       "CollaborationMode": {
-        "description": "Collaboration mode for a Galaxy Code session.",
+        "description": "Collaboration mode for a GalaxyCode session.",
         "properties": {
           "mode": {
             "$ref": "#/definitions/v2/ModeKind"
@@ -6595,7 +5859,7 @@
           {
             "description": "Path to a .codex/ folder within a project. There could be multiple of these between `cwd` and the project/repo root.",
             "properties": {
-              "dotCodexFolder": {
+              "dotGalaxyCodeFolder": {
                 "$ref": "#/definitions/v2/AbsolutePathBuf"
               },
               "type": {
@@ -6607,7 +5871,7 @@
               }
             },
             "required": [
-              "dotCodexFolder",
+              "dotGalaxyCodeFolder",
               "type"
             ],
             "title": "ProjectConfigLayerSource",
@@ -8760,7 +8024,7 @@
             "type": "object"
           },
           {
-            "description": "[UNSTABLE] FOR OPENAI INTERNAL USE ONLY - DO NOT USE. The access token must contain the same scopes that Galaxy Code-managed ChatGPT auth tokens have.",
+            "description": "[UNSTABLE] FOR OPENAI INTERNAL USE ONLY - DO NOT USE. The access token must contain the same scopes that GalaxyCode-managed ChatGPT auth tokens have.",
             "properties": {
               "accessToken": {
                 "description": "Access token (JWT) supplied by the client. This token is used for backend API requests and email extraction.",
@@ -8771,7 +8035,7 @@
                 "type": "string"
               },
               "chatgptPlanType": {
-                "description": "Optional plan type supplied by the client.\n\nWhen `null`, Galaxy Code attempts to derive the plan type from access-token claims. If unavailable, the plan defaults to `unknown`.",
+                "description": "Optional plan type supplied by the client.\n\nWhen `null`, GalaxyCode attempts to derive the plan type from access-token claims. If unavailable, the plan defaults to `unknown`.",
                 "type": [
                   "string",
                   "null"
@@ -10367,13 +9631,6 @@
             "type": "object"
           }
         ]
-      },
-      "RealtimeConversationVersion": {
-        "enum": [
-          "v1",
-          "v2"
-        ],
-        "type": "string"
       },
       "ReasoningEffort": {
         "description": "See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning",
@@ -13408,162 +12665,6 @@
         "title": "ThreadReadResponse",
         "type": "object"
       },
-      "ThreadRealtimeAudioChunk": {
-        "description": "EXPERIMENTAL - thread realtime audio chunk.",
-        "properties": {
-          "data": {
-            "type": "string"
-          },
-          "itemId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "numChannels": {
-            "format": "uint16",
-            "minimum": 0.0,
-            "type": "integer"
-          },
-          "sampleRate": {
-            "format": "uint32",
-            "minimum": 0.0,
-            "type": "integer"
-          },
-          "samplesPerChannel": {
-            "format": "uint32",
-            "minimum": 0.0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "data",
-          "numChannels",
-          "sampleRate"
-        ],
-        "type": "object"
-      },
-      "ThreadRealtimeClosedNotification": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "description": "EXPERIMENTAL - emitted when thread realtime transport closes.",
-        "properties": {
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "threadId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "threadId"
-        ],
-        "title": "ThreadRealtimeClosedNotification",
-        "type": "object"
-      },
-      "ThreadRealtimeErrorNotification": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "description": "EXPERIMENTAL - emitted when thread realtime encounters an error.",
-        "properties": {
-          "message": {
-            "type": "string"
-          },
-          "threadId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "message",
-          "threadId"
-        ],
-        "title": "ThreadRealtimeErrorNotification",
-        "type": "object"
-      },
-      "ThreadRealtimeItemAddedNotification": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "description": "EXPERIMENTAL - raw non-audio thread realtime item emitted by the backend.",
-        "properties": {
-          "item": true,
-          "threadId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "item",
-          "threadId"
-        ],
-        "title": "ThreadRealtimeItemAddedNotification",
-        "type": "object"
-      },
-      "ThreadRealtimeOutputAudioDeltaNotification": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "description": "EXPERIMENTAL - streamed output audio emitted by thread realtime.",
-        "properties": {
-          "audio": {
-            "$ref": "#/definitions/v2/ThreadRealtimeAudioChunk"
-          },
-          "threadId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "audio",
-          "threadId"
-        ],
-        "title": "ThreadRealtimeOutputAudioDeltaNotification",
-        "type": "object"
-      },
-      "ThreadRealtimeStartedNotification": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "description": "EXPERIMENTAL - emitted when thread realtime startup is accepted.",
-        "properties": {
-          "sessionId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "threadId": {
-            "type": "string"
-          },
-          "version": {
-            "$ref": "#/definitions/v2/RealtimeConversationVersion"
-          }
-        },
-        "required": [
-          "threadId",
-          "version"
-        ],
-        "title": "ThreadRealtimeStartedNotification",
-        "type": "object"
-      },
-      "ThreadRealtimeTranscriptUpdatedNotification": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "description": "EXPERIMENTAL - flat transcript delta emitted whenever realtime transcript text changes.",
-        "properties": {
-          "role": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          },
-          "threadId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "role",
-          "text",
-          "threadId"
-        ],
-        "title": "ThreadRealtimeTranscriptUpdatedNotification",
-        "type": "object"
-      },
       "ThreadResumeParams": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "description": "There are three ways to resume a thread: 1. By thread_id: load the thread from disk by thread_id and resume it. 2. By history: instantiate the thread from memory and resume it. 3. By path: load the thread from disk by path and resume it.\n\nThe precedence is: history > path > thread_id. If using history or path, the thread_id param will be ignored.\n\nPrefer using thread_id whenever possible.",
@@ -14409,7 +13510,7 @@
               "null"
             ]
           },
-          "codexErrorInfo": {
+          "galaxyCodeErrorInfo": {
             "anyOf": [
               {
                 "$ref": "#/definitions/v2/CodexErrorInfo"

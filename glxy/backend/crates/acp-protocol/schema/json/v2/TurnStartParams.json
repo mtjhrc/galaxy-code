@@ -83,7 +83,7 @@
       "type": "object"
     },
     "CollaborationMode": {
-      "description": "Collaboration mode for a Galaxy Code session.",
+      "description": "Collaboration mode for a GalaxyCode session.",
       "properties": {
         "mode": {
           "$ref": "#/definitions/ModeKind"

@@ -7,20 +7,20 @@
     }
   },
   "properties": {
-    "codexHome": {
+    "galaxyCodeHome": {
       "allOf": [
         {
           "$ref": "#/definitions/AbsolutePathBuf"
         }
       ],
-      "description": "Absolute path to the server's $CODEX_HOME directory."
+      "description": "Absolute path to the server's home directory."
     },
     "platformFamily": {
-      "description": "Platform family for the running app-server target, for example `\"unix\"` or `\"windows\"`.",
+      "description": "Platform family for the running target, for example `\"unix\"` or `\"windows\"`.",
       "type": "string"
     },
     "platformOs": {
-      "description": "Operating system for the running app-server target, for example `\"macos\"`, `\"linux\"`, or `\"windows\"`.",
+      "description": "Operating system for the running target, for example `\"macos\"`, `\"linux\"`, or `\"windows\"`.",
       "type": "string"
     },
     "userAgent": {
@@ -28,7 +28,7 @@
     }
   },
   "required": [
-    "codexHome",
+    "galaxyCodeHome",
     "platformFamily",
     "platformOs",
     "userAgent"

@@ -6,7 +6,7 @@ import type { McpElicitationSchema } from "./McpElicitationSchema";
 
 export type McpServerElicitationRequestParams = { threadId: string, 
 /**
- * Active Galaxy Code turn when this elicitation was observed, if app-server could correlate one.
+ * Active GalaxyCode turn when this elicitation was observed, if app-server could correlate one.
  *
  * This is nullable because MCP models elicitation as a standalone server-to-client request
  * identified by the MCP server request id. It may be triggered during a turn, but turn

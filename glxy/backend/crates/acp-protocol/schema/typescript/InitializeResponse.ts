@@ -5,16 +5,14 @@ import type { AbsolutePathBuf } from "./AbsolutePathBuf";
 
 export type InitializeResponse = { userAgent: string, 
 /**
- * Absolute path to the server's $CODEX_HOME directory.
+ * Absolute path to the server's home directory.
  */
-codexHome: AbsolutePathBuf, 
+galaxyCodeHome: AbsolutePathBuf, 
 /**
- * Platform family for the running app-server target, for example
- * `"unix"` or `"windows"`.
+ * Platform family for the running target, for example `"unix"` or `"windows"`.
  */
 platformFamily: string, 
 /**
- * Operating system for the running app-server target, for example
- * `"macos"`, `"linux"`, or `"windows"`.
+ * Operating system for the running target, for example `"macos"`, `"linux"`, or `"windows"`.
  */
 platformOs: string, };

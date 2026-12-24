@@ -1897,7 +1897,7 @@
             "null"
           ]
         },
-        "codexErrorInfo": {
+        "galaxyCodeErrorInfo": {
           "anyOf": [
             {
               "$ref": "#/definitions/CodexErrorInfo"

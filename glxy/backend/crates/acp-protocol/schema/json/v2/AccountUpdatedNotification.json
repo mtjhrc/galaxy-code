@@ -5,14 +5,14 @@
       "description": "Authentication mode for OpenAI-backed providers.",
       "oneOf": [
         {
-          "description": "OpenAI API key provided by the caller and stored by Galaxy Code.",
+          "description": "OpenAI API key provided by the caller and stored by GalaxyCode.",
           "enum": [
             "apikey"
           ],
           "type": "string"
         },
         {
-          "description": "ChatGPT OAuth managed by Galaxy Code (tokens persisted and refreshed by Galaxy Code).",
+          "description": "ChatGPT OAuth managed by GalaxyCode (tokens persisted and refreshed by GalaxyCode).",
           "enum": [
             "chatgpt"
           ],

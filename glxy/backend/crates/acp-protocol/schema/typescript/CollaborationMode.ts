@@ -5,6 +5,6 @@ import type { ModeKind } from "./ModeKind";
 import type { Settings } from "./Settings";
 
 /**
- * Collaboration mode for a Galaxy Code session.
+ * Collaboration mode for a GalaxyCode session.
  */
 export type CollaborationMode = { mode: ModeKind, settings: Settings, };

@@ -15,7 +15,7 @@ chatgptAccountId: string,
 /**
  * Optional plan type supplied by the client.
  *
- * When `null`, Galaxy Code attempts to derive the plan type from access-token
+ * When `null`, GalaxyCode attempts to derive the plan type from access-token
  * claims. If unavailable, the plan defaults to `unknown`.
  */
 chatgptPlanType?: string | null, };
