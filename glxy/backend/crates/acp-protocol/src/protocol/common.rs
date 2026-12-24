@@ -5,7 +5,7 @@ use crate::JSONRPCRequest;
 use crate::RequestId;
 use crate::export::GeneratedSchema;
 use crate::export::write_json_schema;
-use crate::protocol::handshake;
+use crate::protocol::v1;
 use crate::protocol::v2;
 use galaxy_code_experimental_api_macros::ExperimentalApi;
 use schemars::JsonSchema;
@@ -229,8 +229,8 @@ macro_rules! client_request_definitions {
 
 client_request_definitions! {
     Initialize {
-        params: handshake::InitializeParams,
-        response: handshake::InitializeResponse,
+        params: v1::InitializeParams,
+        response: v1::InitializeResponse,
     },
 
     /// NEW APIs
@@ -851,13 +851,13 @@ mod tests {
     fn serialize_initialize_with_opt_out_notification_methods() -> Result<()> {
         let request = ClientRequest::Initialize {
             request_id: RequestId::Integer(42),
-            params: handshake::InitializeParams {
-                client_info: handshake::ClientInfo {
+            params: v1::InitializeParams {
+                client_info: v1::ClientInfo {
                     name: "galaxy_code_vscode".to_string(),
                     title: Some("GalaxyCode VS Code Extension".to_string()),
                     version: "0.1.0".to_string(),
                 },
-                capabilities: Some(handshake::InitializeCapabilities {
+                capabilities: Some(v1::InitializeCapabilities {
                     experimental_api: true,
                     opt_out_notification_methods: Some(vec![
                         "thread/started".to_string(),
@@ -916,13 +916,13 @@ mod tests {
             request,
             ClientRequest::Initialize {
                 request_id: RequestId::Integer(42),
-                params: handshake::InitializeParams {
-                    client_info: handshake::ClientInfo {
+                params: v1::InitializeParams {
+                    client_info: v1::ClientInfo {
                         name: "galaxy_code_vscode".to_string(),
                         title: Some("GalaxyCode VS Code Extension".to_string()),
                         version: "0.1.0".to_string(),
                     },
-                    capabilities: Some(handshake::InitializeCapabilities {
+                    capabilities: Some(v1::InitializeCapabilities {
                         experimental_api: true,
                         opt_out_notification_methods: Some(vec![
                             "thread/started".to_string(),

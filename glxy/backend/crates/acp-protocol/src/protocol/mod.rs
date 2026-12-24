@@ -2,7 +2,6 @@
 // Exposes protocol pieces used by `lib.rs` via `pub use protocol::common::*;`.
 
 pub mod common;
-pub mod handshake;
 mod mappers;
 mod serde_helpers;
 pub mod thread_history;

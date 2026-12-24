@@ -2025,6 +2025,28 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
+    fn initialize_schemas_keep_v1_layout() -> Result<()> {
+        let output_dir =
+            std::env::temp_dir().join(format!("galaxy_code_schema_{}", Uuid::now_v7()));
+        fs::create_dir(&output_dir)?;
+
+        let mut schemas = export_client_param_schemas(&output_dir)?;
+        schemas.extend(export_client_response_schemas(&output_dir)?);
+        for name in ["InitializeParams", "InitializeResponse"] {
+            let schema = schemas
+                .iter()
+                .find(|schema| schema.logical_name() == name)
+                .ok_or_else(|| anyhow!("missing {name} schema"))?;
+            assert_eq!(schema.namespace(), None, "{name} namespace");
+            assert!(schema.in_v1_dir, "{name} should use the v1 layout");
+            assert!(output_dir.join("v1").join(format!("{name}.json")).exists());
+        }
+
+        let _cleanup = fs::remove_dir_all(&output_dir);
+        Ok(())
+    }
+
+    #[test]
     fn generated_ts_optional_nullable_fields_only_in_params() -> Result<()> {
         // Assert that "?: T | null" only appears in generated *Params types.
         let schema_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
@@ -2737,7 +2759,6 @@ export type Config = { stableField: Keep, unstableField: string | null } & ({ [k
             "account/rateLimits/read",
             "config/mcpServer/reload",
             "configRequirements/read",
-            "fuzzyFileSearch",
             "initialize",
         ]
         .into_iter()
@@ -2758,15 +2779,11 @@ export type Config = { stableField: Keep, unstableField: string | null } & ({ [k
                         .map(str::to_string)
                 })
                 .collect();
-        let missing_server_notification_methods: Vec<String> = [
-            "fuzzyFileSearch/sessionCompleted",
-            "fuzzyFileSearch/sessionUpdated",
-            "serverRequest/resolved",
-        ]
-        .into_iter()
-        .filter(|method| !server_notification_methods.contains(*method))
-        .map(str::to_string)
-        .collect();
+        let missing_server_notification_methods: Vec<String> = ["serverRequest/resolved"]
+            .into_iter()
+            .filter(|method| !server_notification_methods.contains(*method))
+            .map(str::to_string)
+            .collect();
         assert_eq!(missing_server_notification_methods, Vec::<String>::new());
         assert_eq!(definitions.contains_key("EventMsg"), false);
         assert_eq!(
