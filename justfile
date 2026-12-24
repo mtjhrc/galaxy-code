@@ -37,14 +37,11 @@ install:
     rustup show active-toolchain
     cargo fetch
 
-# Run `cargo nextest` since it's faster than `cargo test`, though including
-# --no-fail-fast is important to ensure all tests are run.
-#
-# Run `cargo install cargo-nextest` if you don't have it installed.
+# Run the complete workspace suite without stopping at the first failure.
 # Prefer this for routine local runs. Workspace crate features are banned, so
 # there should be no need to add `--all-features`.
 test:
-    cargo nextest run --no-fail-fast
+    cargo test --workspace --no-fail-fast
 
 # Build glxy and run the end-to-end tests in tests/. Arguments go to the runner.
 e2e *args:
