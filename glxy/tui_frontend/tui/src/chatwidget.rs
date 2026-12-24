@@ -879,7 +879,6 @@ pub(crate) struct ChatWidget {
     status_line_branch_lookup_complete: bool,
     external_editor_state: ExternalEditorState,
     last_rendered_user_message_event: Option<RenderedUserMessageEvent>,
-    last_non_retry_error: Option<(String, String)>,
 }
 
 /// Cached nickname and role for a collab agent thread, used to attach human-readable labels to
@@ -4197,7 +4196,6 @@ impl ChatWidget {
             status_line_branch_lookup_complete: false,
             external_editor_state: ExternalEditorState::Closed,
             last_rendered_user_message_event: None,
-            last_non_retry_error: None,
         };
 
         widget
@@ -5189,7 +5187,6 @@ impl ChatWidget {
                 error,
             } = turn;
             if matches!(status, TurnStatus::InProgress) {
-                self.last_non_retry_error = None;
                 self.on_task_started();
             }
             for item in items {
@@ -5732,7 +5729,6 @@ impl ChatWidget {
     ) {
         match event {
             galaxy_code_acp_client::TurnLifecycleEvent::Started(_turn) => {
-                self.last_non_retry_error = None;
                 // A buffered start can be the latest event for a still-running turn.
                 // Restore its busy state before queued input resumes.
                 self.on_task_started();
@@ -5797,24 +5793,15 @@ impl ChatWidget {
     ) {
         match notification.turn.status {
             TurnStatus::Completed => {
-                self.last_non_retry_error = None;
                 self.on_task_complete(/*last_agent_message*/ None, replay_kind.is_some())
             }
             TurnStatus::Interrupted => {
-                self.last_non_retry_error = None;
                 self.on_interrupted_turn(TurnAbortReason::Interrupted);
             }
             TurnStatus::Failed => {
                 if let Some(error) = notification.turn.error {
-                    if self.last_non_retry_error.as_ref()
-                        == Some(&(notification.turn.id.clone(), error.message.clone()))
-                    {
-                        self.last_non_retry_error = None;
-                    } else {
-                        self.handle_non_retry_error(error.message, error.galaxy_code_error_info);
-                    }
+                    self.handle_non_retry_error(error.message, error.galaxy_code_error_info);
                 } else {
-                    self.last_non_retry_error = None;
                     self.finalize_turn();
                     self.request_redraw();
                     self.maybe_send_next_queued_input();

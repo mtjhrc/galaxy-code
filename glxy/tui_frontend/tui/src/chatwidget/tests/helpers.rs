@@ -276,7 +276,6 @@ pub(super) async fn make_chatwidget_manual(
         status_line_branch_lookup_complete: false,
         external_editor_state: ExternalEditorState::Closed,
         last_rendered_user_message_event: None,
-        last_non_retry_error: None,
     };
     widget.set_model(&resolved_model);
     (widget, rx, op_rx)

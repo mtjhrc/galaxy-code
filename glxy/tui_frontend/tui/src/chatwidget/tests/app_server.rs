@@ -138,6 +138,41 @@ async fn turn_completed_clears_working_status_after_answer_item() {
 }
 
 #[tokio::test]
+async fn failed_turn_lifecycle_renders_error() {
+    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+
+    chat.handle_turn_lifecycle(
+        TurnLifecycleEvent::Started(AppServerTurn {
+            id: "turn-1".to_string(),
+            items: Vec::new(),
+            status: AppServerTurnStatus::InProgress,
+            error: None,
+        }),
+        /*replay_kind*/ None,
+    );
+    drain_insert_history(&mut rx);
+
+    chat.handle_turn_lifecycle(
+        TurnLifecycleEvent::Completed(AppServerTurn {
+            id: "turn-1".to_string(),
+            items: Vec::new(),
+            status: AppServerTurnStatus::Failed,
+            error: Some(galaxy_code_acp_protocol::TurnError {
+                message: "permission denied".to_string(),
+                galaxy_code_error_info: None,
+                additional_details: None,
+            }),
+        }),
+        /*replay_kind*/ None,
+    );
+
+    let cells = drain_insert_history(&mut rx);
+    assert_eq!(cells.len(), 1);
+    assert!(lines_to_single_string(&cells[0]).contains("permission denied"));
+    assert!(!chat.bottom_pane.is_task_running());
+}
+
+#[tokio::test]
 async fn collab_wait_events_render_history() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     let sender_thread_id =
