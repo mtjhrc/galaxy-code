@@ -1371,9 +1371,6 @@ pub enum EventMsg {
 
     TurnAborted(TurnAbortedEvent),
 
-    /// Notification that the agent is shutting down.
-    ShutdownComplete,
-
     /// Entered review mode.
     EnteredReviewMode(ReviewRequest),
 

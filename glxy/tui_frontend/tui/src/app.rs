@@ -7,7 +7,6 @@ use crate::app_backtrack::BacktrackState;
 use crate::app_command::AppCommand;
 use crate::app_command::AppCommandView;
 use crate::app_event::AppEvent;
-use crate::app_event::ExitMode;
 use crate::app_event_sender::AppEventSender;
 use crate::bottom_pane::ApprovalRequest;
 use crate::bottom_pane::McpServerElicitationFormRequest;
@@ -523,16 +522,6 @@ pub(crate) struct App {
     /// When set, the TUI uses the glxy session server on this Unix domain socket path.
     /// Set when the user confirms an update; propagated on exit.
     pub(crate) pending_update_action: Option<UpdateAction>,
-
-    /// Tracks the thread we intentionally shut down while exiting the app.
-    ///
-    /// When this matches the active thread, its `ShutdownComplete` should lead to
-    /// process exit instead of being treated as an unexpected sub-agent death that
-    /// triggers failover to the primary thread.
-    ///
-    /// This is thread-scoped state (`Option<ThreadId>`) instead of a global bool
-    /// so shutdown events from other threads still take the normal failover path.
-    pending_shutdown_exit_thread_id: Option<ThreadId>,
 
     thread_event_channels: HashMap<ThreadId, ThreadEventChannel>,
     thread_event_listener_tasks: HashMap<ThreadId, JoinHandle<()>>,
@@ -2398,7 +2387,6 @@ impl App {
             backtrack: BacktrackState::default(),
             backtrack_render_pending: false,
             pending_update_action: None,
-            pending_shutdown_exit_thread_id: None,
             thread_event_channels: HashMap::new(),
             thread_event_listener_tasks: HashMap::new(),
             agent_navigation: AgentNavigationState::default(),
@@ -2800,8 +2788,8 @@ impl App {
             AppEvent::CommitTick => {
                 self.chat_widget.on_commit_tick();
             }
-            AppEvent::Exit(mode) => {
-                return Ok(self.handle_exit_mode(app_server, mode).await);
+            AppEvent::Exit => {
+                return Ok(self.handle_exit(app_server).await);
             }
             AppEvent::FatalExitRequest(message) => {
                 return Ok(AppRunControl::Exit(ExitReason::Fatal(message)));
@@ -3297,28 +3285,11 @@ impl App {
         Ok(AppRunControl::Continue)
     }
 
-    async fn handle_exit_mode(
-        &mut self,
-        app_server: &mut AcpSession,
-        mode: ExitMode,
-    ) -> AppRunControl {
-        match mode {
-            ExitMode::ShutdownFirst => {
-                // Mark the thread we are explicitly shutting down for exit so
-                // its shutdown completion does not trigger agent failover.
-                self.pending_shutdown_exit_thread_id =
-                    self.active_thread_id.or(self.chat_widget.thread_id());
-                if self.pending_shutdown_exit_thread_id.is_some() {
-                    self.shutdown_current_thread(app_server).await;
-                }
-                self.pending_shutdown_exit_thread_id = None;
-                AppRunControl::Exit(ExitReason::UserRequested)
-            }
-            ExitMode::Immediate => {
-                self.pending_shutdown_exit_thread_id = None;
-                AppRunControl::Exit(ExitReason::UserRequested)
-            }
+    async fn handle_exit(&mut self, app_server: &mut AcpSession) -> AppRunControl {
+        if self.active_thread_id.is_some() || self.chat_widget.thread_id().is_some() {
+            self.shutdown_current_thread(app_server).await;
         }
+        AppRunControl::Exit(ExitReason::UserRequested)
     }
 
     async fn handle_thread_rollback_response(&mut self, thread_id: ThreadId, num_turns: u32) {
@@ -5450,7 +5421,6 @@ mod tests {
             backtrack: BacktrackState::default(),
             backtrack_render_pending: false,
             pending_update_action: None,
-            pending_shutdown_exit_thread_id: None,
             thread_event_channels: HashMap::new(),
             thread_event_listener_tasks: HashMap::new(),
             agent_navigation: AgentNavigationState::default(),
@@ -5490,7 +5460,6 @@ mod tests {
                 backtrack: BacktrackState::default(),
                 backtrack_render_pending: false,
                 pending_update_action: None,
-                pending_shutdown_exit_thread_id: None,
                 thread_event_channels: HashMap::new(),
                 thread_event_listener_tasks: HashMap::new(),
                 agent_navigation: AgentNavigationState::default(),

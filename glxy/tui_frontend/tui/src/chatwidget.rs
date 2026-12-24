@@ -253,7 +253,6 @@ fn queued_message_edit_binding_for_terminal(terminal_info: TerminalInfo) -> KeyB
 
 use crate::app_event::AppEvent;
 use crate::app_event::ConnectorsSnapshot;
-use crate::app_event::ExitMode;
 use crate::app_event_sender::AppEventSender;
 use crate::bottom_pane::ApprovalRequest;
 use crate::bottom_pane::BottomPane;
@@ -3421,10 +3420,6 @@ impl ChatWidget {
             .on_history_entry_response(log_id, offset, entry.map(|e| e.text));
     }
 
-    fn on_shutdown_complete(&mut self) {
-        self.request_immediate_exit();
-    }
-
     fn on_turn_diff(&mut self, unified_diff: String) {
         debug!("TurnDiffEvent: {unified_diff}");
         self.refresh_status_line();
@@ -5838,9 +5833,6 @@ impl ChatWidget {
     #[cfg(test)]
     pub(crate) fn handle_galaxy_code_event_replay(&mut self, event: Event) {
         let Event { msg, .. } = event;
-        if matches!(msg, EventMsg::ShutdownComplete) {
-            return;
-        }
         self.dispatch_event_msg(/*id*/ None, msg, Some(ReplayKind::ThreadSnapshot));
     }
 
@@ -5994,7 +5986,6 @@ impl ChatWidget {
             EventMsg::McpListToolsResponse(_) => panic!("use MCP server status fixtures"),
             EventMsg::ListSkillsResponse(_) => {}
             EventMsg::SkillsUpdateAvailable => {}
-            EventMsg::ShutdownComplete => self.on_shutdown_complete(),
             EventMsg::TurnDiff(TurnDiffEvent { unified_diff }) => self.on_turn_diff(unified_diff),
             EventMsg::DeprecationNotice(ev) => self.on_deprecation_notice(ev),
             EventMsg::BackgroundEvent(BackgroundEventEvent { message }) => {
@@ -6209,21 +6200,12 @@ impl ChatWidget {
         self.needs_final_message_separator = false;
     }
 
-    /// Exit the UI immediately without waiting for shutdown.
-    ///
-    /// Prefer [`Self::request_quit_without_confirmation`] for user-initiated exits;
-    /// this is mainly a fallback for shutdown completion or emergency exits.
-    fn request_immediate_exit(&self) {
-        self.app_event_tx.send(AppEvent::Exit(ExitMode::Immediate));
-    }
-
-    /// Request a shutdown-first quit.
+    /// Request active-thread cleanup and quit.
     ///
     /// This is used for explicit quit commands (`/quit`, `/exit`) and for
     /// the double-press Ctrl+C/Ctrl+D quit shortcut.
     fn request_quit_without_confirmation(&self) {
-        self.app_event_tx
-            .send(AppEvent::Exit(ExitMode::ShutdownFirst));
+        self.app_event_tx.send(AppEvent::Exit);
     }
 
     fn request_redraw(&mut self) {

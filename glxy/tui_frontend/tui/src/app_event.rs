@@ -5,8 +5,8 @@
 //! pickers, persisting configuration, or shutting down the agent), without needing direct access to
 //! `App` internals.
 //!
-//! Exit is modelled explicitly via `AppEvent::Exit(ExitMode)` so callers can request shutdown-first
-//! quits without reaching into the app loop or coupling to shutdown/exit sequencing.
+//! Exit is modelled via `AppEvent::Exit` so callers can request active-thread cleanup
+//! and application exit without reaching into the app loop or coupling to sequencing.
 
 use std::path::PathBuf;
 
@@ -82,13 +82,8 @@ pub(crate) enum AppEvent {
     /// Fork the current session into a new thread.
     ForkCurrentSession,
 
-    /// Request to exit the application.
-    ///
-    /// Use `ShutdownFirst` for user-initiated quits so core cleanup runs and the
-    /// UI exits only after `ShutdownComplete`. `Immediate` is a last-resort
-    /// escape hatch that skips shutdown and may drop in-flight work (e.g.,
-    /// background tasks, rollout flush, or child process cleanup).
-    Exit(ExitMode),
+    /// Request to clean up the active thread and exit the application.
+    Exit,
 
     /// Request to exit the application due to a fatal error.
     FatalExitRequest(String),
@@ -401,20 +396,4 @@ pub(crate) enum AppEvent {
     ExecutorList,
     /// Result of fetching the executor list.
     ExecutorListResult(Result<ExecutorListResponse, AcpError>),
-}
-
-/// The exit strategy requested by the UI layer.
-///
-/// Most user-initiated exits should use `ShutdownFirst` so core cleanup runs and the UI exits only
-/// after core acknowledges completion. `Immediate` is an escape hatch for cases where shutdown has
-/// already completed (or is being bypassed) and the UI loop should terminate right away.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ExitMode {
-    /// Shutdown core and exit after completion.
-    ShutdownFirst,
-    /// Exit the UI loop immediately without waiting for shutdown.
-    ///
-    /// This skips `Op::Shutdown`, so any in-flight work may be dropped and
-    /// cleanup that normally runs before `ShutdownComplete` can be missed.
-    Immediate,
 }

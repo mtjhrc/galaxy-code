@@ -956,7 +956,7 @@ async fn ctrl_c_shutdown_works_with_caps_lock() {
 
     chat.handle_key_event(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::CONTROL));
 
-    assert_matches!(rx.try_recv(), Ok(AppEvent::Exit(ExitMode::ShutdownFirst)));
+    assert_matches!(rx.try_recv(), Ok(AppEvent::Exit));
 }
 
 #[tokio::test]
