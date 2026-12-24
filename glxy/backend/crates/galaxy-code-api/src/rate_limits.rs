@@ -35,7 +35,7 @@ pub fn parse_all_rate_limits(headers: &HeaderMap) -> Vec<RateLimitSnapshot> {
     for name in headers.keys() {
         let header_name = name.as_str().to_ascii_lowercase();
         if let Some(limit_id) = header_name_to_limit_id(&header_name)
-            && limit_id != "codex"
+            && limit_id != "galaxy_code"
         {
             limit_ids.insert(limit_id);
         }
@@ -51,8 +51,9 @@ pub fn parse_all_rate_limits(headers: &HeaderMap) -> Vec<RateLimitSnapshot> {
 
 /// Parses rate-limit headers for the provided limit id.
 ///
-/// `limit_id` should match the server-provided metered limit id (e.g. `codex`,
-/// `galaxy_code_other`). When omitted, this defaults to the legacy `codex` header family.
+/// `limit_id` should match the server-provided metered limit id (e.g.
+/// `galaxy_code` or `galaxy_code_other`). When omitted, this defaults to the
+/// `galaxy_code` header family.
 pub fn parse_rate_limit_for_limit(
     headers: &HeaderMap,
     limit_id: Option<&str>,
@@ -60,7 +61,7 @@ pub fn parse_rate_limit_for_limit(
     let normalized_limit = limit_id
         .map(str::trim)
         .filter(|name| !name.is_empty())
-        .unwrap_or("codex")
+        .unwrap_or("galaxy_code")
         .to_ascii_lowercase()
         .replace('_', "-");
     let prefix = format!("x-{normalized_limit}");
@@ -278,7 +279,7 @@ mod tests {
         );
 
         let snapshot = parse_rate_limit_for_limit(&headers, /*limit_id*/ None).expect("snapshot");
-        assert_eq!(snapshot.limit_id.as_deref(), Some("codex"));
+        assert_eq!(snapshot.limit_id.as_deref(), Some("galaxy_code"));
         assert_eq!(snapshot.limit_name, None);
         let primary = snapshot.primary.expect("primary");
         assert_eq!(primary.used_percent, 12.5);
@@ -348,7 +349,7 @@ mod tests {
 
         let updates = parse_all_rate_limits(&headers);
         assert_eq!(updates.len(), 2);
-        assert_eq!(updates[0].limit_id.as_deref(), Some("codex"));
+        assert_eq!(updates[0].limit_id.as_deref(), Some("galaxy_code"));
         assert_eq!(
             updates[1].limit_id.as_deref(),
             Some("galaxy_code_secondary")
@@ -363,7 +364,7 @@ mod tests {
 
         let updates = parse_all_rate_limits(&headers);
         assert_eq!(updates.len(), 1);
-        assert_eq!(updates[0].limit_id.as_deref(), Some("codex"));
+        assert_eq!(updates[0].limit_id.as_deref(), Some("galaxy_code"));
         assert_eq!(updates[0].limit_name, None);
         assert_eq!(updates[0].primary, None);
         assert_eq!(updates[0].secondary, None);
