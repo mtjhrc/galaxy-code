@@ -23,17 +23,12 @@ pub(super) use galaxy_code_acp_protocol::AdditionalFileSystemPermissions as AppS
 pub(super) use galaxy_code_acp_protocol::AdditionalNetworkPermissions as AppServerAdditionalNetworkPermissions;
 pub(super) use galaxy_code_acp_protocol::AdditionalPermissionProfile as AppServerAdditionalPermissionProfile;
 pub(super) use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams as AppServerCommandExecutionRequestApprovalParams;
-pub(super) use galaxy_code_acp_protocol::ErrorNotification;
-pub(super) use galaxy_code_acp_protocol::ItemCompletedNotification;
 pub(super) use galaxy_code_acp_protocol::McpServerStartupState;
 pub(super) use galaxy_code_acp_protocol::McpServerStatusUpdatedNotification;
 pub(super) use galaxy_code_acp_protocol::PermissionsRequestApprovalParams as AppServerPermissionsRequestApprovalParams;
-pub(super) use galaxy_code_acp_protocol::ReasoningSummaryTextDeltaNotification;
 pub(super) use galaxy_code_acp_protocol::ServerNotification;
 pub(super) use galaxy_code_acp_protocol::ThreadItem as AppServerThreadItem;
 pub(super) use galaxy_code_acp_protocol::Turn as AppServerTurn;
-pub(super) use galaxy_code_acp_protocol::TurnError as AppServerTurnError;
-pub(super) use galaxy_code_acp_protocol::TurnStartedNotification;
 pub(super) use galaxy_code_acp_protocol::TurnStatus as AppServerTurnStatus;
 pub(super) use galaxy_code_config::types::ApprovalsReviewer;
 pub(super) use galaxy_code_config::types::Notifications;

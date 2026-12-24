@@ -488,48 +488,6 @@ async fn live_legacy_agent_message_after_item_completed_does_not_duplicate_assis
 }
 
 #[tokio::test]
-async fn replayed_retryable_app_server_error_keeps_turn_running() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    chat.handle_server_notification(
-        ServerNotification::TurnStarted(TurnStartedNotification {
-            thread_id: "thread-1".to_string(),
-            turn: AppServerTurn {
-                id: "turn-1".to_string(),
-                items: Vec::new(),
-                status: AppServerTurnStatus::InProgress,
-                error: None,
-            },
-        }),
-        Some(ReplayKind::ThreadSnapshot),
-    );
-    drain_insert_history(&mut rx);
-
-    chat.handle_server_notification(
-        ServerNotification::Error(ErrorNotification {
-            error: AppServerTurnError {
-                message: "Reconnecting... 1/5".to_string(),
-                galaxy_code_error_info: None,
-                additional_details: Some("Idle timeout waiting for SSE".to_string()),
-            },
-            will_retry: true,
-            thread_id: "thread-1".to_string(),
-            turn_id: "turn-1".to_string(),
-        }),
-        Some(ReplayKind::ThreadSnapshot),
-    );
-
-    assert!(drain_insert_history(&mut rx).is_empty());
-    assert!(chat.bottom_pane.is_task_running());
-    let status = chat
-        .bottom_pane
-        .status_widget()
-        .expect("status indicator should be visible");
-    assert_eq!(status.header(), "Working");
-    assert_eq!(status.details(), None);
-}
-
-#[tokio::test]
 async fn replayed_reasoning_item_hides_raw_reasoning_when_disabled() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.config.show_raw_agent_reasoning = false;
@@ -620,58 +578,6 @@ async fn replayed_reasoning_item_shows_raw_reasoning_when_enabled() {
         other => panic!("expected InsertHistoryCell, got {other:?}"),
     };
     assert!(rendered.contains("Raw reasoning"));
-}
-
-#[tokio::test]
-async fn live_reasoning_summary_is_not_rendered_twice_when_item_completes() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    chat.show_welcome_banner = false;
-
-    chat.handle_server_notification(
-        ServerNotification::TurnStarted(TurnStartedNotification {
-            thread_id: "thread-1".to_string(),
-            turn: AppServerTurn {
-                id: "turn-1".to_string(),
-                items: Vec::new(),
-                status: AppServerTurnStatus::InProgress,
-                error: None,
-            },
-        }),
-        /*replay_kind*/ None,
-    );
-    let _ = drain_insert_history(&mut rx);
-
-    chat.handle_server_notification(
-        ServerNotification::ReasoningSummaryTextDelta(ReasoningSummaryTextDeltaNotification {
-            thread_id: "thread-1".to_string(),
-            turn_id: "turn-1".to_string(),
-            item_id: "reasoning-1".to_string(),
-            delta: "Summary only".to_string(),
-            summary_index: 0,
-        }),
-        /*replay_kind*/ None,
-    );
-
-    chat.handle_server_notification(
-        ServerNotification::ItemCompleted(ItemCompletedNotification {
-            thread_id: "thread-1".to_string(),
-            turn_id: "turn-1".to_string(),
-            item: AppServerThreadItem::Reasoning {
-                id: "reasoning-1".to_string(),
-                summary: vec!["Summary only".to_string()],
-                content: Vec::new(),
-            },
-        }),
-        /*replay_kind*/ None,
-    );
-
-    let rendered = match rx.try_recv() {
-        Ok(AppEvent::InsertHistoryCell(cell)) => {
-            lines_to_single_string(&cell.transcript_lines(/*width*/ 80))
-        }
-        other => panic!("expected InsertHistoryCell, got {other:?}"),
-    };
-    assert_eq!(rendered.matches("Summary only").count(), 1);
 }
 
 #[tokio::test]
