@@ -3407,11 +3407,8 @@ impl App {
         _app_server: &mut AcpSession,
         event: ThreadBufferedEvent,
     ) -> Result<()> {
-        // Thread closure / failover was previously signalled via
-        // ServerNotification::ThreadClosed. In the ACP world the backend no
-        // longer emits that notification over the session stream, so there is
-        // nothing to detect here. The pending-shutdown marker is cleared via
-        // AcpEvent::Disconnected instead.
+        // Disconnect handling clears pending shutdown state; buffered thread
+        // events can be handled normally here.
         self.handle_thread_event_now(event);
         if self.backtrack_render_pending {
             tui.frame_requester().schedule_frame();

@@ -1,6 +1,4 @@
 use crate::ClientNotification;
-use crate::ClientRequest;
-use crate::ServerNotification;
 use crate::ServerRequest;
 use crate::export::GENERATED_TS_HEADER;
 use crate::export::filter_experimental_ts_tree;
@@ -57,7 +55,6 @@ pub fn generate_typescript_schema_fixture_subtree_for_tests() -> Result<BTreeMap
     let mut files = BTreeMap::new();
     let mut seen = HashSet::new();
 
-    collect_typescript_fixture_file::<ClientRequest>(&mut files, &mut seen)?;
     visit_typescript_fixture_dependencies(&mut files, &mut seen, |visitor| {
         visit_client_param_types(visitor);
         visit_client_response_types(visitor);
@@ -67,7 +64,6 @@ pub fn generate_typescript_schema_fixture_subtree_for_tests() -> Result<BTreeMap
     visit_typescript_fixture_dependencies(&mut files, &mut seen, |visitor| {
         visit_server_response_types(visitor);
     })?;
-    collect_typescript_fixture_file::<ServerNotification>(&mut files, &mut seen)?;
     visit_typescript_fixture_dependencies(&mut files, &mut seen, |visitor| {
         visit_server_notification_types(visitor);
     })?;

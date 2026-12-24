@@ -1,13 +1,11 @@
 use std::path::Path;
 
-use crate::JSONRPCNotification;
 use crate::JSONRPCRequest;
 use crate::RequestId;
 use crate::export::GeneratedSchema;
 use crate::export::write_json_schema;
 use crate::protocol::v1;
 use crate::protocol::v2;
-use galaxy_code_experimental_api_macros::ExperimentalApi;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -32,33 +30,6 @@ pub enum AuthMode {
     ChatgptAuthTokens,
 }
 
-macro_rules! experimental_reason_expr {
-    // If a request variant is explicitly marked experimental, that reason wins.
-    (variant $variant:ident, #[experimental($reason:expr)] $params:ident $(, $inspect_params:tt)?) => {
-        Some($reason)
-    };
-    // `inspect_params: true` is used when a method is mostly stable but needs
-    // field-level gating from its params type (for example, ThreadStart).
-    (variant $variant:ident, $params:ident, true) => {
-        crate::experimental_api::ExperimentalApi::experimental_reason($params)
-    };
-    (variant $variant:ident, $params:ident $(, $inspect_params:tt)?) => {
-        None
-    };
-}
-
-macro_rules! experimental_method_entry {
-    (#[experimental($reason:expr)] => $wire:literal) => {
-        $wire
-    };
-    (#[experimental($reason:expr)]) => {
-        $reason
-    };
-    ($($tt:tt)*) => {
-        ""
-    };
-}
-
 macro_rules! experimental_type_entry {
     (#[experimental($reason:expr)] $ty:ty) => {
         stringify!($ty)
@@ -68,11 +39,9 @@ macro_rules! experimental_type_entry {
     };
 }
 
-/// Generates an `enum ClientRequest` where each variant is a request that the
-/// client can send to the server. Each variant has associated `params` and
-/// `response` types. Also generates a `export_client_responses()` function to
-/// export all response types to TypeScript.
-macro_rules! client_request_definitions {
+/// Generates standalone export and experimental metadata helpers for client
+/// method parameter and response types.
+macro_rules! client_method_definitions {
     (
         $(
             $(#[experimental($reason:expr)])?
@@ -84,99 +53,6 @@ macro_rules! client_request_definitions {
             }
         ),* $(,)?
     ) => {
-        /// Request from the client to the server.
-        #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-        #[serde(tag = "method", rename_all = "camelCase")]
-        pub enum ClientRequest {
-            $(
-                $(#[doc = $variant_doc])*
-                $(#[serde(rename = $wire)] #[ts(rename = $wire)])?
-                $variant {
-                    #[serde(rename = "id")]
-                    request_id: RequestId,
-                    $(#[$params_meta])*
-                    params: $params,
-                },
-            )*
-        }
-
-        impl ClientRequest {
-            pub fn id(&self) -> &RequestId {
-                match self {
-                    $(Self::$variant { request_id, .. } => request_id,)*
-                }
-            }
-
-            pub fn method(&self) -> String {
-                serde_json::to_value(self)
-                    .ok()
-                    .and_then(|value| {
-                        value
-                            .get("method")
-                            .and_then(serde_json::Value::as_str)
-                            .map(str::to_owned)
-                    })
-                    .unwrap_or_else(|| "<unknown>".to_string())
-            }
-        }
-
-        /// Typed response from the server to the client.
-        #[derive(Serialize, Deserialize, Debug, Clone)]
-        #[serde(tag = "method", rename_all = "camelCase")]
-        pub enum ClientResponse {
-            $(
-                $(#[doc = $variant_doc])*
-                $(#[serde(rename = $wire)])?
-                $variant {
-                    #[serde(rename = "id")]
-                    request_id: RequestId,
-                    response: $response,
-                },
-            )*
-        }
-
-        impl ClientResponse {
-            pub fn id(&self) -> &RequestId {
-                match self {
-                    $(Self::$variant { request_id, .. } => request_id,)*
-                }
-            }
-
-            pub fn method(&self) -> String {
-                serde_json::to_value(self)
-                    .ok()
-                    .and_then(|value| {
-                        value
-                            .get("method")
-                            .and_then(serde_json::Value::as_str)
-                            .map(str::to_owned)
-                    })
-                    .unwrap_or_else(|| "<unknown>".to_string())
-            }
-        }
-
-        impl crate::experimental_api::ExperimentalApi for ClientRequest {
-            fn experimental_reason(&self) -> Option<&'static str> {
-                match self {
-                    $(
-                        Self::$variant { params: _params, .. } => {
-                            experimental_reason_expr!(
-                                variant $variant,
-                                $(#[experimental($reason)])?
-                                _params
-                                $(, $inspect_params)?
-                            )
-                        }
-                    )*
-                }
-            }
-        }
-
-        pub(crate) const EXPERIMENTAL_CLIENT_METHODS: &[&str] = &[
-            $(
-                experimental_method_entry!($(#[experimental($reason)])? $(=> $wire)?),
-            )*
-        ];
         pub(crate) const EXPERIMENTAL_CLIENT_METHOD_PARAM_TYPES: &[&str] = &[
             $(
                 experimental_type_entry!($(#[experimental($reason)])? $params),
@@ -244,7 +120,7 @@ macro_rules! client_request_definitions {
     };
 }
 
-client_request_definitions! {
+client_method_definitions! {
     Initialize {
         params: v1::InitializeParams,
         response: v1::InitializeResponse,
@@ -252,7 +128,6 @@ client_request_definitions! {
 
     /// NEW APIs
     // Thread lifecycle
-    // Uses `inspect_params` because only some fields are experimental.
     ThreadStart => "thread/start" {
         params: v2::ThreadStartParams,
         inspect_params: true,
@@ -638,52 +513,14 @@ macro_rules! server_request_definitions {
     };
 }
 
-/// Generates `ServerNotification` enum and helpers, including a JSON Schema
-/// exporter for each notification.
-macro_rules! server_notification_definitions {
+/// Generates standalone export helpers for server notification payload types.
+macro_rules! server_notification_payload_definitions {
     (
         $(
             $(#[$variant_meta:meta])*
             $variant:ident $(=> $wire:literal)? ( $payload:ty )
         ),* $(,)?
     ) => {
-        /// Notification sent from the server to the client.
-        #[derive(
-            Serialize,
-            Deserialize,
-            Debug,
-            Clone,
-            JsonSchema,
-            TS,
-            Display,
-            ExperimentalApi,
-        )]
-        #[serde(tag = "method", content = "params", rename_all = "camelCase")]
-        #[strum(serialize_all = "camelCase")]
-        pub enum ServerNotification {
-            $(
-                $(#[$variant_meta])*
-                $(#[serde(rename = $wire)] #[ts(rename = $wire)] #[strum(serialize = $wire)])?
-                $variant($payload),
-            )*
-        }
-
-        impl ServerNotification {
-            pub fn to_params(self) -> Result<serde_json::Value, serde_json::Error> {
-                match self {
-                    $(Self::$variant(params) => serde_json::to_value(params),)*
-                }
-            }
-        }
-
-        impl TryFrom<JSONRPCNotification> for ServerNotification {
-            type Error = serde_json::Error;
-
-            fn try_from(value: JSONRPCNotification) -> Result<Self, serde_json::Error> {
-                serde_json::from_value(serde_json::to_value(value)?)
-            }
-        }
-
         pub fn export_server_notification_types(
             out_dir: &::std::path::Path,
         ) -> ::std::result::Result<(), ::ts_rs::ExportError> {
@@ -793,7 +630,7 @@ server_request_definitions! {
     },
 }
 
-server_notification_definitions! {
+server_notification_payload_definitions! {
     /// NEW NOTIFICATIONS
     Error => "error" (v2::ErrorNotification),
     ThreadStarted => "thread/started" (v2::ThreadStartedNotification),
@@ -865,7 +702,6 @@ mod tests {
     use galaxy_code_utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use serde_json::json;
-    use std::path::PathBuf;
 
     fn absolute_path_string(path: &str) -> String {
         let trimmed = path.trim_start_matches('/');
@@ -880,56 +716,27 @@ mod tests {
         AbsolutePathBuf::from_absolute_path(absolute_path_string(path)).expect("absolute path")
     }
 
-    #[test]
-    fn serialize_initialize_with_opt_out_notification_methods() -> Result<()> {
-        let request = ClientRequest::Initialize {
-            request_id: RequestId::Integer(42),
-            params: v1::InitializeParams {
-                client_info: v1::ClientInfo {
-                    name: "galaxy_code_vscode".to_string(),
-                    title: Some("GalaxyCode VS Code Extension".to_string()),
-                    version: "0.1.0".to_string(),
-                },
-                capabilities: Some(v1::InitializeCapabilities {
-                    experimental_api: true,
-                    opt_out_notification_methods: Some(vec![
-                        "thread/started".to_string(),
-                        "item/agentMessage/delta".to_string(),
-                    ]),
-                }),
+    fn initialize_params_with_opt_out() -> v1::InitializeParams {
+        v1::InitializeParams {
+            client_info: v1::ClientInfo {
+                name: "galaxy_code_vscode".to_string(),
+                title: Some("GalaxyCode VS Code Extension".to_string()),
+                version: "0.1.0".to_string(),
             },
-        };
-
-        assert_eq!(
-            json!({
-                "method": "initialize",
-                "id": 42,
-                "params": {
-                    "clientInfo": {
-                        "name": "galaxy_code_vscode",
-                        "title": "GalaxyCode VS Code Extension",
-                        "version": "0.1.0"
-                    },
-                    "capabilities": {
-                        "experimentalApi": true,
-                        "optOutNotificationMethods": [
-                            "thread/started",
-                            "item/agentMessage/delta"
-                        ]
-                    }
-                }
+            capabilities: Some(v1::InitializeCapabilities {
+                experimental_api: true,
+                opt_out_notification_methods: Some(vec![
+                    "thread/started".to_string(),
+                    "item/agentMessage/delta".to_string(),
+                ]),
             }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
+        }
     }
 
     #[test]
-    fn deserialize_initialize_with_opt_out_notification_methods() -> Result<()> {
-        let request: ClientRequest = serde_json::from_value(json!({
-            "method": "initialize",
-            "id": 42,
-            "params": {
+    fn serialize_initialize_params_with_opt_out_notification_methods() -> Result<()> {
+        assert_eq!(
+            json!({
                 "clientInfo": {
                     "name": "galaxy_code_vscode",
                     "title": "GalaxyCode VS Code Extension",
@@ -942,29 +749,30 @@ mod tests {
                         "item/agentMessage/delta"
                     ]
                 }
+            }),
+            serde_json::to_value(initialize_params_with_opt_out())?,
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn deserialize_initialize_params_with_opt_out_notification_methods() -> Result<()> {
+        let params: v1::InitializeParams = serde_json::from_value(json!({
+            "clientInfo": {
+                "name": "galaxy_code_vscode",
+                "title": "GalaxyCode VS Code Extension",
+                "version": "0.1.0"
+            },
+            "capabilities": {
+                "experimentalApi": true,
+                "optOutNotificationMethods": [
+                    "thread/started",
+                    "item/agentMessage/delta"
+                ]
             }
         }))?;
 
-        assert_eq!(
-            request,
-            ClientRequest::Initialize {
-                request_id: RequestId::Integer(42),
-                params: v1::InitializeParams {
-                    client_info: v1::ClientInfo {
-                        name: "galaxy_code_vscode".to_string(),
-                        title: Some("GalaxyCode VS Code Extension".to_string()),
-                        version: "0.1.0".to_string(),
-                    },
-                    capabilities: Some(v1::InitializeCapabilities {
-                        experimental_api: true,
-                        opt_out_notification_methods: Some(vec![
-                            "thread/started".to_string(),
-                            "item/agentMessage/delta".to_string(),
-                        ]),
-                    }),
-                },
-            }
-        );
+        assert_eq!(params, initialize_params_with_opt_out());
         Ok(())
     }
 
@@ -1084,243 +892,6 @@ mod tests {
     }
 
     #[test]
-    fn serialize_get_account_rate_limits() -> Result<()> {
-        let request = ClientRequest::GetAccountRateLimits {
-            request_id: RequestId::Integer(1),
-            params: None,
-        };
-        assert_eq!(request.id(), &RequestId::Integer(1));
-        assert_eq!(request.method(), "account/rateLimits/read");
-        assert_eq!(
-            json!({
-                "method": "account/rateLimits/read",
-                "id": 1,
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_client_response() -> Result<()> {
-        let response = ClientResponse::ThreadStart {
-            request_id: RequestId::Integer(7),
-            response: v2::ThreadStartResponse {
-                thread: v2::Thread {
-                    id: "67e55044-10b1-426f-9247-bb680e5fe0c8".to_string(),
-                    forked_from_id: None,
-                    preview: "first prompt".to_string(),
-                    ephemeral: true,
-                    model_provider: "openai".to_string(),
-                    created_at: 1,
-                    updated_at: 2,
-                    status: v2::ThreadStatus::Idle,
-                    path: None,
-                    cwd: PathBuf::from("/tmp"),
-                    cli_version: "0.0.0".to_string(),
-                    source: v2::SessionSource::Exec,
-                    agent_nickname: None,
-                    agent_role: None,
-                    git_info: None,
-                    name: None,
-                    turns: Vec::new(),
-                },
-                model: "gpt-5".to_string(),
-                model_provider: "openai".to_string(),
-                service_tier: None,
-                cwd: PathBuf::from("/tmp"),
-                approval_policy: v2::AskForApproval::OnFailure,
-                approvals_reviewer: v2::ApprovalsReviewer::User,
-                sandbox: v2::SandboxPolicy::DangerFullAccess,
-                reasoning_effort: None,
-            },
-        };
-
-        assert_eq!(response.id(), &RequestId::Integer(7));
-        assert_eq!(response.method(), "thread/start");
-        assert_eq!(
-            json!({
-                "method": "thread/start",
-                "id": 7,
-                "response": {
-                    "thread": {
-                        "id": "67e55044-10b1-426f-9247-bb680e5fe0c8",
-                        "forkedFromId": null,
-                        "preview": "first prompt",
-                        "ephemeral": true,
-                        "modelProvider": "openai",
-                        "createdAt": 1,
-                        "updatedAt": 2,
-                        "status": {
-                            "type": "idle"
-                        },
-                        "path": null,
-                        "cwd": "/tmp",
-                        "cliVersion": "0.0.0",
-                        "source": "exec",
-                        "agentNickname": null,
-                        "agentRole": null,
-                        "gitInfo": null,
-                        "name": null,
-                        "turns": []
-                    },
-                    "model": "gpt-5",
-                    "modelProvider": "openai",
-                    "serviceTier": null,
-                    "cwd": "/tmp",
-                    "approvalPolicy": "on-failure",
-                    "approvalsReviewer": "user",
-                    "sandbox": {
-                        "type": "dangerFullAccess"
-                    },
-                    "reasoningEffort": null
-                }
-            }),
-            serde_json::to_value(&response)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_config_requirements_read() -> Result<()> {
-        let request = ClientRequest::ConfigRequirementsRead {
-            request_id: RequestId::Integer(1),
-            params: None,
-        };
-        assert_eq!(
-            json!({
-                "method": "configRequirements/read",
-                "id": 1,
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_account_login_api_key() -> Result<()> {
-        let request = ClientRequest::LoginAccount {
-            request_id: RequestId::Integer(2),
-            params: v2::LoginAccountParams::ApiKey {
-                api_key: "secret".to_string(),
-            },
-        };
-        assert_eq!(
-            json!({
-                "method": "account/login/start",
-                "id": 2,
-                "params": {
-                    "type": "apiKey",
-                    "apiKey": "secret"
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_account_login_chatgpt() -> Result<()> {
-        let request = ClientRequest::LoginAccount {
-            request_id: RequestId::Integer(3),
-            params: v2::LoginAccountParams::Chatgpt,
-        };
-        assert_eq!(
-            json!({
-                "method": "account/login/start",
-                "id": 3,
-                "params": {
-                    "type": "chatgpt"
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_account_login_chatgpt_device_code() -> Result<()> {
-        let request = ClientRequest::LoginAccount {
-            request_id: RequestId::Integer(4),
-            params: v2::LoginAccountParams::ChatgptDeviceCode,
-        };
-        assert_eq!(
-            json!({
-                "method": "account/login/start",
-                "id": 4,
-                "params": {
-                    "type": "chatgptDeviceCode"
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_account_logout() -> Result<()> {
-        let request = ClientRequest::LogoutAccount {
-            request_id: RequestId::Integer(5),
-            params: None,
-        };
-        assert_eq!(
-            json!({
-                "method": "account/logout",
-                "id": 5,
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_account_login_chatgpt_auth_tokens() -> Result<()> {
-        let request = ClientRequest::LoginAccount {
-            request_id: RequestId::Integer(6),
-            params: v2::LoginAccountParams::ChatgptAuthTokens {
-                access_token: "access-token".to_string(),
-                chatgpt_account_id: "org-123".to_string(),
-                chatgpt_plan_type: Some("business".to_string()),
-            },
-        };
-        assert_eq!(
-            json!({
-                "method": "account/login/start",
-                "id": 6,
-                "params": {
-                    "type": "chatgptAuthTokens",
-                    "accessToken": "access-token",
-                    "chatgptAccountId": "org-123",
-                    "chatgptPlanType": "business"
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_get_account() -> Result<()> {
-        let request = ClientRequest::GetAccount {
-            request_id: RequestId::Integer(6),
-            params: v2::GetAccountParams {
-                refresh_token: false,
-            },
-        };
-        assert_eq!(
-            json!({
-                "method": "account/read",
-                "id": 6,
-                "params": {
-                    "refreshToken": false
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
     fn account_serializes_fields_in_camel_case() -> Result<()> {
         let api_key = v2::Account::ApiKey {};
         assert_eq!(
@@ -1347,163 +918,17 @@ mod tests {
     }
 
     #[test]
-    fn serialize_list_models() -> Result<()> {
-        let request = ClientRequest::ModelList {
-            request_id: RequestId::Integer(6),
-            params: v2::ModelListParams::default(),
+    fn serialize_thread_status_changed_notification_payload() -> Result<()> {
+        let notification = v2::ThreadStatusChangedNotification {
+            thread_id: "thr_123".to_string(),
+            status: v2::ThreadStatus::Idle,
         };
         assert_eq!(
             json!({
-                "method": "model/list",
-                "id": 6,
-                "params": {
-                    "limit": null,
-                    "cursor": null,
-                    "includeHidden": null
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_list_collaboration_modes() -> Result<()> {
-        let request = ClientRequest::CollaborationModeList {
-            request_id: RequestId::Integer(7),
-            params: v2::CollaborationModeListParams::default(),
-        };
-        assert_eq!(
-            json!({
-                "method": "collaborationMode/list",
-                "id": 7,
-                "params": {}
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_list_apps() -> Result<()> {
-        let request = ClientRequest::AppsList {
-            request_id: RequestId::Integer(8),
-            params: v2::AppsListParams::default(),
-        };
-        assert_eq!(
-            json!({
-                "method": "app/list",
-                "id": 8,
-                "params": {
-                    "cursor": null,
-                    "limit": null,
-                    "threadId": null
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_fs_get_metadata() -> Result<()> {
-        let request = ClientRequest::FsGetMetadata {
-            request_id: RequestId::Integer(9),
-            params: v2::FsGetMetadataParams {
-                path: absolute_path("tmp/example"),
-            },
-        };
-        assert_eq!(
-            json!({
-                "method": "fs/getMetadata",
-                "id": 9,
-                "params": {
-                    "path": absolute_path_string("tmp/example")
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_fs_watch() -> Result<()> {
-        let request = ClientRequest::FsWatch {
-            request_id: RequestId::Integer(10),
-            params: v2::FsWatchParams {
-                path: absolute_path("tmp/repo/.git"),
-            },
-        };
-        assert_eq!(
-            json!({
-                "method": "fs/watch",
-                "id": 10,
-                "params": {
-                    "path": absolute_path_string("tmp/repo/.git")
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_list_experimental_features() -> Result<()> {
-        let request = ClientRequest::ExperimentalFeatureList {
-            request_id: RequestId::Integer(8),
-            params: v2::ExperimentalFeatureListParams::default(),
-        };
-        assert_eq!(
-            json!({
-                "method": "experimentalFeature/list",
-                "id": 8,
-                "params": {
-                    "cursor": null,
-                    "limit": null
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_thread_background_terminals_clean() -> Result<()> {
-        let request = ClientRequest::ThreadBackgroundTerminalsClean {
-            request_id: RequestId::Integer(8),
-            params: v2::ThreadBackgroundTerminalsCleanParams {
-                thread_id: "thr_123".to_string(),
-            },
-        };
-        assert_eq!(
-            json!({
-                "method": "thread/backgroundTerminals/clean",
-                "id": 8,
-                "params": {
-                    "threadId": "thr_123"
-                }
-            }),
-            serde_json::to_value(&request)?,
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_thread_status_changed_notification() -> Result<()> {
-        let notification =
-            ServerNotification::ThreadStatusChanged(v2::ThreadStatusChangedNotification {
-                thread_id: "thr_123".to_string(),
-                status: v2::ThreadStatus::Idle,
-            });
-        assert_eq!(
-            json!({
-                "method": "thread/status/changed",
-                "params": {
-                    "threadId": "thr_123",
-                    "status": {
-                        "type": "idle"
-                    },
-                }
+                "threadId": "thr_123",
+                "status": {
+                    "type": "idle"
+                },
             }),
             serde_json::to_value(&notification)?,
         );
@@ -1511,14 +936,16 @@ mod tests {
     }
 
     #[test]
-    fn mock_experimental_method_is_marked_experimental() {
-        let request = ClientRequest::MockExperimentalMethod {
-            request_id: RequestId::Integer(1),
-            params: v2::MockExperimentalMethodParams::default(),
-        };
-        let reason = crate::experimental_api::ExperimentalApi::experimental_reason(&request);
-        assert_eq!(reason, Some("mock/experimentalMethod"));
+    fn mock_experimental_method_type_metadata_is_registered() {
+        assert!(
+            EXPERIMENTAL_CLIENT_METHOD_PARAM_TYPES.contains(&"v2::MockExperimentalMethodParams")
+        );
+        assert!(
+            EXPERIMENTAL_CLIENT_METHOD_RESPONSE_TYPES
+                .contains(&"v2::MockExperimentalMethodResponse")
+        );
     }
+
     #[test]
     fn command_execution_request_approval_additional_permissions_is_marked_experimental() {
         let params = v2::CommandExecutionRequestApprovalParams {

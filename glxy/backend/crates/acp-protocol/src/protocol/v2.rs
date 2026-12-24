@@ -7165,89 +7165,73 @@ mod tests {
     }
 
     #[test]
-    fn client_request_thread_start_granular_approval_policy_is_marked_experimental() {
-        let reason = crate::experimental_api::ExperimentalApi::experimental_reason(
-            &crate::ClientRequest::ThreadStart {
-                request_id: crate::RequestId::Integer(1),
-                params: ThreadStartParams {
-                    approval_policy: Some(AskForApproval::Granular {
-                        sandbox_approval: true,
-                        rules: false,
-                        skill_approval: false,
-                        request_permissions: true,
-                        mcp_elicitations: false,
-                    }),
-                    ..Default::default()
-                },
-            },
-        );
+    fn thread_start_granular_approval_policy_is_marked_experimental() {
+        let reason =
+            crate::experimental_api::ExperimentalApi::experimental_reason(&ThreadStartParams {
+                approval_policy: Some(AskForApproval::Granular {
+                    sandbox_approval: true,
+                    rules: false,
+                    skill_approval: false,
+                    request_permissions: true,
+                    mcp_elicitations: false,
+                }),
+                ..Default::default()
+            });
 
         assert_eq!(reason, Some("askForApproval.granular"));
     }
 
     #[test]
-    fn client_request_thread_resume_granular_approval_policy_is_marked_experimental() {
-        let reason = crate::experimental_api::ExperimentalApi::experimental_reason(
-            &crate::ClientRequest::ThreadResume {
-                request_id: crate::RequestId::Integer(2),
-                params: ThreadResumeParams {
-                    thread_id: "thr_123".to_string(),
-                    approval_policy: Some(AskForApproval::Granular {
-                        sandbox_approval: false,
-                        rules: true,
-                        skill_approval: false,
-                        request_permissions: false,
-                        mcp_elicitations: true,
-                    }),
-                    ..Default::default()
-                },
-            },
-        );
+    fn thread_resume_granular_approval_policy_is_marked_experimental() {
+        let reason =
+            crate::experimental_api::ExperimentalApi::experimental_reason(&ThreadResumeParams {
+                thread_id: "thr_123".to_string(),
+                approval_policy: Some(AskForApproval::Granular {
+                    sandbox_approval: false,
+                    rules: true,
+                    skill_approval: false,
+                    request_permissions: false,
+                    mcp_elicitations: true,
+                }),
+                ..Default::default()
+            });
 
         assert_eq!(reason, Some("askForApproval.granular"));
     }
 
     #[test]
-    fn client_request_thread_fork_granular_approval_policy_is_marked_experimental() {
-        let reason = crate::experimental_api::ExperimentalApi::experimental_reason(
-            &crate::ClientRequest::ThreadFork {
-                request_id: crate::RequestId::Integer(3),
-                params: ThreadForkParams {
-                    thread_id: "thr_456".to_string(),
-                    approval_policy: Some(AskForApproval::Granular {
-                        sandbox_approval: true,
-                        rules: false,
-                        skill_approval: false,
-                        request_permissions: false,
-                        mcp_elicitations: true,
-                    }),
-                    ..Default::default()
-                },
-            },
-        );
+    fn thread_fork_granular_approval_policy_is_marked_experimental() {
+        let reason =
+            crate::experimental_api::ExperimentalApi::experimental_reason(&ThreadForkParams {
+                thread_id: "thr_456".to_string(),
+                approval_policy: Some(AskForApproval::Granular {
+                    sandbox_approval: true,
+                    rules: false,
+                    skill_approval: false,
+                    request_permissions: false,
+                    mcp_elicitations: true,
+                }),
+                ..Default::default()
+            });
 
         assert_eq!(reason, Some("askForApproval.granular"));
     }
 
     #[test]
-    fn client_request_turn_start_granular_approval_policy_is_marked_experimental() {
-        let reason = crate::experimental_api::ExperimentalApi::experimental_reason(
-            &crate::ClientRequest::TurnStart {
-                request_id: crate::RequestId::Integer(4),
-                params: TurnStartParams {
-                    thread_id: "thr_123".to_string(),
-                    input: Vec::new(),
-                    approval_policy: Some(AskForApproval::Granular {
-                        sandbox_approval: false,
-                        rules: true,
-                        skill_approval: false,
-                        request_permissions: false,
-                        mcp_elicitations: true,
-                    }),
-                    ..Default::default()
-                },
-            },
-        );
+    fn turn_start_granular_approval_policy_is_marked_experimental() {
+        let reason =
+            crate::experimental_api::ExperimentalApi::experimental_reason(&TurnStartParams {
+                thread_id: "thr_123".to_string(),
+                input: Vec::new(),
+                approval_policy: Some(AskForApproval::Granular {
+                    sandbox_approval: false,
+                    rules: true,
+                    skill_approval: false,
+                    request_permissions: false,
+                    mcp_elicitations: true,
+                }),
+                ..Default::default()
+            });
 
         assert_eq!(reason, Some("askForApproval.granular"));
     }

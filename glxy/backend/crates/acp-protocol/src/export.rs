@@ -1,6 +1,4 @@
 use crate::ClientNotification;
-use crate::ClientRequest;
-use crate::ServerNotification;
 use crate::ServerRequest;
 use crate::experimental_api::experimental_fields;
 use crate::export_client_notification_schemas;
@@ -15,7 +13,6 @@ use crate::export_server_response_schemas;
 use crate::export_server_responses;
 use crate::protocol::common::EXPERIMENTAL_CLIENT_METHOD_PARAM_TYPES;
 use crate::protocol::common::EXPERIMENTAL_CLIENT_METHOD_RESPONSE_TYPES;
-use crate::protocol::common::EXPERIMENTAL_CLIENT_METHODS;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::anyhow;
@@ -40,14 +37,8 @@ use ts_rs::TS;
 
 pub(crate) const GENERATED_TS_HEADER: &str = "// GENERATED CODE! DO NOT MODIFY BY HAND!\n\n";
 const IGNORED_DEFINITIONS: &[&str] = &["Option<()>"];
-const SPECIAL_DEFINITIONS: &[&str] = &[
-    "ClientNotification",
-    "ClientRequest",
-    "ServerNotification",
-    "ServerRequest",
-];
-const FLAT_V2_SHARED_DEFINITIONS: &[&str] = &["ClientRequest", "ServerNotification"];
-const EXCLUDED_SERVER_NOTIFICATION_METHODS_FOR_JSON: &[&str] = &["rawResponseItem/completed"];
+const SPECIAL_DEFINITIONS: &[&str] = &["ClientNotification", "ServerRequest"];
+const FLAT_V2_SHARED_DEFINITIONS: &[&str] = &["InitializeParams"];
 
 #[derive(Clone)]
 pub struct GeneratedSchema {
@@ -110,14 +101,12 @@ pub fn generate_ts_with_options(
     ensure_dir(out_dir)?;
     ensure_dir(&v2_out_dir)?;
 
-    ClientRequest::export_all_to(out_dir)?;
     export_client_params(out_dir)?;
     export_client_responses(out_dir)?;
     ClientNotification::export_all_to(out_dir)?;
 
     ServerRequest::export_all_to(out_dir)?;
     export_server_responses(out_dir)?;
-    ServerNotification::export_all_to(out_dir)?;
     export_server_notification_types(out_dir)?;
 
     if !options.experimental_api {
@@ -203,10 +192,8 @@ pub fn generate_json_with_experimental(out_dir: &Path, experimental_api: bool) -
         |d| write_json_schema_with_return::<crate::JSONRPCResponse>(d, "JSONRPCResponse"),
         |d| write_json_schema_with_return::<crate::JSONRPCError>(d, "JSONRPCError"),
         |d| write_json_schema_with_return::<crate::JSONRPCErrorError>(d, "JSONRPCErrorError"),
-        |d| write_json_schema_with_return::<crate::ClientRequest>(d, "ClientRequest"),
         |d| write_json_schema_with_return::<crate::ServerRequest>(d, "ServerRequest"),
         |d| write_json_schema_with_return::<crate::ClientNotification>(d, "ClientNotification"),
-        |d| write_json_schema_with_return::<crate::ServerNotification>(d, "ServerNotification"),
     ];
 
     let mut schemas: Vec<GeneratedSchema> = Vec::new();
@@ -244,11 +231,8 @@ pub fn generate_json_with_experimental(out_dir: &Path, experimental_api: bool) -
 fn filter_experimental_ts(out_dir: &Path) -> Result<()> {
     let registered_fields = experimental_fields();
     let experimental_method_types = experimental_method_types();
-    // Most generated TS files are filtered by schema processing, but
-    // `ClientRequest.ts` and any type with `#[experimental(...)]` fields need
-    // direct post-processing because they encode method/field information in
-    // file-local unions/interfaces.
-    filter_client_request_ts(out_dir, EXPERIMENTAL_CLIENT_METHODS)?;
+    // Types with experimental fields need direct post-processing because they
+    // encode field information in file-local interfaces.
     filter_experimental_type_fields_ts(out_dir, &registered_fields)?;
     remove_generated_type_files(out_dir, &experimental_method_types, "ts")?;
     Ok(())
@@ -257,12 +241,6 @@ fn filter_experimental_ts(out_dir: &Path) -> Result<()> {
 pub(crate) fn filter_experimental_ts_tree(tree: &mut BTreeMap<PathBuf, String>) -> Result<()> {
     let registered_fields = experimental_fields();
     let experimental_method_types = experimental_method_types();
-    if let Some(content) = tree.get_mut(Path::new("ClientRequest.ts")) {
-        let filtered =
-            filter_client_request_ts_contents(std::mem::take(content), EXPERIMENTAL_CLIENT_METHODS);
-        *content = filtered;
-    }
-
     let mut fields_by_type_name: HashMap<String, HashSet<String>> = HashMap::new();
     for field in registered_fields {
         fields_by_type_name
@@ -287,45 +265,6 @@ pub(crate) fn filter_experimental_ts_tree(tree: &mut BTreeMap<PathBuf, String>) 
 
     remove_generated_type_entries(tree, &experimental_method_types, "ts");
     Ok(())
-}
-
-/// Removes union arms from `ClientRequest.ts` for methods marked experimental.
-fn filter_client_request_ts(out_dir: &Path, experimental_methods: &[&str]) -> Result<()> {
-    let path = out_dir.join("ClientRequest.ts");
-    if !path.exists() {
-        return Ok(());
-    }
-    let mut content =
-        fs::read_to_string(&path).with_context(|| format!("Failed to read {}", path.display()))?;
-    content = filter_client_request_ts_contents(content, experimental_methods);
-
-    fs::write(&path, content).with_context(|| format!("Failed to write {}", path.display()))?;
-    Ok(())
-}
-
-fn filter_client_request_ts_contents(mut content: String, experimental_methods: &[&str]) -> String {
-    let Some((prefix, body, suffix)) = split_type_alias(&content) else {
-        return content;
-    };
-    let experimental_methods: HashSet<&str> = experimental_methods
-        .iter()
-        .copied()
-        .filter(|method| !method.is_empty())
-        .collect();
-    let arms = split_top_level(&body, '|');
-    let filtered_arms: Vec<String> = arms
-        .into_iter()
-        .filter(|arm| {
-            extract_method_from_arm(arm)
-                .is_none_or(|method| !experimental_methods.contains(method.as_str()))
-        })
-        .collect();
-    let new_body = filtered_arms.join(" | ");
-    content = format!("{prefix}{new_body}{suffix}");
-    let import_usage_scope = split_type_alias(&content)
-        .map(|(_, filtered_body, _)| filtered_body)
-        .unwrap_or_else(|| new_body.clone());
-    prune_unused_type_imports(content, &import_usage_scope)
 }
 
 /// Removes experimental properties from generated TypeScript type files.
@@ -399,7 +338,6 @@ fn filter_experimental_schema(bundle: &mut Value) -> Result<()> {
     let registered_fields = experimental_fields();
     filter_experimental_fields_in_root(bundle, &registered_fields);
     filter_experimental_fields_in_definitions(bundle, &registered_fields);
-    prune_experimental_methods(bundle, EXPERIMENTAL_CLIENT_METHODS);
     remove_experimental_method_type_definitions(bundle);
     Ok(())
 }
@@ -487,57 +425,6 @@ fn remove_property_from_schema(schema: &mut Value, field_name: &str) {
     if let Some(inner_schema) = schema.get_mut("schema") {
         remove_property_from_schema(inner_schema, field_name);
     }
-}
-
-fn prune_experimental_methods(bundle: &mut Value, experimental_methods: &[&str]) {
-    let experimental_methods: HashSet<&str> = experimental_methods
-        .iter()
-        .copied()
-        .filter(|method| !method.is_empty())
-        .collect();
-    prune_experimental_methods_inner(bundle, &experimental_methods);
-}
-
-fn prune_experimental_methods_inner(value: &mut Value, experimental_methods: &HashSet<&str>) {
-    match value {
-        Value::Array(items) => {
-            items.retain(|item| !is_experimental_method_variant(item, experimental_methods));
-            for item in items {
-                prune_experimental_methods_inner(item, experimental_methods);
-            }
-        }
-        Value::Object(map) => {
-            for entry in map.values_mut() {
-                prune_experimental_methods_inner(entry, experimental_methods);
-            }
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-    }
-}
-
-fn is_experimental_method_variant(value: &Value, experimental_methods: &HashSet<&str>) -> bool {
-    let Value::Object(map) = value else {
-        return false;
-    };
-    let Some(properties) = map.get("properties").and_then(Value::as_object) else {
-        return false;
-    };
-    let Some(method_schema) = properties.get("method").and_then(Value::as_object) else {
-        return false;
-    };
-
-    if let Some(method) = method_schema.get("const").and_then(Value::as_str) {
-        return experimental_methods.contains(method);
-    }
-
-    if let Some(values) = method_schema.get("enum").and_then(Value::as_array)
-        && values.len() == 1
-        && let Some(method) = values[0].as_str()
-    {
-        return experimental_methods.contains(method);
-    }
-
-    false
 }
 
 fn filter_experimental_json_files(out_dir: &Path) -> Result<()> {
@@ -752,10 +639,6 @@ fn find_top_level_brace_span(input: &str) -> Option<(usize, usize)> {
     None
 }
 
-fn split_top_level(input: &str, delimiter: char) -> Vec<String> {
-    split_top_level_multi(input, &[delimiter])
-}
-
 fn split_top_level_multi(input: &str, delimiters: &[char]) -> Vec<String> {
     let mut state = ScanState::default();
     let mut start = 0usize;
@@ -775,29 +658,6 @@ fn split_top_level_multi(input: &str, delimiters: &[char]) -> Vec<String> {
         parts.push(tail.to_string());
     }
     parts
-}
-
-fn extract_method_from_arm(arm: &str) -> Option<String> {
-    let (open, close) = find_top_level_brace_span(arm)?;
-    let inner = &arm[open + 1..close];
-    for field in split_top_level(inner, ',') {
-        let Some((name, value)) = parse_property(field.as_str()) else {
-            continue;
-        };
-        if name != "method" {
-            continue;
-        }
-        let value = value.trim_start();
-        let (literal, _) = parse_string_literal(value)?;
-        return Some(literal);
-    }
-    None
-}
-
-fn parse_property(input: &str) -> Option<(String, &str)> {
-    let name = parse_property_name(input)?;
-    let colon_index = input.find(':')?;
-    Some((name, input[colon_index + 1..].trim_start()))
 }
 
 fn strip_leading_block_comments(input: &str) -> &str {
@@ -1026,16 +886,12 @@ fn build_schema_bundle(schemas: Vec<GeneratedSchema>) -> Result<Value> {
 
 /// Build a datamodel-code-generator-friendly v2 bundle from the mixed export.
 ///
-/// The full bundle keeps v2 schemas nested under `definitions.v2`, plus a few
-/// shared root definitions like `ClientRequest` and `ServerNotification`.
-/// Python codegen only walks one definitions map level, so
-/// a direct feed would treat `v2` itself as a schema and miss unreferenced v2
-/// leaves. This helper flattens all v2 definitions to the root definitions map,
-/// then pulls in the shared root schemas and any non-v2 transitive deps they
-/// still reference. Keep the shared root unions intact here: some valid
-/// request/notification/event variants are inline or only reference shared root
-/// helpers, so filtering them by the presence of a `#/definitions/v2/` ref
-/// would silently drop real API surface from the flat bundle.
+/// The full bundle keeps v2 schemas nested under `definitions.v2`, plus shared
+/// root definitions such as `InitializeParams`. Python codegen only walks one
+/// definitions map level, so a direct feed would treat `v2` itself as a schema
+/// and miss unreferenced v2 leaves. This helper flattens all v2 definitions to
+/// the root definitions map, then pulls in the shared root schemas and any
+/// non-v2 transitive dependencies they reference.
 fn build_flat_v2_schema(bundle: &Value) -> Result<Value> {
     let Value::Object(root) = bundle else {
         return Err(anyhow!("expected bundle root to be an object"));
@@ -1283,9 +1139,6 @@ where
     let schema = schema_for!(T);
     let mut schema_value = serde_json::to_value(schema)?;
     if include_in_json_codegen {
-        if file_stem == "ServerNotification" {
-            strip_v1_server_notification_variants_from_json_schema(&mut schema_value);
-        }
         enforce_numbered_definition_collision_overrides(file_stem, &mut schema_value);
         annotate_schema(&mut schema_value, Some(file_stem));
     }
@@ -1323,136 +1176,6 @@ fn enforce_numbered_definition_collision_overrides(schema_name: &str, schema: &m
             continue;
         };
         detect_numbered_definition_collisions(schema_name, defs_key, defs);
-    }
-}
-
-fn strip_v1_server_notification_variants_from_json_schema(schema: &mut Value) {
-    let methods: HashSet<&str> = EXCLUDED_SERVER_NOTIFICATION_METHODS_FOR_JSON
-        .iter()
-        .copied()
-        .collect();
-    strip_method_variants_from_json_schema(schema, &methods);
-}
-
-fn strip_method_variants_from_json_schema(schema: &mut Value, methods_to_remove: &HashSet<&str>) {
-    {
-        let Some(root) = schema.as_object_mut() else {
-            return;
-        };
-        let Some(Value::Array(variants)) = root.get_mut("oneOf") else {
-            return;
-        };
-        variants.retain(|variant| !is_method_variant_in_set(variant, methods_to_remove));
-    }
-
-    let reachable = reachable_local_definitions(schema, "definitions");
-    let Some(root) = schema.as_object_mut() else {
-        return;
-    };
-    if let Some(definitions) = root.get_mut("definitions").and_then(Value::as_object_mut) {
-        definitions.retain(|name, _| reachable.contains(name));
-    }
-}
-
-fn is_method_variant_in_set(value: &Value, methods: &HashSet<&str>) -> bool {
-    let Value::Object(map) = value else {
-        return false;
-    };
-    let Some(properties) = map.get("properties").and_then(Value::as_object) else {
-        return false;
-    };
-    let Some(method_schema) = properties.get("method") else {
-        return false;
-    };
-    let Some(method) = string_literal(method_schema) else {
-        return false;
-    };
-    methods.contains(method)
-}
-
-fn reachable_local_definitions(schema: &Value, defs_key: &str) -> HashSet<String> {
-    let Some(definitions) = schema.get(defs_key).and_then(Value::as_object) else {
-        return HashSet::new();
-    };
-    let mut queue: Vec<String> = Vec::new();
-    let mut reachable: HashSet<String> = HashSet::new();
-
-    collect_local_definition_refs_excluding_maps(schema, defs_key, &mut queue, &mut reachable);
-
-    while let Some(name) = queue.pop() {
-        if let Some(def_schema) = definitions.get(&name) {
-            collect_local_definition_refs(def_schema, defs_key, &mut queue, &mut reachable);
-        }
-    }
-    reachable
-}
-
-fn collect_local_definition_refs_excluding_maps(
-    value: &Value,
-    defs_key: &str,
-    queue: &mut Vec<String>,
-    reachable: &mut HashSet<String>,
-) {
-    match value {
-        Value::Object(map) => {
-            for (key, child) in map {
-                if key == defs_key || key == "$defs" || key == "definitions" {
-                    continue;
-                }
-                collect_local_definition_refs_excluding_maps(child, defs_key, queue, reachable);
-            }
-        }
-        Value::Array(items) => {
-            for child in items {
-                collect_local_definition_refs_excluding_maps(child, defs_key, queue, reachable);
-            }
-        }
-        _ => {}
-    }
-    collect_local_definition_ref_here(value, defs_key, queue, reachable);
-}
-
-fn collect_local_definition_refs(
-    value: &Value,
-    defs_key: &str,
-    queue: &mut Vec<String>,
-    reachable: &mut HashSet<String>,
-) {
-    collect_local_definition_ref_here(value, defs_key, queue, reachable);
-    match value {
-        Value::Object(map) => {
-            for child in map.values() {
-                collect_local_definition_refs(child, defs_key, queue, reachable);
-            }
-        }
-        Value::Array(items) => {
-            for child in items {
-                collect_local_definition_refs(child, defs_key, queue, reachable);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn collect_local_definition_ref_here(
-    value: &Value,
-    defs_key: &str,
-    queue: &mut Vec<String>,
-    reachable: &mut HashSet<String>,
-) {
-    let Some(reference) = value
-        .as_object()
-        .and_then(|obj| obj.get("$ref"))
-        .and_then(Value::as_str)
-    else {
-        return;
-    };
-    let Some(name) = reference.strip_prefix(&format!("#/{defs_key}/")) else {
-        return;
-    };
-    let name = name.split('/').next().unwrap_or(name);
-    if reachable.insert(name.to_string()) {
-        queue.push(name.to_string());
     }
 }
 
@@ -1597,8 +1320,8 @@ fn variant_definition_name(base: &str, variant: &Value) -> Option<String> {
         if let Some(method_literal) = literal_from_property(props, "method") {
             let pascal = to_pascal_case(method_literal);
             return Some(match base {
-                "ClientRequest" | "ServerRequest" => format!("{pascal}Request"),
-                "ClientNotification" | "ServerNotification" => format!("{pascal}Notification"),
+                "ServerRequest" => format!("{pascal}Request"),
+                "ClientNotification" => format!("{pascal}Notification"),
                 _ => format!("{pascal}{base}"),
             });
         }
@@ -2056,22 +1779,27 @@ mod tests {
         let schema_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
         let fixture_tree = read_schema_fixture_subtree(&schema_root, "typescript")?;
 
-        let client_request_ts = std::str::from_utf8(
-            fixture_tree
-                .get(Path::new("ClientRequest.ts"))
-                .ok_or_else(|| anyhow::anyhow!("missing ClientRequest.ts fixture"))?,
-        )?;
-        assert_eq!(client_request_ts.contains("mock/experimentalMethod"), false);
-        assert_eq!(
-            client_request_ts.contains("MockExperimentalMethodParams"),
-            false
-        );
+        for path in ["ClientRequest.ts", "ServerNotification.ts"] {
+            assert_eq!(
+                fixture_tree.contains_key(Path::new(path)),
+                false,
+                "{path} should not be generated"
+            );
+        }
         let typescript_index = std::str::from_utf8(
             fixture_tree
                 .get(Path::new("index.ts"))
                 .ok_or_else(|| anyhow::anyhow!("missing index.ts fixture"))?,
         )?;
         assert_eq!(typescript_index.contains("export type { EventMsg }"), false);
+        assert_eq!(
+            typescript_index.contains("export type { ClientRequest }"),
+            false
+        );
+        assert_eq!(
+            typescript_index.contains("export type { ServerNotification }"),
+            false
+        );
         let thread_start_ts = std::str::from_utf8(
             fixture_tree
                 .get(Path::new("v2/ThreadStartParams.ts"))
@@ -2274,11 +2002,13 @@ mod tests {
 
     #[test]
     fn generate_ts_with_experimental_api_retains_experimental_entries() -> Result<()> {
-        let client_request_ts = ClientRequest::export_to_string()?;
-        assert_eq!(client_request_ts.contains("mock/experimentalMethod"), true);
-        assert_eq!(
-            client_request_ts.contains("MockExperimentalMethodParams"),
-            true
+        assert!(
+            crate::protocol::common::EXPERIMENTAL_CLIENT_METHOD_PARAM_TYPES
+                .contains(&"v2::MockExperimentalMethodParams")
+        );
+        assert!(
+            crate::protocol::common::EXPERIMENTAL_CLIENT_METHOD_RESPONSE_TYPES
+                .contains(&"v2::MockExperimentalMethodResponse")
         );
         assert_eq!(
             v2::MockExperimentalMethodParams::export_to_string()?
@@ -2413,7 +2143,7 @@ mod tests {
     }
 
     #[test]
-    fn build_flat_v2_schema_keeps_shared_root_schemas_and_dependencies() -> Result<()> {
+    fn build_flat_v2_schema_keeps_handshake_schemas_and_dependencies() -> Result<()> {
         let bundle = serde_json::json!({
             "$schema": "http://json-schema.org/draft-07/schema#",
             "title": "CodexAppServerProtocol",
@@ -2421,76 +2151,44 @@ mod tests {
             "definitions": {
                 "ClientRequest": {
                     "oneOf": [
-                        {
-                            "title": "StartRequest",
-                            "type": "object",
-                            "properties": {
-                                "params": { "$ref": "#/definitions/v2/ThreadStartParams" },
-                                "shared": { "$ref": "#/definitions/SharedHelper" }
-                            }
-                        },
-                        {
-                            "title": "InitializeRequest",
-                            "type": "object",
-                            "properties": {
-                                "params": { "$ref": "#/definitions/InitializeParams" }
-                            }
-                        },
-                        {
-                            "title": "LogoutRequest",
-                            "type": "object",
-                            "properties": {
-                                "params": { "type": "null" }
-                            }
-                        }
-                    ]
-                },
-                "EventMsg": {
-                    "oneOf": [
-                        { "$ref": "#/definitions/v2/ThreadStartedEventMsg" },
-                        {
-                            "title": "WarningEventMsg",
-                            "type": "object",
-                            "properties": {
-                                "message": { "type": "string" },
-                                "type": {
-                                    "enum": ["warning"],
-                                    "type": "string"
-                                }
-                            },
-                            "required": ["message", "type"]
-                        }
+                        { "$ref": "#/definitions/v2/ThreadStartParams" }
                     ]
                 },
                 "ServerNotification": {
                     "oneOf": [
-                        { "$ref": "#/definitions/v2/ThreadStartedNotification" },
-                        {
-                            "title": "ServerRequestResolvedNotification",
-                            "type": "object",
-                            "properties": {
-                                "params": { "$ref": "#/definitions/ServerRequestResolvedNotificationPayload" }
-                            }
-                        }
+                        { "$ref": "#/definitions/v2/ThreadStartedNotification" }
                     ]
                 },
-                "SharedHelper": {
-                    "type": "object",
-                    "properties": {
-                        "leaf": { "$ref": "#/definitions/SharedLeaf" }
-                    }
+                "EventMsg": {
+                    "oneOf": [
+                        { "$ref": "#/definitions/v2/ThreadStartedNotification" }
+                    ]
                 },
-                "SharedLeaf": {
-                    "title": "SharedLeaf",
+                "UnrelatedRoot": {
+                    "title": "UnrelatedRoot",
                     "type": "string"
                 },
                 "InitializeParams": {
                     "title": "InitializeParams",
-                    "type": "string"
+                    "type": "object",
+                    "properties": {
+                        "clientInfo": { "$ref": "#/definitions/ClientInfo" },
+                        "capabilities": { "$ref": "#/definitions/InitializeCapabilities" }
+                    }
                 },
-                "ServerRequestResolvedNotificationPayload": {
-                    "title": "ServerRequestResolvedNotificationPayload",
-                    "type": "string"
+                "ClientInfo": {
+                    "title": "ClientInfo",
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" }
+                    }
+                },
+                "InitializeCapabilities": {
+                    "title": "InitializeCapabilities",
+                    "type": "object",
+                    "properties": {
+                        "experimentalApi": { "type": "boolean" }
+                    }
                 },
                 "v2": {
                     "ThreadStartParams": {
@@ -2505,13 +2203,6 @@ mod tests {
                         "type": "object",
                         "properties": {
                             "ok": { "type": "boolean" }
-                        }
-                    },
-                    "ThreadStartedEventMsg": {
-                        "title": "ThreadStartedEventMsg",
-                        "type": "object",
-                        "properties": {
-                            "thread_id": { "type": "string" }
                         }
                     },
                     "ThreadStartedNotification": {
@@ -2534,54 +2225,24 @@ mod tests {
             flat_bundle["title"],
             serde_json::json!("CodexAppServerProtocolV2")
         );
-        assert_eq!(definitions.contains_key("v2"), false);
-        assert_eq!(definitions.contains_key("ThreadStartParams"), true);
-        assert_eq!(definitions.contains_key("ThreadStartResponse"), true);
-        assert_eq!(definitions.contains_key("ThreadStartedNotification"), true);
-        assert_eq!(definitions.contains_key("SharedHelper"), true);
-        assert_eq!(definitions.contains_key("SharedLeaf"), true);
-        assert_eq!(definitions.contains_key("InitializeParams"), true);
+        let definition_names = definitions
+            .keys()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>();
         assert_eq!(
-            definitions.contains_key("ServerRequestResolvedNotificationPayload"),
-            true
-        );
-        let client_request_titles: BTreeSet<String> = definitions["ClientRequest"]["oneOf"]
-            .as_array()
-            .expect("ClientRequest should remain a oneOf")
-            .iter()
-            .map(|variant| {
-                variant["title"]
-                    .as_str()
-                    .expect("ClientRequest variant should have a title")
-                    .to_string()
-            })
-            .collect();
-        assert_eq!(
-            client_request_titles,
+            definition_names,
             BTreeSet::from([
-                "InitializeRequest".to_string(),
-                "LogoutRequest".to_string(),
-                "StartRequest".to_string(),
+                "ClientInfo",
+                "InitializeCapabilities",
+                "InitializeParams",
+                "ThreadStartParams",
+                "ThreadStartResponse",
+                "ThreadStartedNotification",
             ])
         );
-        let notification_titles: BTreeSet<String> = definitions["ServerNotification"]["oneOf"]
-            .as_array()
-            .expect("ServerNotification should remain a oneOf")
-            .iter()
-            .map(|variant| {
-                variant
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string()
-            })
-            .collect();
         assert_eq!(
-            notification_titles,
-            BTreeSet::from([
-                "".to_string(),
-                "ServerRequestResolvedNotification".to_string(),
-            ])
+            definitions["InitializeParams"]["properties"]["clientInfo"]["$ref"],
+            serde_json::json!("#/definitions/ClientInfo")
         );
         assert_eq!(
             first_ref_with_prefix(&flat_bundle, "#/definitions/v2/").is_none(),
@@ -2676,23 +2337,37 @@ export type Config = { stableField: Keep, unstableField: string | null } & ({ [k
     }
 
     #[test]
-    fn stable_schema_filter_removes_mock_experimental_method() -> Result<()> {
+    fn stable_schema_filter_removes_mock_experimental_method_types() -> Result<()> {
         let output_dir =
             std::env::temp_dir().join(format!("galaxy_code_schema_{}", Uuid::now_v7()));
         fs::create_dir(&output_dir)?;
-        let schema =
-            write_json_schema_with_return::<crate::ClientRequest>(&output_dir, "ClientRequest")?;
-        let mut bundle = build_schema_bundle(vec![schema])?;
+        let schemas = vec![
+            write_json_schema_with_return::<v2::MockExperimentalMethodParams>(
+                &output_dir,
+                "v2::MockExperimentalMethodParams",
+            )?,
+            write_json_schema_with_return::<v2::MockExperimentalMethodResponse>(
+                &output_dir,
+                "v2::MockExperimentalMethodResponse",
+            )?,
+            write_json_schema_with_return::<v2::ThreadStartParams>(
+                &output_dir,
+                "v2::ThreadStartParams",
+            )?,
+        ];
+        let mut bundle = build_schema_bundle(schemas)?;
         filter_experimental_schema(&mut bundle)?;
 
         let bundle_str = serde_json::to_string(&bundle)?;
-        assert_eq!(bundle_str.contains("mock/experimentalMethod"), false);
+        assert_eq!(bundle_str.contains("MockExperimentalMethodParams"), false);
+        assert_eq!(bundle_str.contains("MockExperimentalMethodResponse"), false);
+        assert_eq!(bundle_str.contains("ThreadStartParams"), true);
         let _cleanup = fs::remove_dir_all(&output_dir);
         Ok(())
     }
 
     #[test]
-    fn generate_json_filters_experimental_fields_and_methods() -> Result<()> {
+    fn generate_json_filters_experimental_fields_and_omits_envelopes() -> Result<()> {
         let output_dir =
             std::env::temp_dir().join(format!("galaxy_code_schema_{}", Uuid::now_v7()));
         fs::create_dir(&output_dir)?;
@@ -2708,15 +2383,24 @@ export type Config = { stableField: Keep, unstableField: string | null } & ({ [k
             false
         );
 
-        let client_request_json = fs::read_to_string(output_dir.join("ClientRequest.json"))?;
-        assert_eq!(
-            client_request_json.contains("mock/experimentalMethod"),
-            false
-        );
+        for name in ["ClientRequest", "ServerNotification"] {
+            assert_eq!(output_dir.join(format!("{name}.json")).exists(), false);
+        }
         assert_eq!(output_dir.join("EventMsg.json").exists(), false);
+        assert_eq!(
+            output_dir.join("v1").join("InitializeParams.json").exists(),
+            true
+        );
+        assert_eq!(
+            output_dir
+                .join("v2")
+                .join("ThreadStartedNotification.json")
+                .exists(),
+            true
+        );
 
-        let bundle_json =
-            fs::read_to_string(output_dir.join("galaxy_code_acp_protocol.schemas.json"))?;
+        let bundle = read_json_value(&output_dir.join("galaxy_code_acp_protocol.schemas.json"))?;
+        let bundle_json = serde_json::to_string(&bundle)?;
         assert_eq!(bundle_json.contains("mockExperimentalField"), false);
         assert_eq!(bundle_json.contains("additionalPermissions"), false);
         assert_eq!(bundle_json.contains("MockExperimentalMethodParams"), false);
@@ -2724,8 +2408,16 @@ export type Config = { stableField: Keep, unstableField: string | null } & ({ [k
             bundle_json.contains("MockExperimentalMethodResponse"),
             false
         );
-        let flat_v2_bundle_json =
-            fs::read_to_string(output_dir.join("galaxy_code_acp_protocol.v2.schemas.json"))?;
+        let bundle_definitions = bundle["definitions"]
+            .as_object()
+            .expect("schema bundle should include definitions");
+        for name in ["ClientRequest", "ServerNotification", "EventMsg"] {
+            assert_eq!(bundle_definitions.contains_key(name), false);
+        }
+
+        let flat_v2_bundle =
+            read_json_value(&output_dir.join("galaxy_code_acp_protocol.v2.schemas.json"))?;
+        let flat_v2_bundle_json = serde_json::to_string(&flat_v2_bundle)?;
         assert_eq!(flat_v2_bundle_json.contains("mockExperimentalField"), false);
         assert_eq!(flat_v2_bundle_json.contains("additionalPermissions"), false);
         assert_eq!(
@@ -2738,58 +2430,25 @@ export type Config = { stableField: Keep, unstableField: string | null } & ({ [k
         );
         assert_eq!(flat_v2_bundle_json.contains("#/definitions/v2/"), false);
         assert_eq!(
-            flat_v2_bundle_json.contains("\"title\": \"CodexAppServerProtocolV2\""),
-            true
+            flat_v2_bundle["title"],
+            serde_json::json!("CodexAppServerProtocolV2")
         );
-        let flat_v2_bundle =
-            read_json_value(&output_dir.join("galaxy_code_acp_protocol.v2.schemas.json"))?;
         let definitions = flat_v2_bundle["definitions"]
             .as_object()
             .expect("flat v2 bundle should include definitions");
-        let client_request_methods: BTreeSet<String> = definitions["ClientRequest"]["oneOf"]
-            .as_array()
-            .expect("flat v2 ClientRequest should remain a oneOf")
-            .iter()
-            .filter_map(|variant| {
-                variant["properties"]["method"]["enum"]
-                    .as_array()
-                    .and_then(|values| values.first())
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-            })
-            .collect();
-        let missing_client_request_methods: Vec<String> = [
-            "account/logout",
-            "account/rateLimits/read",
-            "config/mcpServer/reload",
-            "configRequirements/read",
-            "initialize",
-        ]
-        .into_iter()
-        .filter(|method| !client_request_methods.contains(*method))
-        .map(str::to_string)
-        .collect();
-        assert_eq!(missing_client_request_methods, Vec::<String>::new());
-        let server_notification_methods: BTreeSet<String> =
-            definitions["ServerNotification"]["oneOf"]
-                .as_array()
-                .expect("flat v2 ServerNotification should remain a oneOf")
-                .iter()
-                .filter_map(|variant| {
-                    variant["properties"]["method"]["enum"]
-                        .as_array()
-                        .and_then(|values| values.first())
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                })
-                .collect();
-        let missing_server_notification_methods: Vec<String> = ["serverRequest/resolved"]
-            .into_iter()
-            .filter(|method| !server_notification_methods.contains(*method))
-            .map(str::to_string)
-            .collect();
-        assert_eq!(missing_server_notification_methods, Vec::<String>::new());
-        assert_eq!(definitions.contains_key("EventMsg"), false);
+        for name in ["ClientRequest", "ServerNotification", "EventMsg"] {
+            assert_eq!(definitions.contains_key(name), false);
+        }
+        for name in [
+            "InitializeParams",
+            "ClientInfo",
+            "InitializeCapabilities",
+            "ThreadStartParams",
+            "ThreadStartedNotification",
+        ] {
+            assert_eq!(definitions.contains_key(name), true, "missing {name}");
+        }
+        assert_eq!(definitions.len(), 325);
         assert_eq!(
             output_dir
                 .join("v2")
