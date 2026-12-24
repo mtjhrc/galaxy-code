@@ -24,14 +24,7 @@ pub(super) use galaxy_code_acp_protocol::AdditionalNetworkPermissions as AppServ
 pub(super) use galaxy_code_acp_protocol::AdditionalPermissionProfile as AppServerAdditionalPermissionProfile;
 pub(super) use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams as AppServerCommandExecutionRequestApprovalParams;
 pub(super) use galaxy_code_acp_protocol::ErrorNotification;
-pub(super) use galaxy_code_acp_protocol::GuardianApprovalReview;
-pub(super) use galaxy_code_acp_protocol::GuardianApprovalReviewAction as AppServerGuardianApprovalReviewAction;
-pub(super) use galaxy_code_acp_protocol::GuardianApprovalReviewStatus;
-pub(super) use galaxy_code_acp_protocol::GuardianCommandSource as AppServerGuardianCommandSource;
-pub(super) use galaxy_code_acp_protocol::GuardianRiskLevel as AppServerGuardianRiskLevel;
 pub(super) use galaxy_code_acp_protocol::ItemCompletedNotification;
-pub(super) use galaxy_code_acp_protocol::ItemGuardianApprovalReviewCompletedNotification;
-pub(super) use galaxy_code_acp_protocol::ItemGuardianApprovalReviewStartedNotification;
 pub(super) use galaxy_code_acp_protocol::McpServerStartupState;
 pub(super) use galaxy_code_acp_protocol::McpServerStatusUpdatedNotification;
 pub(super) use galaxy_code_acp_protocol::PermissionsRequestApprovalParams as AppServerPermissionsRequestApprovalParams;
