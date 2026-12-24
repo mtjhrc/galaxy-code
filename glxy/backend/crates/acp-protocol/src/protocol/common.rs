@@ -197,6 +197,23 @@ macro_rules! client_request_definitions {
             Ok(())
         }
 
+        pub fn export_client_params(
+            out_dir: &::std::path::Path,
+        ) -> ::std::result::Result<(), ::ts_rs::ExportError> {
+            $(
+                if <$params as ::ts_rs::TS>::output_path().is_some() {
+                    <$params as ::ts_rs::TS>::export_all_to(out_dir)?;
+                }
+            )*
+            Ok(())
+        }
+
+        pub(crate) fn visit_client_param_types(v: &mut impl ::ts_rs::TypeVisitor) {
+            $(
+                v.visit::<$params>();
+            )*
+        }
+
         pub(crate) fn visit_client_response_types(v: &mut impl ::ts_rs::TypeVisitor) {
             $(
                 v.visit::<$response>();
@@ -665,6 +682,23 @@ macro_rules! server_notification_definitions {
             fn try_from(value: JSONRPCNotification) -> Result<Self, serde_json::Error> {
                 serde_json::from_value(serde_json::to_value(value)?)
             }
+        }
+
+        pub fn export_server_notification_types(
+            out_dir: &::std::path::Path,
+        ) -> ::std::result::Result<(), ::ts_rs::ExportError> {
+            $(
+                if <$payload as ::ts_rs::TS>::output_path().is_some() {
+                    <$payload as ::ts_rs::TS>::export_all_to(out_dir)?;
+                }
+            )*
+            Ok(())
+        }
+
+        pub(crate) fn visit_server_notification_types(v: &mut impl ::ts_rs::TypeVisitor) {
+            $(
+                v.visit::<$payload>();
+            )*
         }
 
         #[allow(clippy::vec_init_then_push)]

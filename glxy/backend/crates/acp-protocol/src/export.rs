@@ -5,9 +5,11 @@ use crate::ServerRequest;
 use crate::experimental_api::experimental_fields;
 use crate::export_client_notification_schemas;
 use crate::export_client_param_schemas;
+use crate::export_client_params;
 use crate::export_client_response_schemas;
 use crate::export_client_responses;
 use crate::export_server_notification_schemas;
+use crate::export_server_notification_types;
 use crate::export_server_param_schemas;
 use crate::export_server_response_schemas;
 use crate::export_server_responses;
@@ -109,12 +111,14 @@ pub fn generate_ts_with_options(
     ensure_dir(&v2_out_dir)?;
 
     ClientRequest::export_all_to(out_dir)?;
+    export_client_params(out_dir)?;
     export_client_responses(out_dir)?;
     ClientNotification::export_all_to(out_dir)?;
 
     ServerRequest::export_all_to(out_dir)?;
     export_server_responses(out_dir)?;
     ServerNotification::export_all_to(out_dir)?;
+    export_server_notification_types(out_dir)?;
 
     if !options.experimental_api {
         filter_experimental_ts(out_dir)?;
