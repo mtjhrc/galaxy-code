@@ -1191,59 +1191,51 @@ async fn deltas_then_same_final_message_are_rendered_snapshot() {
 async fn user_prompt_submit_app_server_hook_notifications_render_snapshot() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
 
-    chat.handle_server_notification(
-        ServerNotification::HookStarted(AppServerHookStartedNotification {
-            thread_id: ThreadId::new().to_string(),
-            turn_id: Some("turn-1".to_string()),
-            run: AppServerHookRunSummary {
-                id: "user-prompt-submit:0:/tmp/hooks.json".to_string(),
-                event_name: AppServerHookEventName::UserPromptSubmit,
-                handler_type: AppServerHookHandlerType::Command,
-                execution_mode: AppServerHookExecutionMode::Sync,
-                scope: AppServerHookScope::Turn,
-                source_path: PathBuf::from("/tmp/hooks.json"),
-                display_order: 0,
-                status: AppServerHookRunStatus::Running,
-                status_message: Some("checking go-workflow input policy".to_string()),
-                started_at: 1,
-                completed_at: None,
-                duration_ms: None,
-                entries: Vec::new(),
-            },
-        }),
-        /*replay_kind*/ None,
-    );
-    chat.handle_server_notification(
-        ServerNotification::HookCompleted(AppServerHookCompletedNotification {
-            thread_id: ThreadId::new().to_string(),
-            turn_id: Some("turn-1".to_string()),
-            run: AppServerHookRunSummary {
-                id: "user-prompt-submit:0:/tmp/hooks.json".to_string(),
-                event_name: AppServerHookEventName::UserPromptSubmit,
-                handler_type: AppServerHookHandlerType::Command,
-                execution_mode: AppServerHookExecutionMode::Sync,
-                scope: AppServerHookScope::Turn,
-                source_path: PathBuf::from("/tmp/hooks.json"),
-                display_order: 0,
-                status: AppServerHookRunStatus::Stopped,
-                status_message: Some("checking go-workflow input policy".to_string()),
-                started_at: 1,
-                completed_at: Some(11),
-                duration_ms: Some(10),
-                entries: vec![
-                    AppServerHookOutputEntry {
-                        kind: AppServerHookOutputEntryKind::Warning,
-                        text: "go-workflow must start from PlanMode".to_string(),
-                    },
-                    AppServerHookOutputEntry {
-                        kind: AppServerHookOutputEntryKind::Stop,
-                        text: "prompt blocked".to_string(),
-                    },
-                ],
-            },
-        }),
-        /*replay_kind*/ None,
-    );
+    chat.on_hook_started(galaxy_code_protocol::protocol::HookStartedEvent {
+        turn_id: Some("turn-1".to_string()),
+        run: galaxy_code_protocol::protocol::HookRunSummary {
+            id: "user-prompt-submit:0:/tmp/hooks.json".to_string(),
+            event_name: galaxy_code_protocol::protocol::HookEventName::UserPromptSubmit,
+            handler_type: galaxy_code_protocol::protocol::HookHandlerType::Command,
+            execution_mode: galaxy_code_protocol::protocol::HookExecutionMode::Sync,
+            scope: galaxy_code_protocol::protocol::HookScope::Turn,
+            source_path: PathBuf::from("/tmp/hooks.json"),
+            display_order: 0,
+            status: galaxy_code_protocol::protocol::HookRunStatus::Running,
+            status_message: Some("checking go-workflow input policy".to_string()),
+            started_at: 1,
+            completed_at: None,
+            duration_ms: None,
+            entries: Vec::new(),
+        },
+    });
+    chat.on_hook_completed(galaxy_code_protocol::protocol::HookCompletedEvent {
+        turn_id: Some("turn-1".to_string()),
+        run: galaxy_code_protocol::protocol::HookRunSummary {
+            id: "user-prompt-submit:0:/tmp/hooks.json".to_string(),
+            event_name: galaxy_code_protocol::protocol::HookEventName::UserPromptSubmit,
+            handler_type: galaxy_code_protocol::protocol::HookHandlerType::Command,
+            execution_mode: galaxy_code_protocol::protocol::HookExecutionMode::Sync,
+            scope: galaxy_code_protocol::protocol::HookScope::Turn,
+            source_path: PathBuf::from("/tmp/hooks.json"),
+            display_order: 0,
+            status: galaxy_code_protocol::protocol::HookRunStatus::Stopped,
+            status_message: Some("checking go-workflow input policy".to_string()),
+            started_at: 1,
+            completed_at: Some(11),
+            duration_ms: Some(10),
+            entries: vec![
+                galaxy_code_protocol::protocol::HookOutputEntry {
+                    kind: galaxy_code_protocol::protocol::HookOutputEntryKind::Warning,
+                    text: "go-workflow must start from PlanMode".to_string(),
+                },
+                galaxy_code_protocol::protocol::HookOutputEntry {
+                    kind: galaxy_code_protocol::protocol::HookOutputEntryKind::Stop,
+                    text: "prompt blocked".to_string(),
+                },
+            ],
+        },
+    });
 
     let cells = drain_insert_history(&mut rx);
     let combined = cells

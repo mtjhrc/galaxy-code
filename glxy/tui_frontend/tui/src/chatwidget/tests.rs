@@ -37,16 +37,6 @@ pub(super) use galaxy_code_acp_protocol::GuardianApprovalReviewAction as AppServ
 pub(super) use galaxy_code_acp_protocol::GuardianApprovalReviewStatus;
 pub(super) use galaxy_code_acp_protocol::GuardianCommandSource as AppServerGuardianCommandSource;
 pub(super) use galaxy_code_acp_protocol::GuardianRiskLevel as AppServerGuardianRiskLevel;
-pub(super) use galaxy_code_acp_protocol::HookCompletedNotification as AppServerHookCompletedNotification;
-pub(super) use galaxy_code_acp_protocol::HookEventName as AppServerHookEventName;
-pub(super) use galaxy_code_acp_protocol::HookExecutionMode as AppServerHookExecutionMode;
-pub(super) use galaxy_code_acp_protocol::HookHandlerType as AppServerHookHandlerType;
-pub(super) use galaxy_code_acp_protocol::HookOutputEntry as AppServerHookOutputEntry;
-pub(super) use galaxy_code_acp_protocol::HookOutputEntryKind as AppServerHookOutputEntryKind;
-pub(super) use galaxy_code_acp_protocol::HookRunStatus as AppServerHookRunStatus;
-pub(super) use galaxy_code_acp_protocol::HookRunSummary as AppServerHookRunSummary;
-pub(super) use galaxy_code_acp_protocol::HookScope as AppServerHookScope;
-pub(super) use galaxy_code_acp_protocol::HookStartedNotification as AppServerHookStartedNotification;
 pub(super) use galaxy_code_acp_protocol::ItemCompletedNotification;
 pub(super) use galaxy_code_acp_protocol::ItemGuardianApprovalReviewCompletedNotification;
 pub(super) use galaxy_code_acp_protocol::ItemGuardianApprovalReviewStartedNotification;
