@@ -3784,11 +3784,16 @@ mod tests {
     use crate::history_cell::UserHistoryCell;
     use crate::history_cell::new_session_info;
 
+    use agent_client_protocol::v1::schema::ContentBlock;
+    use agent_client_protocol::v1::schema::ContentChunk;
+    use agent_client_protocol::v1::schema::SessionId;
+    use agent_client_protocol::v1::schema::SessionNotification;
+    use agent_client_protocol::v1::schema::SessionUpdate;
+    use agent_client_protocol::v1::schema::TextContent;
     use crossterm::event::KeyModifiers;
     use galaxy_code_acp_protocol::AdditionalFileSystemPermissions;
     use galaxy_code_acp_protocol::AdditionalNetworkPermissions;
     use galaxy_code_acp_protocol::AdditionalPermissionProfile;
-    use galaxy_code_acp_protocol::AgentMessageDeltaNotification;
     use galaxy_code_acp_protocol::CommandExecutionRequestApprovalParams;
     use galaxy_code_config::types::ApprovalsReviewer;
 
@@ -3804,8 +3809,6 @@ mod tests {
     use galaxy_code_acp_protocol::ThreadClosedNotification;
     use galaxy_code_acp_protocol::ThreadItem;
     use galaxy_code_acp_protocol::Turn;
-    use galaxy_code_acp_protocol::TurnCompletedNotification;
-    use galaxy_code_acp_protocol::TurnStartedNotification;
     use galaxy_code_acp_protocol::TurnStatus;
     use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
 
@@ -4299,12 +4302,17 @@ mod tests {
         let thread_id = ThreadId::new();
         let session = test_thread_session(thread_id, PathBuf::from("/tmp/project"));
         app.chat_widget.handle_thread_session(session.clone());
-        app.chat_widget.handle_server_notification(
-            turn_started_notification(thread_id, "turn-1"),
+        app.chat_widget.handle_turn_lifecycle(
+            TurnLifecycleEvent::Started(test_turn("turn-1", TurnStatus::InProgress, Vec::new())),
             /*replay_kind*/ None,
         );
-        app.chat_widget.handle_server_notification(
-            agent_message_delta_notification(thread_id, "turn-1", "agent-1", "streaming"),
+        app.chat_widget.handle_session_notification(
+            SessionNotification::new(
+                SessionId::new(thread_id.to_string()),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new("streaming"),
+                ))),
+            ),
             /*replay_kind*/ None,
         );
         app.chat_widget
@@ -4355,12 +4363,17 @@ mod tests {
         let thread_id = ThreadId::new();
         let session = test_thread_session(thread_id, PathBuf::from("/tmp/project"));
         app.chat_widget.handle_thread_session(session.clone());
-        app.chat_widget.handle_server_notification(
-            turn_started_notification(thread_id, "turn-1"),
+        app.chat_widget.handle_turn_lifecycle(
+            TurnLifecycleEvent::Started(test_turn("turn-1", TurnStatus::InProgress, Vec::new())),
             /*replay_kind*/ None,
         );
-        app.chat_widget.handle_server_notification(
-            agent_message_delta_notification(thread_id, "turn-1", "agent-1", "streaming"),
+        app.chat_widget.handle_session_notification(
+            SessionNotification::new(
+                SessionId::new(thread_id.to_string()),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new("streaming"),
+                ))),
+            ),
             /*replay_kind*/ None,
         );
         app.chat_widget
@@ -4410,12 +4423,17 @@ mod tests {
         let thread_id = ThreadId::new();
         let session = test_thread_session(thread_id, PathBuf::from("/tmp/project"));
         app.chat_widget.handle_thread_session(session.clone());
-        app.chat_widget.handle_server_notification(
-            turn_started_notification(thread_id, "turn-1"),
+        app.chat_widget.handle_turn_lifecycle(
+            TurnLifecycleEvent::Started(test_turn("turn-1", TurnStatus::InProgress, Vec::new())),
             /*replay_kind*/ None,
         );
-        app.chat_widget.handle_server_notification(
-            agent_message_delta_notification(thread_id, "turn-1", "agent-1", "streaming"),
+        app.chat_widget.handle_session_notification(
+            SessionNotification::new(
+                SessionId::new(thread_id.to_string()),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new("streaming"),
+                ))),
+            ),
             /*replay_kind*/ None,
         );
         app.chat_widget
@@ -4459,12 +4477,17 @@ mod tests {
         let thread_id = ThreadId::new();
         let session = test_thread_session(thread_id, PathBuf::from("/tmp/project"));
         app.chat_widget.handle_thread_session(session.clone());
-        app.chat_widget.handle_server_notification(
-            turn_started_notification(thread_id, "turn-1"),
+        app.chat_widget.handle_turn_lifecycle(
+            TurnLifecycleEvent::Started(test_turn("turn-1", TurnStatus::InProgress, Vec::new())),
             /*replay_kind*/ None,
         );
-        app.chat_widget.handle_server_notification(
-            agent_message_delta_notification(thread_id, "turn-1", "agent-1", "streaming"),
+        app.chat_widget.handle_session_notification(
+            SessionNotification::new(
+                SessionId::new(thread_id.to_string()),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new("streaming"),
+                ))),
+            ),
             /*replay_kind*/ None,
         );
         app.chat_widget
@@ -4531,12 +4554,17 @@ mod tests {
         let thread_id = ThreadId::new();
         let session = test_thread_session(thread_id, PathBuf::from("/tmp/project"));
         app.chat_widget.handle_thread_session(session.clone());
-        app.chat_widget.handle_server_notification(
-            turn_started_notification(thread_id, "turn-1"),
+        app.chat_widget.handle_turn_lifecycle(
+            TurnLifecycleEvent::Started(test_turn("turn-1", TurnStatus::InProgress, Vec::new())),
             /*replay_kind*/ None,
         );
-        app.chat_widget.handle_server_notification(
-            agent_message_delta_notification(thread_id, "turn-1", "agent-1", "streaming"),
+        app.chat_widget.handle_session_notification(
+            SessionNotification::new(
+                SessionId::new(thread_id.to_string()),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new("streaming"),
+                ))),
+            ),
             /*replay_kind*/ None,
         );
         app.chat_widget
@@ -4584,8 +4612,8 @@ mod tests {
             vec!["queued follow-up".to_string()]
         );
 
-        app.chat_widget.handle_server_notification(
-            turn_completed_notification(thread_id, "turn-1", TurnStatus::Completed),
+        app.chat_widget.handle_turn_lifecycle(
+            TurnLifecycleEvent::Completed(test_turn("turn-1", TurnStatus::Completed, Vec::new())),
             /*replay_kind*/ None,
         );
 
@@ -4805,12 +4833,17 @@ mod tests {
         let thread_id = ThreadId::new();
         let session = test_thread_session(thread_id, PathBuf::from("/tmp/project"));
         app.chat_widget.handle_thread_session(session.clone());
-        app.chat_widget.handle_server_notification(
-            turn_started_notification(thread_id, "turn-1"),
+        app.chat_widget.handle_turn_lifecycle(
+            TurnLifecycleEvent::Started(test_turn("turn-1", TurnStatus::InProgress, Vec::new())),
             /*replay_kind*/ None,
         );
-        app.chat_widget.handle_server_notification(
-            agent_message_delta_notification(thread_id, "turn-1", "agent-1", "streaming"),
+        app.chat_widget.handle_session_notification(
+            SessionNotification::new(
+                SessionId::new(thread_id.to_string()),
+                SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::Text(
+                    TextContent::new("streaming"),
+                ))),
+            ),
             /*replay_kind*/ None,
         );
         app.chat_widget
@@ -5623,41 +5656,9 @@ mod tests {
         }
     }
 
-    fn turn_started_notification(thread_id: ThreadId, turn_id: &str) -> ServerNotification {
-        ServerNotification::TurnStarted(TurnStartedNotification {
-            thread_id: thread_id.to_string(),
-            turn: test_turn(turn_id, TurnStatus::InProgress, Vec::new()),
-        })
-    }
-
-    fn turn_completed_notification(
-        thread_id: ThreadId,
-        turn_id: &str,
-        status: TurnStatus,
-    ) -> ServerNotification {
-        ServerNotification::TurnCompleted(TurnCompletedNotification {
-            thread_id: thread_id.to_string(),
-            turn: test_turn(turn_id, status, Vec::new()),
-        })
-    }
-
     fn thread_closed_notification(thread_id: ThreadId) -> ServerNotification {
         ServerNotification::ThreadClosed(ThreadClosedNotification {
             thread_id: thread_id.to_string(),
-        })
-    }
-
-    fn agent_message_delta_notification(
-        thread_id: ThreadId,
-        turn_id: &str,
-        item_id: &str,
-        delta: &str,
-    ) -> ServerNotification {
-        ServerNotification::AgentMessageDelta(AgentMessageDeltaNotification {
-            thread_id: thread_id.to_string(),
-            turn_id: turn_id.to_string(),
-            item_id: item_id.to_string(),
-            delta: delta.to_string(),
         })
     }
 

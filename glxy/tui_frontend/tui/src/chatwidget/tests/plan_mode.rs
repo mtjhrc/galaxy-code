@@ -843,15 +843,12 @@ async fn submit_user_message_queues_while_compaction_turn_is_running() {
     let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     let thread_id = ThreadId::new();
     chat.thread_id = Some(thread_id);
-    chat.handle_server_notification(
-        ServerNotification::TurnStarted(TurnStartedNotification {
-            thread_id: thread_id.to_string(),
-            turn: AppServerTurn {
-                id: "turn-1".to_string(),
-                items: Vec::new(),
-                status: AppServerTurnStatus::InProgress,
-                error: None,
-            },
+    chat.handle_turn_lifecycle(
+        galaxy_code_acp_client::TurnLifecycleEvent::Started(AppServerTurn {
+            id: "turn-1".to_string(),
+            items: Vec::new(),
+            status: AppServerTurnStatus::InProgress,
+            error: None,
         }),
         /*replay_kind*/ None,
     );
@@ -886,15 +883,12 @@ async fn submit_user_message_queues_while_compaction_turn_is_running() {
         vec!["queued while compacting"]
     );
 
-    chat.handle_server_notification(
-        ServerNotification::TurnCompleted(TurnCompletedNotification {
-            thread_id: thread_id.to_string(),
-            turn: AppServerTurn {
-                id: "turn-1".to_string(),
-                items: Vec::new(),
-                status: AppServerTurnStatus::Completed,
-                error: None,
-            },
+    chat.handle_turn_lifecycle(
+        galaxy_code_acp_client::TurnLifecycleEvent::Completed(AppServerTurn {
+            id: "turn-1".to_string(),
+            items: Vec::new(),
+            status: AppServerTurnStatus::Completed,
+            error: None,
         }),
         /*replay_kind*/ None,
     );
