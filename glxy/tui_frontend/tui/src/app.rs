@@ -449,10 +449,6 @@ impl ThreadEventStore {
     fn active_turn_id(&self) -> Option<&str> {
         self.active_turn_id.as_deref()
     }
-
-    fn clear_active_turn_id(&mut self) {
-        self.active_turn_id = None;
-    }
 }
 
 #[derive(Debug)]
@@ -5609,20 +5605,6 @@ mod tests {
         let mut refreshed_store = ThreadEventStore::new(/*capacity*/ 8);
         refreshed_store.set_session(session, turns);
         assert_eq!(refreshed_store.active_turn_id(), Some("turn-2"));
-    }
-
-    #[test]
-    fn thread_event_store_clear_active_turn_id_resets_cached_turn() {
-        let mut store = ThreadEventStore::new(/*capacity*/ 8);
-        store.push_turn_lifecycle(TurnLifecycleEvent::Started(test_turn(
-            "turn-1",
-            TurnStatus::InProgress,
-            Vec::new(),
-        )));
-
-        store.clear_active_turn_id();
-
-        assert_eq!(store.active_turn_id(), None);
     }
 
     #[test]
