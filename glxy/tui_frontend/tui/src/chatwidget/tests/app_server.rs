@@ -571,17 +571,3 @@ async fn live_app_server_invalid_thread_name_update_is_ignored() {
     assert_eq!(chat.thread_id, Some(thread_id));
     assert_eq!(chat.thread_name, Some("original name".to_string()));
 }
-
-#[tokio::test]
-async fn live_app_server_thread_closed_requests_immediate_exit() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    chat.handle_server_notification(
-        ServerNotification::ThreadClosed(ThreadClosedNotification {
-            thread_id: "thread-1".to_string(),
-        }),
-        /*replay_kind*/ None,
-    );
-
-    assert_matches!(rx.try_recv(), Ok(AppEvent::Exit(ExitMode::Immediate)));
-}

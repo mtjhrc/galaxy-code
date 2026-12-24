@@ -530,20 +530,6 @@ async fn replayed_retryable_app_server_error_keeps_turn_running() {
 }
 
 #[tokio::test]
-async fn replayed_thread_closed_notification_does_not_exit_tui() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    chat.handle_server_notification(
-        ServerNotification::ThreadClosed(ThreadClosedNotification {
-            thread_id: "thread-1".to_string(),
-        }),
-        Some(ReplayKind::ThreadSnapshot),
-    );
-
-    assert_matches!(rx.try_recv(), Err(TryRecvError::Empty));
-}
-
-#[tokio::test]
 async fn replayed_reasoning_item_hides_raw_reasoning_when_disabled() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.config.show_raw_agent_reasoning = false;

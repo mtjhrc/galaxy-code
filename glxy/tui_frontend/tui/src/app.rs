@@ -2208,36 +2208,6 @@ impl App {
         Ok(())
     }
 
-    /// Returns `(closed_thread_id, primary_thread_id)` when a non-primary active
-    /// thread has died and we should fail over to the primary thread.
-    ///
-    /// A user-requested shutdown (`ExitMode::ShutdownFirst`) sets
-    /// `pending_shutdown_exit_thread_id`; matching shutdown completions are ignored
-    /// here so Ctrl+C-like exits don't accidentally resurrect the main thread.
-    ///
-    /// Failover is only eligible when all of these are true:
-    /// 1. the event is `thread/closed`;
-    /// 2. the active thread differs from the primary thread;
-    /// 3. the active thread is not the pending shutdown-exit thread.
-    #[cfg(test)]
-    fn active_non_primary_shutdown_target(
-        &self,
-        notification: &galaxy_code_acp_protocol::ServerNotification,
-    ) -> Option<(ThreadId, ThreadId)> {
-        if !matches!(
-            notification,
-            galaxy_code_acp_protocol::ServerNotification::ThreadClosed(_)
-        ) {
-            return None;
-        }
-        let active_thread_id = self.active_thread_id?;
-        let primary_thread_id = self.primary_thread_id?;
-        if self.pending_shutdown_exit_thread_id == Some(active_thread_id) {
-            return None;
-        }
-        (active_thread_id != primary_thread_id).then_some((active_thread_id, primary_thread_id))
-    }
-
     fn replay_thread_snapshot(
         &mut self,
         snapshot: ThreadEventSnapshot,
@@ -3804,9 +3774,7 @@ mod tests {
 
     use galaxy_code_acp_protocol::PermissionsRequestApprovalParams;
     use galaxy_code_acp_protocol::RequestId as AppServerRequestId;
-    use galaxy_code_acp_protocol::ServerNotification;
     use galaxy_code_acp_protocol::ServerRequest;
-    use galaxy_code_acp_protocol::ThreadClosedNotification;
     use galaxy_code_acp_protocol::ThreadItem;
     use galaxy_code_acp_protocol::Turn;
     use galaxy_code_acp_protocol::TurnStatus;
@@ -5307,87 +5275,6 @@ mod tests {
         assert_snapshot!("agent_picker_item_name", snapshot);
     }
 
-    #[tokio::test]
-    async fn active_non_primary_shutdown_target_returns_none_for_non_shutdown_event() -> Result<()>
-    {
-        let mut app = make_test_app().await;
-        app.active_thread_id = Some(ThreadId::new());
-        app.primary_thread_id = Some(ThreadId::new());
-
-        assert_eq!(
-            app.active_non_primary_shutdown_target(&ServerNotification::SkillsChanged(
-                galaxy_code_acp_protocol::SkillsChangedNotification {},
-            )),
-            None
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn active_non_primary_shutdown_target_returns_none_for_primary_thread_shutdown()
-    -> Result<()> {
-        let mut app = make_test_app().await;
-        let thread_id = ThreadId::new();
-        app.active_thread_id = Some(thread_id);
-        app.primary_thread_id = Some(thread_id);
-
-        assert_eq!(
-            app.active_non_primary_shutdown_target(&thread_closed_notification(thread_id)),
-            None
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn active_non_primary_shutdown_target_returns_ids_for_non_primary_shutdown() -> Result<()>
-    {
-        let mut app = make_test_app().await;
-        let active_thread_id = ThreadId::new();
-        let primary_thread_id = ThreadId::new();
-        app.active_thread_id = Some(active_thread_id);
-        app.primary_thread_id = Some(primary_thread_id);
-
-        assert_eq!(
-            app.active_non_primary_shutdown_target(&thread_closed_notification(active_thread_id)),
-            Some((active_thread_id, primary_thread_id))
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn active_non_primary_shutdown_target_returns_none_when_shutdown_exit_is_pending()
-    -> Result<()> {
-        let mut app = make_test_app().await;
-        let active_thread_id = ThreadId::new();
-        let primary_thread_id = ThreadId::new();
-        app.active_thread_id = Some(active_thread_id);
-        app.primary_thread_id = Some(primary_thread_id);
-        app.pending_shutdown_exit_thread_id = Some(active_thread_id);
-
-        assert_eq!(
-            app.active_non_primary_shutdown_target(&thread_closed_notification(active_thread_id)),
-            None
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn active_non_primary_shutdown_target_still_switches_for_other_pending_exit_thread()
-    -> Result<()> {
-        let mut app = make_test_app().await;
-        let active_thread_id = ThreadId::new();
-        let primary_thread_id = ThreadId::new();
-        app.active_thread_id = Some(active_thread_id);
-        app.primary_thread_id = Some(primary_thread_id);
-        app.pending_shutdown_exit_thread_id = Some(ThreadId::new());
-
-        assert_eq!(
-            app.active_non_primary_shutdown_target(&thread_closed_notification(active_thread_id)),
-            Some((active_thread_id, primary_thread_id))
-        );
-        Ok(())
-    }
-
     async fn render_clear_ui_header_after_long_transcript_for_snapshot() -> String {
         let mut app = make_test_app().await;
         app.config.cwd = PathBuf::from("/tmp/project");
@@ -5654,12 +5541,6 @@ mod tests {
             status,
             error: None,
         }
-    }
-
-    fn thread_closed_notification(thread_id: ThreadId) -> ServerNotification {
-        ServerNotification::ThreadClosed(ThreadClosedNotification {
-            thread_id: thread_id.to_string(),
-        })
     }
 
     fn exec_approval_request(

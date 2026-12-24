@@ -58,7 +58,6 @@ pub(super) use galaxy_code_acp_protocol::PatchChangeKind;
 pub(super) use galaxy_code_acp_protocol::PermissionsRequestApprovalParams as AppServerPermissionsRequestApprovalParams;
 pub(super) use galaxy_code_acp_protocol::ReasoningSummaryTextDeltaNotification;
 pub(super) use galaxy_code_acp_protocol::ServerNotification;
-pub(super) use galaxy_code_acp_protocol::ThreadClosedNotification;
 pub(super) use galaxy_code_acp_protocol::ThreadItem as AppServerThreadItem;
 pub(super) use galaxy_code_acp_protocol::Turn as AppServerTurn;
 pub(super) use galaxy_code_acp_protocol::TurnCompletedNotification;
