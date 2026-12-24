@@ -26,9 +26,6 @@ pub enum TurnLifecycleEvent {
 
 #[derive(Debug, Clone)]
 pub enum AcpEvent {
-    Lagged {
-        skipped: usize,
-    },
     /// A real ACP notification from the backend (agent message chunks,
     /// tool calls, user message replay, etc.).
     SessionNotification(agent_client_protocol::v1::schema::SessionNotification),

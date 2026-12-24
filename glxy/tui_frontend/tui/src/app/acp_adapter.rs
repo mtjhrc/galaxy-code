@@ -74,28 +74,8 @@ use galaxy_code_protocol::protocol::TurnStartedEvent;
 use std::time::Duration;
 
 impl App {
-    fn refresh_mcp_startup_expected_servers_from_config(&mut self) {
-        let enabled_config_mcp_servers: Vec<String> = self
-            .chat_widget
-            .config_ref()
-            .mcp_servers
-            .iter()
-            .filter_map(|(name, server)| server.enabled.then_some(name.clone()))
-            .collect();
-        self.chat_widget
-            .set_mcp_startup_expected_servers(enabled_config_mcp_servers);
-    }
-
     pub(super) async fn handle_acp_event(&mut self, acp_session: &AcpSession, event: AcpEvent) {
         match event {
-            AcpEvent::Lagged { skipped } => {
-                tracing::warn!(
-                    skipped,
-                    "ACP event consumer lagged; dropping ignored events"
-                );
-                self.refresh_mcp_startup_expected_servers_from_config();
-                self.chat_widget.finish_mcp_startup_after_lag();
-            }
             AcpEvent::SessionNotification(notification) => {
                 self.handle_session_notification(acp_session, notification)
                     .await;
