@@ -54,6 +54,7 @@ struct RetainedOutputChunk {
 }
 
 struct RunningProcess {
+    editor: Option<crate::editor::Editor>,
     session: ExecCommandSession,
     tty: bool,
     output: VecDeque<RetainedOutputChunk>,
@@ -157,6 +158,12 @@ impl LocalProcess {
     pub(crate) async fn exec(&self, params: ExecParams) -> Result<ExecResponse, JSONRPCErrorError> {
         self.require_initialized_for("exec")?;
         let process_id = params.process_id.clone();
+        let output_notify = Arc::new(Notify::new());
+        let editor = params
+            .editor
+            .then(|| crate::editor::Editor::new(Arc::clone(&output_notify)))
+            .transpose()
+            .map_err(|err| internal_error(err.to_string()))?;
         let (program, args) = params
             .argv
             .split_first()
@@ -182,6 +189,9 @@ impl LocalProcess {
                 (Ok(key), Err(_)) => warn!(%key, "not passing a non-UTF-8 environment variable"),
                 (Err(key), _) => warn!(?key, "not passing a non-UTF-8 environment variable"),
             }
+        }
+        if let Some(editor) = &editor {
+            editor.configure(&mut env);
         }
         env.extend(params.env.clone());
 
@@ -216,13 +226,13 @@ impl LocalProcess {
             }
         };
 
-        let output_notify = Arc::new(Notify::new());
         let (wake_tx, _wake_rx) = watch::channel(0);
         {
             let mut process_map = self.inner.processes.lock().await;
             process_map.insert(
                 process_id.clone(),
                 ProcessEntry::Running(Box::new(RunningProcess {
+                    editor,
                     session: spawned.session,
                     tty: params.tty,
                     output: VecDeque::new(),
@@ -267,6 +277,28 @@ impl LocalProcess {
         ));
 
         Ok(ExecResponse { process_id })
+    }
+
+    pub(crate) async fn editor(
+        &self,
+        params: galaxy_code_executor_protocol::editor::EditorRequest,
+    ) -> Result<galaxy_code_executor_protocol::editor::Reply, JSONRPCErrorError> {
+        self.require_initialized_for("exec")?;
+        let pending = {
+            let processes = self.inner.processes.lock().await;
+            let Some(ProcessEntry::Running(process)) = processes.get(&params.process_id) else {
+                return Err(invalid_request("unknown process".into()));
+            };
+            process
+                .editor
+                .as_ref()
+                .and_then(|editor| editor.lookup(&params.path))
+                .ok_or_else(|| invalid_request("unknown or expired editor reference".into()))?
+        };
+        pending
+            .request(params.operation)
+            .await
+            .map_err(invalid_request)
     }
 
     pub(crate) async fn exec_read(
@@ -315,6 +347,10 @@ impl LocalProcess {
 
                 (
                     ReadResponse {
+                        editor: process
+                            .editor
+                            .as_ref()
+                            .and_then(crate::editor::Editor::info),
                         chunks,
                         next_seq,
                         exited: process.exit_code.is_some(),
@@ -326,7 +362,8 @@ impl LocalProcess {
                 )
             };
 
-            if !response.chunks.is_empty()
+            if response.editor.is_some()
+                || !response.chunks.is_empty()
                 || response.exited
                 || tokio::time::Instant::now() >= deadline
             {
@@ -390,12 +427,13 @@ impl LocalProcess {
         self.require_initialized_for("exec")?;
         let _process_id = params.process_id.clone();
         let running = {
-            let process_map = self.inner.processes.lock().await;
-            match process_map.get(&params.process_id) {
+            let mut process_map = self.inner.processes.lock().await;
+            match process_map.get_mut(&params.process_id) {
                 Some(ProcessEntry::Running(process)) => {
                     if process.exit_code.is_some() {
                         return Ok(TerminateResponse { running: false });
                     }
+                    process.editor.take();
                     process.session.terminate();
                     true
                 }
@@ -472,6 +510,7 @@ async fn watch_exit(
         if let Some(ProcessEntry::Running(process)) = processes.get_mut(&process_id) {
             let seq = process.next_seq;
             process.next_seq += 1;
+            process.editor.take();
             process.exit_code = Some(exit_code);
             let _ = process.wake_tx.send(seq);
             Some(ExecExitedNotification {

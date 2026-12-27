@@ -3364,6 +3364,7 @@ dependencies = [
  "galaxy-code-utils-cargo-bin",
  "galaxy-code-utils-pty",
  "ignore",
+ "libc",
  "pretty_assertions",
  "rayon",
  "serde",
@@ -3384,6 +3385,7 @@ dependencies = [
  "tree-sitter-rust",
  "tree-sitter-swift",
  "tree-sitter-typescript",
+ "uuid",
 ]
 
 [[package]]
@@ -4098,6 +4100,7 @@ dependencies = [
  "galaxy-code-executor-client",
  "galaxy-code-executor-protocol",
  "galaxy-code-utils-absolute-path",
+ "galaxy-code-utils-cargo-bin",
  "glxy",
  "glxy-acp-macros",
  "glxy-mcp",

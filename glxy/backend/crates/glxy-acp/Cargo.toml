@@ -62,3 +62,4 @@ axum = "0.8"
 rmcp = { version = "=1.2.0", features = ["transport-streamable-http-server", "schemars", "auth"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite"] }
 galaxy-code-executor.workspace = true
+galaxy-code-utils-cargo-bin.workspace = true

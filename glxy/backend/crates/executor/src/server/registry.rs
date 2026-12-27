@@ -38,6 +38,14 @@ use crate::server::ExecServerHandler;
 pub(crate) fn build_router() -> RpcRouter<ExecServerHandler> {
     let mut router = RpcRouter::new();
     router.request(
+        galaxy_code_executor_protocol::editor::METHOD,
+        |handler: Arc<ExecServerHandler>, params| async move { handler.editor(params).await },
+    );
+    router.request(
+        galaxy_code_executor_protocol::inspect::METHOD,
+        |handler: Arc<ExecServerHandler>, params| async move { handler.inspect(params).await },
+    );
+    router.request(
         INITIALIZE_METHOD,
         |handler: Arc<ExecServerHandler>, _params: InitializeParams| async move {
             handler.initialize()

@@ -83,6 +83,7 @@ async fn exec_process_starts_and_exits() -> Result<()> {
             cwd: std::env::current_dir()?,
             env: Default::default(),
             tty: false,
+            editor: false,
             arg0: None,
         })
         .await?;
@@ -108,6 +109,7 @@ async fn exec_process_streams_output() -> Result<()> {
             cwd: std::env::current_dir()?,
             env: Default::default(),
             tty: false,
+            editor: false,
             arg0: None,
         })
         .await?;
@@ -134,6 +136,7 @@ async fn exec_process_write_then_read() -> Result<()> {
             cwd: std::env::current_dir()?,
             env: Default::default(),
             tty: true,
+            editor: false,
             arg0: None,
         })
         .await?;
@@ -169,6 +172,7 @@ async fn exec_process_preserves_queued_events_before_read() -> Result<()> {
             cwd: std::env::current_dir()?,
             env: Default::default(),
             tty: false,
+            editor: false,
             arg0: None,
         })
         .await?;
@@ -197,6 +201,7 @@ async fn remote_exec_process_reports_transport_disconnect() -> Result<()> {
             cwd: std::env::current_dir()?,
             env: Default::default(),
             tty: false,
+            editor: false,
             arg0: None,
         })
         .await?;
@@ -226,6 +231,7 @@ async fn remote_exec_process_reports_transport_disconnect() -> Result<()> {
             Ok(Err(_)) => {
                 // Transport error means connection lost
                 break ReadResponse {
+                    editor: None,
                     chunks: Vec::new(),
                     next_seq: 0,
                     exited: true,

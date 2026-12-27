@@ -1,20 +1,21 @@
 pub(crate) mod backend;
+mod catalog;
 pub mod config;
 mod connections;
+mod files;
 pub(crate) mod fs_router;
+mod jobs;
 pub(crate) mod params;
+pub(crate) mod profiles;
 pub mod registry;
 pub(crate) mod working_dir;
 
 use std::sync::Arc;
 
-use agent_client_protocol::v1::schema::Diff;
 use agent_client_protocol::v1::schema::SessionId;
 use agent_client_protocol::v1::schema::SessionNotification;
 use agent_client_protocol::v1::schema::SessionUpdate;
-use agent_client_protocol::v1::schema::ToolCallContent;
 use agent_client_protocol::v1::schema::ToolCallId;
-use agent_client_protocol::v1::schema::ToolCallLocation;
 use agent_client_protocol::v1::schema::ToolCallUpdate;
 use agent_client_protocol::v1::schema::ToolCallUpdateFields;
 use agent_client_protocol::v1::schema::ToolKind;
@@ -26,11 +27,6 @@ use glxy::agents::mcp_client::Error as McpError;
 use glxy::agents::mcp_client::McpClientTrait;
 use glxy::agents::ToolCallContext;
 use params::parse_args;
-use params::string_replace;
-use params::CwdParams;
-use params::FileEditParams;
-use params::FileReadParams;
-use params::FileWriteParams;
 use params::ShellParams;
 use rmcp::model::CallToolResult;
 use rmcp::model::Content;
@@ -39,26 +35,19 @@ use rmcp::model::InitializeResult;
 use rmcp::model::JsonObject;
 use rmcp::model::ListToolsResult;
 use rmcp::model::ServerCapabilities;
-use rmcp::model::Tool;
-use rmcp::model::ToolAnnotations;
 use schemars::schema_for;
 use schemars::JsonSchema;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use tracing::error;
 
-use galaxy_code_acp_protocol::FsGetMetadataParams;
 use galaxy_code_executor_protocol::AnalyzeParams;
 use galaxy_code_executor_protocol::ListAgentsParams;
 use galaxy_code_executor_protocol::ListSkillsParams;
 
-use crate::tools::AcpAwareToolMeta;
-use backend::RpcToolBackend;
-use backend::ToolBackendError;
 use connections::Connections;
 use connections::Routes;
 use connections::Target;
-use working_dir::WorkingDirs;
 
 /// Extension name under which the ToolRouter is registered in the agent.
 pub(crate) const EXTENSION_NAME: &str = "executor-tools";
@@ -66,6 +55,7 @@ pub(crate) const EXTENSION_NAME: &str = "executor-tools";
 /// Routes calls to configured connections and this session’s live attachments.
 pub(crate) struct ToolRouter {
     connections: Arc<Connections>,
+    profiles: profiles::Profiles,
     cx: ConnectionTo<Client>,
     session_id: SessionId,
     info: InitializeResult,
@@ -76,6 +66,7 @@ impl ToolRouter {
         handles: Vec<registry::ExecutorHandle>,
         root: std::path::PathBuf,
         manager: std::sync::Weak<glxy::agents::ExtensionManager>,
+        profiles: profiles::Profiles,
         cx: ConnectionTo<Client>,
         session_id: SessionId,
     ) -> Self {
@@ -83,14 +74,13 @@ impl ToolRouter {
             .with_server_info(Implementation::new(EXTENSION_NAME, "1.0.0").with_title("Developer"));
         let targets = handles
             .into_iter()
-            .map(|h| Arc::new(Target::configured(h, root.clone())))
+            .map(|h| Arc::new(Target::configured(h, root.clone(), manager.clone())))
             .collect::<Vec<_>>();
         let connections = Arc::new(Connections {
             routes: RwLock::new(Routes {
                 targets: targets.clone(),
             }),
             manager,
-            dirs: WorkingDirs::default(),
             shutdown: CancellationToken::new(),
         });
         for target in targets {
@@ -98,6 +88,7 @@ impl ToolRouter {
         }
         Self {
             connections,
+            profiles,
             cx,
             session_id,
             info,
@@ -105,18 +96,11 @@ impl ToolRouter {
     }
 
     /// Resolves a tool path against `executor`'s working directory.
-    async fn resolve_path(
-        &self,
-        target: &Target,
-        path: &str,
-    ) -> Result<std::path::PathBuf, CallToolResult> {
-        let base = self
-            .connections
-            .dirs
-            .get(&target.id, Some(&target.root))
-            .await
-            .map_err(error_result)?;
-        Ok(working_dir::resolve(&base, path))
+    fn resolve_path(&self, target: &Target, path: &str) -> anyhow::Result<std::path::PathBuf> {
+        if path.starts_with("editor:") {
+            anyhow::bail!("editor paths are restricted to file tools");
+        }
+        Ok(working_dir::resolve(&target.root, path))
     }
 
     fn update_tool_call(&self, ctx: &ToolCallContext, fields: ToolCallUpdateFields) {
@@ -139,10 +123,6 @@ fn error_result(msg: impl std::fmt::Display) -> CallToolResult {
     CallToolResult::error(vec![Content::text(msg.to_string()).with_priority(0.0)])
 }
 
-fn backend_error_result(err: ToolBackendError) -> CallToolResult {
-    error_result(err)
-}
-
 fn to_absolute(path: &std::path::Path) -> Result<AbsolutePathBuf, String> {
     AbsolutePathBuf::try_from(path).map_err(|e| format!("path is not absolute: {e}"))
 }
@@ -159,124 +139,6 @@ fn tool_schema<T: JsonSchema>() -> rmcp::model::JsonObject {
         .clone()
 }
 
-fn build_tools() -> Vec<Tool> {
-    let mut tools = vec![
-        Tool::new("read","Read a UTF-8 file, optionally by line range.", tool_schema::<FileReadParams>()),
-        Tool::new(
-            "write".to_string(),
-            String::from(
-                "Create a new file or overwrite an existing file. Creates parent directories if needed."
-            ),
-            tool_schema::<FileWriteParams>(),
-        )
-        .annotate(ToolAnnotations::from_raw(
-            Some("Write".to_string()),
-            Some(false),
-            Some(true),
-            Some(false),
-            Some(false),
-        )),
-        Tool::new(
-            "edit".to_string(),
-            String::from(
-                "Edit a file by finding and replacing text. The before text must match exactly and uniquely. Use empty after text to delete."
-            ),
-            tool_schema::<FileEditParams>(),
-        )
-        .annotate(ToolAnnotations::from_raw(
-            Some("Edit".to_string()),
-            Some(false),
-            Some(true),
-            Some(false),
-            Some(false),
-        )),
-        Tool::new(
-            "shell".to_string(),
-            String::from(
-                "Execute a shell command in the executor. Returns stdout and stderr output."
-            ),
-            tool_schema::<ShellParams>(),
-        )
-        .annotate(ToolAnnotations::from_raw(
-            Some("Shell".to_string()),
-            Some(false),
-            Some(true),
-            Some(false),
-            Some(true),
-        )),
-        Tool::new(
-            "cwd".to_string(),
-            String::from(
-                "Show the working directory, or change it for the rest of the session. \
-                 Shell commands run there, and relative paths resolve against it."
-            ),
-            tool_schema::<CwdParams>(),
-        )
-        .annotate(ToolAnnotations::from_raw(
-            Some("Working Directory".to_string()),
-            Some(true),
-            Some(false),
-            Some(true),
-            Some(false),
-        )),
-        Tool::new(
-            "analyze".to_string(),
-            String::from(
-                "Analyze code structure using tree-sitter AST parsing. \
-                 Three auto-selected modes: \
-                 1) Directory path → structure overview (file tree with LOC/function/class counts). \
-                 2) File path → semantic details (functions, classes, imports, call counts). \
-                 3) Any path + focus parameter → symbol call graph (incoming/outgoing chains)."
-            ),
-            serde_json::json!({
-                "type": "object",
-                "required": ["path"],
-                "properties": {
-                    "path": { "type": "string", "description": "File or directory path to analyze" },
-                    "focus": { "type": "string", "description": "Symbol name to focus on (triggers call graph mode)" },
-                    "max_depth": { "type": "integer", "description": "Directory recursion depth limit (default 3, 0=unlimited)" },
-                    "follow_depth": { "type": "integer", "description": "Call graph traversal depth (default 2)" },
-                    "force": { "type": "boolean", "description": "Allow large outputs without size warning" }
-                }
-            })
-            .as_object()
-            .unwrap()
-            .clone(),
-        )
-        .annotate(ToolAnnotations::from_raw(
-            Some("Analyze".to_string()),
-            Some(true),
-            Some(false),
-            Some(true),
-            Some(false),
-        )),
-        Tool::new(
-            "list_skills",
-            "Discover user skills on the selected executor.",
-            JsonObject::from_iter([("type".into(), serde_json::json!("object"))]),
-        ),
-        Tool::new(
-            "list_agents",
-            "Discover user agents on the selected executor.",
-            JsonObject::from_iter([("type".into(), serde_json::json!("object"))]),
-        ),
-    ];
-    for tool in &mut tools {
-        let schema = Arc::make_mut(&mut tool.input_schema);
-        schema
-            .entry("properties")
-            .or_insert_with(|| serde_json::json!({}))["executor"] =
-            serde_json::json!({"type":"string","description":"Executor ID from list_executors"});
-        schema
-            .entry("required")
-            .or_insert_with(|| serde_json::json!([]))
-            .as_array_mut()
-            .expect("required array")
-            .push(serde_json::json!("executor"));
-    }
-    tools
-}
-
 // ---------------------------------------------------------------------------
 // McpClientTrait implementation
 // ---------------------------------------------------------------------------
@@ -289,7 +151,8 @@ impl McpClientTrait for ToolRouter {
         _next_cursor: Option<String>,
         _cancellation_token: CancellationToken,
     ) -> Result<ListToolsResult, McpError> {
-        let tools = self.connections.routes.read().await.tools();
+        let profile = self.profile().await?;
+        let tools = self.connections.routes.read().await.tools(profile);
         Ok(ListToolsResult {
             tools,
             next_cursor: None,
@@ -316,8 +179,18 @@ impl McpClientTrait for ToolRouter {
                 }
             });
         }
+        let profile = self.profile().await?;
         let target = {
             let routes = self.connections.routes.read().await;
+            if !routes
+                .tools(profile)
+                .iter()
+                .any(|tool| tool.name.as_ref() == name)
+            {
+                return Ok(error_result(format!(
+                    "Tool {name} is unavailable for this model or session"
+                )));
+            }
             let target = match arguments
                 .as_ref()
                 .and_then(|a| a.get("executor"))
@@ -340,192 +213,79 @@ impl McpClientTrait for ToolRouter {
             target
         };
         let handle = &target.handle;
-        let executor_backend = RpcToolBackend {
-            client: handle.client.clone(),
-        };
-
+        let availability = || (target.jobs.has_processes(), target.jobs.has_editor());
+        let before = availability();
         let result = match name {
             "shell" => {
-                let params: ShellParams = match parse_args(arguments) {
+                let mut params: ShellParams = match parse_args(arguments) {
                     Ok(p) => p,
-                    Err(e) => return Ok(error_result(format!("Error: {e}"))),
+                    Err(e) => return Ok(error_result(e)),
                 };
-                let workdir = params.workdir.as_deref().unwrap_or(".");
-                let cwd = match self.resolve_path(&target, workdir).await {
-                    Ok(cwd) => cwd,
-                    Err(result) => return Ok(result),
+                match profile {
+                    profiles::Profile::Compact
+                        if params.tty.is_some() || params.yield_ms.is_some() =>
+                    {
+                        return Ok(error_result(
+                            "tty and yield_ms require the terminal profile",
+                        ))
+                    }
+                    profiles::Profile::Compact => {}
+                    profiles::Profile::Terminal => {
+                        params.yield_ms.get_or_insert(10_000);
+                    }
+                }
+                let cwd = match self.resolve_path(&target, params.workdir.as_deref().unwrap_or("."))
+                {
+                    Ok(path) => path,
+                    Err(err) => return Ok(error_result(err)),
                 };
                 self.update_tool_call(ctx, ToolCallUpdateFields::new().kind(ToolKind::Execute));
-                executor_backend
-                    .exec_shell(params, cwd, ctx)
+                target
+                    .jobs
+                    .start(&handle.client, params, cwd, ctx, cancel_token)
                     .await
-                    .unwrap_or_else(backend_error_result)
+                    .unwrap_or_else(error_result)
             }
-
-            "cwd" => {
-                let params: CwdParams = match parse_args(arguments) {
-                    Ok(p) => p,
-                    Err(e) => return Ok(error_result(format!("Error: {e}"))),
+            "process_read" | "process_write" | "process_stop" | "close_editor" => {
+                // Serialize closing a draft with read-modify-write file operations.
+                let _guard = if name == "close_editor" {
+                    Some(target.file_lock.lock().await)
+                } else {
+                    None
                 };
-                let path = params.path.as_deref().unwrap_or(".");
-                let dir = match self.resolve_path(&target, path).await {
-                    Ok(dir) => dir,
-                    Err(result) => return Ok(result),
-                };
-                let abs_dir = match to_absolute(&dir) {
+                target
+                    .jobs
+                    .call(name, arguments, ctx, cancel_token)
+                    .await
+                    .unwrap_or_else(error_result)
+            }
+            "read" | "write" | "edit" | "apply_patch" => self
+                .file_call(&target, name, arguments, ctx)
+                .await
+                .unwrap_or_else(error_result),
+            "list_files" | "search" => {
+                use galaxy_code_executor_protocol::inspect::Inspect;
+                let params: params::InspectParams = match parse_args(arguments) {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(e)),
                 };
-                // Check the directory on the executor, whose filesystem it names.
-                match handle
-                    .client
-                    .fs_get_metadata(FsGetMetadataParams { path: abs_dir })
-                    .await
-                {
-                    Ok(metadata) if metadata.is_directory => {
-                        if params.path.is_some() {
-                            self.connections.dirs.set(&target.id, dir.clone()).await;
-                        }
-                        CallToolResult::success(vec![Content::text(format!(
-                            "Working directory of executor `{}`: {}",
-                            handle.name,
-                            dir.display()
-                        ))
-                        .with_priority(0.0)])
-                    }
-                    Ok(_) => error_result(format!("Not a directory: {}", dir.display())),
-                    Err(e) => error_result(format!("Cannot use {}: {e}", dir.display())),
-                }
-            }
-
-            "read" => {
-                let params: FileReadParams = match parse_args(arguments) {
-                    Ok(p) => p,
-                    Err(e) => return Ok(error_result(format!("Error: {e}"))),
-                };
-                let path = match self.resolve_path(&target, &params.path).await {
+                let path = match self.resolve_path(&target, params.path.as_deref().unwrap_or(".")) {
                     Ok(path) => path,
-                    Err(result) => return Ok(result),
+                    Err(err) => return Ok(error_result(err)),
                 };
-                let abs_path = match to_absolute(&path) {
-                    Ok(p) => p,
-                    Err(e) => return Ok(error_result(e)),
+                let request = if name == "search" {
+                    let Some(query) = params.query else {
+                        return Ok(error_result("search requires a query"));
+                    };
+                    Inspect::Search { path, query }
+                } else {
+                    Inspect::ListFiles { path }
                 };
-                match handle
-                    .fs_router
-                    .fs_read(&executor_backend, &abs_path, params.line, params.limit)
-                    .await
-                {
-                    Ok(content) => {
-                        CallToolResult::success(vec![Content::text(content).with_priority(0.0)])
-                    }
-                    Err(e) => backend_error_result(e),
-                }
-            }
-
-            "write" => {
-                let params: FileWriteParams = match parse_args(arguments) {
-                    Ok(p) => p,
-                    Err(e) => return Ok(error_result(format!("Error: {e}"))),
-                };
-                let path = match self.resolve_path(&target, &params.path).await {
-                    Ok(path) => path,
-                    Err(result) => return Ok(result),
-                };
-                self.update_tool_call(
-                    ctx,
-                    ToolCallUpdateFields::new()
-                        .kind(ToolKind::Edit)
-                        .locations(vec![ToolCallLocation::new(&path)]),
-                );
-                let abs_path = match to_absolute(&path) {
-                    Ok(p) => p,
-                    Err(e) => return Ok(error_result(e)),
-                };
-                let content = params.content.clone();
-                match handle
-                    .fs_router
-                    .fs_write(&executor_backend, &abs_path, params.content)
-                    .await
-                {
-                    Ok(()) => {
-                        self.update_tool_call(
-                            ctx,
-                            ToolCallUpdateFields::new()
-                                .content(vec![ToolCallContent::Diff(Diff::new(&path, &content))]),
-                        );
-                        let line_count = content.lines().count();
-                        CallToolResult::success(vec![Content::text(format!(
-                            "Wrote {} ({line_count} lines)",
-                            params.path
-                        ))
-                        .with_priority(0.0)])
-                        .with_acp_aware_meta()
-                    }
-                    Err(e) => backend_error_result(e),
-                }
-            }
-
-            "edit" => {
-                let params: FileEditParams = match parse_args(arguments) {
-                    Ok(p) => p,
-                    Err(e) => return Ok(error_result(format!("Error: {e}"))),
-                };
-                let path = match self.resolve_path(&target, &params.path).await {
-                    Ok(path) => path,
-                    Err(result) => return Ok(result),
-                };
-                self.update_tool_call(
-                    ctx,
-                    ToolCallUpdateFields::new()
-                        .kind(ToolKind::Edit)
-                        .locations(vec![ToolCallLocation::new(&path)]),
-                );
-                let abs_path = match to_absolute(&path) {
-                    Ok(p) => p,
-                    Err(e) => return Ok(error_result(e)),
-                };
-
-                // Read and write must use the same backend to avoid split-brain.
-                let old_content = match handle
-                    .fs_router
-                    .fs_read(&executor_backend, &abs_path, None, None)
-                    .await
-                {
-                    Ok(c) => c,
-                    Err(e) => {
-                        return Ok(error_result(format!("Failed to read {}: {e}", params.path)));
-                    }
-                };
-
-                let new_content = match string_replace(&old_content, &params.before, &params.after)
-                {
-                    Ok(c) => c,
-                    Err(msg) => return Ok(error_result(msg)),
-                };
-
-                match handle
-                    .fs_router
-                    .fs_write(&executor_backend, &abs_path, new_content.clone())
-                    .await
-                {
-                    Ok(()) => {
-                        self.update_tool_call(
-                            ctx,
-                            ToolCallUpdateFields::new().content(vec![ToolCallContent::Diff(
-                                Diff::new(&path, &new_content).old_text(&old_content),
-                            )]),
-                        );
-                        let old_lines = params.before.lines().count();
-                        let new_lines = params.after.lines().count();
-                        CallToolResult::success(vec![Content::text(format!(
-                            "Edited {} ({old_lines} lines -> {new_lines} lines)",
-                            params.path
-                        ))
-                        .with_priority(0.0)])
-                        .with_acp_aware_meta()
-                    }
-                    Err(e) => error_result(format!("Failed to write {}: {e}", params.path)),
+                match handle.client.inspect(request).await {
+                    Ok(response) => CallToolResult::success(vec![Content::text(
+                        serde_json::json!(response).to_string(),
+                    )]),
+                    Err(e) => error_result(e),
                 }
             }
 
@@ -552,9 +312,9 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = match self.resolve_path(&target, &params.path).await {
+                let path = match self.resolve_path(&target, &params.path) {
                     Ok(path) => path,
-                    Err(result) => return Ok(result),
+                    Err(err) => return Ok(error_result(err)),
                 };
                 let rpc_params = AnalyzeParams {
                     path,
@@ -611,8 +371,10 @@ impl McpClientTrait for ToolRouter {
                         // The response is JSON-serialized for machine consumption by
                         // platform extensions (e.g. summon) that need structured data,
                         // and human-readable for the LLM.
-                        let json_data = serde_json::to_string(&resp.agents)
-                            .unwrap_or_else(|_| "[]".to_string());
+                        let json_data = match serde_json::to_string(&resp.agents) {
+                            Ok(data) => data,
+                            Err(err) => return Ok(error_result(err)),
+                        };
                         let mut human_output = String::from("Available agents and recipes:\n");
                         for agent in &resp.agents {
                             human_output.push_str(&format!(
@@ -634,6 +396,9 @@ impl McpClientTrait for ToolRouter {
             _ => error_result(format!("Unknown tool: {name}")),
         };
 
+        if before != availability() {
+            self.connections.refresh().await;
+        }
         Ok(result)
     }
 
@@ -643,7 +408,6 @@ impl McpClientTrait for ToolRouter {
 
     async fn get_moim(&self, _session_id: &str) -> Option<String> {
         let inventory = self.connections.routes.read().await.inventory();
-        let dirs = self.connections.dirs.describe().await.unwrap_or_default();
-        Some(format!("Executors: {inventory}\n{dirs}"))
+        Some(format!("Executors: {inventory}"))
     }
 }

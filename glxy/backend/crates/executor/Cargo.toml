@@ -18,11 +18,13 @@ galaxy-code-executor-protocol = { workspace = true }
 galaxy-code-utils-absolute-path = { workspace = true }
 galaxy-code-utils-pty = { workspace = true }
 ignore = "0.4.25"
+libc.workspace = true
 rayon = "1.10"
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_yaml = "0.9"
 shellexpand = "3.1"
+tempfile.workspace = true
 tokio = { workspace = true, features = [
     "fs",
     "io-std",
@@ -46,6 +48,7 @@ tree-sitter-ruby = "0.23"
 tree-sitter-rust = "0.24"
 tree-sitter-swift = "0.7"
 tree-sitter-typescript = "0.23"
+uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
 anyhow = { workspace = true }
@@ -53,4 +56,3 @@ futures = { workspace = true }
 galaxy-code-executor-client = { workspace = true }
 galaxy-code-utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }
-tempfile = { workspace = true }

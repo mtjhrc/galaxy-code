@@ -6,7 +6,7 @@ behavior that is still missing or incomplete in the running product.
 
 ## Executor access
 
-See the [model tools and external executor proposal](glxy/docs/model-tools.md)
+See the [model tools and external executors guide](glxy/docs/model-tools.md)
 for session routing and socket attachment details.
 
 - [ ] Keep server-level `/connect` and `/disconnect` changes in sync with active sessions. In
@@ -18,11 +18,12 @@ for session routing and socket attachment details.
   and remove unused discovery arguments.
 - [x] Allow model-requested session attachments through the server or a
   live executor. Invalidate descendants on parent loss.
-- [ ] Expose interactive commands in the selected workspace.
-  The [shell backend](glxy/backend/crates/glxy-acp/src/tool_router/backend.rs)
-  currently uses the target working directory with `tty: false`. The executor already
-  supports PTYs. Expose interactive sessions only with matching input,
-  output, cancellation and cleanup behavior.
+- [x] Choose compact or terminal tools by provider and model, and refresh
+  the tool list on model changes.
+- [x] Expose interactive commands with input, output, cancellation and
+  cleanup in the [job manager](glxy/backend/crates/glxy-acp/src/tool_router/jobs.rs).
+- [x] Route [editor drafts](glxy/docs/editor-files.md) through file tools
+  with explicit save and abort.
 
 ## Protocol cleanup
 

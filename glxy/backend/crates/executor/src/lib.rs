@@ -1,3 +1,5 @@
+mod editor;
+pub use editor::run_editor_if_requested;
 mod file_system;
 mod local_file_system;
 mod local_process;

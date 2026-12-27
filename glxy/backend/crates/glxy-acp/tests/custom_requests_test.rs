@@ -309,7 +309,16 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
             AcpServerConnection::expected_session_id(),
         )
         .await;
-        let mut conn = AcpServerConnection::new(TestConnectionConfig::default(), openai).await;
+        let data_root = tmp.path().join("config");
+        std::fs::create_dir(&data_root).unwrap();
+        let model = glxy_test_support::TEST_MODEL;
+        std::fs::write(data_root.join(glxy::config::base::CONFIG_YAML_NAME),
+            format!("GLXY_MODEL: {model}\nGLXY_PROVIDER: openai\nGLXY_TOOL_PROFILES:\n  providers:\n    openai:\n      models:\n        '{model}': terminal\n")).unwrap();
+        let config = TestConnectionConfig {
+            data_root,
+            ..Default::default()
+        };
+        let mut conn = AcpServerConnection::new(config, openai).await;
         let SessionData { mut session, .. } = conn.new_session().await.unwrap();
         let request = json!({"sessionId":session.session_id().0});
         let before = send_custom(conn.cx(), "_goose/tools", request.clone())
@@ -321,10 +330,30 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
             .await
             .unwrap();
         assert_eq!(output.text, glxy_test_support::FAKE_CODE);
-        let after = send_custom(conn.cx(), "_goose/tools", request)
+        let after = send_custom(conn.cx(), "_goose/tools", request.clone())
             .await
             .unwrap();
         assert!(after.to_string().contains("executor-tools__shell"));
+        assert!(
+            after.to_string().contains("executor-tools__apply_patch"),
+            "{after}"
+        );
+        assert!(!after.to_string().contains("executor-tools__edit"));
+        conn.set_config_option(&session.session_id().0, "model", "o4-mini")
+            .await
+            .unwrap();
+        let switched = send_custom(conn.cx(), "_goose/tools", request)
+            .await
+            .unwrap();
+        assert!(
+            switched.to_string().contains("executor-tools__edit"),
+            "{switched}"
+        );
+        assert!(!switched.to_string().contains("executor-tools__apply_patch"));
         server.abort();
     });
 }
+
+#[cfg(unix)]
+#[path = "custom_requests_test/editor.rs"]
+mod editor;

@@ -786,6 +786,7 @@ impl GlxyAcpAgent {
                         session_registry,
                         goose_session.working_dir.clone(),
                         Arc::downgrade(&agent.extension_manager),
+                        crate::tool_router::profiles::Profiles::load(&config)?,
                         cx.clone(),
                         session_id.clone(),
                     ));

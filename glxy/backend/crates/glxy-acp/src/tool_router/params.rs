@@ -16,13 +16,18 @@ pub(crate) struct ShellParams {
     pub workdir: Option<String>,
     /// Maximum seconds before the command is killed.
     pub timeout_secs: Option<u64>,
+    /// Return a process handle after this many milliseconds. Zero yields immediately.
+    pub yield_ms: Option<u64>,
+    /// Allocate an interactive terminal for process_write.
+    pub tty: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub(crate) struct CwdParams {
-    /// Directory to change to, absolute or relative to the working directory.
-    /// Omit to show the working directory.
+pub(super) struct InspectParams {
+    /// File or directory to inspect. Defaults to the executor root.
     pub path: Option<String>,
+    /// Literal text to find, case sensitive.
+    pub query: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

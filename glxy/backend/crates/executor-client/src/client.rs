@@ -1,3 +1,5 @@
+mod editor;
+mod inspect;
 mod relay;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -547,6 +549,7 @@ impl SessionState {
     fn synthesized_failure(&self, message: String) -> ReadResponse {
         let next_seq = (*self.wake_tx.borrow()).saturating_add(1);
         ReadResponse {
+            editor: None,
             chunks: Vec::new(),
             next_seq,
             exited: true,

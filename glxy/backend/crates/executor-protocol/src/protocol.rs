@@ -66,6 +66,8 @@ pub struct ExecParams {
     /// Variables set on top of the executor's own environment.
     pub env: HashMap<String, String>,
     pub tty: bool,
+    /// Allow the shell to block on a built-in editor invocation.
+    pub editor: bool,
     pub arg0: Option<String>,
 }
 
@@ -95,6 +97,7 @@ pub struct ProcessOutputChunk {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadResponse {
+    pub editor: Option<crate::editor::EditorInfo>,
     pub chunks: Vec<ProcessOutputChunk>,
     pub next_seq: u64,
     pub exited: bool,

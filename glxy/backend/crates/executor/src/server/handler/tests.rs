@@ -28,6 +28,7 @@ fn exec_params(process_id: &str) -> ExecParams {
         cwd: std::env::current_dir().expect("cwd"),
         env,
         tty: false,
+        editor: false,
         arg0: None,
     }
 }

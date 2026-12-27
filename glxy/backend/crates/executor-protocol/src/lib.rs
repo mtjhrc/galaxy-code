@@ -1,4 +1,6 @@
 mod connection;
+pub mod editor;
+pub mod inspect;
 mod process_id;
 mod protocol;
 

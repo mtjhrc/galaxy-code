@@ -1676,6 +1676,10 @@ impl Agent {
 
         let mut current_provider = self.provider.lock().await;
         *current_provider = Some(provider);
+        drop(current_provider);
+        self.extension_manager
+            .invalidate_tools_cache_and_bump_version()
+            .await;
 
         self.config
             .session_manager

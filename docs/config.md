@@ -87,6 +87,31 @@ The executor discovers skills in `~/.agents/skills` and `glxy/skills` under
 its platform config directory. Agent definitions use `~/.agents/agents` and
 `glxy/agents` respectively. These paths belong to the executor's environment.
 
+### Executor tool profiles
+
+Set `GLXY_TOOL_PROFILES` in the session server's `config.yaml`. The server
+uses the exact provider name and raw model ID. A model entry takes priority
+over its provider default, followed by the top-level default. The built-in
+default is `compact`. Replace the placeholders below with the names used
+by your provider.
+
+```yaml
+GLXY_TOOL_PROFILES:
+  default: compact
+  providers:
+    "<provider-name>":
+      default: terminal
+      models:
+        "<raw-model-id>": compact
+```
+
+Choose `compact` for literal search and text replacement, or `terminal`
+for interactive commands and single-file patches. Both support
+[editor drafts](../glxy/docs/editor-files.md). See the
+[tool list and examples](../glxy/docs/model-tools.md#choose-the-tool-set).
+These profiles control which executor tools the model can call. A shell
+can modify files in either profile, subject to the executor's permissions.
+
 ### Session attachments
 
 The model can use the following tools from the `executor-tools` extension.
@@ -94,7 +119,7 @@ The provider sees the extension prefix, for example
 `executor-tools__connect_executor`.
 
 - `list_executors()` returns session-local executor IDs, names, routes,
-  initial roots and whether the model may detach each target.
+  roots, process inventory and whether the model may detach each target.
 - `connect_executor(via, name, uri, root)` requests one-time ACP approval
   and attaches a running executor. `via` is required. Use `"server"` for
   a socket on the session host or an executor ID for a socket on that
@@ -107,7 +132,8 @@ The provider sees the extension prefix, for example
 
 For example, after starting a container through a workstation's shell, use
 the workstation ID as `via` and the socket path visible on that workstation.
-Pass the returned child ID as `executor` to `shell`, `read`, `write`, `edit`,
-`cwd`, `analyze`, `list_skills` and `list_agents`. A parent relays the child's
+Pass the returned child ID as `executor` on each targeted call, including
+process and editor calls. Relative paths resolve from that executor's root.
+Set `workdir` on individual shell commands. A parent relays the child's
 traffic, so only approve routes and sockets you trust. No host files are
 automatically mounted or copied. See the [Podman example](../glxy/docs/model-tools.md#example-with-rootless-podman).

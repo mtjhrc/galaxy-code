@@ -84,6 +84,9 @@ async fn clear_memories() -> anyhow::Result<()> {
 }
 
 fn main() -> anyhow::Result<()> {
+    if let Some(result) = galaxy_code_executor::run_editor_if_requested() {
+        return Ok(result?);
+    }
     arg0_dispatch_or_else(|_| async move {
         let top_cli = TopCli::parse();
 

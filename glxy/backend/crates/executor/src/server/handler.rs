@@ -1,3 +1,4 @@
+mod inspect;
 use galaxy_code_acp_protocol::FsCopyParams;
 use galaxy_code_acp_protocol::FsCopyResponse;
 use galaxy_code_acp_protocol::FsCreateDirectoryParams;
@@ -74,6 +75,13 @@ impl ExecServerHandler {
 
     pub(crate) async fn exec(&self, params: ExecParams) -> Result<ExecResponse, JSONRPCErrorError> {
         self.process.exec(params).await
+    }
+
+    pub(crate) async fn editor(
+        &self,
+        params: galaxy_code_executor_protocol::editor::EditorRequest,
+    ) -> Result<galaxy_code_executor_protocol::editor::Reply, JSONRPCErrorError> {
+        self.process.editor(params).await
     }
 
     pub(crate) async fn exec_read(

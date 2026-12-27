@@ -82,14 +82,22 @@ pub(super) struct Target {
     pub id: String,
     pub handle: ExecutorHandle,
     pub root: PathBuf,
+    pub jobs: super::jobs::Jobs,
+    pub file_lock: tokio::sync::Mutex<()>,
     via: String,
     owned: bool,
 }
 
 impl Target {
-    pub fn configured(handle: ExecutorHandle, root: PathBuf) -> Self {
+    pub fn configured(
+        handle: ExecutorHandle,
+        root: PathBuf,
+        manager: Weak<ExtensionManager>,
+    ) -> Self {
         Self {
             id: uuid::Uuid::now_v7().to_string(),
+            jobs: super::jobs::Jobs::new(manager),
+            file_lock: Default::default(),
             handle,
             root,
             via: SERVER.into(),
@@ -98,7 +106,7 @@ impl Target {
     }
 
     fn info(&self) -> Value {
-        json!({"executor":self.id,"name":self.handle.name,"via":self.via,"root":self.root,"detachable":self.owned})
+        json!({"executor":self.id,"name":self.handle.name,"via":self.via,"root":self.root,"detachable":self.owned,"processes":self.jobs.inventory()})
     }
 }
 
@@ -108,7 +116,7 @@ pub(super) struct Routes {
 }
 
 impl Routes {
-    pub fn tools(&self) -> Vec<Tool> {
+    pub fn tools(&self, profile: super::profiles::Profile) -> Vec<Tool> {
         let mut tools = vec![
             Tool::new(
                 "list_executors",
@@ -129,7 +137,7 @@ impl Routes {
             ));
         }
         if !self.targets.is_empty() {
-            tools.extend(super::build_tools());
+            tools.extend(super::catalog::build_tools(profile, self));
         }
         tools
     }
@@ -198,7 +206,6 @@ impl Routes {
 pub(super) struct Connections {
     pub routes: RwLock<Routes>,
     pub manager: Weak<ExtensionManager>,
-    pub dirs: super::WorkingDirs,
     pub shutdown: tokio_util::sync::CancellationToken,
 }
 
@@ -227,14 +234,13 @@ impl Connections {
             if let Some(connections) = weak.upgrade() {
                 let removed = connections.routes.write().await.remove(&id);
                 if !removed.is_empty() {
-                    connections.dirs.remove(&removed).await;
                     connections.refresh().await;
                 }
             }
         });
     }
 
-    async fn refresh(&self) {
+    pub(super) async fn refresh(&self) {
         if let Some(manager) = self.manager.upgrade() {
             manager.invalidate_tools_cache_and_bump_version().await;
         }
@@ -258,6 +264,8 @@ impl Connections {
         routes.parent(&req)?;
         let target = Arc::new(Target {
             id: uuid::Uuid::now_v7().to_string(),
+            jobs: super::jobs::Jobs::new(self.manager.clone()),
+            file_lock: Default::default(),
             via: req.via,
             root: req.root,
             owned: true,
@@ -338,7 +346,6 @@ impl ToolRouter {
                 );
                 let removed = routes.remove(&req.executor);
                 drop(routes);
-                self.connections.dirs.remove(&removed).await;
                 self.connections.refresh().await;
                 Ok(json!({"disconnected":removed}))
             }
@@ -350,15 +357,15 @@ impl ToolRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tool_router::backend::RpcToolBackend;
     use crate::tool_router::params::ShellParams;
+    use crate::tool_router::profiles::Profile;
     use pretty_assertions::assert_eq;
 
     #[test]
     fn via_and_explicit_targets_are_required() {
         let missing = json!({"uri":"unix:///tmp/sock","root":"/","name":"guest"});
         assert!(serde_json::from_value::<Connect>(missing).is_err());
-        let empty = Routes::default().tools();
+        let empty = Routes::default().tools(Profile::Compact);
         assert_eq!(
             empty.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(),
             vec!["list_executors", "connect_executor"]
@@ -371,7 +378,7 @@ mod tests {
             connect.input_schema["required"],
             json!(["via", "name", "uri", "root"])
         );
-        for tool in super::super::build_tools() {
+        for tool in super::super::catalog::build_tools(Profile::Compact, &Routes::default()) {
             assert!(tool.input_schema["required"]
                 .as_array()
                 .unwrap()
@@ -399,7 +406,6 @@ mod tests {
         let connections = Arc::new(Connections {
             routes: RwLock::new(Routes::default()),
             manager: Weak::new(),
-            dirs: Default::default(),
             shutdown: Default::default(),
         });
         let request = |name: &str, via: &str| Connect {
@@ -425,24 +431,43 @@ mod tests {
             .await
             .get(nested["executor"].as_str().unwrap())
             .unwrap();
-        let backend = RpcToolBackend {
-            client: guest.handle.client.clone(),
-        };
-        let result = backend
-            .exec_shell(
+        let result = guest
+            .jobs
+            .start(
+                &guest.handle.client,
                 ShellParams {
                     command: "printf nested > proof".into(),
                     workdir: None,
                     timeout_secs: Some(5),
+                    yield_ms: None,
+                    tty: None,
                 },
                 guest.root.clone(),
                 &ToolCallContext::new("test".into(), None, None),
+                tokio_util::sync::CancellationToken::new(),
             )
             .await?;
         assert_ne!(result.is_error, Some(true), "{result:?}");
         assert_eq!(
             tokio::fs::read_to_string(tmp.path().join("proof")).await?,
             "nested"
+        );
+        use galaxy_code_executor_protocol::inspect::Inspect;
+        use galaxy_code_executor_protocol::inspect::Matches;
+        let path = guest.root.join("proof");
+        assert_eq!(
+            guest
+                .handle
+                .client
+                .inspect(Inspect::Search {
+                    path: path.clone(),
+                    query: "nest".into()
+                })
+                .await?,
+            Matches {
+                lines: vec![format!("{}:1:nested", path.display())],
+                truncated: false
+            }
         );
         let sibling = connections.attach(request("sibling", parent)).await?;
         assert!(Routes::default().parent(&request("private", id)).is_err());

@@ -1,8 +1,7 @@
 # Model tools and attaching external executors
 
 [Session attachments](../../docs/config.md#session-attachments) support direct
-and relayed Unix connections. Model profiles, interactive processes and
-editor files below are proposals. The examples omit extension prefixes and
+and relayed Unix connections. The examples omit extension prefixes and
 shorten session-generated IDs for readability.
 
 **The agent uses its existing shell to build the environment.** It can
@@ -35,7 +34,7 @@ printf 'container=%s uri=unix://%s/exec.sock\n' "$cid" "$dir"
 The agent keeps the returned container ID for cleanup. Detached startup
 can finish before the listener is ready. Wait for the socket on `e1` with
 a bounded timeout, then let Galaxy verify the handshake. Illustrative calls
-using the returned values follow.
+using the returned values follow. This example uses the compact profile.
 
 ```text
 connect_executor(via="e1", name="linux", uri="unix:///run/user/1000/glxy.Ab12Cd34/exec.sock", root="/work")
@@ -111,76 +110,94 @@ once the relay is listening.
 
 ## Choose the tool set
 
-The backend resolves a profile for the **actual provider and model of each
-inference**. Use explicit backend configuration keyed by provider and raw
-model ID, then a provider default, then a documented minimal profile for
-providers known to support tools. If tool calling is unavailable, send no
-tools. Report invalid profiles and unresolved capabilities explicitly.
-Keep model names out of source code. Start with two profiles and measure
-them on the same tasks before adding more.
+[Configure tool profiles](../../docs/config.md#executor-tool-profiles) by
+provider and raw model ID in the session server. The
+[router](../backend/crates/glxy-acp/src/tool_router/mod.rs) checks the active
+profile when listing tools and again when dispatching a call. A tool from an
+earlier turn can become unavailable after a model switch. The default profile
+is **compact**.
 
-| Operation | Compact profile | Terminal profile |
+| Operation | Compact | Terminal |
 | --- | --- | --- |
-| Inspect | `read`, `list_files`, `search` | `read`, `shell` |
-| Modify | `edit` (unique replacement), `write` | `apply_patch` |
-| Run | `shell` with bounded wait and output | `shell` with yield, `process_read`, `process_write`, `process_stop` |
-| Connections | `list_executors`, `connect_executor`, `disconnect_executor` when applicable | Same |
-| [Interactive editor](editor-files.md) | `close_editor` and `process_read` while needed | Same |
-| Optional | `analyze`, `list_skills`, `list_agents` | Same |
+| Inspect | `read`, `list_files`, `search`, `analyze` | `read`, `analyze` |
+| Modify | `edit` for one exact replacement, `write` for a whole file | `apply_patch` for one existing file |
+| Run | `shell` yields after 30 seconds by default | `shell` also supports `yield_ms` and `tty` |
+| Manage processes | `process_read`, `process_stop` while jobs exist | `process_read`, `process_write`, `process_stop` |
+| [Editor drafts](editor-files.md) | `close_editor` while a draft is open | Same |
+| Discover | `list_skills`, `list_agents` | Same |
 
-Use compact as the minimal profile. For a read-only review, expose the
-inspection tools from compact to either profile and remove unrestricted
-shell and mutation operations. Enforce restrictions in the executor
-environment too. A writable shell can edit files even if `edit` is hidden.
-Keep `workdir` per command and paths relative to a reported workspace root.
-Omit mutable `cwd` from these profiles to avoid races between parallel calls.
+Both profiles offer `list_executors` and `connect_executor` even with no
+executor connected. A detachable target enables `disconnect_executor`.
+The other tools require a connected executor. Pass its ID as `executor`
+on **every** targeted call, including process and editor operations. Resolve
+relative paths from the executor's reported root. Use `workdir` per command.
+There is no mutable `cwd` tool. Both profiles can modify files through the
+shell. Enforce filesystem permissions in the executor environment.
 
-Treat editing format, interactive process support, optional tools and
-parallel calls as separate settings. A model that handles patches well
-may still need serial calls. Only advertise interactive execution when the
-whole process lifecycle works. Serialize mutations to the same workspace
-by default. A dependency on a tool result requires another model step.
+### Inspect and edit
 
-Build the visible list at the boundary where the agent combines executor,
-platform, frontend and MCP tools. Filter by visibility, mode, permissions,
-profile and available implementations. Preserve approved non-executor tools
-in executor-less sessions. Permission to attach a socket is separate
-from permission to run commands. A subagent can receive a subset of
-executor IDs without permission to attach new ones.
+In compact mode, inspect the executor filesystem with calls such as
 
-- Expose inventory and permitted connection tools even with **zero connected
-  executors**. In that case the model can attach a user-provided socket.
-  It needs an existing shell to launch Podman. Show disconnect when there
-  is a target the agent can detach.
-- Offer a coding operation if at least one ready, authorized target supports
-  it. List capabilities per target. Recheck the selected target at dispatch.
-  Keep target IDs out of tool names, descriptions and schema enums.
-- Require `executor` for every targeted call, including reads and discovery,
-  even with one machine. Return the target ID with every result. Keep a
-  compact inventory in turn context so a model can start work immediately.
-  Process handles already identify their target.
-- Keep stable ordering and derive schemas and argument parsing from the same
-  types. Apply the same selection to prompt instructions, planning, tool
-  counts and provider requests. Reject hidden calls even if an earlier
-  message mentioned the tool. A model change cannot grant permissions.
+```text
+list_files(executor="e2", path="src")
+search(executor="e2", path="src", query="fn run(")
+read(executor="e2", path="src/main.rs", line=1, limit=40)
+edit(executor="e2", path="src/main.rs", before="fn run()", after="fn run_once()")
+```
+
+`list_files` and `search` default to the executor root. Recursive walks
+skip hidden and ignored files. Search matches literal, case-sensitive text
+in UTF-8 files up to 1 MiB and returns paths with one-based line numbers.
+The [inspector](../backend/crates/executor/src/server/handler/inspect.rs)
+visits at most 20,000 entries and returns up to 500 lines and 64 KiB of
+line data. Search reads at most 64 MiB total. Check `truncated` before
+assuming the results are complete. Narrow `path` to inspect a smaller tree.
+
+In terminal mode, use `apply_patch(executor="e2", patch=…)` with a
+[`*** Update File` patch](editor-files.md#example). Each `@@` hunk must
+match uniquely in order. Include exact context and prefix unchanged lines
+with a space. The router validates the entire update before writing.
+Creation, deletion, rename and multi-file patches are unsupported.
+
+### Run and resume commands
+
+```text
+shell(executor="e2", command="cargo test --offline", workdir="/work", yield_ms=100)
+  state=running  process=p7
+process_read(executor="e2", process="p7", wait_ms=5000)
+  state=exited  exit_code=0  truncated=false
+```
+
+The example shows one possible terminal run with abbreviated results.
+Terminal commands yield after 10,000 ms by default. Set `yield_ms=0`
+to return immediately or `tty=true` to request a terminal. A yield leaves
+the command running. In compact mode, a command without a timeout yields
+after 30 seconds. With `timeout_secs` set, compact waits for exit, an
+editor or the deadline. In either profile, this deadline includes time
+spent waiting for an editor.
+
+A job can be `running`, `waiting_for_editor`, `exited` or `failed`. Each
+read consumes pending output. The [job manager](../backend/crates/glxy-acp/src/tool_router/jobs.rs)
+retains the latest 64 KiB and reports output loss with `truncated`. Only
+one call can read a given job at a time. Collect final results to release
+handles. Each executor tracks up to 32 jobs per session.
 
 ## Executor contract
 
 | Call | Contract |
 | --- | --- |
-| `list_executors()` | Return session-visible IDs, names, `via`, roots and detach permissions. An empty list is valid. |
+| `list_executors()` | Return session-visible IDs, names, `via`, roots, detach permissions and process inventory. An empty list is valid. |
 | `connect_executor(via, name, uri, root)` | Connect to an authorized Unix socket, initialize the executor and validate the absolute root in its filesystem. Return a ready session-local ID and its route. Reject duplicate names. |
 | `disconnect_executor(executor)` | Revoke the attachment and its descendants. Return affected IDs. Only model-created attachments can be detached this way. |
-| Proposed `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Yield returns a process handle while execution continues. A hard timeout terminates the process. Report exit, truncation and termination separately. |
-| Proposed `process_read(process, cursor, wait_ms?)` | Return bounded output, next cursor and state. Report lost output explicitly. |
-| Proposed `process_write(process, input)`, `process_stop(process)` | Send input to an interactive process or terminate it. Bind handles to session, executor incarnation and process. |
+| `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Start a command. Only terminal accepts the last two parameters. |
+| `process_read(executor, process, wait_ms?)` | Wait up to 1,000 ms by default for completion or a pending editor. Return output and state. |
+| `process_write(executor, process, input)` | Send exact input to stdin. Include a newline to submit a line. |
+| `process_stop(executor, process)` | Request termination and collect state. Read again if still running. |
+| `close_editor(executor, path, action)` | Save or abort the pending draft and return the command's next state. |
 
-A display name can be reused. An executor ID cannot. Replacing a connection
-revokes its old ID, working directory, pending approvals and process handles.
-A stale call fails with an invitation to refresh inventory.
-Never retry on another machine. Reject an unsupported operation before any
-I/O. If a connection drops after submission, report an unknown outcome
-unless the backend can establish what happened.
+A display name can be reused. An executor ID cannot. Refresh inventory
+after losing a connection. Never retry a stale call on another machine.
+If the connection drops during a command its outcome may be unknown.
 
 ## Authority and failure handling
 
@@ -222,9 +239,6 @@ unless the backend can establish what happened.
 3. The [relay test](../backend/crates/executor/tests/relay.rs) exercises
    two hops with real Unix sockets. Repeat with the Podman bind mount
    and a forwarded VM socket for environment-specific validation.
-   Reuse the [process RPCs](../backend/crates/executor-protocol/src/protocol.rs)
-   for the terminal profile once cancellation, output retention and cleanup
-   are covered.
 4. **Evaluate profile choices.** Run the same tasks per model with each
    supported profile. Record completion, malformed calls, edit retries,
    tool tokens and latency. Treat wrong-target execution, permission bypass

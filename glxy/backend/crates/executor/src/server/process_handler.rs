@@ -47,6 +47,13 @@ impl ProcessHandler {
         self.process.exec(params).await
     }
 
+    pub(crate) async fn editor(
+        &self,
+        params: galaxy_code_executor_protocol::editor::EditorRequest,
+    ) -> Result<galaxy_code_executor_protocol::editor::Reply, JSONRPCErrorError> {
+        self.process.editor(params).await
+    }
+
     pub(crate) async fn exec_read(
         &self,
         params: ReadParams,
