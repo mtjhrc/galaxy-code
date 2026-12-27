@@ -10,8 +10,8 @@ executor protocol. There is no sandbox API to implement.
 
 ## Example with rootless Podman
 
-Assume executor `e1` runs on the session host and shares its runtime
-directory with the server. The agent has permission to run Podman.
+Assume executor `e1` runs on a remote workstation. Only that workstation
+can see the container socket. The agent has permission to run Podman.
 For this example, a local image contains `glxy` on PATH and a checkout
 with its offline dependencies at `/work`. These are example prerequisites,
 not an image supplied by Galaxy.
@@ -36,8 +36,8 @@ a bounded timeout, then let Galaxy verify the handshake. Illustrative calls
 using the returned values follow.
 
 ```text
-connect_executor(name="linux", uri="unix:///run/user/1000/glxy.Ab12Cd34/exec.sock", root="/work")
-  executor="e2"  state="ready"
+connect_executor(via="e1", name="linux", uri="unix:///run/user/1000/glxy.Ab12Cd34/exec.sock", root="/work")
+  executor="e2"  via="e1"  state="ready"
 
 shell(executor="e2", command="cargo test --offline", yield_ms=1000)
   process="p7"
@@ -53,14 +53,32 @@ Use the original host shell for cleanup even if attachment fails. After
 the container exits, remove any leftover socket and the temporary directory.
 A fresh image checkout does not contain uncommitted changes from `e1`.
 
-## Where the socket lives
+## Required routing through `via`
+
+Every `connect_executor` call names the host that opens the socket. Use
+`via="server"` for the session server itself, including the first connection
+from an empty session. Reserve `server` outside the executor ID space.
+Use a live executor ID for any other host. Missing, stale, unauthorized or
+unsupported routes fail before dialing. Never try the same path on another
+host. The `uri` belongs to the dialer and `root` belongs to the new child.
 
 ```text
-shell(e1) ──► podman run ──► container running glxy executor
-                                      ▲
-connect_executor ──► session server ──┘
-                     via the bind-mounted Unix socket
+session server
+  └── e1  remote workstation                via="server"
+       └── e2  Podman container             via="e1"
+            └── e3  guest behind a relay    via="e2"
 ```
+
+If a guest relay is listening inside the container, attach another level.
+
+```text
+connect_executor(via="e2", name="guest", uri="unix:///run/guest.sock", root="/src")
+  executor="e3"  via="e2"  state="ready"
+read(executor="e3", path="Cargo.toml")
+```
+
+Subsequent calls address the child directly by ID. The session server
+retains the route. Neither the model nor the TUI repeats the chain.
 
 For QEMU or a libkrun-based launcher, the agent arranges guest startup
 and a stream relay using the facilities available on that host. For
@@ -69,13 +87,28 @@ guest's executor listener. Sharing a directory across a VM boundary alone
 does not establish a stream between kernels. The same Galaxy call works
 once the relay is listening.
 
-**The first version resolves the URI on the session server.** If `e1`
-is remote, its local paths may be meaningless there. A useful follow-up
-is `connect_executor(via="e1", …)`. The specified executor would open the
-socket in its own namespace and relay a bidirectional stream over the
-existing connection. This requires new executor protocol support, separate
-authorization for the dial on `e1`, and revoking dependent connections
-when `e1` disappears. Never guess which host should open a path.
+### Transport and lifetime
+
+1. Authorize the exact route and pin the parent's live connection. For
+   `server`, open the Unix stream locally. Otherwise require relay support
+   on the selected parent and request a Unix stream on that connection.
+   The parent enforces its local socket policy before opening the path.
+2. Add open, bidirectional data and close operations to the executor
+   protocol. Multiplex streams by connection-scoped ID with ordered,
+   bounded chunks and per-stream flow control. Keep unrelated RPCs moving
+   when a child stalls. Propagate EOF, cancellation and errors in both
+   directions. A relay has access to child traffic, so include the route
+   in trust decisions.
+3. Feed either stream into [JsonRpcConnection::from_stream](../backend/crates/executor-protocol/src/connection.rs).
+   The session server runs the ordinary executor handshake end to end.
+   Recheck the parent before registering the new child. Close the stream
+   if initialization fails or the parent was revoked during attachment.
+4. Save an immutable parent ID with each new attachment. A fresh ID can
+   have only an existing parent. Bound route depth and open stream count.
+   Disconnecting `e2` revokes `e2` and `e3` together, leaving `e1` and its
+   other children usable. Show affected descendants before approval.
+   Parent loss also invalidates pending approvals, processes and editor
+   references throughout the subtree. Report unknown remote outcomes.
 
 ## Choose the tool set
 
@@ -136,9 +169,9 @@ executor IDs without permission to attach new ones.
 
 | Call | Contract |
 | --- | --- |
-| `list_executors()` | Return session-visible IDs, names, roots, operations and detach permissions. An empty list is valid. |
-| `connect_executor(name, uri, root)` | Connect to an authorized Unix socket, initialize the executor and validate the absolute root in its filesystem. Return a ready session-local ID. Reject duplicate names. |
-| `disconnect_executor(executor)` | Revoke the session attachment and close its connection. Only allow agent-managed attachments by default. Report any interrupted processes. |
+| `list_executors()` | Return session-visible IDs, names, `via`, roots, operations, relay and detach permissions. An empty list is valid. |
+| `connect_executor(via, name, uri, root)` | Connect to an authorized Unix socket, initialize the executor and validate the absolute root in its filesystem. Return a ready session-local ID and its route. Reject duplicate names. |
+| `disconnect_executor(executor)` | Revoke the attachment and its descendants. Return affected IDs. Only allow agent-managed attachments by default. Report any interrupted processes. |
 | `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Yield returns a process handle while execution continues. A hard timeout terminates the process. Report exit, truncation and termination separately. |
 | `process_read(process, cursor, wait_ms?)` | Return bounded output, next cursor and state. Report lost output explicitly. |
 | `process_write(process, input)`, `process_stop(process)` | Send input to an interactive process or terminate it. Bind handles to session, executor incarnation and process. |
@@ -152,9 +185,9 @@ unless the backend can establish what happened.
 
 ## Authority and failure handling
 
-- Treat a socket path as a request to use the server's local privileges.
+- Treat a socket path as a request to use the selected dialer's local privileges.
   Accept absolute Unix socket URIs only. Before dialing, require user
-  approval through ACP for the exact endpoint, label and root unless
+  approval through ACP for the exact route, endpoint, label and root unless
   backend policy already permits the endpoint. Display where the socket
   will be opened. Restrict unattended access to private directories
   approved for executor sockets. Reject path traversal and symlink
@@ -200,11 +233,11 @@ unless the backend can establish what happened.
    [tools and prompt](../backend/crates/glxy/src/agents/reply_parts.rs)
    together when needed. Refresh inventory separately for state-only changes.
    Validate dispatch against both the offered set and current authorization.
-3. **Prove attachment with a Unix socket.** Start a real executor outside
+3. **Prove direct and relayed attachment together.** Start a real executor outside
    Galaxy's session server. Attach from an empty session, run two commands
    and read a file across model steps. Disconnect and reconnect to the same
-   listener. Repeat with the Podman bind mount and a forwarded VM
-   socket without changing Galaxy. Reuse the [process RPCs](../backend/crates/executor-protocol/src/protocol.rs)
+   listener. Implement the relay and repeat through a remote parent
+   with the Podman bind mount and a forwarded VM socket. Reuse the [process RPCs](../backend/crates/executor-protocol/src/protocol.rs)
    for the terminal profile once cancellation, output retention and cleanup
    are covered.
 4. **Evaluate profile choices.** Run the same tasks per model with each
@@ -216,6 +249,11 @@ unless the backend can establish what happened.
 
 - Connect from zero, use tools on the very next inference in the same reply,
   then remove the last target. Inventory remains available for another connection.
+- Put different listeners at the same path on the server and parent.
+  Verify explicit routing and reject omitted or denied routes without a
+  dial. Attach a grandchild, lose its parent mid-handshake and verify
+  no orphan is registered. Repeat after attachment with a pending editor
+  and confirm a sibling remains responsive.
 - Run commands on two machines with identical paths and different contents.
   Disconnect one during approval and reuse its label. No old call reaches
   the replacement. No guest read reaches the client filesystem.
