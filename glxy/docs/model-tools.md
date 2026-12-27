@@ -93,6 +93,7 @@ them on the same tasks before adding more.
 | Modify | `edit` (unique replacement), `write` | `apply_patch` |
 | Run | `shell` with bounded wait and output | `shell` with yield, `process_read`, `process_write`, `process_stop` |
 | Connections | `list_executors`, `connect_executor`, `disconnect_executor` when applicable | Same |
+| [Interactive editor](editor-files.md) | `close_editor` and `process_read` while needed | Same |
 | Optional | `analyze`, `list_skills`, `list_agents` | Same |
 
 Use compact as the minimal profile. For a read-only review, expose the
