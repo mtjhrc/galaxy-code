@@ -6,6 +6,9 @@ behavior that is still missing or incomplete in the running product.
 
 ## Executor access
 
+See the [model tools and on-demand executors proposal](glxy/docs/model-tools.md)
+for the proposed routing and lifecycle changes.
+
 - [ ] Keep active tool routers in sync with the executor registry. In
   [session setup](glxy/backend/crates/glxy-acp/src/server.rs), each session
   copies the handles and mount rules. A disconnected executor can remain
