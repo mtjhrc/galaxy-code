@@ -3,66 +3,79 @@
 Design proposal. Today Galaxy can [connect to a running executor](../../docs/config.md#executors)
 through the TUI. Give the agent the same ability in its current session.
 
-**The external tool owns the environment. Galaxy owns the connection.**
-The only shared contract is a Unix stream socket speaking the Galaxy
-executor protocol. The tool can create a VM, start a container, or forward
-a socket from an existing machine. Galaxy needs no provider integration.
+**The agent uses its existing shell to build the environment.** It can
+run Podman, boot QEMU or invoke a launcher built with libkrun. The only
+Galaxy-specific step is attaching a Unix stream socket that speaks the
+executor protocol. There is no sandbox API to implement.
 
-## What the model sees
+## Example with rootless Podman
 
-Suppose an external MCP tool can prepare a Linux checkout. Its name, arguments
-and result format below are illustrative. A CLI running on an existing
-executor could also do the setup if it can expose a socket to the server.
+Assume executor `e1` runs on the session host and shares its runtime
+directory with the server. The agent has permission to run Podman.
+For this example, a local image contains `glxy` on PATH and a checkout
+with its offline dependencies at `/work`. These are example prerequisites,
+not an image supplied by Galaxy.
 
-```text
-sandbox__create(project="example")
-  sandbox="vm42"  uri="unix:///run/user/1000/labs/vm42.sock"  root="/work"
+The agent runs this script through **`shell(executor="e1", …)`**. A
+[Podman bind mount](https://docs.podman.io/en/latest/markdown/podman-run.1.html)
+exposes just a fresh directory for the executor listener. The guest has
+no access to the Galaxy session control socket.
 
-connect_executor(name="linux", uri="unix:///run/user/1000/labs/vm42.sock", root="/work")
-  executor="e2"  name="linux"  root="/work"  state="ready"
-
-shell(executor="e2", command="cargo test --offline", yield_ms=1000)
-  e2  running  process=p7
-read(executor="e1", path="Cargo.toml")
-process_read(process="p7", cursor=0, wait_ms=5000)
-  e2  exited  exit_code=0  next_cursor=824  ...output...
-
-disconnect_executor(executor="e2")
-  e2  disconnected
-sandbox__destroy(sandbox="vm42")
-  vm42  destroyed
+```sh
+set -eu
+dir=$(mktemp -d "${XDG_RUNTIME_DIR:?}/glxy.XXXXXXXX")
+cid=$(podman run --detach --rm --pull=never --network=none --user=0 \
+    --volume "$dir:/run/attach:Z" --entrypoint glxy localhost/rust-test \
+    executor --listen unix:///run/attach/exec.sock)
+printf 'container=%s uri=unix://%s/exec.sock\n' "$cid" "$dir"
 ```
 
-The agent can skip creation and destruction entirely for a socket supplied
-by the user. It can disconnect and reconnect to a still-running environment.
-A new connection gets a fresh ID. Neither operation changes the workstation
-target. One set of coding tools serves all connected machines.
+The agent keeps the returned container ID for cleanup. Detached startup
+can finish before the listener is ready. Wait for the socket on `e1` with
+a bounded timeout, then let Galaxy verify the handshake. Illustrative calls
+using the returned values follow.
+
+```text
+connect_executor(name="linux", uri="unix:///run/user/1000/glxy.Ab12Cd34/exec.sock", root="/work")
+  executor="e2"  state="ready"
+
+shell(executor="e2", command="cargo test --offline", yield_ms=1000)
+  process="p7"
+read(executor="e1", path="Cargo.toml")
+process_read(process="p7", cursor=0, wait_ms=5000)
+  executor="e2"  exited  exit_code=0
+
+disconnect_executor(executor="e2")
+shell(executor="e1", command="podman stop <returned-container-id>")
+```
+
+Use the original host shell for cleanup even if attachment fails. After
+the container exits, remove any leftover socket and the temporary directory.
+A fresh image checkout does not contain uncommitted changes from `e1`.
 
 ## Where the socket lives
 
 ```text
-model ── external tool call ──► sandbox manager ──► VM lifecycle
-  │
-  └── connect_executor ──► Galaxy session server
-                             │
-                             └── Unix socket ──► external forwarder
-                                                    │ persistent tunnel
-                                                    ▼
-                                               glxy executor in VM
+shell(e1) ──► podman run ──► container running glxy executor
+                                      ▲
+connect_executor ──► session server ──┘
+                     via the bind-mounted Unix socket
 ```
 
-The URI is resolved **on the session server**. A socket inside the guest,
-on the TUI machine, or on another executor is only usable if the server
-can reach it. For a VM, the external tool can start
-`glxy executor --listen unix:///run/glxy.sock` inside the guest and forward
-that stream to a private socket on the session host. A local executor can
-listen directly. Returning a path in a tool result passes no file descriptor
-and creates no tunnel. A remote-only tool without a host-side relay cannot
-satisfy this contract by returning its own local path.
+For QEMU or a libkrun-based launcher, the agent arranges guest startup
+and a stream relay using the facilities available on that host. For
+example, forward a host Unix socket over a persistent connection to the
+guest's executor listener. Sharing a directory across a VM boundary alone
+does not establish a stream between kernels. The same Galaxy call works
+once the relay is listening.
 
-The model explicitly requests the connection. Galaxy never treats arbitrary
-tool output as an instruction to connect. No special MCP result schema,
-callback into ACP or access to the session control socket is required.
+**The first version resolves the URI on the session server.** If `e1`
+is remote, its local paths may be meaningless there. A useful follow-up
+is `connect_executor(via="e1", …)`. The specified executor would open the
+socket in its own namespace and relay a bidirectional stream over the
+existing connection. This requires new executor protocol support, separate
+authorization for the dial on `e1`, and revoking dependent connections
+when `e1` disappears. Never guess which host should open a path.
 
 ## Choose the tool set
 
@@ -98,14 +111,14 @@ by default. A dependency on a tool result requires another model step.
 Build the visible list at the boundary where the agent combines executor,
 platform, frontend and MCP tools. Filter by visibility, mode, permissions,
 profile and available implementations. Preserve approved non-executor tools
-in executor-less sessions. An external sandbox tool follows the
-same selection rules as any other extension. Grant delegation, connection
-management and sandbox creation independently. A subagent can receive a
-subset of executor IDs without permission to attach new ones.
+in executor-less sessions. Permission to attach a socket is separate
+from permission to run commands. A subagent can receive a subset of
+executor IDs without permission to attach new ones.
 
 - Expose inventory and permitted connection tools even with **zero connected
-  executors**. A session can start with just an MCP tool and connection
-  access. Show disconnect when there is a target the agent can detach.
+  executors**. In that case the model can attach a user-provided socket.
+  It needs an existing shell to launch Podman. Show disconnect when there
+  is a target the agent can detach.
 - Offer a coding operation if at least one ready, authorized target supports
   it. List capabilities per target. Recheck the selected target at dispatch.
   Keep target IDs out of tool names, descriptions and schema enums.
@@ -143,22 +156,21 @@ unless the backend can establish what happened.
   approval through ACP for the exact endpoint, label and root unless
   backend policy already permits the endpoint. Display where the socket
   will be opened. Restrict unattended access to private directories
-  controlled by trusted launchers. Reject path traversal and symlink
+  approved for executor sockets. Reject path traversal and symlink
   escapes. Never grant blanket access to host sockets. A successful
   protocol handshake alone does not establish trust.
 - Use the existing [Unix client](../backend/crates/glxy-acp/src/tool_router/config.rs)
   with bounded connect and initialize timeouts. Verify the root through
-  executor filesystem RPC. The root sets the working directory. The environment enforces the security
-  boundary. Route files directly to that executor without ACP mounts.
+  executor filesystem RPC. The root sets the working directory. The environment
+  enforces the security boundary. Route files directly to that executor without ACP mounts.
   Reject a failed handshake or invalid root without publishing a target.
 - Keep agent attachments private to the calling session. Check names again
   at insertion to handle concurrent connects. On transport loss, remove
   the target from routing and refresh inventory. Never silently reopen a
   path that may now point to a different machine.
-- On session close, close owned connections. The external tool handles
-  resource expiry, tunnel teardown, billing and VM destruction, including
-  abandoned environments after failed connects. Report failed cleanup
-  separately. A disconnect says nothing about whether a VM is still running.
+- On session close, close owned connections. Disconnecting does not stop
+  a detached container or VM. The agent should arrange runtime-level expiry
+  where available and report resources left running after failed cleanup.
 - Attachment transfers no files or credentials. If the task requires local
   edits in the VM, use an explicitly authorized external sync operation
   and identify the revision tested. Matching paths imply no shared storage.
@@ -172,8 +184,8 @@ unless the backend can establish what happened.
    from private attachments. The current ACP connect handler writes to the
    server registry and replaces names, so extract the connection logic and
    pass the intended scope explicitly. Build ACP filesystem routes per
-   client. Make `/executors`
-   report that same view through ACP. Scope skill instructions to their target.
+   client. Make `/executors` report that same view through ACP.
+   Scope skill instructions to their target.
    Fix the [schema gaps](../../ACP_DELEGATION_TODO.md#executor-access),
    including the unlisted `read` handler. Key working directories by ID and
    initialize guest paths from the guest root.
@@ -190,8 +202,8 @@ unless the backend can establish what happened.
 3. **Prove attachment with a Unix socket.** Start a real executor outside
    Galaxy's session server. Attach from an empty session, run two commands
    and read a file across model steps. Disconnect and reconnect to the same
-   listener. Repeat with an externally forwarded socket without changing
-   Galaxy. Reuse the [process RPCs](../backend/crates/executor-protocol/src/protocol.rs)
+   listener. Repeat with the Podman bind mount and a forwarded VM
+   socket without changing Galaxy. Reuse the [process RPCs](../backend/crates/executor-protocol/src/protocol.rs)
    for the terminal profile once cancellation, output retention and cleanup
    are covered.
 4. **Evaluate profile choices.** Run the same tasks per model with each
