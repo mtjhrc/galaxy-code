@@ -1,43 +1,68 @@
-# Model tools and on-demand executors
+# Model tools and attaching external executors
 
-Design proposal. The examples describe a future API. Today Galaxy connects
-to [already running executors](../../docs/config.md#executors).
+Design proposal. Today Galaxy can [connect to a running executor](../../docs/config.md#executors)
+through the TUI. Give the agent the same ability in its current session.
 
-Give the model one set of coding tools and an explicit choice of machine.
-Let it rent a session-scoped executor from a backend-defined template, then
-use the same tools there as on a developer's workstation. A second executor
-adds a target to the inventory. It costs zero additional coding tool schemas.
+**The external tool owns the environment. Galaxy owns the connection.**
+The only shared contract is a Unix stream socket speaking the Galaxy
+executor protocol. The tool can create a VM, start a container, or forward
+a socket from an existing machine. Galaxy needs no provider integration.
 
 ## What the model sees
 
-Suppose the user asks to test their uncommitted changes on Linux while
-leaving the workstation available. These examples use logical tool names,
-omitting extension prefixes. IDs and limits are illustrative.
+Suppose an external MCP tool can prepare a Linux checkout. Its name, arguments
+and result format below are illustrative. A CLI running on an existing
+executor could also do the setup if it can expose a socket to the server.
 
 ```text
-list_executors()
-  ready   e1  workstation  /project  read, edit, shell, snapshot
-  template    linux-test   /work     isolated copy, no egress, 20 min max
+sandbox__create(project="example")
+  sandbox="vm42"  uri="unix:///run/user/1000/labs/vm42.sock"  root="/work"
 
-spawn_executor(template="linux-test", source="e1", purpose="Test current changes")
-  e2  starting  expires_at=2026-12-27T12:20:00Z
-
-list_executors(wait_for="e2", wait_secs=10)
-  e2  ready  /work  read, edit, shell  snapshot=s17
+connect_executor(name="linux", uri="unix:///run/user/1000/labs/vm42.sock", root="/work")
+  executor="e2"  name="linux"  root="/work"  state="ready"
 
 shell(executor="e2", command="cargo test --offline", yield_ms=1000)
   e2  running  process=p7
 read(executor="e1", path="Cargo.toml")
 process_read(process="p7", cursor=0, wait_ms=5000)
   e2  exited  exit_code=0  next_cursor=824  ...output...
-release_executor(executor="e2")
-  e2  released
+
+disconnect_executor(executor="e2")
+  e2  disconnected
+sandbox__destroy(sandbox="vm42")
+  vm42  destroyed
 ```
 
-The test result applies to snapshot `s17`. Later workstation edits require
-another snapshot. The VM retains files and running processes across calls.
-Each fresh shell starts independently. Use a process handle for a persistent
-shell. There is no global switch of active machine.
+The agent can skip creation and destruction entirely for a socket supplied
+by the user. It can disconnect and reconnect to a still-running environment.
+A new connection gets a fresh ID. Neither operation changes the workstation
+target. One set of coding tools serves all connected machines.
+
+## Where the socket lives
+
+```text
+model ── external tool call ──► sandbox manager ──► VM lifecycle
+  │
+  └── connect_executor ──► Galaxy session server
+                             │
+                             └── Unix socket ──► external forwarder
+                                                    │ persistent tunnel
+                                                    ▼
+                                               glxy executor in VM
+```
+
+The URI is resolved **on the session server**. A socket inside the guest,
+on the TUI machine, or on another executor is only usable if the server
+can reach it. For a VM, the external tool can start
+`glxy executor --listen unix:///run/glxy.sock` inside the guest and forward
+that stream to a private socket on the session host. A local executor can
+listen directly. Returning a path in a tool result passes no file descriptor
+and creates no tunnel. A remote-only tool without a host-side relay cannot
+satisfy this contract by returning its own local path.
+
+The model explicitly requests the connection. Galaxy never treats arbitrary
+tool output as an instruction to connect. No special MCP result schema,
+callback into ACP or access to the session control socket is required.
 
 ## Choose the tool set
 
@@ -54,7 +79,7 @@ them on the same tasks before adding more.
 | Inspect | `read`, `list_files`, `search` | `read`, `shell` |
 | Modify | `edit` (unique replacement), `write` | `apply_patch` |
 | Run | `shell` with bounded wait and output | `shell` with yield, `process_read`, `process_write`, `process_stop` |
-| Manage machines | `list_executors`, `spawn_executor`, `release_executor` when applicable | Same |
+| Connections | `list_executors`, `connect_executor`, `disconnect_executor` when applicable | Same |
 | Optional | `analyze`, `list_skills`, `list_agents` | Same |
 
 Use compact as the minimal profile. For a read-only review, expose the
@@ -73,14 +98,14 @@ by default. A dependency on a tool result requires another model step.
 Build the visible list at the boundary where the agent combines executor,
 platform, frontend and MCP tools. Filter by visibility, mode, permissions,
 profile and available implementations. Preserve approved non-executor tools
-in executor-less sessions. Gate agent delegation separately from machine
-creation. `list_agents` discovers definitions. It does not start a worker.
-A subagent can receive a narrower set of executor IDs and shares its
-parent's resource budget. It gets no implicit provisioning rights.
+in executor-less sessions. An external sandbox tool follows the
+same selection rules as any other extension. Grant delegation, connection
+management and sandbox creation independently. A subagent can receive a
+subset of executor IDs without permission to attach new ones.
 
-- Show inventory when there is a visible target or an eligible template.
-  Show spawn even with **zero connected executors** if a launch is allowed.
-  Show release for owned live leases, including pending launches.
+- Expose inventory and permitted connection tools even with **zero connected
+  executors**. A session can start with just an MCP tool and connection
+  access. Show disconnect when there is a target the agent can detach.
 - Offer a coding operation if at least one ready, authorized target supports
   it. List capabilities per target. Recheck the selected target at dispatch.
   Keep target IDs out of tool names, descriptions and schema enums.
@@ -97,9 +122,9 @@ parent's resource budget. It gets no implicit provisioning rights.
 
 | Call | Contract |
 | --- | --- |
-| `list_executors(wait_for?, wait_secs?)` | Return visible IDs, labels, state, roots, operations, ownership, expiry and eligible template constraints. Optional bounded wait for one transition. Never return credentials or transport addresses. |
-| `spawn_executor(template, purpose, source?)` | Request one lease. Template determines whether a source is required or forbidden. Return a unique ID and actual state as soon as the request is accepted. |
-| `release_executor(executor)` | Cancel provisioning or destroy the session's leased resource. Repeat calls return current cleanup state. Reject attempts to destroy a user-connected target. |
+| `list_executors()` | Return session-visible IDs, names, roots, operations and detach permissions. An empty list is valid. |
+| `connect_executor(name, uri, root)` | Connect to an authorized Unix socket, initialize the executor and validate the absolute root in its filesystem. Return a ready session-local ID. Reject duplicate names. |
+| `disconnect_executor(executor)` | Revoke the session attachment and close its connection. Only allow agent-managed attachments by default. Report any interrupted processes. |
 | `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Yield returns a process handle while execution continues. A hard timeout terminates the process. Report exit, truncation and termination separately. |
 | `process_read(process, cursor, wait_ms?)` | Return bounded output, next cursor and state. Report lost output explicitly. |
 | `process_write(process, input)`, `process_stop(process)` | Send input to an interactive process or terminate it. Bind handles to session, executor incarnation and process. |
@@ -111,69 +136,48 @@ Never retry on another machine. Reject an unsupported operation before any
 I/O. If a connection drops after submission, report an unknown outcome
 unless the backend can establish what happened.
 
-## How a VM starts
+## Authority and failure handling
 
-The session server owns a configured provisioner independent of connected
-executors. The first implementation should use one operator-managed VM
-launcher. A configured template pins the image with `glxy executor` installed,
-workspace policy, CPU, memory, network access, maximum lifetime, concurrency
-and any cost limit. The model supplies no arbitrary launcher command, URI,
-credentials, mount list or image. Keep the launcher and its credentials
-outside model-accessible environments.
-
-1. Resolve the template and source under session policy. Show the user the
-   purpose, source, data destination, network, lifetime and cost bounds via
-   ACP when approval is required. Allow preauthorized templates within
-   explicit limits. Recheck grants and reserve quota atomically.
-2. Persist a lease and a server-generated operation ID before provisioning.
-   Deduplicate redelivery by session and tool call ID. Use the same operation
-   ID with the launcher for retries and reconciliation. Distinct tool calls
-   can intentionally request identical VMs.
-3. Boot the guest. The launcher establishes one authenticated tunnel to its
-   executor socket and returns a private local Unix socket to the server.
-   Reuse the executor JSON-RPC connection for every operation. No model SSH
-   commands or public executor listener are needed.
-4. Verify guest identity, complete initialization, verify the workspace
-   root and obtain supported operations. Extend executor initialization to
-   report these facts. Publish the target as ready only after setup succeeds.
-5. On release, expiry or session close, revoke access first, stop processes,
-   destroy the guest and confirm cleanup. Keep failed cleanup visible and
-   charged against quota until reconciled. Use launcher-enforced expiry and
-   reconcile persisted leases after server restart. A lost TUI connection
-   alone need not end a resumable session.
-
-A cancelled launch follows the same cleanup path even if the VM appears
-late. A failed launch reports the failing step and cleanup state. Never
-infer successful destruction from a closed socket.
-
-### Workspace transfer is a separate permission
-
-Start with empty workspaces and optional one-way copies from a source
-executor. A copy requires explicit export permission on the source and an
-approved destination. Capture a bounded manifest of allowed workspace files
-including eligible uncommitted changes. Exclude credentials, Git metadata,
-ignored files and escaping symlinks. Fail on inconsistent capture or an
-unavailable source. Report exclusions and a snapshot ID. A template with
-no network needs dependencies baked in for offline tests.
-
-The guest owns its copy. Route guest file operations directly to the guest.
-ACP path mappings do not copy files. Keep automatic write-back out of v1.
-For a fix found in the VM, read the diff there, then submit an explicit
-edit against the original executor with fresh context and normal approval.
-Release discards guest-only changes. Warn before discarding user work.
+- Treat a socket path as a request to use the server's local privileges.
+  Accept absolute Unix socket URIs only. Before dialing, require user
+  approval through ACP for the exact endpoint, label and root unless
+  backend policy already permits the endpoint. Display where the socket
+  will be opened. Restrict unattended access to private directories
+  controlled by trusted launchers. Reject path traversal and symlink
+  escapes. Never grant blanket access to host sockets. A successful
+  protocol handshake alone does not establish trust.
+- Use the existing [Unix client](../backend/crates/glxy-acp/src/tool_router/config.rs)
+  with bounded connect and initialize timeouts. Verify the root through
+  executor filesystem RPC. The root sets the working directory. The environment enforces the security
+  boundary. Route files directly to that executor without ACP mounts.
+  Reject a failed handshake or invalid root without publishing a target.
+- Keep agent attachments private to the calling session. Check names again
+  at insertion to handle concurrent connects. On transport loss, remove
+  the target from routing and refresh inventory. Never silently reopen a
+  path that may now point to a different machine.
+- On session close, close owned connections. The external tool handles
+  resource expiry, tunnel teardown, billing and VM destruction, including
+  abandoned environments after failed connects. Report failed cleanup
+  separately. A disconnect says nothing about whether a VM is still running.
+- Attachment transfers no files or credentials. If the task requires local
+  edits in the VM, use an explicitly authorized external sync operation
+  and identify the revision tested. Matching paths imply no shared storage.
 
 ## Implementation sequence
 
 1. **Fix routing and visibility first.** [Session setup](../backend/crates/glxy-acp/src/server.rs)
    currently copies global handles and builds session-specific filesystem
-   routes. Keep a live view of user connections plus a private lease table
-   per session. Build ACP filesystem routes per client. Make `/executors`
-   report that same view through ACP. Keep user connection management
-   separate from lease destruction. Scope skill instructions to their target.
+   routes. Share the live session registry between the model tools and
+   session-aware ACP inventory. Keep server-configured targets distinct
+   from private attachments. The current ACP connect handler writes to the
+   server registry and replaces names, so extract the connection logic and
+   pass the intended scope explicitly. Build ACP filesystem routes per
+   client. Make `/executors`
+   report that same view through ACP. Scope skill instructions to their target.
    Fix the [schema gaps](../../ACP_DELEGATION_TODO.md#executor-access),
    including the unlisted `read` handler. Key working directories by ID and
    initialize guest paths from the guest root.
-2. **Select and refresh tools.** Split lifecycle dispatch from the
+2. **Select and refresh tools.** Split connection dispatch from the
    [router's](../backend/crates/glxy-acp/src/tool_router/mod.rs) initial
    handle lookup. Its empty-registry branch currently returns no tools.
    On registry, profile, policy or capability changes, advance a revision.
@@ -183,32 +187,33 @@ Release discards guest-only changes. Warn before discarding user work.
    [tools and prompt](../backend/crates/glxy/src/agents/reply_parts.rs)
    together when needed. Refresh inventory separately for state-only changes.
    Validate dispatch against both the offered set and current authorization.
-3. **Prove the VM path with compact tools.** Launch an empty VM from a
-   session with no executors. Run two commands and read a file across model
-   steps on the same VM. Release it and verify destruction. Add source
-   snapshots next. Reuse the [process RPCs](../backend/crates/executor-protocol/src/protocol.rs)
+3. **Prove attachment with a Unix socket.** Start a real executor outside
+   Galaxy's session server. Attach from an empty session, run two commands
+   and read a file across model steps. Disconnect and reconnect to the same
+   listener. Repeat with an externally forwarded socket without changing
+   Galaxy. Reuse the [process RPCs](../backend/crates/executor-protocol/src/protocol.rs)
    for the terminal profile once cancellation, output retention and cleanup
    are covered.
 4. **Evaluate profile choices.** Run the same tasks per model with each
    supported profile. Record completion, malformed calls, edit retries,
    tool tokens and latency. Treat wrong-target execution, permission bypass
-   and leaked VMs as release blockers regardless of completion rate.
+   and cross-session access as release blockers regardless of completion rate.
 
 ### Acceptance cases
 
-- Spawn from zero, use tools on the very next inference in the same reply,
-  then remove the last target. Inventory remains available for another launch.
+- Connect from zero, use tools on the very next inference in the same reply,
+  then remove the last target. Inventory remains available for another connection.
 - Run commands on two machines with identical paths and different contents.
   Disconnect one during approval and reuse its label. No old call reaches
   the replacement. No guest read reaches the client filesystem.
 - Switch profiles while a process is running. Keep server-side cancellation
   and cleanup available even when the new model cannot interact with it.
   A denied file remains denied through both patch and replacement tools.
-- Race two launches for one remaining slot, replay a tool call, cancel during
-  boot, lose the tunnel and restart the server during destruction. Verify
-  actual launcher resources and quota after reconciliation.
-- Deny export, try another session's lease ID and try releasing a user-owned
-  executor. Verify no data transfer, command or destruction occurred.
+- Race two connections with one name. Try another session's attachment
+  ID, a denied socket, a non-executor listener and a missing guest root.
+  Verify no unauthorized connection attempt or partial registration.
+- Drop the forwarder mid-command. Verify the target becomes unavailable
+  and the harness makes no assumption about the VM or command outcome.
 
 ## Other harnesses
 

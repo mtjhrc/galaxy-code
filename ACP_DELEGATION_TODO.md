@@ -6,8 +6,8 @@ behavior that is still missing or incomplete in the running product.
 
 ## Executor access
 
-See the [model tools and on-demand executors proposal](glxy/docs/model-tools.md)
-for the proposed routing and lifecycle changes.
+See the [model tools and external executor proposal](glxy/docs/model-tools.md)
+for the proposed session routing and socket attachment changes.
 
 - [ ] Keep active tool routers in sync with the executor registry. In
   [session setup](glxy/backend/crates/glxy-acp/src/server.rs), each session
