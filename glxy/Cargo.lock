@@ -4094,6 +4094,7 @@ dependencies = [
  "fs-err",
  "futures",
  "galaxy-code-acp-protocol",
+ "galaxy-code-executor",
  "galaxy-code-executor-client",
  "galaxy-code-executor-protocol",
  "galaxy-code-utils-absolute-path",

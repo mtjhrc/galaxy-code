@@ -36,6 +36,7 @@ use crate::server::tools_handler::ToolsHandler;
 
 #[derive(Clone)]
 pub(crate) struct ExecServerHandler {
+    relays: std::sync::Arc<tokio::sync::Mutex<super::relay::Relays>>,
     process: ProcessHandler,
     file_system: FileSystemHandler,
     tools: ToolsHandler,
@@ -44,10 +45,19 @@ pub(crate) struct ExecServerHandler {
 impl ExecServerHandler {
     pub(crate) fn new(notifications: RpcNotificationSender) -> Self {
         Self {
+            relays: Default::default(),
             process: ProcessHandler::new(notifications),
             file_system: FileSystemHandler::default(),
             tools: ToolsHandler,
         }
+    }
+
+    pub(super) async fn relay(
+        &self,
+        op: galaxy_code_executor_protocol::relay::Relay,
+    ) -> Result<galaxy_code_executor_protocol::relay::Reply, JSONRPCErrorError> {
+        self.process.require_initialized_for("relay")?;
+        super::relay::Relays::request(&self.relays, op).await
     }
 
     pub(crate) async fn shutdown(&self) {

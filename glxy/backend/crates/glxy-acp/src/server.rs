@@ -741,12 +741,11 @@ impl GlxyAcpAgent {
                     use crate::tool_router::backend::AcpFsBackend;
                     use crate::tool_router::fs_router::FsRouter;
                     use crate::tool_router::registry::ExecutorHandle;
-                    use crate::tool_router::registry::ExecutorRegistry;
 
                     let acp_backend = acp_fs.map(|capabilities| {
                         Arc::new(AcpFsBackend {
                             cx: cx.clone(),
-                            session_id: agent_session_id.clone(),
+                            session_id: session_id.clone(),
                             capabilities,
                         })
                     });
@@ -754,9 +753,9 @@ impl GlxyAcpAgent {
                     // Clone the global registry into a per-session registry with
                     // AcpFsBackend injected into each executor's FsRouter.
                     let global = executor_registry.read().await;
-                    let mut session_reg = ExecutorRegistry::new();
+                    let mut session_reg = Vec::new();
                     for handle in global.all() {
-                        session_reg.add(ExecutorHandle {
+                        session_reg.push(ExecutorHandle {
                             name: handle.name.clone(),
                             uri: handle.uri.clone(),
                             client: handle.client.clone(),
@@ -774,7 +773,7 @@ impl GlxyAcpAgent {
                             },
                         });
                     }
-                    Arc::new(tokio::sync::RwLock::new(session_reg))
+                    session_reg
                 };
 
                 // Wire the ToolRouter so tool calls are dispatched to connected
@@ -785,8 +784,10 @@ impl GlxyAcpAgent {
 
                     let tool_router = Arc::new(ToolRouter::new(
                         session_registry,
+                        goose_session.working_dir.clone(),
+                        Arc::downgrade(&agent.extension_manager),
                         cx.clone(),
-                        agent_session_id.clone(),
+                        session_id.clone(),
                     ));
                     let ext_config = ExtensionConfig::Platform {
                         name: crate::tool_router::EXTENSION_NAME.to_string(),

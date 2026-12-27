@@ -1,5 +1,6 @@
 pub(crate) mod backend;
 pub mod config;
+mod connections;
 pub(crate) mod fs_router;
 pub(crate) mod params;
 pub mod registry;
@@ -54,49 +55,65 @@ use galaxy_code_executor_protocol::ListSkillsParams;
 use crate::tools::AcpAwareToolMeta;
 use backend::RpcToolBackend;
 use backend::ToolBackendError;
-use registry::ExecutorRegistry;
+use connections::Connections;
+use connections::Routes;
+use connections::Target;
 use working_dir::WorkingDirs;
 
 /// Extension name under which the ToolRouter is registered in the agent.
 pub(crate) const EXTENSION_NAME: &str = "executor-tools";
 
-/// Routes executor tools through the registry captured at session setup.
-/// Changes to the server registry only reach newly initialized sessions.
+/// Routes calls to configured connections and this session’s live attachments.
 pub(crate) struct ToolRouter {
-    registry: Arc<RwLock<ExecutorRegistry>>,
+    connections: Arc<Connections>,
     cx: ConnectionTo<Client>,
     session_id: SessionId,
     info: InitializeResult,
-    working_dirs: WorkingDirs,
 }
 
 impl ToolRouter {
     pub fn new(
-        registry: Arc<RwLock<ExecutorRegistry>>,
+        handles: Vec<registry::ExecutorHandle>,
+        root: std::path::PathBuf,
+        manager: std::sync::Weak<glxy::agents::ExtensionManager>,
         cx: ConnectionTo<Client>,
         session_id: SessionId,
     ) -> Self {
         let info = InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(EXTENSION_NAME, "1.0.0").with_title("Developer"));
+        let targets = handles
+            .into_iter()
+            .map(|h| Arc::new(Target::configured(h, root.clone())))
+            .collect::<Vec<_>>();
+        let connections = Arc::new(Connections {
+            routes: RwLock::new(Routes {
+                targets: targets.clone(),
+            }),
+            manager,
+            dirs: WorkingDirs::default(),
+            shutdown: CancellationToken::new(),
+        });
+        for target in targets {
+            connections.watch(&target);
+        }
         Self {
-            registry,
+            connections,
             cx,
             session_id,
             info,
-            working_dirs: WorkingDirs::default(),
         }
     }
 
     /// Resolves a tool path against `executor`'s working directory.
     async fn resolve_path(
         &self,
-        executor: &str,
-        ctx: &ToolCallContext,
+        target: &Target,
         path: &str,
     ) -> Result<std::path::PathBuf, CallToolResult> {
         let base = self
-            .working_dirs
-            .get(executor, ctx.working_dir.as_deref())
+            .connections
+            .dirs
+            .get(&target.id, Some(&target.root))
             .await
             .map_err(error_result)?;
         Ok(working_dir::resolve(&base, path))
@@ -126,13 +143,6 @@ fn backend_error_result(err: ToolBackendError) -> CallToolResult {
     error_result(err)
 }
 
-fn resolve_executor_param(arguments: &Option<JsonObject>) -> Option<String> {
-    let args = arguments.as_ref()?;
-    args.get("executor")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-}
-
 fn to_absolute(path: &std::path::Path) -> Result<AbsolutePathBuf, String> {
     AbsolutePathBuf::try_from(path).map_err(|e| format!("path is not absolute: {e}"))
 }
@@ -149,21 +159,13 @@ fn tool_schema<T: JsonSchema>() -> rmcp::model::JsonObject {
         .clone()
 }
 
-fn build_tools(executor_names: &[String]) -> Vec<Tool> {
-    // Build a description suffix listing available executors when there are multiple.
-    let executor_suffix = if executor_names.len() > 1 {
-        let list = executor_names.join(", ");
-        let default = &executor_names[0];
-        format!(" Pass `executor` to choose: {list}. Default: {default}.")
-    } else {
-        String::new()
-    };
-
-    vec![
+fn build_tools() -> Vec<Tool> {
+    let mut tools = vec![
+        Tool::new("read","Read a UTF-8 file, optionally by line range.", tool_schema::<FileReadParams>()),
         Tool::new(
             "write".to_string(),
-            format!(
-                "Create a new file or overwrite an existing file. Creates parent directories if needed.{executor_suffix}"
+            String::from(
+                "Create a new file or overwrite an existing file. Creates parent directories if needed."
             ),
             tool_schema::<FileWriteParams>(),
         )
@@ -176,8 +178,8 @@ fn build_tools(executor_names: &[String]) -> Vec<Tool> {
         )),
         Tool::new(
             "edit".to_string(),
-            format!(
-                "Edit a file by finding and replacing text. The before text must match exactly and uniquely. Use empty after text to delete.{executor_suffix}"
+            String::from(
+                "Edit a file by finding and replacing text. The before text must match exactly and uniquely. Use empty after text to delete."
             ),
             tool_schema::<FileEditParams>(),
         )
@@ -190,8 +192,8 @@ fn build_tools(executor_names: &[String]) -> Vec<Tool> {
         )),
         Tool::new(
             "shell".to_string(),
-            format!(
-                "Execute a shell command in the executor. Returns stdout and stderr output.{executor_suffix}"
+            String::from(
+                "Execute a shell command in the executor. Returns stdout and stderr output."
             ),
             tool_schema::<ShellParams>(),
         )
@@ -204,9 +206,9 @@ fn build_tools(executor_names: &[String]) -> Vec<Tool> {
         )),
         Tool::new(
             "cwd".to_string(),
-            format!(
+            String::from(
                 "Show the working directory, or change it for the rest of the session. \
-                 Shell commands run there, and relative paths resolve against it.{executor_suffix}"
+                 Shell commands run there, and relative paths resolve against it."
             ),
             tool_schema::<CwdParams>(),
         )
@@ -219,12 +221,12 @@ fn build_tools(executor_names: &[String]) -> Vec<Tool> {
         )),
         Tool::new(
             "analyze".to_string(),
-            format!(
+            String::from(
                 "Analyze code structure using tree-sitter AST parsing. \
                  Three auto-selected modes: \
                  1) Directory path → structure overview (file tree with LOC/function/class counts). \
                  2) File path → semantic details (functions, classes, imports, call counts). \
-                 3) Any path + focus parameter → symbol call graph (incoming/outgoing chains).{executor_suffix}"
+                 3) Any path + focus parameter → symbol call graph (incoming/outgoing chains)."
             ),
             serde_json::json!({
                 "type": "object",
@@ -234,8 +236,7 @@ fn build_tools(executor_names: &[String]) -> Vec<Tool> {
                     "focus": { "type": "string", "description": "Symbol name to focus on (triggers call graph mode)" },
                     "max_depth": { "type": "integer", "description": "Directory recursion depth limit (default 3, 0=unlimited)" },
                     "follow_depth": { "type": "integer", "description": "Call graph traversal depth (default 2)" },
-                    "force": { "type": "boolean", "description": "Allow large outputs without size warning" },
-                    "executor": { "type": "string", "description": "Name of the executor to use" }
+                    "force": { "type": "boolean", "description": "Allow large outputs without size warning" }
                 }
             })
             .as_object()
@@ -250,56 +251,30 @@ fn build_tools(executor_names: &[String]) -> Vec<Tool> {
             Some(false),
         )),
         Tool::new(
-            "list_skills".to_string(),
-            format!(
-                "Discover available skill instruction files (SKILL.md) from the working directory \
-                 and global skill directories. Returns skill names, descriptions, and content.{executor_suffix}"
-            ),
-            serde_json::json!({
-                "type": "object",
-                "required": ["working_dir"],
-                "properties": {
-                    "working_dir": { "type": "string", "description": "Working directory to search for skills" },
-                    "executor": { "type": "string", "description": "Name of the executor to use" }
-                }
-            })
-            .as_object()
-            .unwrap()
-            .clone(),
-        )
-        .annotate(ToolAnnotations::from_raw(
-            Some("List Skills".to_string()),
-            Some(true),
-            Some(false),
-            Some(true),
-            Some(false),
-        )),
+            "list_skills",
+            "Discover user skills on the selected executor.",
+            JsonObject::from_iter([("type".into(), serde_json::json!("object"))]),
+        ),
         Tool::new(
-            "list_agents".to_string(),
-            format!(
-                "Discover available agent and recipe definitions from the working directory \
-                 and global agent directories. Returns agent names, descriptions, and content.{executor_suffix}"
-            ),
-            serde_json::json!({
-                "type": "object",
-                "required": ["working_dir"],
-                "properties": {
-                    "working_dir": { "type": "string", "description": "Working directory to search for agents and recipes" },
-                    "executor": { "type": "string", "description": "Name of the executor to use" }
-                }
-            })
-            .as_object()
-            .unwrap()
-            .clone(),
-        )
-        .annotate(ToolAnnotations::from_raw(
-            Some("List Agents".to_string()),
-            Some(true),
-            Some(false),
-            Some(true),
-            Some(false),
-        )),
-    ]
+            "list_agents",
+            "Discover user agents on the selected executor.",
+            JsonObject::from_iter([("type".into(), serde_json::json!("object"))]),
+        ),
+    ];
+    for tool in &mut tools {
+        let schema = Arc::make_mut(&mut tool.input_schema);
+        schema
+            .entry("properties")
+            .or_insert_with(|| serde_json::json!({}))["executor"] =
+            serde_json::json!({"type":"string","description":"Executor ID from list_executors"});
+        schema
+            .entry("required")
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()
+            .expect("required array")
+            .push(serde_json::json!("executor"));
+    }
+    tools
 }
 
 // ---------------------------------------------------------------------------
@@ -314,17 +289,9 @@ impl McpClientTrait for ToolRouter {
         _next_cursor: Option<String>,
         _cancellation_token: CancellationToken,
     ) -> Result<ListToolsResult, McpError> {
-        let reg = self.registry.read().await;
-        if reg.is_empty() {
-            return Ok(ListToolsResult {
-                tools: Vec::new(),
-                next_cursor: None,
-                meta: None,
-            });
-        }
-        let names = reg.names();
+        let tools = self.connections.routes.read().await.tools();
         Ok(ListToolsResult {
-            tools: build_tools(&names),
+            tools,
             next_cursor: None,
             meta: None,
         })
@@ -335,29 +302,44 @@ impl McpClientTrait for ToolRouter {
         ctx: &ToolCallContext,
         name: &str,
         arguments: Option<JsonObject>,
-        _cancel_token: CancellationToken,
+        cancel_token: CancellationToken,
     ) -> Result<CallToolResult, McpError> {
-        let executor_name = resolve_executor_param(&arguments);
-
-        let handle = {
-            let reg = self.registry.read().await;
-            match &executor_name {
-                None => match reg.default_executor() {
-                    Some(h) => h,
-                    None => return Ok(error_result("No executors connected")),
-                },
-                Some(name) => match reg.get(name) {
-                    Some(h) => h,
-                    None => {
-                        let available = reg.names().join(", ");
-                        return Ok(error_result(format!(
-                            "Unknown executor: {name}. Available: {available}"
-                        )));
-                    }
-                },
-            }
+        if matches!(
+            name,
+            "connect_executor" | "disconnect_executor" | "list_executors"
+        ) {
+            return Ok(tokio::select! {
+                _ = cancel_token.cancelled() => error_result("connection request cancelled"),
+                result = self.connection_call(ctx, name, arguments) => match result {
+                    Ok(value) => CallToolResult::success(vec![Content::text(value.to_string())]),
+                    Err(err) => error_result(format!("{err:#}")),
+                }
+            });
+        }
+        let target = {
+            let routes = self.connections.routes.read().await;
+            let target = match arguments
+                .as_ref()
+                .and_then(|a| a.get("executor"))
+                .and_then(|v| v.as_str())
+            {
+                Some(id) => routes.get(id),
+                // The built-in summon extension discovers agents internally.
+                None if name == "list_agents" && ctx.tool_call_request_id.is_none() => {
+                    routes.targets.first().cloned()
+                }
+                None => {
+                    return Ok(error_result(
+                        "An explicit executor ID is required. Call list_executors.",
+                    ))
+                }
+            };
+            let Some(target) = target else {
+                return Ok(error_result("Unknown executor ID. Call list_executors."));
+            };
+            target
         };
-
+        let handle = &target.handle;
         let executor_backend = RpcToolBackend {
             client: handle.client.clone(),
         };
@@ -369,7 +351,7 @@ impl McpClientTrait for ToolRouter {
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
                 let workdir = params.workdir.as_deref().unwrap_or(".");
-                let cwd = match self.resolve_path(&handle.name, ctx, workdir).await {
+                let cwd = match self.resolve_path(&target, workdir).await {
                     Ok(cwd) => cwd,
                     Err(result) => return Ok(result),
                 };
@@ -386,7 +368,7 @@ impl McpClientTrait for ToolRouter {
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
                 let path = params.path.as_deref().unwrap_or(".");
-                let dir = match self.resolve_path(&handle.name, ctx, path).await {
+                let dir = match self.resolve_path(&target, path).await {
                     Ok(dir) => dir,
                     Err(result) => return Ok(result),
                 };
@@ -402,7 +384,7 @@ impl McpClientTrait for ToolRouter {
                 {
                     Ok(metadata) if metadata.is_directory => {
                         if params.path.is_some() {
-                            self.working_dirs.set(&handle.name, dir.clone()).await;
+                            self.connections.dirs.set(&target.id, dir.clone()).await;
                         }
                         CallToolResult::success(vec![Content::text(format!(
                             "Working directory of executor `{}`: {}",
@@ -421,7 +403,7 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = match self.resolve_path(&handle.name, ctx, &params.path).await {
+                let path = match self.resolve_path(&target, &params.path).await {
                     Ok(path) => path,
                     Err(result) => return Ok(result),
                 };
@@ -446,7 +428,7 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = match self.resolve_path(&handle.name, ctx, &params.path).await {
+                let path = match self.resolve_path(&target, &params.path).await {
                     Ok(path) => path,
                     Err(result) => return Ok(result),
                 };
@@ -489,7 +471,7 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = match self.resolve_path(&handle.name, ctx, &params.path).await {
+                let path = match self.resolve_path(&target, &params.path).await {
                     Ok(path) => path,
                     Err(result) => return Ok(result),
                 };
@@ -559,8 +541,6 @@ impl McpClientTrait for ToolRouter {
                     follow_depth: u32,
                     #[serde(default)]
                     force: bool,
-                    #[allow(dead_code)]
-                    executor: Option<String>,
                 }
                 fn default_max_depth() -> u32 {
                     3
@@ -572,7 +552,7 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = match self.resolve_path(&handle.name, ctx, &params.path).await {
+                let path = match self.resolve_path(&target, &params.path).await {
                     Ok(path) => path,
                     Err(result) => return Ok(result),
                 };
@@ -662,6 +642,8 @@ impl McpClientTrait for ToolRouter {
     }
 
     async fn get_moim(&self, _session_id: &str) -> Option<String> {
-        self.working_dirs.describe().await
+        let inventory = self.connections.routes.read().await.inventory();
+        let dirs = self.connections.dirs.describe().await.unwrap_or_default();
+        Some(format!("Executors: {inventory}\n{dirs}"))
     }
 }

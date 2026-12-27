@@ -50,6 +50,10 @@ pub(crate) fn build_router() -> RpcRouter<ExecServerHandler> {
         },
     );
     router.request(
+        galaxy_code_executor_protocol::relay::METHOD,
+        |handler: Arc<ExecServerHandler>, params| async move { handler.relay(params).await },
+    );
+    router.request(
         EXEC_METHOD,
         |handler: Arc<ExecServerHandler>, params: ExecParams| async move { handler.exec(params).await },
     );

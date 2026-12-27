@@ -34,6 +34,7 @@ pub struct RpcClient {
     next_request_id: AtomicI64,
     transport_tasks: Vec<JoinHandle<()>>,
     reader_task: JoinHandle<()>,
+    pub(crate) closed: tokio::sync::watch::Receiver<()>,
 }
 
 impl RpcClient {
@@ -43,7 +44,9 @@ impl RpcClient {
         let (event_tx, event_rx) = mpsc::channel(128);
 
         let pending_for_reader = Arc::clone(&pending);
+        let (live, closed) = tokio::sync::watch::channel(());
         let reader_task = tokio::spawn(async move {
+            let _live = live;
             while let Some(event) = incoming_rx.recv().await {
                 match event {
                     JsonRpcConnectionEvent::Message(message) => {
@@ -79,6 +82,7 @@ impl RpcClient {
                 next_request_id: AtomicI64::new(1),
                 transport_tasks,
                 reader_task,
+                closed,
             },
             event_rx,
         )
@@ -138,7 +142,15 @@ impl RpcClient {
             return Err(RpcCallError::Closed);
         }
 
-        let result = response_rx.await.map_err(|_| RpcCallError::Closed)?;
+        let mut closed = self.closed.clone();
+        let result = tokio::select! {
+            biased;
+            response = response_rx => response.map_err(|_| RpcCallError::Closed)?,
+            _ = closed.changed() => {
+                self.pending.lock().await.remove(&request_id);
+                return Err(RpcCallError::Closed);
+            }
+        };
         let response = match result {
             Ok(response) => response,
             Err(error) => return Err(RpcCallError::Server(error)),
@@ -155,6 +167,12 @@ impl RpcClient {
 
 impl Drop for RpcClient {
     fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl RpcClient {
+    pub(crate) fn close(&self) {
         for task in &self.transport_tasks {
             task.abort();
         }

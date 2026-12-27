@@ -1,0 +1,472 @@
+//! Session-private executor routes. A route is always inserted after its
+//! parent, so a single forward pass finds every dependent connection.
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Weak;
+use std::time::Duration;
+
+use agent_client_protocol::v1::schema::PermissionOption;
+use agent_client_protocol::v1::schema::PermissionOptionKind;
+use agent_client_protocol::v1::schema::RequestPermissionOutcome;
+use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use agent_client_protocol::v1::schema::ToolCallId;
+use agent_client_protocol::v1::schema::ToolCallUpdate;
+use agent_client_protocol::v1::schema::ToolCallUpdateFields;
+use anyhow::bail;
+use anyhow::ensure;
+use anyhow::Result;
+use galaxy_code_acp_protocol::FsGetMetadataParams;
+use galaxy_code_executor_client::ExecServerClient;
+use galaxy_code_executor_client::UnixExecServerConnectArgs;
+use glxy::agents::ExtensionManager;
+use glxy::agents::ToolCallContext;
+use rmcp::model::JsonObject;
+use rmcp::model::Tool;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::json;
+use serde_json::Value;
+use tokio::sync::RwLock;
+use tokio::time::timeout;
+
+use super::fs_router::FsRouter;
+use super::registry::ExecutorHandle;
+use super::tool_schema;
+use super::ToolRouter;
+
+const SERVER: &str = "server";
+const MAX_TARGETS: usize = 64;
+const MAX_HOPS: usize = 8;
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Connect {
+    /// Dial on "server" or on this live executor ID.
+    via: String,
+    /// Unique display label for the child.
+    name: String,
+    /// Absolute unix:///path on the selected dialer.
+    uri: String,
+    /// Absolute starting directory on the child.
+    root: PathBuf,
+}
+
+impl Connect {
+    fn socket_args(&self) -> Result<UnixExecServerConnectArgs> {
+        ensure!(!self.name.trim().is_empty(), "empty executor name");
+        ensure!(
+            self.root.is_absolute(),
+            "expected an absolute root directory"
+        );
+        let args = super::config::unix_args(&self.uri)?;
+        let path = &args.socket_path;
+        ensure!(
+            path.is_absolute()
+                && !path
+                    .components()
+                    .any(|c| c == std::path::Component::ParentDir),
+            "expected absolute socket path without .."
+        );
+        Ok(args)
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Disconnect {
+    executor: String,
+}
+
+pub(super) struct Target {
+    pub id: String,
+    pub handle: ExecutorHandle,
+    pub root: PathBuf,
+    via: String,
+    owned: bool,
+}
+
+impl Target {
+    pub fn configured(handle: ExecutorHandle, root: PathBuf) -> Self {
+        Self {
+            id: uuid::Uuid::now_v7().to_string(),
+            handle,
+            root,
+            via: SERVER.into(),
+            owned: false,
+        }
+    }
+
+    fn info(&self) -> Value {
+        json!({"executor":self.id,"name":self.handle.name,"via":self.via,"root":self.root,"detachable":self.owned})
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Routes {
+    pub targets: Vec<Arc<Target>>,
+}
+
+impl Routes {
+    pub fn tools(&self) -> Vec<Tool> {
+        let mut tools = vec![
+            Tool::new(
+                "list_executors",
+                "List executor IDs, routes and roots for this session.",
+                JsonObject::from_iter([("type".into(), json!("object"))]),
+            ),
+            Tool::new(
+                "connect_executor",
+                "Attach a running glxy executor through a Unix socket on the server or an existing executor. Returns a new executor ID.",
+                tool_schema::<Connect>(),
+            ),
+        ];
+        if self.targets.iter().any(|target| target.owned) {
+            tools.push(Tool::new(
+                "disconnect_executor",
+                "Detach a session-owned executor and all descendants. Does not destroy the environment.",
+                tool_schema::<Disconnect>(),
+            ));
+        }
+        if !self.targets.is_empty() {
+            tools.extend(super::build_tools());
+        }
+        tools
+    }
+
+    pub fn get(&self, id: &str) -> Option<Arc<Target>> {
+        self.targets.iter().find(|t| t.id == id).cloned()
+    }
+
+    pub fn inventory(&self) -> Value {
+        Value::Array(self.targets.iter().map(|t| t.info()).collect())
+    }
+
+    fn parent(&self, req: &Connect) -> Result<Option<Arc<Target>>> {
+        ensure!(
+            self.targets.len() < MAX_TARGETS,
+            "session executor limit reached"
+        );
+        ensure!(
+            !self.targets.iter().any(|t| t.handle.name == req.name),
+            "executor name already in use"
+        );
+        if req.via == SERVER {
+            return Ok(None);
+        }
+        let parent = self
+            .get(&req.via)
+            .ok_or_else(|| anyhow::anyhow!("unknown executor route {}", req.via))?;
+        let mut current = parent.clone();
+        for _ in 0..MAX_HOPS {
+            ensure!(
+                current
+                    .handle
+                    .client
+                    .connection_lifetime()
+                    .has_changed()
+                    .is_ok(),
+                "executor disconnected"
+            );
+            if current.via == SERVER {
+                return Ok(Some(parent));
+            }
+            current = self
+                .get(&current.via)
+                .ok_or_else(|| anyhow::anyhow!("parent disconnected"))?;
+        }
+        bail!("executor route depth limit reached")
+    }
+
+    fn remove(&mut self, id: &str) -> Vec<String> {
+        let mut removed = Vec::new();
+        self.targets.retain(|t| {
+            if t.id == id || removed.contains(&t.via) {
+                removed.push(t.id.clone());
+                if t.owned {
+                    t.handle.client.close();
+                }
+                false
+            } else {
+                true
+            }
+        });
+        removed
+    }
+}
+
+pub(super) struct Connections {
+    pub routes: RwLock<Routes>,
+    pub manager: Weak<ExtensionManager>,
+    pub dirs: super::WorkingDirs,
+    pub shutdown: tokio_util::sync::CancellationToken,
+}
+
+impl Drop for Connections {
+    fn drop(&mut self) {
+        self.shutdown.cancel();
+        for target in &self.routes.get_mut().targets {
+            if target.owned {
+                target.handle.client.close();
+            }
+        }
+    }
+}
+
+impl Connections {
+    pub fn watch(self: &Arc<Self>, target: &Target) {
+        let mut lifetime = target.handle.client.connection_lifetime();
+        let id = target.id.clone();
+        let weak = Arc::downgrade(self);
+        let shutdown = self.shutdown.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = lifetime.changed() => {},
+                _ = shutdown.cancelled() => return,
+            }
+            if let Some(connections) = weak.upgrade() {
+                let removed = connections.routes.write().await.remove(&id);
+                if !removed.is_empty() {
+                    connections.dirs.remove(&removed).await;
+                    connections.refresh().await;
+                }
+            }
+        });
+    }
+
+    async fn refresh(&self) {
+        if let Some(manager) = self.manager.upgrade() {
+            manager.invalidate_tools_cache_and_bump_version().await;
+        }
+    }
+
+    async fn attach(self: &Arc<Self>, req: Connect) -> Result<Value> {
+        let parent = self.routes.read().await.parent(&req)?;
+        let args = req.socket_args()?;
+        let root = super::to_absolute(&req.root).map_err(anyhow::Error::msg)?;
+        let client = match parent {
+            Some(target) => target.handle.client.connect_via(args).await?,
+            None => ExecServerClient::connect_unix(args).await?,
+        };
+        let metadata = timeout(
+            TIMEOUT,
+            client.fs_get_metadata(FsGetMetadataParams { path: root }),
+        )
+        .await??;
+        ensure!(metadata.is_directory, "executor root is not a directory");
+        let mut routes = self.routes.write().await;
+        routes.parent(&req)?;
+        let target = Arc::new(Target {
+            id: uuid::Uuid::now_v7().to_string(),
+            via: req.via,
+            root: req.root,
+            owned: true,
+            handle: ExecutorHandle {
+                name: req.name,
+                uri: req.uri,
+                client,
+                fs_router: FsRouter::executor_only(),
+            },
+        });
+        let result = target.info();
+        self.watch(&target);
+        routes.targets.push(target);
+        drop(routes);
+        self.refresh().await;
+        Ok(result)
+    }
+}
+
+impl ToolRouter {
+    pub(super) async fn connection_call(
+        &self,
+        ctx: &ToolCallContext,
+        name: &str,
+        arguments: Option<JsonObject>,
+    ) -> Result<Value> {
+        let args = Value::Object(arguments.unwrap_or_default());
+        match name {
+            "list_executors" => Ok(self.connections.routes.read().await.inventory()),
+            "connect_executor" => {
+                let req: Connect = serde_json::from_value(args.clone())?;
+                req.socket_args()?;
+                self.connections.routes.read().await.parent(&req)?;
+                let title = format!(
+                    "Connect {:?} via {} to {:?} (root {:?})",
+                    req.name, req.via, req.uri, req.root
+                );
+                let id = ctx.tool_call_request_id.clone().ok_or_else(|| {
+                    anyhow::anyhow!("connection requires an interactive approval")
+                })?;
+                let update = ToolCallUpdate::new(
+                    ToolCallId::new(id),
+                    ToolCallUpdateFields::new().title(title).raw_input(args),
+                );
+                let options = vec![
+                    PermissionOption::new(
+                        "allow_once",
+                        "Connect once",
+                        PermissionOptionKind::AllowOnce,
+                    ),
+                    PermissionOption::new("reject_once", "Deny", PermissionOptionKind::RejectOnce),
+                ];
+                let response = self
+                    .cx
+                    .send_request(RequestPermissionRequest::new(
+                        self.session_id.clone(),
+                        update,
+                        options,
+                    ))
+                    .block_task()
+                    .await?;
+                ensure!(
+                    matches!(
+                        response.outcome,
+                        RequestPermissionOutcome::Selected(choice)
+                            if choice.option_id.0.as_ref() == "allow_once"
+                    ),
+                    "executor connection denied"
+                );
+                self.connections.attach(req).await
+            }
+            "disconnect_executor" => {
+                let req: Disconnect = serde_json::from_value(args)?;
+                let mut routes = self.connections.routes.write().await;
+                ensure!(
+                    routes.get(&req.executor).is_some_and(|t| t.owned),
+                    "unknown or user-managed executor"
+                );
+                let removed = routes.remove(&req.executor);
+                drop(routes);
+                self.connections.dirs.remove(&removed).await;
+                self.connections.refresh().await;
+                Ok(json!({"disconnected":removed}))
+            }
+            _ => bail!("unknown connection tool"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tool_router::backend::RpcToolBackend;
+    use crate::tool_router::params::ShellParams;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn via_and_explicit_targets_are_required() {
+        let missing = json!({"uri":"unix:///tmp/sock","root":"/","name":"guest"});
+        assert!(serde_json::from_value::<Connect>(missing).is_err());
+        let empty = Routes::default().tools();
+        assert_eq!(
+            empty.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(),
+            vec!["list_executors", "connect_executor"]
+        );
+        let connect = empty
+            .into_iter()
+            .find(|t| t.name == "connect_executor")
+            .unwrap();
+        assert_eq!(
+            connect.input_schema["required"],
+            json!(["via", "name", "uri", "root"])
+        );
+        for tool in super::super::build_tools() {
+            assert!(tool.input_schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("executor")));
+        }
+    }
+
+    #[tokio::test]
+    async fn private_routes_validate_roots_and_revoke_only_the_subtree() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let socket = tmp.path().join("executor.sock");
+        let uri = format!("unix://{}", socket.display());
+        let listener = uri.clone();
+        let server =
+            tokio::spawn(
+                async move { galaxy_code_executor::run_main_with_listen_url(&listener).await },
+            );
+        timeout(Duration::from_secs(3), async {
+            while !socket.exists() {
+                assert!(!server.is_finished(), "failed to start test executor");
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        let connections = Arc::new(Connections {
+            routes: RwLock::new(Routes::default()),
+            manager: Weak::new(),
+            dirs: Default::default(),
+            shutdown: Default::default(),
+        });
+        let request = |name: &str, via: &str| Connect {
+            via: via.into(),
+            name: name.into(),
+            uri: uri.clone(),
+            root: tmp.path().into(),
+        };
+        let mut bad = request("bad", SERVER);
+        bad.root.push("absent");
+        assert!(connections.attach(bad).await.is_err());
+        assert!(connections.attach(request("bad", "stale")).await.is_err());
+        assert_eq!(connections.routes.read().await.inventory(), json!([]));
+        let host = connections.attach(request("host", SERVER)).await?;
+        let parent = host["executor"].as_str().unwrap();
+        assert!(connections.attach(request("host", SERVER)).await.is_err());
+        let child = connections.attach(request("child", parent)).await?;
+        let id = child["executor"].as_str().unwrap();
+        let nested = connections.attach(request("nested", id)).await?;
+        let guest = connections
+            .routes
+            .read()
+            .await
+            .get(nested["executor"].as_str().unwrap())
+            .unwrap();
+        let backend = RpcToolBackend {
+            client: guest.handle.client.clone(),
+        };
+        let result = backend
+            .exec_shell(
+                ShellParams {
+                    command: "printf nested > proof".into(),
+                    workdir: None,
+                    timeout_secs: Some(5),
+                },
+                guest.root.clone(),
+                &ToolCallContext::new("test".into(), None, None),
+            )
+            .await?;
+        assert_ne!(result.is_error, Some(true), "{result:?}");
+        assert_eq!(
+            tokio::fs::read_to_string(tmp.path().join("proof")).await?,
+            "nested"
+        );
+        let sibling = connections.attach(request("sibling", parent)).await?;
+        assert!(Routes::default().parent(&request("private", id)).is_err());
+        let old = connections.routes.read().await.get(id).unwrap();
+        old.handle.client.close();
+        timeout(Duration::from_secs(3), async {
+            while connections.routes.read().await.get(id).is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert_eq!(
+            connections.routes.read().await.inventory(),
+            json!([host, sibling])
+        );
+        let replacement = connections.attach(request("child", parent)).await?;
+        assert_ne!(replacement["executor"], child["executor"]);
+        assert!(connections
+            .routes
+            .read()
+            .await
+            .get(nested["executor"].as_str().unwrap())
+            .is_none());
+        server.abort();
+        Ok(())
+    }
+}

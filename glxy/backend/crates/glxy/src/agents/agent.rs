@@ -1078,6 +1078,7 @@ impl Agent {
         session: Session,
         cancel_token: Option<CancellationToken>,
     ) -> Result<BoxStream<'_, Result<AgentEvent>>> {
+        let mut tools_version = self.extension_manager.tools_version();
         let context = self
             .prepare_reply_context(&session.id, conversation, session.working_dir.as_path())
             .await?;
@@ -1129,6 +1130,16 @@ impl Agent {
             loop {
                 if is_token_cancelled(&cancel_token) {
                     break;
+                }
+
+                let version = self.extension_manager.tools_version();
+                if version != tools_version {
+                    (tools, toolshim_tools, system_prompt) =
+                        self.prepare_tools_and_prompt(&session_config.id, &session.working_dir).await?;
+                    if glxy_mode == GlxyMode::SmartApprove {
+                        self.tool_inspection_manager.apply_tool_annotations(&tools);
+                    }
+                    tools_version = version;
                 }
 
                 turns_taken += 1;

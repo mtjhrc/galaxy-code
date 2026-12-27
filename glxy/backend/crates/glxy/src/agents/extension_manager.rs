@@ -852,7 +852,12 @@ impl ExtensionManager {
         Ok(tools)
     }
 
-    async fn invalidate_tools_cache_and_bump_version(&self) {
+    pub(crate) fn tools_version(&self) -> u64 {
+        self.tools_cache_version.load(Ordering::SeqCst)
+    }
+
+    /// A registered extension changed the set of tools it advertises.
+    pub async fn invalidate_tools_cache_and_bump_version(&self) {
         self.tools_cache_version.fetch_add(1, Ordering::SeqCst);
         *self.tools_cache.lock().await = None;
     }

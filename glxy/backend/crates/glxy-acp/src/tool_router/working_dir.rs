@@ -33,6 +33,10 @@ impl WorkingDirs {
             .ok_or_else(|| "the session has no working directory".to_string())
     }
 
+    pub(crate) async fn remove(&self, ids: &[String]) {
+        self.changed.lock().await.retain(|id, _| !ids.contains(id));
+    }
+
     pub(crate) async fn set(&self, executor: &str, dir: PathBuf) {
         self.changed.lock().await.insert(executor.to_string(), dir);
     }

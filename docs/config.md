@@ -67,11 +67,12 @@ mounts = ["/home/user/project:/workspace"]
 - The session server accepts `unix://` and `unixstream://` URIs. Specify
   `--listen unix:///path/to/socket` on the executor because its default
   listener uses WebSocket.
-- The first registered name is the default. Use `/executors` to inspect the
+- The first registered name supplies initial skills. Use `/executors` to inspect the
   registry, `/connect NAME URI` to add or replace an executor, and
   `/disconnect NAME` to remove it. These changes are in memory. Start a new
   session to use the updated registry. Existing sessions can still use
-  handles to disconnected executors.
+  handles to disconnected executors. These commands manage server-level
+  connections. Session attachments are listed by the model tool below.
 - If the config file is omitted or missing, the server starts with an empty
   registry. A parse or connection error also leaves the entire registry
   empty. Check the server logs if a configured executor is missing.
@@ -85,3 +86,28 @@ mounts = ["/home/user/project:/workspace"]
 The executor discovers skills in `~/.agents/skills` and `glxy/skills` under
 its platform config directory. Agent definitions use `~/.agents/agents` and
 `glxy/agents` respectively. These paths belong to the executor's environment.
+
+### Session attachments
+
+The model can use the following tools from the `executor-tools` extension.
+The provider sees the extension prefix, for example
+`executor-tools__connect_executor`.
+
+- `list_executors()` returns session-local executor IDs, names, routes,
+  initial roots and whether the model may detach each target.
+- `connect_executor(via, name, uri, root)` requests one-time ACP approval
+  and attaches a running executor. `via` is required. Use `"server"` for
+  a socket on the session host or an executor ID for a socket on that
+  executor. The absolute Unix socket URI belongs to the selected host.
+  The absolute working directory belongs to the child. Galaxy verifies
+  it during attachment. The guest controls its own filesystem permissions.
+- `disconnect_executor(executor)` drops a model-created attachment and its
+  descendants. It does not stop the VM or container. Losing a parent also
+  invalidates its subtree. Reconnecting creates a fresh ID.
+
+For example, after starting a container through a workstation's shell, use
+the workstation ID as `via` and the socket path visible on that workstation.
+Pass the returned child ID as `executor` to `shell`, `read`, `write`, `edit`,
+`cwd`, `analyze`, `list_skills` and `list_agents`. A parent relays the child's
+traffic, so only approve routes and sockets you trust. No host files are
+automatically mounted or copied. See the [Podman example](../glxy/docs/model-tools.md#example-with-rootless-podman).

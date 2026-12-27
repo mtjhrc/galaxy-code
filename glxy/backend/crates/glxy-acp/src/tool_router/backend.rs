@@ -237,7 +237,6 @@ async fn poll_process_output(
 
         let response = match session.read(after_seq, None, Some(READ_POLL_WAIT_MS)).await {
             Ok(r) => r,
-            Err(ExecServerError::Closed) => break,
             Err(err) => return error_result(format!("Executor read error: {err}")),
         };
 
@@ -256,6 +255,11 @@ async fn poll_process_output(
             after_seq = Some(last.seq);
         }
 
+        if let Some(failure) = response.failure {
+            return error_result(format!(
+                "{output}\nExecutor failure: {failure}. Command outcome unknown."
+            ));
+        }
         if let Some(code) = response.exit_code {
             exit_code = Some(code);
         }
@@ -277,7 +281,7 @@ async fn poll_process_output(
     };
 
     let full_output = format!("{output}{exit_str}");
-    let success = exit_code == Some(0) || (exit_code.is_none() && !timed_out);
+    let success = exit_code == Some(0) && !timed_out;
 
     if success {
         CallToolResult::success(vec![Content::text(full_output).with_priority(0.0)])

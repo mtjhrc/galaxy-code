@@ -42,7 +42,7 @@ pub(crate) enum ConfigError {
     Io(#[from] std::io::Error),
     #[error("failed to parse executors config: {0}")]
     Toml(#[from] toml::de::Error),
-    #[error("unsupported executor URI scheme: `{0}` (supported: unixstream://)")]
+    #[error("unsupported executor URI scheme: `{0}` (supported: unix:// and unixstream://)")]
     UnsupportedScheme(String),
     #[error("invalid mount `{mount}` in executor `{name}`: {reason}")]
     InvalidMount {
@@ -71,30 +71,29 @@ pub(crate) fn load_executors_config(
     }
 }
 
-/// Connect to a single executor by URI.
-///
-/// Supported schemes:
-/// - `unix:///path` — alias printed by `glxy executor`
-/// - `unixstream:///path` — canonical form used in `executors.toml`
-pub(crate) async fn connect_executor(def: &ExecutorDef) -> Result<ExecServerClient, ConfigError> {
-    let socket_path = def
-        .uri
+/// Parse the two Unix URI forms accepted by the CLI and executor config.
+pub(super) fn unix_args(uri: &str) -> Result<UnixExecServerConnectArgs, ConfigError> {
+    let socket_path = uri
         .strip_prefix("unixstream://")
-        .or_else(|| def.uri.strip_prefix("unix://"))
+        .or_else(|| uri.strip_prefix("unix://"))
         .map(PathBuf::from)
-        .ok_or_else(|| ConfigError::UnsupportedScheme(def.uri.clone()))?;
+        .ok_or_else(|| ConfigError::UnsupportedScheme(uri.to_owned()))?;
 
-    ExecServerClient::connect_unix(UnixExecServerConnectArgs {
+    Ok(UnixExecServerConnectArgs {
         socket_path,
         client_name: "session-server".to_string(),
         connect_timeout: DEFAULT_CONNECT_TIMEOUT,
         initialize_timeout: DEFAULT_INITIALIZE_TIMEOUT,
     })
-    .await
-    .map_err(|source| ConfigError::Connect {
-        name: def.name.clone(),
-        source,
-    })
+}
+
+pub(crate) async fn connect_executor(def: &ExecutorDef) -> Result<ExecServerClient, ConfigError> {
+    ExecServerClient::connect_unix(unix_args(&def.uri)?)
+        .await
+        .map_err(|source| ConfigError::Connect {
+            name: def.name.clone(),
+            source,
+        })
 }
 
 /// Build an `ExecutorRegistry` from a parsed config.

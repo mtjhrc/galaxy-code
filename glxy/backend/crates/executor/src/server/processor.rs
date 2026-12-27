@@ -38,6 +38,7 @@ pub(crate) async fn run_connection(connection: JsonRpcConnection) {
         }
     });
 
+    let mut relays = tokio::task::JoinSet::new();
     // Process inbound events sequentially to preserve initialize/initialized ordering.
     while let Some(event) = incoming_rx.recv().await {
         match event {
@@ -57,6 +58,21 @@ pub(crate) async fn run_connection(connection: JsonRpcConnection) {
             JsonRpcConnectionEvent::Message(message) => match message {
                 galaxy_code_acp_protocol::JSONRPCMessage::Request(request) => {
                     if let Some(route) = router.request_route(request.method.as_str()) {
+                        // Reads can wait indefinitely. Keep the parent and sibling streams live.
+                        if request.method == galaxy_code_executor_protocol::relay::METHOD {
+                            while relays.try_join_next().is_some() {}
+                            if relays.len() >= 4 * galaxy_code_executor_protocol::relay::MAX_STREAMS
+                            {
+                                warn!("closing executor connection with excessive relay requests");
+                                break;
+                            }
+                            let response = route(handler.clone(), request);
+                            let tx = outgoing_tx.clone();
+                            relays.spawn(async move {
+                                let _ = tx.send(response.await).await;
+                            });
+                            continue;
+                        }
                         let message = route(handler.clone(), request).await;
                         if outgoing_tx.send(message).await.is_err() {
                             break;
@@ -113,7 +129,9 @@ pub(crate) async fn run_connection(connection: JsonRpcConnection) {
         }
     }
 
+    relays.shutdown().await;
     handler.shutdown().await;
+    drop(handler);
     drop(outgoing_tx);
     for task in connection_tasks {
         task.abort();

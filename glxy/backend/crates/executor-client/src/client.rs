@@ -1,3 +1,4 @@
+mod relay;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -169,6 +170,16 @@ pub enum ExecServerError {
 }
 
 impl ExecServerClient {
+    /// Observe transport loss without keeping the underlying connection alive.
+    pub fn connection_lifetime(&self) -> watch::Receiver<()> {
+        self.inner.client.closed.clone()
+    }
+
+    /// Revoke this connection, including outstanding calls on cloned handles.
+    pub fn close(&self) {
+        self.inner.client.close();
+    }
+
     /// Connect to an executor over a Unix domain socket.
     ///
     /// Messages are newline-delimited JSON-RPC over the raw byte stream.

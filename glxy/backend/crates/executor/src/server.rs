@@ -4,6 +4,7 @@ pub(crate) mod jsonrpc;
 mod process_handler;
 mod processor;
 mod registry;
+mod relay;
 mod tools_handler;
 mod transport;
 

@@ -7,21 +7,20 @@ behavior that is still missing or incomplete in the running product.
 ## Executor access
 
 See the [model tools and external executor proposal](glxy/docs/model-tools.md)
-for the proposed session routing and socket attachment changes.
+for session routing and socket attachment details.
 
-- [ ] Keep active tool routers in sync with the executor registry. In
+- [ ] Keep server-level `/connect` and `/disconnect` changes in sync with active sessions. In
   [session setup](glxy/backend/crates/glxy-acp/src/server.rs), each session
   copies the handles and mount rules. A disconnected executor can remain
   usable. Test connecting the first executor during chat, replacing a name,
   removing the default and removing the last executor in a running session.
-- [ ] Match the [tool schemas](glxy/backend/crates/glxy-acp/src/tool_router/mod.rs)
-  to dispatch. The router handles `read` without listing it, and `shell`,
-  `write` and `edit` accept an executor name without declaring it. Discovery
-  still asks for `working_dir` and mentions recipes, although the executor
-  now discovers only user-level skills and agents.
-- [ ] Reconcile the shell working directory with the selected workspace.
+- [x] Advertise `read`, require executor IDs on targeted model calls,
+  and remove unused discovery arguments.
+- [x] Allow model-requested session attachments through the server or a
+  live executor. Invalidate descendants on parent loss.
+- [ ] Expose interactive commands in the selected workspace.
   The [shell backend](glxy/backend/crates/glxy-acp/src/tool_router/backend.rs)
-  currently starts commands at `/` with `tty: false`. The executor already
+  currently uses the target working directory with `tty: false`. The executor already
   supports PTYs. Expose interactive sessions only with matching input,
   output, cancellation and cleanup behavior.
 

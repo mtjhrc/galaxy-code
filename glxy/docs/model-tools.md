@@ -1,7 +1,9 @@
 # Model tools and attaching external executors
 
-Design proposal. Today Galaxy can [connect to a running executor](../../docs/config.md#executors)
-through the TUI. Give the agent the same ability in its current session.
+[Session attachments](../../docs/config.md#session-attachments) support direct
+and relayed Unix connections. Model profiles, interactive processes and
+editor files below are proposals. The examples omit extension prefixes and
+shorten session-generated IDs for readability.
 
 **The agent uses its existing shell to build the environment.** It can
 run Podman, boot QEMU or invoke a launcher built with libkrun. The only
@@ -37,13 +39,10 @@ using the returned values follow.
 
 ```text
 connect_executor(via="e1", name="linux", uri="unix:///run/user/1000/glxy.Ab12Cd34/exec.sock", root="/work")
-  executor="e2"  via="e1"  state="ready"
+  executor="e2"  via="e1"  name="linux"  root="/work"  detachable=true
 
-shell(executor="e2", command="cargo test --offline", yield_ms=1000)
-  process="p7"
+shell(executor="e2", command="cargo test --offline")
 read(executor="e1", path="Cargo.toml")
-process_read(process="p7", cursor=0, wait_ms=5000)
-  executor="e2"  exited  exit_code=0
 
 disconnect_executor(executor="e2")
 shell(executor="e1", command="podman stop <returned-container-id>")
@@ -73,7 +72,7 @@ If a guest relay is listening inside the container, attach another level.
 
 ```text
 connect_executor(via="e2", name="guest", uri="unix:///run/guest.sock", root="/src")
-  executor="e3"  via="e2"  state="ready"
+  executor="e3"  via="e2"  name="guest"  root="/src"  detachable=true
 read(executor="e3", path="Cargo.toml")
 ```
 
@@ -92,23 +91,23 @@ once the relay is listening.
 1. Authorize the exact route and pin the parent's live connection. For
    `server`, open the Unix stream locally. Otherwise require relay support
    on the selected parent and request a Unix stream on that connection.
-   The parent enforces its local socket policy before opening the path.
-2. Add open, bidirectional data and close operations to the executor
-   protocol. Multiplex streams by connection-scoped ID with ordered,
-   bounded chunks and per-stream flow control. Keep unrelated RPCs moving
-   when a child stalls. Propagate EOF, cancellation and errors in both
-   directions. A relay has access to child traffic, so include the route
-   in trust decisions.
+   The parent opens the socket with its own OS permissions.
+2. The [executor/relay RPC](../backend/crates/executor-protocol/src/relay.rs)
+   supports open, read, write and close. Stream IDs are scoped to one
+   connection. Each stream has at most one outstanding 32 KiB chunk in
+   each direction. A stalled read leaves sibling streams usable. A relay
+   has access to child traffic, so only approve trusted routes.
 3. Feed either stream into [JsonRpcConnection::from_stream](../backend/crates/executor-protocol/src/connection.rs).
    The session server runs the ordinary executor handshake end to end.
    Recheck the parent before registering the new child. Close the stream
    if initialization fails or the parent was revoked during attachment.
 4. Save an immutable parent ID with each new attachment. A fresh ID can
-   have only an existing parent. Bound route depth and open stream count.
+   have only an existing parent. Allow up to eight relay hops, 32 streams
+   per connection and 64 targets when attaching to a session.
    Disconnecting `e2` revokes `e2` and `e3` together, leaving `e1` and its
-   other children usable. Show affected descendants before approval.
-   Parent loss also invalidates pending approvals, processes and editor
-   references throughout the subtree. Report unknown remote outcomes.
+   other children usable. The disconnect result lists all affected IDs.
+   Parent loss invalidates the route, including for calls still awaiting
+   approval. A lost connection can leave the outcome of a command unknown.
 
 ## Choose the tool set
 
@@ -169,16 +168,16 @@ executor IDs without permission to attach new ones.
 
 | Call | Contract |
 | --- | --- |
-| `list_executors()` | Return session-visible IDs, names, `via`, roots, operations, relay and detach permissions. An empty list is valid. |
+| `list_executors()` | Return session-visible IDs, names, `via`, roots and detach permissions. An empty list is valid. |
 | `connect_executor(via, name, uri, root)` | Connect to an authorized Unix socket, initialize the executor and validate the absolute root in its filesystem. Return a ready session-local ID and its route. Reject duplicate names. |
-| `disconnect_executor(executor)` | Revoke the attachment and its descendants. Return affected IDs. Only allow agent-managed attachments by default. Report any interrupted processes. |
-| `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Yield returns a process handle while execution continues. A hard timeout terminates the process. Report exit, truncation and termination separately. |
-| `process_read(process, cursor, wait_ms?)` | Return bounded output, next cursor and state. Report lost output explicitly. |
-| `process_write(process, input)`, `process_stop(process)` | Send input to an interactive process or terminate it. Bind handles to session, executor incarnation and process. |
+| `disconnect_executor(executor)` | Revoke the attachment and its descendants. Return affected IDs. Only model-created attachments can be detached this way. |
+| Proposed `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Yield returns a process handle while execution continues. A hard timeout terminates the process. Report exit, truncation and termination separately. |
+| Proposed `process_read(process, cursor, wait_ms?)` | Return bounded output, next cursor and state. Report lost output explicitly. |
+| Proposed `process_write(process, input)`, `process_stop(process)` | Send input to an interactive process or terminate it. Bind handles to session, executor incarnation and process. |
 
 A display name can be reused. An executor ID cannot. Replacing a connection
 revokes its old ID, working directory, pending approvals and process handles.
-A stale call fails with `executor_gone` and an invitation to refresh inventory.
+A stale call fails with an invitation to refresh inventory.
 Never retry on another machine. Reject an unsupported operation before any
 I/O. If a connection drops after submission, report an unknown outcome
 unless the backend can establish what happened.
@@ -187,12 +186,11 @@ unless the backend can establish what happened.
 
 - Treat a socket path as a request to use the selected dialer's local privileges.
   Accept absolute Unix socket URIs only. Before dialing, require user
-  approval through ACP for the exact route, endpoint, label and root unless
-  backend policy already permits the endpoint. Display where the socket
-  will be opened. Restrict unattended access to private directories
-  approved for executor sockets. Reject path traversal and symlink
-  escapes. Never grant blanket access to host sockets. A successful
-  protocol handshake alone does not establish trust.
+  approval through ACP for the exact route, endpoint, label and root.
+  The dialer rejects parent-directory traversal. Only approve socket paths
+  in trusted directories where another user cannot replace the endpoint
+  or redirect a symlink. A successful protocol handshake alone does not
+  establish trust.
 - Use the existing [Unix client](../backend/crates/glxy-acp/src/tool_router/config.rs)
   with bounded connect and initialize timeouts. Verify the root through
   executor filesystem RPC. The root sets the working directory. The environment
@@ -209,35 +207,22 @@ unless the backend can establish what happened.
   edits in the VM, use an explicitly authorized external sync operation
   and identify the revision tested. Matching paths imply no shared storage.
 
-## Implementation sequence
+## Remaining work and verification
 
-1. **Fix routing and visibility first.** [Session setup](../backend/crates/glxy-acp/src/server.rs)
-   currently copies global handles and builds session-specific filesystem
-   routes. Share the live session registry between the model tools and
-   session-aware ACP inventory. Keep server-configured targets distinct
-   from private attachments. The current ACP connect handler writes to the
-   server registry and replaces names, so extract the connection logic and
-   pass the intended scope explicitly. Build ACP filesystem routes per
-   client. Make `/executors` report that same view through ACP.
-   Scope skill instructions to their target.
-   Fix the [schema gaps](../../ACP_DELEGATION_TODO.md#executor-access),
-   including the unlisted `read` handler. Key working directories by ID and
-   initialize guest paths from the guest root.
-2. **Select and refresh tools.** Split connection dispatch from the
-   [router's](../backend/crates/glxy-acp/src/tool_router/mod.rs) initial
-   handle lookup. Its empty-registry branch currently returns no tools.
-   On registry, profile, policy or capability changes, advance a revision.
-   Invalidate the [extension cache](../backend/crates/glxy/src/agents/extension_manager.rs)
-   when definitions change. Check the revision before each provider request
-   in the [reply loop](../backend/crates/glxy/src/agents/agent.rs) and rebuild
-   [tools and prompt](../backend/crates/glxy/src/agents/reply_parts.rs)
-   together when needed. Refresh inventory separately for state-only changes.
-   Validate dispatch against both the offered set and current authorization.
-3. **Prove direct and relayed attachment together.** Start a real executor outside
-   Galaxy's session server. Attach from an empty session, run two commands
-   and read a file across model steps. Disconnect and reconnect to the same
-   listener. Implement the relay and repeat through a remote parent
-   with the Podman bind mount and a forwarded VM socket. Reuse the [process RPCs](../backend/crates/executor-protocol/src/protocol.rs)
+1. [Session setup](../backend/crates/glxy-acp/src/server.rs) copies configured
+   handles into each session. Model attachments live in that session. The
+   TUI's `/executors` command still reports the server registry. Exposing
+   session attachments there requires a session-aware ACP request.
+2. The [router](../backend/crates/glxy-acp/src/tool_router/mod.rs) advertises
+   connection tools even when the session is empty. Changes invalidate the
+   [extension cache](../backend/crates/glxy/src/agents/extension_manager.rs).
+   The [reply loop](../backend/crates/glxy/src/agents/agent.rs) checks the
+   revision before the next provider request and rebuilds the
+   [tools and prompt](../backend/crates/glxy/src/agents/reply_parts.rs).
+3. The [relay test](../backend/crates/executor/tests/relay.rs) exercises
+   two hops with real Unix sockets. Repeat with the Podman bind mount
+   and a forwarded VM socket for environment-specific validation.
+   Reuse the [process RPCs](../backend/crates/executor-protocol/src/protocol.rs)
    for the terminal profile once cancellation, output retention and cleanup
    are covered.
 4. **Evaluate profile choices.** Run the same tasks per model with each
