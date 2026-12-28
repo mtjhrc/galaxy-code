@@ -1,11 +1,16 @@
 ---
 source: src/scenarios/tools.rs
-expression: glxy.transcript().await?
+expression: "glxy.transcript().await?.replace(&executor, \"[EXECUTOR]\")"
 ---
+• Session executors (1)
+  local ([EXECUTOR])
+  Dynamic MCPs (0)
+
+
 › write the notes
 
 
-✔ You approved Galaxy Code to use executor-tools: write this time
+✔ You approved Galaxy Code to use write on "local" ([EXECUTOR]) this time
 
 • Ran executor-tools: write '·' [WORKSPACE]/notes.txt
   └ (no output)

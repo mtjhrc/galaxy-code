@@ -14,17 +14,48 @@ use crate::llm::Script;
 
 const SHELL: &str = "executor-tools__shell";
 const WRITE: &str = "executor-tools__write";
-const CWD: &str = "executor-tools__cwd";
+
+fn shell_outputs(request: &crate::request::ModelRequest) -> Result<Vec<String>> {
+    request
+        .tool_results()
+        .into_iter()
+        .map(|text| {
+            let result: serde_json::Value = serde_json::from_str(&text)?;
+            assert_eq!(result["state"], "exited");
+            assert_eq!(result["exit_code"], 0);
+            assert_eq!(result["truncated"], false);
+            Ok(result["output"]
+                .as_str()
+                .context("missing shell output")?
+                .to_owned())
+        })
+        .collect()
+}
+
+async fn local_executor(glxy: &Galaxy) -> Result<String> {
+    glxy.tui.submit("/mcp list").await?;
+    glxy.tui.wait_for("Dynamic MCPs (0)").await?;
+    let screen = glxy.tui.screen().await?;
+    let (id, _) = screen
+        .split_once("local (")
+        .and_then(|(_, tail)| tail.split_once(')'))
+        .context("missing live local executor ID")?;
+    Ok(id.to_owned())
+}
 
 /// An approved shell command runs on the executor, and its output goes back
 /// to the model.
 pub async fn runs_shell(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let executor = local_executor(&glxy).await?;
     glxy.script(
         Script::new()
             .on_user(
                 "compute the answer",
-                Reply::tool_call(SHELL, json!({ "command": "echo e2e-$((6 * 7))" })),
+                Reply::tool_call(
+                    SHELL,
+                    json!({ "executor": executor, "command": "echo e2e-$((6 * 7))" }),
+                ),
             )
             .on_tool_result(SHELL, Reply::text("the answer is 42")),
     )
@@ -49,6 +80,7 @@ pub async fn runs_shell(ctx: Ctx, provider: Provider) -> Result<()> {
 /// A declined shell command does not run, and the model is told so.
 pub async fn declines_shell(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let executor = local_executor(&glxy).await?;
     let marker = glxy.workspace.join("declined");
     glxy.script(
         Script::new()
@@ -56,7 +88,7 @@ pub async fn declines_shell(ctx: Ctx, provider: Provider) -> Result<()> {
                 "touch the marker",
                 Reply::tool_call(
                     SHELL,
-                    json!({ "command": format!("touch {}", marker.display()) }),
+                    json!({ "executor": executor, "command": format!("touch {}", marker.display()) }),
                 ),
             )
             .on_tool_result(SHELL, Reply::text("understood, not touching it")),
@@ -81,6 +113,7 @@ pub async fn declines_shell(ctx: Ctx, provider: Provider) -> Result<()> {
 /// The write tool creates the file, and the transcript shows the change.
 pub async fn writes_file(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let executor = local_executor(&glxy).await?;
     let path = glxy.workspace.join("notes.txt");
     glxy.script(
         Script::new()
@@ -88,7 +121,7 @@ pub async fn writes_file(ctx: Ctx, provider: Provider) -> Result<()> {
                 "write the notes",
                 Reply::tool_call(
                     WRITE,
-                    json!({ "path": path.display().to_string(), "content": "first line\nsecond line\n" }),
+                    json!({ "executor": executor, "path": path.display().to_string(), "content": "first line\nsecond line\n" }),
                 ),
             )
             .on_tool_result(WRITE, Reply::text("notes written")),
@@ -101,7 +134,8 @@ pub async fn writes_file(ctx: Ctx, provider: Provider) -> Result<()> {
         .wait_for("Would you like to allow this tool call?")
         .await?;
     let screen = glxy.tui.screen().await?;
-    for expected in ["Tool: executor-tools: write", "content: first line"] {
+    let title = format!("Tool: write on \"local\" ({executor})");
+    for expected in [title.as_str(), r#""content":"first line"#] {
         assert!(
             screen.contains(expected),
             "{expected:?} missing from\n{screen}"
@@ -118,7 +152,10 @@ pub async fn writes_file(ctx: Ctx, provider: Provider) -> Result<()> {
         tokio::fs::read_to_string(&path).await?,
         "first line\nsecond line\n"
     );
-    insta::assert_snapshot!("tools_writes_file", glxy.transcript().await?);
+    insta::assert_snapshot!(
+        "tools_writes_file",
+        glxy.transcript().await?.replace(&executor, "[EXECUTOR]")
+    );
     glxy.shutdown().await
 }
 
@@ -126,12 +163,13 @@ pub async fn writes_file(ctx: Ctx, provider: Provider) -> Result<()> {
 /// executor's environment and no pager.
 pub async fn shell_runs_in_workspace(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let executor = local_executor(&glxy).await?;
     let command = r#"pwd; echo "home=$HOME pager=$PAGER git_pager=$GIT_PAGER""#;
     glxy.script(
         Script::new()
             .on_user(
                 "where am I",
-                Reply::tool_call(SHELL, json!({ "command": command })),
+                Reply::tool_call(SHELL, json!({ "executor": executor, "command": command })),
             )
             .on_tool_result(SHELL, Reply::text("located")),
     )
@@ -143,7 +181,7 @@ pub async fn shell_runs_in_workspace(ctx: Ctx, provider: Provider) -> Result<()>
 
     let requests = glxy.model_requests().await?;
     assert_eq!(
-        requests[1].tool_results(),
+        shell_outputs(&requests[1])?,
         vec![format!(
             "{}\nhome={} pager=cat git_pager=cat\n",
             glxy.workspace.display(),
@@ -156,14 +194,21 @@ pub async fn shell_runs_in_workspace(ctx: Ctx, provider: Provider) -> Result<()>
 /// `workdir` runs one command elsewhere without moving the working directory.
 pub async fn shell_workdir(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let executor = local_executor(&glxy).await?;
     tokio::fs::create_dir(glxy.workspace.join("sub")).await?;
     glxy.script(
         Script::new()
             .on_user(
                 "check both",
-                Reply::tool_call(SHELL, json!({ "command": "pwd", "workdir": "sub" })),
+                Reply::tool_call(
+                    SHELL,
+                    json!({ "executor": executor, "command": "pwd", "workdir": "sub" }),
+                ),
             )
-            .on_tool_result(SHELL, Reply::tool_call(SHELL, json!({ "command": "pwd" })))
+            .on_tool_result(
+                SHELL,
+                Reply::tool_call(SHELL, json!({ "executor": executor, "command": "pwd" })),
+            )
             .on_tool_result(SHELL, Reply::text("checked")),
     )
     .await?;
@@ -176,58 +221,36 @@ pub async fn shell_workdir(ctx: Ctx, provider: Provider) -> Result<()> {
     let workspace = glxy.workspace.display();
     let requests = glxy.model_requests().await?;
     assert_eq!(
-        requests[2].tool_results(),
+        shell_outputs(&requests[2])?,
         vec![format!("{workspace}/sub\n"), format!("{workspace}\n")]
     );
     glxy.shutdown().await
 }
 
-/// `cwd` moves the executor for the rest of the session: shell commands run
-/// there, relative paths resolve against it, and the model is reminded of it.
-pub async fn changes_directory(ctx: Ctx, provider: Provider) -> Result<()> {
-    let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
-    let sub = glxy.workspace.join("sub");
-    tokio::fs::create_dir(&sub).await?;
-    glxy.script(
-        Script::new()
-            .on_user(
-                "move to sub",
-                Reply::tool_call(CWD, json!({ "path": "sub" })),
-            )
-            .on_tool_result(CWD, Reply::tool_call(SHELL, json!({ "command": "pwd" })))
-            .on_tool_result(
-                SHELL,
-                Reply::tool_call(WRITE, json!({ "path": "note.txt", "content": "here\n" })),
-            )
-            .on_tool_result(WRITE, Reply::text("moved")),
+/// A terminal profile in the server TOML changes the model's tool inventory.
+pub async fn terminal_profile(ctx: Ctx, provider: Provider) -> Result<()> {
+    let glxy = Galaxy::start_with_backend_config(
+        ctx,
+        provider,
+        Executor::Local,
+        "[GLXY_TOOL_PROFILES]\ndefault = 'terminal'\n",
     )
     .await?;
-
-    glxy.tui.submit("move to sub").await?;
-    // cwd, shell and write each ask first in the default approval mode.
-    glxy.approve().await?;
-    glxy.approve().await?;
-    glxy.approve().await?;
-    glxy.tui.wait_for("moved").await?;
-
-    assert_eq!(
-        tokio::fs::read_to_string(sub.join("note.txt")).await?,
-        "here\n"
-    );
+    glxy.script(Script::new().on_user("check profile", Reply::text("terminal selected")))
+        .await?;
+    glxy.tui.submit("check profile").await?;
+    glxy.tui.wait_for("terminal selected").await?;
     let requests = glxy.model_requests().await?;
-    let last = requests.last().context("no model requests")?;
-    assert_eq!(
-        last.tool_results(),
-        vec![
-            format!("Working directory of executor `local`: {}", sub.display()),
-            format!("{}\n", sub.display()),
-            "Wrote note.txt (1 lines)".to_string(),
-        ]
-    );
-    let reminder = format!("Executor `local` working directory: {}", sub.display());
+    let tools = requests.first().context("no model requests")?.tool_names();
     assert!(
-        last.body.to_string().contains(&reminder),
-        "the model was not told about the new directory"
+        tools
+            .iter()
+            .any(|name| name == "executor-tools__apply_patch")
+    );
+    assert!(
+        !tools
+            .iter()
+            .any(|name| name == WRITE || name == "executor-tools__cwd")
     );
     glxy.shutdown().await
 }

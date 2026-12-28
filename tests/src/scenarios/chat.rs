@@ -11,7 +11,7 @@ use crate::llm::Reply;
 use crate::llm::Script;
 use crate::request::ModelRequest;
 
-/// The reply is rendered, and the request carries the prompt but no executor tools.
+/// The reply is rendered, and only connection and inventory tools are available without an executor.
 pub async fn replies(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::None).await?;
     glxy.script(Script::new().on_user("ping", Reply::text("pong from the mock")))
@@ -30,7 +30,14 @@ pub async fn replies(ctx: Ctx, provider: Provider) -> Result<()> {
         .into_iter()
         .filter(|name| name.starts_with("executor-tools__"))
         .collect();
-    assert_eq!(executor_tools, Vec::<String>::new());
+    assert_eq!(
+        executor_tools,
+        [
+            "executor-tools__connect_executor",
+            "executor-tools__list_executors",
+            "executor-tools__list_mcp",
+        ]
+    );
     glxy.shutdown().await
 }
 

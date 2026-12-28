@@ -49,9 +49,10 @@ impl ModelRequest {
                 .map(|t| &t["function"]["name"])
                 .collect(),
             Provider::Anthropic => self.items("tools").map(|t| &t["name"]).collect(),
-            Provider::Google => self
-                .items("tools")
-                .flat_map(|t| t["functionDeclarations"].as_array().into_iter().flatten())
+            Provider::Google => self.body["tools"]["functionDeclarations"]
+                .as_array()
+                .into_iter()
+                .flatten()
                 .map(|f| &f["name"])
                 .collect(),
         };

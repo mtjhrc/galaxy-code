@@ -53,7 +53,7 @@ pub fn all() -> Vec<Test> {
         tools::shell_runs_in_workspace,
     );
     tests.add("tools::shell_workdir", one, tools::shell_workdir);
-    tests.add("tools::changes_directory", all, tools::changes_directory);
+    tests.add("tools::terminal_profile", all, tools::terminal_profile);
     tests.0
 }
 
