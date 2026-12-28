@@ -1,17 +1,17 @@
+use super::base::BACKEND_CONFIG_FILE;
+use super::Config;
 use crate::config::paths::Paths;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::RwLock;
-use tracing;
 use utoipa::ToSchema;
 
-const PERMISSION_FILE: &str = "permission.toml";
+const PERMISSIONS: &str = "permissions";
 
 static PERMISSION_MANAGER: LazyLock<Arc<PermissionManager>> =
     LazyLock::new(|| Arc::new(PermissionManager::new(Paths::config_dir())));
@@ -46,26 +46,21 @@ const USER_PERMISSION: &str = "user";
 
 impl PermissionManager {
     pub fn new(config_dir: PathBuf) -> Self {
-        let permission_path = config_dir.join(PERMISSION_FILE);
-        let permission_map = if permission_path.exists() {
-            let file_contents =
-                fs::read_to_string(&permission_path).expect("Failed to read permission.toml");
-            toml::from_str(&file_contents).unwrap_or_else(|e| {
-                tracing::error!(
-                    "Failed to parse {}: {}. Refusing to start with corrupted permission config.",
-                    permission_path.display(),
-                    e,
-                );
-                panic!(
-                    "Corrupted permission config at {}. Fix or remove the file to continue.",
-                    permission_path.display(),
-                );
+        let permission_path = config_dir.join(BACKEND_CONFIG_FILE);
+        let config =
+            Config::new(&permission_path, "glxy").expect("Failed to open backend settings");
+        let permission_map = config
+            .load()
+            .and_then(|mut settings| match settings.remove(PERMISSIONS) {
+                Some(section) => Ok(section.try_into()?),
+                None => Ok(HashMap::new()),
             })
-        } else {
-            // Consolidate directory creation for re-use in global singleton or ACP.
-            fs::create_dir_all(&config_dir).expect("Failed to create config directory");
-            HashMap::new()
-        };
+            .unwrap_or_else(|e| {
+                panic!(
+                    "Corrupted permission config at {}: {e}",
+                    permission_path.display()
+                )
+            });
         PermissionManager {
             config_path: permission_path,
             permission_map: RwLock::new(permission_map),
@@ -74,6 +69,21 @@ impl PermissionManager {
 
     pub fn instance() -> Arc<PermissionManager> {
         Arc::clone(&PERMISSION_MANAGER)
+    }
+
+    // Several sessions and setup can hold separate managers for the same file.
+    // Apply each edit to current rules so a stale cache cannot restore a revoked grant.
+    fn edit(&self, change: impl FnOnce(&mut HashMap<String, PermissionConfig>)) {
+        let mut cached = self.permission_map.write().unwrap();
+        *cached = Config::new(&self.config_path, "glxy")
+            .expect("Failed to open backend settings")
+            .update_table(PERMISSIONS, |section| {
+                let mut rules = section.clone().try_into()?;
+                change(&mut rules);
+                *section = toml::Table::try_from(&rules)?;
+                Ok(rules)
+            })
+            .expect("Failed to save backend permissions");
     }
 
     /// Returns a list of all the names (keys) in the permission map.
@@ -129,62 +139,56 @@ impl PermissionManager {
 
     /// Helper function to update a permission level for a specific tool in a given permission category.
     fn update_permission(&self, name: &str, principal_name: &str, level: PermissionLevel) {
-        let mut map = self.permission_map.write().unwrap();
-        // Get or create a new PermissionConfig for the specified category
-        let permission_config = map.entry(name.to_string()).or_default();
+        self.edit(|map| {
+            // Get or create a new PermissionConfig for the specified category
+            let permission_config = map.entry(name.to_string()).or_default();
 
-        // Remove the principal from all existing lists to avoid duplicates
-        permission_config
-            .always_allow
-            .retain(|p| p != principal_name);
-        permission_config.ask_before.retain(|p| p != principal_name);
-        permission_config
-            .never_allow
-            .retain(|p| p != principal_name);
-
-        // Add the principal to the appropriate list
-        match level {
-            PermissionLevel::AlwaysAllow => permission_config
+            // Remove the principal from all existing lists to avoid duplicates
+            permission_config
                 .always_allow
-                .push(principal_name.to_string()),
-            PermissionLevel::AskBefore => permission_config
-                .ask_before
-                .push(principal_name.to_string()),
-            PermissionLevel::NeverAllow => permission_config
+                .retain(|p| p != principal_name);
+            permission_config.ask_before.retain(|p| p != principal_name);
+            permission_config
                 .never_allow
-                .push(principal_name.to_string()),
-        }
+                .retain(|p| p != principal_name);
 
-        // Serialize the updated permission map and write it back to the config file
-        let toml_content =
-            toml::to_string_pretty(&*map).expect("Failed to serialize permission config");
-        fs::write(&self.config_path, toml_content).expect("Failed to write to permission.toml");
+            // Add the principal to the appropriate list
+            match level {
+                PermissionLevel::AlwaysAllow => permission_config
+                    .always_allow
+                    .push(principal_name.to_string()),
+                PermissionLevel::AskBefore => permission_config
+                    .ask_before
+                    .push(principal_name.to_string()),
+                PermissionLevel::NeverAllow => permission_config
+                    .never_allow
+                    .push(principal_name.to_string()),
+            }
+        });
     }
 
     /// Removes all entries where the principal name starts with the given extension name.
     pub fn remove_extension(&self, extension_name: &str) {
-        let mut map = self.permission_map.write().unwrap();
-        for permission_config in map.values_mut() {
-            permission_config
-                .always_allow
-                .retain(|p| !p.starts_with(extension_name));
-            permission_config
-                .ask_before
-                .retain(|p| !p.starts_with(extension_name));
-            permission_config
-                .never_allow
-                .retain(|p| !p.starts_with(extension_name));
-        }
-
-        let toml_content =
-            toml::to_string_pretty(&*map).expect("Failed to serialize permission config");
-        fs::write(&self.config_path, toml_content).expect("Failed to write to permission.toml");
+        self.edit(|map| {
+            for permission_config in map.values_mut() {
+                permission_config
+                    .always_allow
+                    .retain(|p| !p.starts_with(extension_name));
+                permission_config
+                    .ask_before
+                    .retain(|p| !p.starts_with(extension_name));
+                permission_config
+                    .never_allow
+                    .retain(|p| !p.starts_with(extension_name));
+            }
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use tempfile::TempDir;
 
     // Helper function to create a test instance of PermissionManager with a temp dir
@@ -205,18 +209,27 @@ mod tests {
     fn toml_rules_survive_an_update_and_reload() {
         let dir = TempDir::new().unwrap();
         fs::write(
-            dir.path().join(PERMISSION_FILE),
-            "[user]\nnever_allow = ['web__post']\n",
+            dir.path().join(BACKEND_CONFIG_FILE),
+            "GLXY_PROVIDER = 'example'\n[permissions.user]\nnever_allow = ['web__post']\n",
         )
         .unwrap();
+        let stale = PermissionManager::new(dir.path().to_owned());
         PermissionManager::new(dir.path().to_owned())
             .update_user_permission("web__search", PermissionLevel::AlwaysAllow);
+        stale.update_user_permission("web__fetch", PermissionLevel::AskBefore);
         let manager = PermissionManager::new(dir.path().to_owned());
+        let saved = fs::read_to_string(manager.get_config_path())
+            .unwrap()
+            .parse::<toml::Table>()
+            .unwrap();
+        assert_eq!(saved["GLXY_PROVIDER"].as_str(), Some("example"));
         assert_eq!(
-            ["web__post", "web__search"].map(|tool| manager.get_user_permission(tool)),
+            ["web__post", "web__search", "web__fetch"]
+                .map(|tool| manager.get_user_permission(tool)),
             [
                 Some(PermissionLevel::NeverAllow),
-                Some(PermissionLevel::AlwaysAllow)
+                Some(PermissionLevel::AlwaysAllow),
+                Some(PermissionLevel::AskBefore)
             ]
         );
     }
@@ -314,7 +327,7 @@ mod tests {
     #[should_panic(expected = "Corrupted permission config")]
     fn test_corrupted_permission_file_panics() {
         let temp_dir = TempDir::new().unwrap();
-        let permission_path = temp_dir.path().join(PERMISSION_FILE);
+        let permission_path = temp_dir.path().join(BACKEND_CONFIG_FILE);
         fs::write(&permission_path, "{{invalid toml: [broken").unwrap();
         PermissionManager::new(temp_dir.path().to_path_buf());
     }

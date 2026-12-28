@@ -252,11 +252,17 @@ pub struct ImportSessionResponse {
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
 pub struct EmptyResponse {}
 
-/// Connect a new executor to the session server.
+/// Attach an executor to one live session.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
 #[request(method = "_glxy/executor/connect", response = ExecutorConnectResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutorConnectRequest {
+    pub session_id: String,
+    /// Absolute workspace on this executor. Defaults to the session working directory.
+    pub root: Option<std::path::PathBuf>,
+    /// Optional client-to-executor filesystem mappings.
+    #[serde(default)]
+    pub mounts: Vec<String>,
     /// Name to assign to this executor.
     pub name: String,
     /// URI of the executor socket. Supported: `unixstream:///path`.
@@ -270,11 +276,12 @@ pub struct ExecutorConnectResponse {
     pub uri: String,
 }
 
-/// Disconnect a named executor from the session server.
+/// Detach a named executor and its descendants from one live session.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
 #[request(method = "_glxy/executor/disconnect", response = ExecutorDisconnectResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutorDisconnectRequest {
+    pub session_id: String,
     /// Name of the executor to disconnect.
     pub name: String,
 }
@@ -289,7 +296,9 @@ pub struct ExecutorDisconnectResponse {
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
 #[request(method = "_glxy/executor/list", response = ExecutorListResponse)]
 #[serde(rename_all = "camelCase")]
-pub struct ExecutorListRequest {}
+pub struct ExecutorListRequest {
+    pub session_id: String,
+}
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
 #[serde(rename_all = "camelCase")]
@@ -302,8 +311,9 @@ pub struct ExecutorListResponse {
 pub struct ExecutorInfo {
     pub name: String,
     pub uri: String,
-    /// True for the first-registered executor (used when no `executor=` param given).
-    pub default: bool,
+    /// Immutable connection ID, valid until detachment.
+    pub executor: String,
+    pub via: String,
 }
 
 /// Manage ephemeral MCP servers in a session's executor namespace.

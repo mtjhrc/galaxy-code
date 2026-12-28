@@ -1,7 +1,23 @@
 use dirs::home_dir;
 use std::path::PathBuf;
 
-/// Returns the path to the GalaxyCode configuration directory, which can be
+/// Directory for Galaxy settings shared by independently launched processes.
+/// GALAXY_PATH_ROOT relocates the entire installation for isolated runs.
+pub fn galaxy_config_dir() -> std::io::Result<PathBuf> {
+    if let Some(root) = std::env::var_os("GALAXY_PATH_ROOT") {
+        return Ok(PathBuf::from(root).join("config"));
+    }
+    dirs::config_dir()
+        .map(|dir| dir.join("galaxy"))
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "Could not find configuration directory",
+            )
+        })
+}
+
+/// Returns the path to the TUI data directory, which can be
 /// specified by the `GLXY_HOME` environment variable. If not set, defaults to
 /// `~/.glxy`.
 ///

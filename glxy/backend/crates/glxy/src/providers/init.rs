@@ -96,7 +96,7 @@ async fn init_registry() -> RwLock<ProviderRegistry> {
 }
 
 fn load_custom_providers_into_registry(registry: &mut ProviderRegistry) -> Result<()> {
-    register_declarative_providers(registry)
+    register_declarative_providers(crate::config::Config::global(), registry)
 }
 
 async fn get_registry() -> &'static RwLock<ProviderRegistry> {
@@ -113,7 +113,6 @@ pub async fn providers() -> Vec<(ProviderMetadata, ProviderType)> {
 
 pub async fn refresh_custom_providers() -> Result<()> {
     let registry = get_registry().await;
-    registry.write().unwrap().remove_custom_providers();
 
     if let Err(e) = load_custom_providers_into_registry(&mut registry.write().unwrap()) {
         tracing::warn!("Failed to refresh custom providers: {}", e);
@@ -178,7 +177,7 @@ pub async fn create_with_named_model(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::paths::Paths;
+    use crate::config::Config;
     use std::fs;
 
     #[tokio::test]
@@ -273,57 +272,56 @@ mod tests {
 
     #[tokio::test]
     async fn test_custom_provider_context_limit_is_applied_from_file() {
-        let _guard = env_lock::lock_env([("GALAXY_PATH_ROOT", None::<&str>)]);
-        let temp_dir = tempfile::tempdir().expect("tempdir should be created");
-        std::env::set_var("GALAXY_PATH_ROOT", temp_dir.path());
-
-        let custom_dir = Paths::config_dir().join("custom_providers");
-        fs::create_dir_all(&custom_dir).expect("custom providers dir should be created");
-
-        let custom_inf = r#"
-name = "custom_inf"
+        let temp_dir = tempfile::tempdir().unwrap();
+        let path = temp_dir
+            .path()
+            .join(crate::config::base::BACKEND_CONFIG_FILE);
+        let config = Config::new(&path, "test").unwrap();
+        fs::write(
+            &path,
+            r#"
+[providers.local]
 engine = "openai"
 display_name = "Custom Inf"
 description = "test provider"
 api_key_env = ""
 base_url = "https://example.invalid/v1/chat/completions"
 requires_auth = false
-[[models]]
+[[providers.local.models]]
 name = "kimi-k2.5"
 context_limit = 256000
-"#;
-        fs::write(custom_dir.join("custom_inf.toml"), custom_inf)
-            .expect("custom_inf.toml should be written");
 
-        let custom_zero = r#"
-name = "custom_zero"
+[providers.custom_zero]
 engine = "openai"
 display_name = "Custom Zero"
 description = "test provider"
 api_key_env = ""
 base_url = "https://example.invalid/v1/chat/completions"
 requires_auth = false
-[[models]]
+[[providers.custom_zero.models]]
 name = "zero-model"
 context_limit = 0
-"#;
-        fs::write(custom_dir.join("custom_zero.toml"), custom_zero)
-            .expect("custom_zero.toml should be written");
-
-        refresh_custom_providers()
+"#,
+        )
+        .unwrap();
+        let mut registry = ProviderRegistry::new();
+        register_declarative_providers(&config, &mut registry).unwrap();
+        let provider = registry
+            .create("local", ModelConfig::new("kimi-k2.5").unwrap(), Vec::new())
             .await
-            .expect("custom providers should refresh");
-
-        let provider = create_with_named_model("custom_inf", "kimi-k2.5", Vec::new())
-            .await
-            .expect("custom_inf provider should be creatable");
+            .unwrap();
         assert_eq!(provider.get_model_config().context_limit, Some(256_000));
-
-        let zero_provider = create_with_named_model("custom_zero", "zero-model", Vec::new())
+        let zero = registry
+            .create(
+                "custom_zero",
+                ModelConfig::new("zero-model").unwrap(),
+                Vec::new(),
+            )
             .await
-            .expect("custom_zero provider should be creatable");
-        assert_eq!(zero_provider.get_model_config().context_limit, None);
-
-        std::env::remove_var("GALAXY_PATH_ROOT");
+            .unwrap();
+        assert_eq!(zero.get_model_config().context_limit, None);
+        config.delete("providers").unwrap();
+        register_declarative_providers(&config, &mut registry).unwrap();
+        assert!(!registry.entries.contains_key("local"));
     }
 }

@@ -1,18 +1,13 @@
 use anyhow::Result;
 use std::sync::Arc;
 use tracing::info;
-use tracing::warn;
 
 use crate::server::AcpProviderFactory;
 use crate::server::GlxyAcpAgent;
-use crate::tool_router::config::build_registry;
-use crate::tool_router::config::load_executors_config;
 
 pub struct AcpServerFactoryConfig {
     pub data_dir: std::path::PathBuf,
     pub config_dir: std::path::PathBuf,
-    /// Path to `executors.toml`. `None` starts with no executors.
-    pub executors_config_path: Option<std::path::PathBuf>,
 }
 
 pub struct AcpServer {
@@ -31,6 +26,7 @@ impl AcpServer {
             .join(glxy::config::base::BACKEND_CONFIG_FILE);
         let config = glxy::config::Config::new(&config_path, "glxy")?;
 
+        config.load()?;
         let disable_session_naming = config.get_glxy_disable_session_naming().unwrap_or(false);
 
         let provider_factory: AcpProviderFactory =
@@ -40,41 +36,11 @@ impl AcpServer {
                 })
             });
 
-        // Load executor connections from config file. No ACP backend at this point —
-        // that is per-session and created in spawn_agent_setup.
-        let executor_registry = match &self.config.executors_config_path {
-            None => {
-                info!("no executors configured");
-                crate::tool_router::registry::ExecutorRegistry::new()
-            }
-            Some(path) => match load_executors_config(path) {
-                Err(e) => {
-                    warn!(path = %path.display(), error = %e, "failed to load executors config; starting with no executors");
-                    crate::tool_router::registry::ExecutorRegistry::new()
-                }
-                Ok(executors_config) => match build_registry(&executors_config, None).await {
-                    Err(e) => {
-                        warn!(error = %e, "failed to connect to executor(s); starting with no executors");
-                        crate::tool_router::registry::ExecutorRegistry::new()
-                    }
-                    Ok(registry) => {
-                        info!(
-                            count = executors_config.executor.len(),
-                            "executor(s) connected"
-                        );
-                        registry
-                    }
-                },
-            },
-        };
-        let executor_registry = Arc::new(tokio::sync::RwLock::new(executor_registry));
-
         let agent = GlxyAcpAgent::new(
             provider_factory,
             self.config.data_dir.clone(),
             self.config.config_dir.clone(),
             disable_session_naming,
-            executor_registry,
         )
         .await?;
         info!("created ACP agent");

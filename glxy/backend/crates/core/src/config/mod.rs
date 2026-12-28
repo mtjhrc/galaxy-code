@@ -147,6 +147,8 @@ pub struct Config {
     // ── Paths ──────────────────────────────────────────────────────
     /// Root data directory (`$GLXY_HOME` or `~/.glxy`).
     pub galaxy_code_home: PathBuf,
+    /// Directory containing the TUI settings, separate from runtime data.
+    pub config_dir: PathBuf,
     /// Current working directory.
     pub cwd: PathBuf,
 
@@ -224,9 +226,7 @@ impl Config {
         model: &str,
         effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
     ) -> std::io::Result<()> {
-        let config_path = self
-            .galaxy_code_home
-            .join(galaxy_code_config::CONFIG_TOML_FILE);
+        let config_path = self.config_dir.join(galaxy_code_config::CONFIG_TOML_FILE);
         let text = if config_path.exists() {
             std::fs::read_to_string(&config_path)?
         } else {
@@ -248,6 +248,7 @@ impl Config {
             doc["model_reasoning_effort"] = toml_edit::value(format!("{effort:?}").to_lowercase());
         }
 
+        std::fs::create_dir_all(&self.config_dir)?;
         std::fs::write(&config_path, doc.to_string())?;
 
         // Update in-memory state.
@@ -260,11 +261,19 @@ impl Config {
     pub fn load(cwd: PathBuf) -> std::io::Result<Self> {
         let galaxy_code_home = find_galaxy_code_home()
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotFound, e))?;
-        Self::load_from_home(cwd, galaxy_code_home)
+        Self::load_from_dirs(
+            cwd,
+            galaxy_code_home,
+            galaxy_code_utils_home_dir::galaxy_config_dir()?,
+        )
     }
 
-    fn load_from_home(cwd: PathBuf, galaxy_code_home: PathBuf) -> std::io::Result<Self> {
-        let config_path = galaxy_code_home.join(galaxy_code_config::CONFIG_TOML_FILE);
+    fn load_from_dirs(
+        cwd: PathBuf,
+        galaxy_code_home: PathBuf,
+        config_dir: PathBuf,
+    ) -> std::io::Result<Self> {
+        let config_path = config_dir.join(galaxy_code_config::CONFIG_TOML_FILE);
         let toml: ConfigToml = if config_path.exists() {
             let text = std::fs::read_to_string(&config_path)?;
             toml::from_str(&text).map_err(|e| {
@@ -279,6 +288,7 @@ impl Config {
 
         Ok(Self {
             galaxy_code_home,
+            config_dir,
             cwd,
             model: toml.model,
             model_provider_id: toml.model_provider.unwrap_or_default(),
@@ -334,7 +344,7 @@ mod tests {
         let server_settings = "GLXY_MODEL = 'server-default'\n";
         fs::write(&server_file, server_settings)?;
         fs::write(home.join("tui_config.toml"), "animations = false\n")?;
-        let load = || Config::load_from_home(home.to_owned(), home.to_owned());
+        let load = || Config::load_from_dirs(home.to_owned(), home.join("data"), home.to_owned());
         let mut config = load()?;
         assert_eq!(config.model, None);
         config.persist_model("provider/selected", None)?;

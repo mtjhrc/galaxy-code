@@ -1413,7 +1413,7 @@ pub fn configure_keyring_dialog() -> anyhow::Result<()> {
     };
 
     let _ = cliclack::log::info(format!("Current secret storage: {current_status}"));
-    let secrets_path = Paths::config_dir().join("secrets.toml");
+    let secrets_path = Paths::data_dir().join("secrets.toml");
     let _ = cliclack::log::warning(format!(
         "Note: Disabling the keyring stores secrets in a plain text file ({})",
         secrets_path.display()
@@ -1988,30 +1988,29 @@ fn add_provider() -> anyhow::Result<()> {
 
     let headers = collect_custom_headers()?;
 
-    create_custom_provider(CreateCustomProviderParams {
-        engine: provider_type.to_string(),
-        display_name: display_name.clone(),
-        api_url,
-        api_key,
-        models,
-        supports_streaming: Some(supports_streaming),
-        headers,
-        requires_auth,
-        catalog_provider_id: None,
-        base_path,
-    })?;
+    create_custom_provider(
+        Config::global(),
+        CreateCustomProviderParams {
+            engine: provider_type.to_string(),
+            display_name: display_name.clone(),
+            api_url,
+            api_key,
+            models,
+            supports_streaming: Some(supports_streaming),
+            headers,
+            requires_auth,
+            catalog_provider_id: None,
+            base_path,
+        },
+    )?;
 
     cliclack::outro(format!("Custom provider added: {display_name}"))?;
     Ok(())
 }
 
 async fn remove_provider() -> anyhow::Result<()> {
-    let custom_providers_dir = glxy::config::declarative_providers::custom_providers_dir();
-    let custom_providers = if custom_providers_dir.exists() {
-        glxy::config::declarative_providers::load_custom_providers(&custom_providers_dir)?
-    } else {
-        Vec::new()
-    };
+    let custom_providers =
+        glxy::config::declarative_providers::load_custom_providers(Config::global())?;
 
     if custom_providers.is_empty() {
         cliclack::outro("No custom providers added just yet.")?;
@@ -2033,7 +2032,7 @@ async fn remove_provider() -> anyhow::Result<()> {
         tracing::warn!("Failed to clean up provider cache: {}", e);
     }
 
-    remove_custom_provider(selected_id)?;
+    remove_custom_provider(Config::global(), selected_id)?;
     cliclack::outro(format!("Removed custom provider: {selected_id}"))?;
     Ok(())
 }

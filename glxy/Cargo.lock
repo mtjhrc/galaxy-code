@@ -4021,6 +4021,7 @@ dependencies = [
  "fs2",
  "futures",
  "galaxy-code-executor",
+ "galaxy-code-utils-home-dir",
  "glxy-test-support",
  "http 1.4.0",
  "ignore",

@@ -10,5 +10,5 @@ just acp-test-client "$PWD/.glxy/session.sock" "Summarize the task."
 
 The example prints streamed text and cancels permission requests. The server
 checks [executor permissions](config.md#executor-permissions) and static
-MCP rules independently. Omit `--executors-config` to start without
-executors. Start a new server for the next invocation.
+MCP rules independently. The example runs without executors.
+Start a new server for the next invocation.

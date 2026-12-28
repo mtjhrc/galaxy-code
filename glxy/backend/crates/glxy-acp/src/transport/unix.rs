@@ -16,13 +16,9 @@ use crate::server_factory::AcpServer;
 use crate::server_factory::AcpServerFactoryConfig;
 
 /// Listen once, then release the session when the TUI closes its connection.
-pub async fn run_socket(
-    socket_path: PathBuf,
-    executors_config_path: Option<PathBuf>,
-) -> Result<()> {
+pub async fn run_socket(socket_path: PathBuf) -> Result<()> {
     register_builtin_extensions(glxy_mcp::BUILTIN_EXTENSIONS.clone());
     let server = AcpServer::new(AcpServerFactoryConfig {
-        executors_config_path,
         data_dir: Paths::data_dir(),
         config_dir: Paths::config_dir(),
     });

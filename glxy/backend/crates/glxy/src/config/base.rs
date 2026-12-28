@@ -17,6 +17,9 @@ use thiserror::Error;
 use toml::Table;
 
 fn write_secrets_file(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -35,6 +38,9 @@ fn write_secrets_file(path: &Path, content: &str) -> std::io::Result<()> {
         std::fs::write(path, content)
     }
 }
+
+// Setup, ACP and permission managers can open independent handles to one file.
+static CONFIG_WRITE: Mutex<()> = Mutex::new(());
 
 const KEYRING_SERVICE: &str = "glxy";
 const KEYRING_USERNAME: &str = "secrets";
@@ -92,7 +98,7 @@ impl From<keyring::Error> for ConfigError {
 /// 1. Environment variables (exact key match)
 /// 2. System keyring (which can be disabled with GLXY_DISABLE_KEYRING)
 /// 3. If the keyring is disabled, secrets are stored in a secrets file
-///    (~/.config/galaxy/secrets.toml by default)
+///    (~/.local/share/galaxy/secrets.toml on Linux)
 ///
 /// # Examples
 ///
@@ -122,9 +128,8 @@ impl From<keyring::Error> for ConfigError {
 /// For goose-specific configuration, consider prefixing with "goose_" to avoid conflicts.
 pub struct Config {
     config_path: PathBuf,
-    defaults_path: Option<PathBuf>,
     secrets: SecretStorage,
-    guard: Mutex<()>,
+    secrets_guard: Mutex<()>,
     secrets_cache: Arc<Mutex<Option<HashMap<String, Value>>>>,
 }
 
@@ -142,32 +147,10 @@ impl Default for Config {
 
         let config_path = config_dir.join(BACKEND_CONFIG_FILE);
 
-        let defaults_path = find_workspace_or_exe_root().and_then(|root| {
-            let path = root.join("defaults.toml");
-            if path.exists() {
-                tracing::info!("Found bundled defaults.toml at: {:?}", path);
-                Some(path)
-            } else {
-                None
-            }
-        });
-
-        let secrets = if env::var("GLXY_DISABLE_KEYRING").is_ok()
-            || keyring_disabled_in_config(&config_path)
-        {
-            SecretStorage::File {
-                path: config_dir.join("secrets.toml"),
-            }
-        } else {
-            SecretStorage::Keyring {
-                service: KEYRING_SERVICE.to_string(),
-            }
-        };
         Config {
+            secrets: Self::secret_storage(&config_path, KEYRING_SERVICE),
             config_path,
-            defaults_path,
-            secrets,
-            guard: Mutex::new(()),
+            secrets_guard: Mutex::new(()),
             secrets_cache: Arc::new(Mutex::new(None)),
         }
     }
@@ -277,6 +260,18 @@ impl Config {
         GLOBAL_CONFIG.get_or_init(Config::default)
     }
 
+    fn secret_storage(config_path: &Path, service: &str) -> SecretStorage {
+        if env::var("GLXY_DISABLE_KEYRING").is_ok() || keyring_disabled_in_config(config_path) {
+            SecretStorage::File {
+                path: Self::secrets_file_path(),
+            }
+        } else {
+            SecretStorage::Keyring {
+                service: service.to_string(),
+            }
+        }
+    }
+
     /// Create a new configuration instance with custom paths
     ///
     /// This is primarily useful for testing or for applications that need
@@ -284,11 +279,8 @@ impl Config {
     pub fn new<P: AsRef<Path>>(config_path: P, service: &str) -> Result<Self, ConfigError> {
         Ok(Config {
             config_path: config_path.as_ref().to_path_buf(),
-            defaults_path: None,
-            secrets: SecretStorage::Keyring {
-                service: service.to_string(),
-            },
-            guard: Mutex::new(()),
+            secrets: Self::secret_storage(config_path.as_ref(), service),
+            secrets_guard: Mutex::new(()),
             secrets_cache: Arc::new(Mutex::new(None)),
         })
     }
@@ -303,27 +295,10 @@ impl Config {
     ) -> Result<Self, ConfigError> {
         Ok(Config {
             config_path: config_path.as_ref().to_path_buf(),
-            defaults_path: None,
             secrets: SecretStorage::File {
                 path: secrets_path.as_ref().to_path_buf(),
             },
-            guard: Mutex::new(()),
-            secrets_cache: Arc::new(Mutex::new(None)),
-        })
-    }
-
-    pub fn new_with_defaults<P1: AsRef<Path>, P2: AsRef<Path>, P3: AsRef<Path>>(
-        config_path: P1,
-        secrets_path: P2,
-        defaults_path: P3,
-    ) -> Result<Self, ConfigError> {
-        Ok(Config {
-            config_path: config_path.as_ref().to_path_buf(),
-            defaults_path: Some(defaults_path.as_ref().to_path_buf()),
-            secrets: SecretStorage::File {
-                path: secrets_path.as_ref().to_path_buf(),
-            },
-            guard: Mutex::new(()),
+            secrets_guard: Mutex::new(()),
             secrets_cache: Arc::new(Mutex::new(None)),
         })
     }
@@ -341,154 +316,50 @@ impl Config {
     }
 
     fn load_raw(&self) -> Result<Table, ConfigError> {
-        let mut values = if self.config_path.exists() {
-            self.load_values_with_recovery()?
-        } else {
-            // Config file doesn't exist, try to recover from backup first
-            tracing::info!("Config file doesn't exist, attempting recovery from backup");
-
-            if let Ok(backup_values) = self.try_restore_from_backup() {
-                tracing::info!("Successfully restored config from backup");
-                backup_values
-            } else {
-                // No backup available, create a default config
-                tracing::info!("No backup found, creating default configuration");
-                let default_config = match load_init_config_from_workspace() {
-                    Ok(config) => config,
-                    Err(ConfigError::NotFound(_)) => Table::new(),
-                    Err(error) => return Err(error),
-                };
-                self.create_and_save_default_config(default_config)?
-            }
+        // A previous backup can carry revoked MCP grants. Never restore it automatically.
+        let (mut values, missing) = match std::fs::read_to_string(&self.config_path) {
+            Ok(content) => (parse_toml_content(&content)?, false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Table::new(), true),
+            Err(error) => return Err(error.into()),
         };
 
         // Run migrations on the loaded config
-        if crate::config::migrations::run_migrations(&mut values) {
-            if let Err(e) = self.save_values(&values) {
-                tracing::warn!("Failed to save migrated config: {}", e);
-            }
+        if crate::config::migrations::run_migrations(&mut values) || missing {
+            self.save_values(&values)?;
         }
 
         Ok(values)
     }
 
-    fn load(&self) -> Result<Table, ConfigError> {
+    pub(super) fn update_table<T>(
+        &self,
+        key: &str,
+        change: impl FnOnce(&mut Table) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let _guard = CONFIG_WRITE.lock().unwrap();
         let mut values = self.load_raw()?;
-        if let Some(path) = &self.defaults_path {
-            let defaults = parse_toml_content(&std::fs::read_to_string(path)?)?;
-            for (key, value) in defaults {
-                values.entry(key).or_insert(value);
-            }
+        let section = values
+            .entry(key)
+            .or_insert_with(|| toml::Value::Table(Table::new()))
+            .as_table_mut()
+            .ok_or_else(|| anyhow::anyhow!("{key} must be a table"))?;
+        let result = change(section)?;
+        if section.is_empty() {
+            values.remove(key);
         }
-        Ok(values)
+        self.save_values(&values)?;
+        Ok(result)
+    }
+
+    /// Read the backend settings file without environment overrides.
+    pub fn load(&self) -> Result<Table, ConfigError> {
+        let _guard = CONFIG_WRITE.lock().unwrap();
+        self.load_raw()
     }
 
     pub fn all_values(&self) -> Result<HashMap<String, Value>, ConfigError> {
         let config_values = self.load()?;
         Ok(config_values.try_into()?)
-    }
-
-    // Helper method to create and save default config with consistent logging
-    fn create_and_save_default_config(&self, default_config: Table) -> Result<Table, ConfigError> {
-        // Try to write the default config to disk
-        match self.save_values(&default_config) {
-            Ok(_) => {
-                if default_config.is_empty() {
-                    tracing::info!("Created fresh empty config file");
-                } else {
-                    tracing::info!(
-                        "Created fresh config file from init-config.toml with {} keys",
-                        default_config.len()
-                    );
-                }
-                Ok(default_config)
-            }
-            Err(write_error) => {
-                tracing::error!("Failed to write default config file: {}", write_error);
-                // Even if we can't write to disk, return config so app can still run
-                Ok(default_config)
-            }
-        }
-    }
-
-    fn load_values_with_recovery(&self) -> Result<Table, ConfigError> {
-        let file_content = std::fs::read_to_string(&self.config_path)?;
-
-        match parse_toml_content(&file_content) {
-            Ok(values) => Ok(values),
-            Err(parse_error) => {
-                tracing::warn!(
-                    "Config file appears corrupted, attempting recovery: {}",
-                    parse_error
-                );
-
-                // Try to recover from backup
-                if let Ok(backup_values) = self.try_restore_from_backup() {
-                    tracing::info!("Successfully restored config from backup");
-                    return Ok(backup_values);
-                }
-
-                Err(parse_error)
-            }
-        }
-    }
-
-    fn try_restore_from_backup(&self) -> Result<Table, ConfigError> {
-        let backup_paths = self.get_backup_paths();
-
-        for backup_path in backup_paths {
-            if backup_path.exists() {
-                match std::fs::read_to_string(&backup_path) {
-                    Ok(backup_content) => {
-                        match parse_toml_content(&backup_content) {
-                            Ok(values) => {
-                                // Successfully parsed backup, restore it as the main config
-                                if let Err(e) = self.save_values(&values) {
-                                    tracing::warn!(
-                                        "Failed to restore backup as main config: {}",
-                                        e
-                                    );
-                                } else {
-                                    tracing::info!(
-                                        "Restored config from backup: {:?}",
-                                        backup_path
-                                    );
-                                }
-                                return Ok(values);
-                            }
-                            Err(e) => {
-                                tracing::warn!(
-                                    "Backup file {:?} is also corrupted: {}",
-                                    backup_path,
-                                    e
-                                );
-                                continue;
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        tracing::warn!("Could not read backup file {:?}: {}", backup_path, e);
-                        continue;
-                    }
-                }
-            }
-        }
-
-        Err(ConfigError::NotFound("No valid backup found".to_string()))
-    }
-
-    // Get list of backup file paths in order of preference
-    fn get_backup_paths(&self) -> Vec<PathBuf> {
-        let mut paths = Vec::new();
-
-        // Primary backup (created by backup_config endpoint)
-        if let Some(file_name) = self.config_path.file_name() {
-            let mut backup_name = file_name.to_os_string();
-            backup_name.push(".bak");
-            paths.push(self.config_path.with_file_name(backup_name));
-        }
-
-        paths
     }
 
     fn config_write_target_path(&self) -> Result<PathBuf, ConfigError> {
@@ -568,7 +439,7 @@ impl Config {
     }
 
     pub fn initialize_if_empty(&self, values: Table) -> Result<(), ConfigError> {
-        let _guard = self.guard.lock().unwrap();
+        let _guard = CONFIG_WRITE.lock().unwrap();
         if !self.exists() {
             self.save_values(&values)
         } else {
@@ -705,7 +576,6 @@ impl Config {
     /// This will attempt to get the value from (in order):
     /// 1. Environment variable with the uppercase key name
     /// 2. Configuration file (~/.config/galaxy/backend_config.toml)
-    /// 3. Bundled defaults file (defaults.toml in workspace root or executable directory)
     ///
     /// The value will be deserialized into the requested type. This works with
     /// both simple types (String, i32, etc.) and complex types that implement
@@ -745,7 +615,7 @@ impl Config {
     /// - There is an error reading or writing the config file
     /// - There is an error serializing the value
     pub fn set_param<V: Serialize>(&self, key: &str, value: V) -> Result<(), ConfigError> {
-        let _guard = self.guard.lock().unwrap();
+        let _guard = CONFIG_WRITE.lock().unwrap();
         let mut values = self.load_raw()?;
         values.insert(key.to_owned(), toml::Value::try_from(value)?);
         self.save_values(&values)
@@ -766,7 +636,7 @@ impl Config {
     /// - There is an error serializing the value
     pub fn delete(&self, key: &str) -> Result<(), ConfigError> {
         // Lock before reading to prevent race condition.
-        let _guard = self.guard.lock().unwrap();
+        let _guard = CONFIG_WRITE.lock().unwrap();
 
         let mut values = self.load_raw()?;
         values.remove(key);
@@ -850,7 +720,7 @@ impl Config {
         V: Serialize,
     {
         // Lock before reading to prevent race condition.
-        let _guard = self.guard.lock().unwrap();
+        let _guard = self.secrets_guard.lock().unwrap();
 
         let mut values = self.all_secrets()?;
         values.insert(key.to_string(), serde_json::to_value(value)?);
@@ -891,7 +761,7 @@ impl Config {
     /// - There is an error serializing the remaining values
     pub fn delete_secret(&self, key: &str) -> Result<(), ConfigError> {
         // Lock before reading to prevent race condition.
-        let _guard = self.guard.lock().unwrap();
+        let _guard = self.secrets_guard.lock().unwrap();
 
         let mut values = self.all_secrets()?;
         values.remove(key);
@@ -932,7 +802,7 @@ impl Config {
 
     /// Get the path to the secrets storage file
     fn secrets_file_path() -> PathBuf {
-        Paths::config_dir().join("secrets.toml")
+        Paths::data_dir().join("secrets.toml")
     }
 
     /// Fall back to file storage when keyring is unavailable
@@ -943,7 +813,6 @@ impl Config {
 
     /// Write secrets to file storage (used for fallback)
     fn write_secrets_to_file(&self, values: &HashMap<String, Value>) -> Result<(), ConfigError> {
-        std::fs::create_dir_all(Paths::config_dir())?;
         let path = Self::secrets_file_path();
         let toml_value = toml::to_string_pretty(values)?;
         write_secrets_file(&path, &toml_value)?;
@@ -1035,45 +904,6 @@ config_value!(CLAUDE_THINKING_TYPE, String);
 config_value!(CLAUDE_THINKING_EFFORT, String);
 config_value!(CLAUDE_THINKING_BUDGET, i32);
 config_value!(GLXY_DEFAULT_EXTENSION_TIMEOUT, u64);
-
-fn find_workspace_or_exe_root() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let exe_dir = exe.parent()?.to_path_buf();
-
-    let mut path = exe;
-    while let Some(parent) = path.parent() {
-        let cargo_toml = parent.join("Cargo.toml");
-        if cargo_toml.exists() {
-            if let Ok(content) = std::fs::read_to_string(&cargo_toml) {
-                if content.contains("[workspace]") {
-                    return Some(parent.to_path_buf());
-                }
-            }
-        }
-        path = parent.to_path_buf();
-    }
-
-    Some(exe_dir)
-}
-
-pub fn load_init_config_from_workspace() -> Result<Table, ConfigError> {
-    let root = find_workspace_or_exe_root().ok_or_else(|| {
-        ConfigError::FileError(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "Could not determine executable path",
-        ))
-    })?;
-
-    let init_config_path = root.join("init-config.toml");
-    if !init_config_path.exists() {
-        return Err(ConfigError::NotFound(
-            "init-config.toml not found".to_string(),
-        ));
-    }
-
-    let init_content = std::fs::read_to_string(&init_config_path)?;
-    parse_toml_content(&init_content)
-}
 
 #[cfg(test)]
 mod tests {
@@ -1373,46 +1203,20 @@ mod tests {
     }
 
     #[test]
-    fn test_config_recovery_from_backup() -> Result<(), ConfigError> {
-        let config_file = NamedTempFile::new().unwrap();
-        let secrets_file = NamedTempFile::new().unwrap();
-        let config = Config::new_with_file_secrets(config_file.path(), secrets_file.path())?;
-
-        // Create a valid config first
-        config.set_param("key1", "value1")?;
-
-        // Verify the backup was created by the first write
-        let backup_paths = config.get_backup_paths();
-        println!("Backup paths: {:?}", backup_paths);
-        for (i, path) in backup_paths.iter().enumerate() {
-            println!("Backup {} exists: {}", i, path.exists());
-        }
-
-        // Make another write to ensure backup is created
-        config.set_param("key2", 42)?;
-
-        // Check again
-        for (i, path) in backup_paths.iter().enumerate() {
-            println!(
-                "After second write - Backup {} exists: {}",
-                i,
-                path.exists()
-            );
-        }
-
-        // Corrupt the main config file
-        std::fs::write(config_file.path(), "invalid: toml: content: [unclosed")?;
-
-        // Try to load values - should recover from backup
-        let recovered_values = config.all_values()?;
-        println!("Recovered values: {:?}", recovered_values);
-
-        // Should have recovered the data
-        assert!(
-            !recovered_values.is_empty(),
-            "Should have recovered at least one key"
-        );
-
+    fn stale_grants_are_never_restored_from_backup() -> Result<(), ConfigError> {
+        let dir = TempDir::new()?;
+        let path = dir.path().join(BACKEND_CONFIG_FILE);
+        let config = Config::new(&path, "test")?;
+        config.set_param(
+            "permissions",
+            serde_json::json!({"user":{"always_allow":["web__search"]}}),
+        )?;
+        config.delete("permissions")?;
+        assert!(dir.path().join("backend_config.toml.bak").exists());
+        std::fs::write(&path, "[invalid")?;
+        assert!(matches!(config.load(), Err(ConfigError::ParseToml(_))));
+        std::fs::remove_file(path)?;
+        assert!(!config.load()?.contains_key("permissions"));
         Ok(())
     }
 
@@ -1467,52 +1271,6 @@ mod tests {
     }
 
     #[test]
-    fn test_config_recovery_from_backup_when_missing() -> Result<(), ConfigError> {
-        let config_file = NamedTempFile::new().unwrap();
-        let secrets_file = NamedTempFile::new().unwrap();
-        let config_path = config_file.path().to_path_buf();
-        let config = Config::new_with_file_secrets(&config_path, secrets_file.path())?;
-
-        // First, create a config with some data
-        config.set_param("test_key_backup", "backup_value")?;
-        config.set_param("another_key", 42)?;
-
-        // Verify the backup was created
-        let backup_paths = config.get_backup_paths();
-        let primary_backup = &backup_paths[0]; // .bak file
-
-        // Make sure we have a backup by doing another write
-        config.set_param("third_key", true)?;
-        assert!(primary_backup.exists(), "Backup should exist after writes");
-
-        // Now delete the main config file to simulate it being lost
-        std::fs::remove_file(&config_path)?;
-        assert!(!config_path.exists());
-
-        // Try to load values - should recover from backup
-        let recovered_values = config.all_values()?;
-
-        // Should have recovered the data from backup
-        assert!(
-            !recovered_values.is_empty(),
-            "Should have recovered data from backup"
-        );
-
-        // Verify the main config file was restored
-        assert!(config_path.exists(), "Main config file should be restored");
-
-        // Verify we can load the data (using a key that won't conflict with env vars)
-        if let Ok(backup_value) = config.get_param::<String>("test_key_backup") {
-            // If we recovered the key, great!
-            assert_eq!(backup_value, "backup_value");
-        }
-        // Note: Due to back up rotation, we might not get the exact same data,
-        // but we should get some data back
-
-        Ok(())
-    }
-
-    #[test]
     fn test_atomic_write_prevents_corruption() -> Result<(), ConfigError> {
         let config_file = NamedTempFile::new().unwrap();
         let secrets_file = NamedTempFile::new().unwrap();
@@ -1529,27 +1287,6 @@ mod tests {
         // The temp file should not exist after successful write
         let temp_path = config_file.path().with_extension("tmp");
         assert!(!temp_path.exists(), "Temporary file should be cleaned up");
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_backup_rotation() -> Result<(), ConfigError> {
-        let config = new_test_config();
-
-        // Create multiple versions to test rotation
-        for i in 1..=7 {
-            config.set_param("version", i)?;
-        }
-
-        let backup_paths = config.get_backup_paths();
-
-        // Should have backups but not more than our limit
-        let existing_backups: Vec<_> = backup_paths.iter().filter(|p| p.exists()).collect();
-        assert!(
-            existing_backups.len() == 1,
-            "Should not exceed backup limit"
-        ); // .bak + .bak.1 through .bak.5
 
         Ok(())
     }
@@ -1841,99 +1578,19 @@ mod tests {
         Config::new_with_file_secrets(config_file.path(), secrets_file.path()).unwrap()
     }
 
-    fn new_test_config_with_defaults(defaults_content: &str) -> (Config, NamedTempFile) {
-        let config_file = NamedTempFile::new().unwrap();
-        let secrets_file = NamedTempFile::new().unwrap();
-        let defaults_file = NamedTempFile::new().unwrap();
-        std::fs::write(defaults_file.path(), defaults_content).unwrap();
-        let config = Config::new_with_defaults(
-            config_file.path(),
-            secrets_file.path(),
-            defaults_file.path(),
-        )
-        .unwrap();
-        (config, defaults_file)
-    }
-
     #[test]
-    fn test_defaults_fallback_when_key_not_in_config() -> Result<(), ConfigError> {
-        let (config, _defaults) = new_test_config_with_defaults(
-            "SECURITY_PROMPT_ENABLED = true\nsome_key = 'default_val'",
-        );
-
-        // Key only in defaults → returns defaults value
-        let value: bool = config.get_param("SECURITY_PROMPT_ENABLED")?;
-        assert!(value);
-
-        let value: String = config.get_param("some_key")?;
-        assert_eq!(value, "default_val");
-
-        Ok(())
-    }
-
-    #[test]
-    #[serial]
-    fn test_full_precedence_env_over_config_over_defaults() -> Result<(), ConfigError> {
-        let (config, _defaults) = new_test_config_with_defaults("my_key = 'from_defaults'");
-
-        // Only defaults → returns defaults
-        let value: String = config.get_param("my_key")?;
-        assert_eq!(value, "from_defaults");
-
-        // Config file overrides defaults
-        config.set_param("my_key", "from_config")?;
-        let value: String = config.get_param("my_key")?;
-        assert_eq!(value, "from_config");
-
-        // Env var overrides config file (and defaults)
-        std::env::set_var("MY_KEY", "from_env");
-        let value: String = config.get_param("my_key")?;
-        assert_eq!(value, "from_env");
-        std::env::remove_var("MY_KEY");
-
-        // After removing env var, config file value is back
-        let value: String = config.get_param("my_key")?;
-        assert_eq!(value, "from_config");
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_no_defaults_file_behaves_as_before() {
-        // Config without defaults (the normal open-source case)
-        let config = new_test_config();
-
-        let result: Result<String, ConfigError> = config.get_param("nonexistent_key");
-        assert!(matches!(result, Err(ConfigError::NotFound(_))));
-    }
-
-    #[test]
-    fn test_defaults_not_persisted_on_write() -> Result<(), ConfigError> {
-        let (config, _defaults) = new_test_config_with_defaults("default_key = 'default_value'");
-
-        // Read a default value (should work)
-        let value: String = config.get_param("default_key")?;
-        assert_eq!(value, "default_value");
-
-        // Write a different key
-        config.set_param("user_key", "user_value")?;
-
-        // Read config file directly - should NOT contain default_key
-        let config_path = PathBuf::from(config.path());
-        let file_content = std::fs::read_to_string(&config_path)?;
-        assert!(
-            !file_content.contains("default_key"),
-            "Defaults should not be persisted to config file on write"
-        );
-        assert!(
-            file_content.contains("user_key"),
-            "User's key should be in config file"
-        );
-
-        // But reading via get_param should still return the default
-        let value: String = config.get_param("default_key")?;
-        assert_eq!(value, "default_value");
-
+    fn missing_backend_file_starts_without_grants() -> Result<(), ConfigError> {
+        let dir = TempDir::new()?;
+        let path = dir.path().join(BACKEND_CONFIG_FILE);
+        std::fs::write(
+            path.with_extension("toml.bak"),
+            "[permissions.user]\nalways_allow = ['web__search']",
+        )?;
+        let config = Config::new_with_file_secrets(&path, dir.path().join("secrets.toml"))?;
+        let settings = config.load()?;
+        pretty_assertions::assert_eq!(settings.get("permissions"), None);
+        pretty_assertions::assert_eq!(std::fs::read_to_string(&path)?.parse::<Table>()?, settings);
+        assert!(std::fs::read_to_string(path.with_extension("toml.bak"))?.contains("web__search"));
         Ok(())
     }
 

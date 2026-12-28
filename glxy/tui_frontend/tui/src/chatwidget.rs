@@ -4620,7 +4620,11 @@ impl ChatWidget {
                 self.add_mcp_output();
             }
             SlashCommand::Executors => {
-                self.app_event_tx.send(AppEvent::ExecutorList);
+                if let Some(thread_id) = self.thread_id() {
+                    self.app_event_tx.send(AppEvent::ExecutorList { thread_id });
+                } else {
+                    self.add_error_message("No active session.".into());
+                }
             }
             SlashCommand::Connect => {
                 self.add_error_message(
@@ -4795,26 +4799,31 @@ impl ChatWidget {
                 self.bottom_pane.drain_pending_submission_state();
             }
             SlashCommand::Mcp if !trimmed.is_empty() => self.dispatch_dynamic_mcp(),
-            SlashCommand::Connect => {
-                let mut parts = trimmed.splitn(2, char::is_whitespace);
-                let name = parts.next().unwrap_or("").trim().to_string();
-                let uri = parts.next().unwrap_or("").trim().to_string();
-                if name.is_empty() || uri.is_empty() {
-                    self.add_error_message(
-                        "Usage: /connect <name> <uri>  (e.g. /connect sandbox unixstream:///tmp/exec.sock)".to_string(),
-                    );
+            SlashCommand::Connect | SlashCommand::Disconnect => {
+                let Some((args, _)) = self
+                    .bottom_pane
+                    .prepare_inline_args_submission(/*record_history*/ false)
+                else {
+                    return;
+                };
+                self.bottom_pane.drain_pending_submission_state();
+                let Some(thread_id) = self.thread_id() else {
+                    self.add_error_message("No active session.".into());
+                    return;
+                };
+                if cmd == SlashCommand::Disconnect {
+                    self.app_event_tx.send(AppEvent::ExecutorDisconnect {
+                        thread_id,
+                        name: args,
+                    });
+                } else if let Some((name, uri)) = args.split_once(char::is_whitespace) {
+                    self.app_event_tx.send(AppEvent::ExecutorConnect {
+                        thread_id,
+                        name: name.into(),
+                        uri: uri.trim().into(),
+                    });
                 } else {
-                    self.app_event_tx
-                        .send(AppEvent::ExecutorConnect { name, uri });
-                }
-            }
-            SlashCommand::Disconnect => {
-                let name = trimmed.to_string();
-                if name.is_empty() {
-                    self.add_error_message("Usage: /disconnect <name>".to_string());
-                } else {
-                    self.app_event_tx
-                        .send(AppEvent::ExecutorDisconnect { name });
+                    self.dispatch_command(cmd);
                 }
             }
             _ => self.dispatch_command(cmd),

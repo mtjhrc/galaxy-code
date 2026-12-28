@@ -1,38 +1,44 @@
 # Configuration
 
-The terminal interface and session server own separate settings. They exchange
-session choices over ACP. The session server also accepts a separate TOML file
-listing the executors it should connect to.
+On Linux, Galaxy reads two settings files in `$XDG_CONFIG_HOME/galaxy`,
+normally `~/.config/galaxy`. Each process reads only its own file on its
+own machine. The TUI sends session choices over ACP.
 
-| Owner | File | Contents |
+| File | Owner | Contents |
 | --- | --- | --- |
-| TUI | `$GLXY_HOME/tui_config.toml` | Display settings and optional startup selection |
-| Session server | `backend_config.toml` | Providers, models, tool profiles and static MCPs |
-| Session server | `permission.toml` | Static MCP action rules |
-| Session server | `secrets.toml` | File-based secrets when the keyring is disabled or unavailable |
-| Session server | `custom_providers/<id>.toml` | User-defined provider definitions |
-| Session server | `--executors-config FILE` | Executor connections and permission defaults |
+| `tui_config.toml` | TUI | Display settings and optional startup selection |
+| `backend_config.toml` | Session server and setup | Providers, models, permissions, tool profiles, static MCPs and hook definitions |
 
-Server files live in the platform configuration directory for `galaxy`
-(typically `~/.config/galaxy` on Linux), except for the explicit executor
-file. Bundled defaults and first-run settings use `defaults.toml` and
-`init-config.toml`. Lifecycle hook discovery looks for `hooks.toml` in
-each enabled configuration layer.
+For isolated installations, `GALAXY_PATH_ROOT` takes precedence and puts
+both files in `$GALAXY_PATH_ROOT/config`. The backend stores runtime data
+and state under the same root in `data/` and `state/`. Credentials use the
+system keyring or environment variables. When file storage is enabled,
+keep `secrets.toml` private (mode `0600` on Unix) in the Galaxy data directory,
+normally `~/.local/share/galaxy` on Linux.
 
-### Upgrading
+## Upgrading
 
-Rename the TUI's `config.toml` to `tui_config.toml`. For the server, run
-`glxy setup` again or convert `config.yaml` to `backend_config.toml`.
-Convert any existing permission rules, file-based secrets, custom provider
-definitions and hooks to TOML as well. Keep file-based secrets private
-(mode `0600` on Unix). Galaxy does not import the old files automatically.
-Review your permission rules before starting a session.
+Galaxy does not import old files automatically. Keep a backup and review
+permissions before starting a session.
+
+1. Move the TUI's previous `config.toml` or `tui_config.toml` from its data
+   directory to the new settings directory as `tui_config.toml`.
+2. Keep the existing `backend_config.toml`, or convert the older `config.yaml`
+   to TOML. Move any file-based secrets to the data directory.
+3. Move custom provider definitions into [provider tables](#custom-providers).
+4. Remove `--executors-config` from launch commands. Use [live connections](#executors)
+   in each session. Executor names and grants are no longer stored in settings.
+5. Move the old `[user]` section of `permission.toml` to `[permissions.user]`
+   and any lifecycle hook definitions to the backend's `[hooks]` table.
+   Hook discovery uses the backend file wherever the hooks engine is enabled.
+
+Invalid backend TOML stops server startup. Restore `backend_config.toml.bak`
+manually only after checking its MCP rules.
 
 ## Terminal interface
 
-The TUI reads `tui_config.toml` in `GLXY_HOME`. If that variable is unset, it
-checks `CODEX_HOME` and finally uses `~/.glxy`. An explicit home directory
-must already exist.
+`GLXY_HOME` selects the TUI data directory for logs and other local state.
+It does not change the settings directory.
 
 The [TUI config loader](../glxy/backend/crates/core/src/config/mod.rs) reads
 `model_provider`, `model`, `tui_theme`, `tui_terminal_title`, `tui_status_line`,
@@ -48,11 +54,8 @@ currently uses automatic detection even when `tui_alternate_screen` is set.
 ## Session server
 
 Run `glxy setup` to configure a provider, its credentials and a model.
-`GLXY_PROVIDER` and `GLXY_MODEL` override the server defaults. The backend
-uses the platform configuration, data and state directories for `galaxy`.
-Setting `GALAXY_PATH_ROOT` places them under `config/`, `data/` and `state/`
-within that root. Use the same setting for `setup` and `session` so they
-find the same `config/backend_config.toml`.
+`GLXY_PROVIDER` and `GLXY_MODEL` override the server defaults. Use the same
+settings directory for `setup` and `session`.
 
 For example, replace the placeholders in this server configuration with
 the IDs from your provider. Keep top-level settings above any table headers.
@@ -78,6 +81,33 @@ takes precedence.
 If upgrading a Goose-based checkout, replace `GOOSE_PROVIDER` and `GOOSE_MODEL`
 with `GLXY_PROVIDER` and `GLXY_MODEL` in your launch environment. Run
 `glxy setup` again if the backend config still uses old keys.
+
+### Custom providers
+
+Define each provider under `[providers.<id>]` in `backend_config.toml`.
+The table key is the provider ID. When moving a standalone provider file,
+omit its top-level `name` and prefix child tables such as `[[models]]` with
+`providers.<id>.`. Keep the model names. Use a unique ID distinct from
+built-in providers. `glxy setup` edits the same tables.
+
+```toml
+GLXY_PROVIDER = "local"
+GLXY_MODEL = "<raw-model-id>"
+
+[providers.local]
+display_name = "Local inference"
+engine = "openai"
+base_url = "http://127.0.0.1:8000/v1/chat/completions"
+requires_auth = false
+
+[[providers.local.models]]
+name = "<raw-model-id>"
+context_limit = 32768
+```
+
+Supported engines are `openai`, `anthropic` and `ollama`. For authenticated
+providers, set `requires_auth = true` and supply the variable name in
+`api_key_env`. Keep the actual key out of the settings file.
 
 ### Connecting to MCP servers
 
@@ -110,33 +140,23 @@ are discarded when the session unloads.
 
 ## Executors
 
-Pass the file to `glxy session --socket PATH --executors-config FILE`. Each
-`[[executor]]` table identifies a running executor. Use absolute socket paths
-visible to the session server.
+Each new session starts with no executors. Start an executor separately
+with `glxy executor --listen unix:///absolute/path/to/executor.sock`.
+Connect it in the active TUI session with the same socket URI.
 
-```toml
-[[executor]]
-name = "local"
-uri = "unix:///path/to/local.sock"
-
-[[executor]]
-name = "container"
-uri = "unix:///path/to/container.sock"
-mounts = ["/home/user/project:/workspace"]
+```text
+/connect local unix:///absolute/path/to/executor.sock
+/executors
+/permissions
+/disconnect local
 ```
 
-- The session server accepts `unix://` and `unixstream://` URIs. Specify
-  `--listen unix:///path/to/socket` on the executor because its default
-  listener uses WebSocket.
-- The first registered name supplies initial skills. Use `/executors` to inspect the
-  registry, `/connect NAME URI` to add or replace an executor, and
-  `/disconnect NAME` to remove it. These changes are in memory. Start a new
-  session to use the updated registry. Existing sessions can still use
-  handles to disconnected executors. These commands manage server-level
-  connections. Session attachments are listed by the model tool below.
-- If the config file is omitted or missing, the server starts with an empty
-  registry. A parse or connection error also leaves the entire registry
-  empty. Check the server logs if a configured executor is missing.
+- The session server dials the socket. The TUI uses the session working
+  directory as the executor root. Other ACP clients can specify an absolute
+  `root` and optional `mounts` in the connect request.
+- Choose a unique name. Disconnecting removes that executor and every
+  connection routed through it. The external runtime remains under your
+  control. Other sessions keep their own connections.
 - `mounts` maps absolute paths for ACP clients that support filesystem
   operations. The longest matching executor path wins. The server tries
   the client path first and falls back to the executor. A single path maps
@@ -153,26 +173,14 @@ its platform config directory. Agent definitions use `~/.agents/agents` and
 Open **/permissions** or **/approvals** in a live session. Select
 the executor, check its ID, route and workspace, then choose a policy.
 
-| UI setting | TOML value | Model operations on this executor |
-| --- | --- | --- |
-| Ask every time | `"ask"` | Require one-time approval for every call, including reads |
-| Allow all | `"allow"` | Skip routine approval on this executor |
+| UI setting | Model operations on this executor |
+| --- | --- |
+| Ask every time (default) | Require one-time approval for every call, including reads |
+| Allow all | Skip routine approval on this executor |
 
-The default is **Ask every time**. The UI applies changes to the current
-session and live executor ID. Reusing an executor name does not transfer a
-grant. To set a default for future sessions, edit the server's executor file.
-
-```toml
-[[executor]]
-name = "workstation"
-uri = "unix:///run/user/1000/workstation.sock"
-permission = "ask"
-
-[[executor]]
-name = "disposable-vm"
-uri = "unix:///run/user/1000/vm.sock"
-permission = "allow"
-```
+The policy belongs to one live executor ID in the current session.
+Reconnecting the same socket or reusing a name starts with a fresh ID
+and **Ask every time**.
 
 **Allow all does not create a sandbox.** Verify the executor's filesystem,
 ACP mounts, credentials and network access before enabling it. An executor
@@ -192,12 +200,12 @@ and independent security checks remain in effect.
 A session with no executors can still chat and use static MCP tools.
 Attaching an executor makes its tools available without switching modes.
 The server asks before calling each static MCP tool unless the user has
-configured a rule for that action in the backend's `permission.toml`.
+configured a rule for that action in `backend_config.toml`.
 For example, to allow search and require confirmation for fetching URLs
 on an extension named `web`, use the exact advertised tool names.
 
 ```toml
-[user]
+[permissions.user]
 always_allow = ["web__search"]
 ask_before = ["web__fetch"]
 never_allow = []

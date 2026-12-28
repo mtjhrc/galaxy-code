@@ -33,6 +33,7 @@ pub(crate) fn session_config(
     cwd: PathBuf,
 ) -> galaxy_code_core::config::Config {
     galaxy_code_core::config::Config {
+        config_dir: galaxy_code_home.clone(),
         galaxy_code_home,
         cwd,
         model: None,

@@ -267,10 +267,9 @@ executor that owns their attachment. The model can see the policy in
 
 ## Remaining work and verification
 
-1. [Session setup](../backend/crates/glxy-acp/src/server.rs) copies configured
-   handles into each session. Model attachments live in that session. The
-   TUI's `/executors` command still reports the server registry. Exposing
-   session attachments there requires a session-aware ACP request.
+1. [Session setup](../backend/crates/glxy-acp/src/server.rs) starts with
+   no connections. The TUI's `/executors` lists both user and model
+   attachments in the active session. Each attachment starts in Ask.
 2. The [router](../backend/crates/glxy-acp/src/tool_router/mod.rs) advertises
    connection tools even when the session is empty. Changes invalidate the
    [extension cache](../backend/crates/glxy/src/agents/extension_manager.rs).

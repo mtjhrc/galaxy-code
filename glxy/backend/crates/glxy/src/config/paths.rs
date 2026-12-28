@@ -10,7 +10,6 @@ impl Paths {
         if let Ok(test_root) = std::env::var("GALAXY_PATH_ROOT") {
             let base = PathBuf::from(test_root);
             match dir_type {
-                DirType::Config => base.join("config"),
                 DirType::Data => base.join("data"),
                 DirType::State => base.join("state"),
             }
@@ -23,7 +22,6 @@ impl Paths {
             .expect("galaxy requires a home dir");
 
             match dir_type {
-                DirType::Config => strategy.config_dir(),
                 DirType::Data => strategy.data_dir(),
                 DirType::State => strategy.state_dir().unwrap_or(strategy.data_dir()),
             }
@@ -31,7 +29,8 @@ impl Paths {
     }
 
     pub fn config_dir() -> PathBuf {
-        Self::get_dir(DirType::Config)
+        galaxy_code_utils_home_dir::galaxy_config_dir()
+            .expect("galaxy requires a configuration directory")
     }
 
     pub fn data_dir() -> PathBuf {
@@ -56,7 +55,6 @@ impl Paths {
 }
 
 enum DirType {
-    Config,
     Data,
     State,
 }

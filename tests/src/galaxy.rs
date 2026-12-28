@@ -77,16 +77,14 @@ impl Galaxy {
     ) -> Result<Self> {
         let root = tempfile::Builder::new().prefix("glxy-e2e-").tempdir()?;
         let dir = root.path();
-        for sub in ["home", "glxy-home", "backend", "workspace", "run"] {
-            tokio::fs::create_dir(dir.join(sub)).await?;
+        for sub in ["home", "glxy-home", "config/galaxy", "workspace", "run"] {
+            tokio::fs::create_dir_all(dir.join(sub)).await?;
         }
-        if let Some(toml) = backend_config {
-            // `GALAXY_PATH_ROOT` is `backend`, so its config lives in `backend/config`.
-            tokio::fs::create_dir(dir.join("backend/config")).await?;
-            tokio::fs::write(dir.join("backend/config/backend_config.toml"), toml).await?;
+        if let Some(settings) = backend_config {
+            tokio::fs::write(dir.join("config/galaxy/backend_config.toml"), settings).await?;
         }
         tokio::fs::write(
-            dir.join("glxy-home/tui_config.toml"),
+            dir.join("config/galaxy/tui_config.toml"),
             "animations = false\nshow_tooltips = false\ndisable_paste_burst = true\n",
         )
         .await?;
@@ -94,7 +92,7 @@ impl Galaxy {
         let run = dir.join("run");
 
         let mut executor_child = None;
-        let mut session_args = vec![
+        let session_args = vec![
             "session".to_string(),
             "--socket".to_string(),
             run.join("session.sock").display().to_string(),
@@ -115,16 +113,6 @@ impl Galaxy {
                 .await
                 .context("starting the executor")?;
             executor_child = Some(child);
-            let config = run.join("executors.toml");
-            tokio::fs::write(
-                &config,
-                format!(
-                    "[[executor]]\nname = \"local\"\nuri = \"unix://{}\"\n",
-                    socket.display()
-                ),
-            )
-            .await?;
-            session_args.push(format!("--executors-config={}", config.display()));
         }
 
         let (models_path, models) = provider.models();
@@ -164,6 +152,12 @@ impl Galaxy {
         // The footer shows the context window once the session is configured,
         // and only then does the composer accept input.
         tui.wait_for("% left").await?;
+        if executor == Executor::Local {
+            let socket = run.join("executor.sock");
+            tui.submit(&format!("/connect local unix://{}", socket.display()))
+                .await?;
+            tui.wait_for("Connected executor 'local'.").await?;
+        }
 
         Ok(Self {
             tui,
@@ -274,10 +268,7 @@ fn base_env(dir: &Path) -> Vec<(String, String)> {
     let mut env = vec![
         ("HOME", dir.join("home").display().to_string()),
         ("GLXY_HOME", dir.join("glxy-home").display().to_string()),
-        (
-            "GALAXY_PATH_ROOT",
-            dir.join("backend").display().to_string(),
-        ),
+        ("XDG_CONFIG_HOME", dir.join("config").display().to_string()),
         ("GLXY_DISABLE_KEYRING", "1".to_string()),
         ("LANG", "C.UTF-8".to_string()),
         ("HTTP_PROXY", blackhole.clone()),

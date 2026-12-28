@@ -1,4 +1,3 @@
-use crate::config::paths::Paths;
 use crate::config::Config;
 use crate::providers::anthropic::AnthropicProvider;
 use crate::providers::base::ModelInfo;
@@ -8,7 +7,6 @@ use crate::providers::openai::OpenAiProvider;
 use anyhow::Result;
 use include_dir::include_dir;
 use include_dir::Dir;
-use once_cell::sync::Lazy;
 use serde::Deserialize;
 use serde::Deserializer;
 use serde::Serialize;
@@ -22,15 +20,11 @@ where
     Ok(opt.filter(|s| !s.trim().is_empty()))
 }
 use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Mutex;
 use utoipa::ToSchema;
 
 static FIXED_PROVIDERS: Dir = include_dir!("$CARGO_MANIFEST_DIR/src/providers/declarative");
 
-pub fn custom_providers_dir() -> std::path::PathBuf {
-    Paths::config_dir().join("custom_providers")
-}
+const PROVIDERS: &str = "providers";
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -141,24 +135,23 @@ pub struct LoadedProvider {
     pub is_editable: bool,
 }
 
-static ID_GENERATION_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
-
-pub fn generate_id(display_name: &str) -> String {
-    let _guard = ID_GENERATION_LOCK.lock().unwrap();
-
+fn generate_id(display_name: &str, providers: &toml::Table) -> String {
     let normalized = display_name.to_lowercase().replace(' ', "_");
-    let base_id = format!("custom_{}", normalized);
-
-    let custom_dir = custom_providers_dir();
-    let mut candidate_id = base_id.clone();
+    let base_id = format!("custom_{normalized}");
+    let mut candidate = base_id.clone();
     let mut counter = 1;
-
-    while custom_dir.join(format!("{}.toml", candidate_id)).exists() {
-        candidate_id = format!("{}_{}", base_id, counter);
+    while providers.contains_key(&candidate) {
+        candidate = format!("{base_id}_{counter}");
         counter += 1;
     }
+    candidate
+}
 
-    candidate_id
+fn store_provider(providers: &mut toml::Table, provider: &DeclarativeProviderConfig) -> Result<()> {
+    let mut fields = toml::Table::try_from(provider)?;
+    fields.remove("name");
+    providers.insert(provider.name.clone(), toml::Value::Table(fields));
+    Ok(())
 }
 
 pub fn generate_api_key_name(id: &str) -> String {
@@ -195,66 +188,65 @@ pub struct UpdateCustomProviderParams {
 }
 
 pub fn create_custom_provider(
+    config: &Config,
     params: CreateCustomProviderParams,
 ) -> Result<DeclarativeProviderConfig> {
-    let id = generate_id(&params.display_name);
+    let provider_config = config.update_table(PROVIDERS, |providers| {
+        let id = generate_id(&params.display_name, providers);
 
-    let api_key_env = if params.requires_auth {
-        let api_key_name = generate_api_key_name(&id);
-        let config = Config::global();
-        config.set_secret(&api_key_name, &params.api_key)?;
-        api_key_name
-    } else {
-        String::new()
-    };
+        let api_key_env = if params.requires_auth {
+            generate_api_key_name(&id)
+        } else {
+            String::new()
+        };
 
-    let model_infos: Vec<ModelInfo> = params
-        .models
-        .into_iter()
-        .map(|name| ModelInfo::new(name, 128000))
-        .collect();
+        let model_infos: Vec<ModelInfo> = params
+            .models
+            .into_iter()
+            .map(|name| ModelInfo::new(name, 128000))
+            .collect();
 
-    let provider_config = DeclarativeProviderConfig {
-        name: id.clone(),
-        engine: match params.engine.as_str() {
-            "openai_compatible" => ProviderEngine::OpenAI,
-            "anthropic_compatible" => ProviderEngine::Anthropic,
-            "ollama_compatible" => ProviderEngine::Ollama,
-            _ => return Err(anyhow::anyhow!("Invalid provider type: {}", params.engine)),
-        },
-        display_name: params.display_name.clone(),
-        description: Some(format!("Custom {} provider", params.display_name)),
-        api_key_env,
-        base_url: params.api_url,
-        models: model_infos,
-        headers: params.headers,
-        timeout_seconds: None,
-        supports_streaming: params.supports_streaming,
-        requires_auth: params.requires_auth,
-        catalog_provider_id: params.catalog_provider_id,
-        base_path: params.base_path,
-        env_vars: None,
-        dynamic_models: None,
-        skip_canonical_filtering: false,
-        fast_model: None,
-    };
+        let provider_config = DeclarativeProviderConfig {
+            name: id.clone(),
+            engine: match params.engine.as_str() {
+                "openai_compatible" => ProviderEngine::OpenAI,
+                "anthropic_compatible" => ProviderEngine::Anthropic,
+                "ollama_compatible" => ProviderEngine::Ollama,
+                _ => return Err(anyhow::anyhow!("Invalid provider type: {}", params.engine)),
+            },
+            display_name: params.display_name.clone(),
+            description: Some(format!("Custom {} provider", params.display_name)),
+            api_key_env,
+            base_url: params.api_url,
+            models: model_infos,
+            headers: params.headers,
+            timeout_seconds: None,
+            supports_streaming: params.supports_streaming,
+            requires_auth: params.requires_auth,
+            catalog_provider_id: params.catalog_provider_id,
+            base_path: params.base_path,
+            env_vars: None,
+            dynamic_models: None,
+            skip_canonical_filtering: false,
+            fast_model: None,
+        };
 
-    let custom_providers_dir = custom_providers_dir();
-    std::fs::create_dir_all(&custom_providers_dir)?;
-
-    let toml_content = toml::to_string_pretty(&provider_config)?;
-    let file_path = custom_providers_dir.join(format!("{}.toml", id));
-    std::fs::write(file_path, toml_content)?;
-
+        store_provider(providers, &provider_config)?;
+        Ok(provider_config)
+    })?;
+    if provider_config.requires_auth {
+        config.set_secret(&provider_config.api_key_env, &params.api_key)?;
+    }
     Ok(provider_config)
 }
 
-pub fn update_custom_provider(params: UpdateCustomProviderParams) -> Result<()> {
-    let loaded_provider = load_provider(&params.id)?;
+pub fn update_custom_provider(config: &Config, params: UpdateCustomProviderParams) -> Result<()> {
+    let loaded_provider = load_provider(config, &params.id)?;
     let existing_config = loaded_provider.config;
-    let editable = loaded_provider.is_editable;
-
-    let config = Config::global();
+    anyhow::ensure!(
+        loaded_provider.is_editable,
+        "Cannot edit a bundled provider"
+    );
 
     let api_key_env = if params.requires_auth {
         let api_key_name = if existing_config.api_key_env.is_empty() {
@@ -270,7 +262,11 @@ pub fn update_custom_provider(params: UpdateCustomProviderParams) -> Result<()> 
         String::new()
     };
 
-    if editable {
+    config.update_table(PROVIDERS, |providers| {
+        anyhow::ensure!(
+            providers.contains_key(&params.id),
+            "Unknown custom provider"
+        );
         let model_infos: Vec<ModelInfo> = params
             .models
             .into_iter()
@@ -306,34 +302,28 @@ pub fn update_custom_provider(params: UpdateCustomProviderParams) -> Result<()> 
             fast_model: existing_config.fast_model.clone(),
         };
 
-        let file_path = custom_providers_dir().join(format!("{}.toml", updated_config.name));
-        let toml_content = toml::to_string_pretty(&updated_config)?;
-        std::fs::write(file_path, toml_content)?;
+        store_provider(providers, &updated_config)
+    })
+}
+
+pub fn remove_custom_provider(config: &Config, id: &str) -> Result<()> {
+    let removed = config.update_table(PROVIDERS, |providers| {
+        providers
+            .remove(id)
+            .ok_or_else(|| anyhow::anyhow!("Unknown custom provider: {id}"))
+    })?;
+    let key = generate_api_key_name(id);
+    if removed.get("api_key_env").and_then(toml::Value::as_str) == Some(key.as_str()) {
+        config.delete_secret(&key)?;
     }
     Ok(())
 }
 
-pub fn remove_custom_provider(id: &str) -> Result<()> {
-    let config = Config::global();
-    let api_key_name = generate_api_key_name(id);
-    let _ = config.delete_secret(&api_key_name);
-
-    let custom_providers_dir = custom_providers_dir();
-    let file_path = custom_providers_dir.join(format!("{}.toml", id));
-
-    if file_path.exists() {
-        std::fs::remove_file(file_path)?;
-    }
-
-    Ok(())
-}
-
-pub fn load_provider(id: &str) -> Result<LoadedProvider> {
-    let custom_file_path = custom_providers_dir().join(format!("{}.toml", id));
-
-    if custom_file_path.exists() {
-        let content = std::fs::read_to_string(&custom_file_path)?;
-        let config: DeclarativeProviderConfig = toml::from_str(&content)?;
+pub fn load_provider(config: &Config, id: &str) -> Result<LoadedProvider> {
+    if let Some(config) = load_custom_providers(config)?
+        .into_iter()
+        .find(|provider| provider.name == id)
+    {
         return Ok(LoadedProvider {
             config,
             is_editable: true,
@@ -363,20 +353,25 @@ pub fn load_provider(id: &str) -> Result<LoadedProvider> {
 
     Err(anyhow::anyhow!("Provider not found: {}", id))
 }
-pub fn load_custom_providers(dir: &Path) -> Result<Vec<DeclarativeProviderConfig>> {
-    if !dir.exists() {
-        return Ok(Vec::new());
-    }
 
-    std::fs::read_dir(dir)?
-        .filter_map(|entry| {
-            let path = entry.ok()?.path();
-            (path.extension()? == "toml").then_some(path)
-        })
-        .map(|path| {
-            let content = std::fs::read_to_string(&path)?;
-            toml::from_str(&content)
-                .map_err(|e| anyhow::anyhow!("Failed to parse {}: {}", path.display(), e))
+pub fn load_custom_providers(config: &Config) -> Result<Vec<DeclarativeProviderConfig>> {
+    let Some(value) = config.load()?.remove(PROVIDERS) else {
+        return Ok(Vec::new());
+    };
+    let providers: toml::Table = value.try_into()?;
+    providers
+        .into_iter()
+        .map(|(id, value)| {
+            anyhow::ensure!(!id.trim().is_empty(), "Empty provider ID");
+            let mut fields: toml::Table = value.try_into()?;
+            anyhow::ensure!(
+                !fields.contains_key("name"),
+                "Use the table key as the ID for providers.{id}, omit name"
+            );
+            fields.insert("name".to_owned(), toml::Value::String(id.clone()));
+            fields
+                .try_into()
+                .map_err(|error| anyhow::anyhow!("Invalid providers.{id}: {error}"))
         })
         .collect()
 }
@@ -408,15 +403,23 @@ fn load_fixed_providers() -> Result<Vec<DeclarativeProviderConfig>> {
 }
 
 pub fn register_declarative_providers(
+    config: &Config,
     registry: &mut crate::providers::provider_registry::ProviderRegistry,
 ) -> Result<()> {
-    let dir = custom_providers_dir();
-    let custom_providers = load_custom_providers(&dir)?;
     let fixed_providers = load_fixed_providers()?;
     for config in fixed_providers {
         register_declarative_provider(registry, config, ProviderType::Declarative);
     }
 
+    let custom_providers = load_custom_providers(config)?;
+    for provider in &custom_providers {
+        anyhow::ensure!(
+            !registry.is_builtin(&provider.name),
+            "Provider ID {} is reserved",
+            provider.name
+        );
+    }
+    registry.remove_custom_providers();
     for config in custom_providers {
         register_declarative_provider(registry, config, ProviderType::Custom);
     }
@@ -504,6 +507,61 @@ pub fn register_declarative_provider(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_edits_preserve_siblings_and_keep_credentials_separate() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join(crate::config::base::BACKEND_CONFIG_FILE);
+        let config = Config::new_with_file_secrets(&path, dir.path().join("secrets.toml"))?;
+        config.set_param("unrelated", "keep")?;
+        let params = CreateCustomProviderParams {
+            engine: "openai_compatible".into(),
+            display_name: "Test.Provider".into(),
+            api_url: "https://example.invalid".into(),
+            api_key: "test-secret".into(),
+            models: vec!["test-model".into()],
+            supports_streaming: Some(true),
+            headers: None,
+            requires_auth: true,
+            catalog_provider_id: None,
+            base_path: None,
+        };
+        let first = create_custom_provider(&config, params.clone())?;
+        let second = create_custom_provider(&config, params)?;
+        assert_eq!(first.name, "custom_test.provider");
+        assert_eq!(second.name, "custom_test.provider_1");
+        let text = std::fs::read_to_string(&path)?;
+        assert!(!text.contains("test-secret"));
+        let doc = text.parse::<toml::Table>()?;
+        assert!(doc["providers"][&first.name].get("name").is_none());
+        update_custom_provider(
+            &config,
+            UpdateCustomProviderParams {
+                id: second.name.clone(),
+                engine: "openai_compatible".into(),
+                display_name: "Updated".into(),
+                api_url: second.base_url,
+                api_key: String::new(),
+                models: vec!["updated-model".into()],
+                supports_streaming: Some(true),
+                headers: None,
+                requires_auth: true,
+                catalog_provider_id: None,
+                base_path: None,
+            },
+        )?;
+        remove_custom_provider(&config, &first.name)?;
+        let providers = load_custom_providers(&config)?;
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].name, second.name);
+        assert_eq!(providers[0].display_name, "Updated");
+        assert_eq!(
+            config.get_secret::<String>(&second.api_key_env)?,
+            "test-secret"
+        );
+        assert_eq!(config.get_param::<String>("unrelated")?, "keep");
+        Ok(())
+    }
 
     #[test]
     fn test_tanzu_json_deserializes() {

@@ -29,7 +29,7 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Interrupt | `session/cancel` | Send a notification and await the prompt result |
 | Manage dynamic MCPs | `_glxy/mcp` | List, connect or disconnect session-scoped MCPs on live executors |
 | Executor permissions | `_glxy/executor/permissions` | Read the session inventory or set `ask` or `allow` for one live ID |
-| Manage executors | `_glxy/executor/connect`, `_glxy/executor/disconnect`, `_glxy/executor/list` | Update or inspect the server registry |
+| Manage executors | `_glxy/executor/connect`, `_glxy/executor/disconnect`, `_glxy/executor/list` | Manage live connections for the required `sessionId` |
 
 The server checks the client’s read and write capabilities independently
 before delegating mounted filesystem operations.

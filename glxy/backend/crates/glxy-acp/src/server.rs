@@ -192,7 +192,6 @@ pub struct GlxyAcpAgent {
     thread_manager: Arc<glxy::session::ThreadManager>,
     permission_manager: Arc<PermissionManager>,
     disable_session_naming: bool,
-    executor_registry: Arc<tokio::sync::RwLock<crate::tool_router::registry::ExecutorRegistry>>,
     /// The client advertises read and write support independently at initialization.
     acp_fs: std::sync::OnceLock<agent_client_protocol::v1::schema::FileSystemCapabilities>,
 }
@@ -551,7 +550,6 @@ impl GlxyAcpAgent {
         data_dir: std::path::PathBuf,
         config_dir: std::path::PathBuf,
         disable_session_naming: bool,
-        executor_registry: Arc<tokio::sync::RwLock<crate::tool_router::registry::ExecutorRegistry>>,
     ) -> Result<Self> {
         let session_manager = Arc::new(SessionManager::new(data_dir));
         let thread_manager = Arc::new(glxy::session::ThreadManager::new(
@@ -567,7 +565,6 @@ impl GlxyAcpAgent {
             thread_manager,
             permission_manager,
             disable_session_naming,
-            executor_registry,
             acp_fs: std::sync::OnceLock::new(),
         })
     }
@@ -608,7 +605,6 @@ impl GlxyAcpAgent {
         let config_dir = self.config_dir.clone();
         let provider_factory = Arc::clone(&self.provider_factory);
         let disable_session_naming = self.disable_session_naming;
-        let executor_registry = Arc::clone(&self.executor_registry);
         let acp_fs = self
             .acp_fs
             .get()
@@ -676,47 +672,13 @@ impl GlxyAcpAgent {
                     .await
                     .map_err(|e| e.to_string())?;
 
-                // Build a per-session registry view that includes an AcpFsBackend
-                // when the ACP client advertised filesystem capabilities.
-                let session_registry = {
-                    use crate::tool_router::backend::AcpFsBackend;
-                    use crate::tool_router::fs_router::FsRouter;
-                    use crate::tool_router::registry::ExecutorHandle;
-
-                    let acp_backend = acp_fs.map(|capabilities| {
-                        Arc::new(AcpFsBackend {
-                            cx: cx.clone(),
-                            session_id: session_id.clone(),
-                            capabilities,
-                        })
-                    });
-
-                    // Clone the global registry into a per-session registry with
-                    // AcpFsBackend injected into each executor's FsRouter.
-                    let global = executor_registry.read().await;
-                    let mut session_reg = Vec::new();
-                    for handle in global.all() {
-                        session_reg.push(ExecutorHandle {
-                            permission: handle.permission,
-                            name: handle.name.clone(),
-                            uri: handle.uri.clone(),
-                            client: handle.client.clone(),
-                            fs_router: FsRouter {
-                                acp: acp_backend.clone(),
-                                mounts: handle
-                                    .fs_router
-                                    .mounts
-                                    .iter()
-                                    .map(|m| crate::tool_router::fs_router::Mount {
-                                        host_prefix: m.host_prefix.clone(),
-                                        container_prefix: m.container_prefix.clone(),
-                                    })
-                                    .collect(),
-                            },
-                        });
-                    }
-                    session_reg
-                };
+                let acp_backend = acp_fs.map(|capabilities| {
+                    Arc::new(crate::tool_router::backend::AcpFsBackend {
+                        cx: cx.clone(),
+                        session_id: session_id.clone(),
+                        capabilities,
+                    })
+                });
 
                 // Wire the ToolRouter so tool calls are dispatched to connected
                 // Executor(s) via JSON-RPC.
@@ -725,7 +687,7 @@ impl GlxyAcpAgent {
                     use glxy::agents::ExtensionConfig;
 
                     let tool_router = Arc::new(ToolRouter::new(
-                        session_registry,
+                        acp_backend,
                         goose_session.working_dir.clone(),
                         Arc::downgrade(&agent.extension_manager),
                         crate::tool_router::profiles::Profiles::load(&config)?,
@@ -754,41 +716,6 @@ impl GlxyAcpAgent {
                         .await;
                     router
                 };
-
-                // Inject available skills from the executor into the system prompt.
-                // The executor reads SKILL.md files from the correct machine (itself),
-                // avoiding the security violation of the old session-server skills extension.
-                {
-                    use galaxy_code_executor_protocol::ListSkillsParams;
-
-                    let default_executor = executor_registry.read().await.default_executor();
-                    if let Some(exec_handle) = default_executor {
-                        match exec_handle.client.list_skills(ListSkillsParams {}).await {
-                            Ok(resp) if !resp.skills.is_empty() => {
-                                let mut prompt = String::from(
-                                    "\n\nYou have these skills at your disposal, \
-                                     when it is clear they can help you solve a problem \
-                                     or you are asked to use them:",
-                                );
-                                let mut skills = resp.skills;
-                                skills.sort_by(|a, b| a.name.cmp(&b.name));
-                                for skill in &skills {
-                                    prompt.push_str(&format!(
-                                        "\n• {} - {}",
-                                        skill.name, skill.description
-                                    ));
-                                }
-                                agent
-                                    .extend_system_prompt("executor-skills".to_string(), prompt)
-                                    .await;
-                            }
-                            Ok(_) => {}
-                            Err(e) => {
-                                warn!(error = %e, "Failed to fetch skills from executor");
-                            }
-                        }
-                    }
-                }
 
                 // Apply any working directory that was set while we were loading.
                 {
@@ -2633,29 +2560,11 @@ impl GlxyAcpAgent {
         &self,
         req: ExecutorConnectRequest,
     ) -> Result<ExecutorConnectResponse, agent_client_protocol::Error> {
-        use crate::tool_router::config::connect_executor;
-        use crate::tool_router::config::ExecutorDef;
-        use crate::tool_router::fs_router::FsRouter;
-        use crate::tool_router::registry::ExecutorHandle;
-
-        let def = ExecutorDef {
-            permission: Default::default(),
-            name: req.name.clone(),
-            uri: req.uri.clone(),
-            mounts: vec![],
-        };
-        let client = connect_executor(&def)
+        let router = self.session_router(&req.session_id).await?;
+        router
+            .user_connect(&req)
             .await
-            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-        let handle = ExecutorHandle {
-            permission: def.permission,
-            name: req.name.clone(),
-            uri: req.uri.clone(),
-            client,
-            fs_router: FsRouter::executor_only(),
-        };
-        self.executor_registry.write().await.add(handle);
-        info!(name = %req.name, uri = %req.uri, "executor connected");
+            .map_err(|e| agent_client_protocol::Error::invalid_params().data(e.to_string()))?;
         Ok(ExecutorConnectResponse {
             name: req.name,
             uri: req.uri,
@@ -2667,31 +2576,24 @@ impl GlxyAcpAgent {
         &self,
         req: ExecutorDisconnectRequest,
     ) -> Result<ExecutorDisconnectResponse, agent_client_protocol::Error> {
-        let removed = self.executor_registry.write().await.remove(&req.name);
-        if removed.is_none() {
-            return Err(agent_client_protocol::Error::invalid_params()
-                .data(format!("no executor named '{}'", req.name)));
-        }
-        info!(name = %req.name, "executor disconnected");
+        let router = self.session_router(&req.session_id).await?;
+        router
+            .user_disconnect(&req.name)
+            .await
+            .map_err(|e| agent_client_protocol::Error::invalid_params().data(e.to_string()))?;
         Ok(ExecutorDisconnectResponse { name: req.name })
     }
 
     #[custom_method(ExecutorListRequest)]
     async fn on_executor_list(
         &self,
-        _req: ExecutorListRequest,
+        req: ExecutorListRequest,
     ) -> Result<ExecutorListResponse, agent_client_protocol::Error> {
-        let reg = self.executor_registry.read().await;
-        let names = reg.names();
-        let executors = reg
-            .all()
-            .into_iter()
-            .map(|h| ExecutorInfo {
-                default: names.first().is_some_and(|n| n == &h.name),
-                name: h.name.clone(),
-                uri: h.uri.clone(),
-            })
-            .collect();
+        let executors = self
+            .session_router(&req.session_id)
+            .await?
+            .user_executors()
+            .await;
         Ok(ExecutorListResponse { executors })
     }
 }
@@ -2884,7 +2786,7 @@ where
     })
 }
 
-pub async fn run(executors_config_path: Option<std::path::PathBuf>) -> Result<()> {
+pub async fn run() -> Result<()> {
     register_builtin_extensions(glxy_mcp::BUILTIN_EXTENSIONS.clone());
     info!("listening on stdio");
 
@@ -2893,7 +2795,6 @@ pub async fn run(executors_config_path: Option<std::path::PathBuf>) -> Result<()
 
     let server =
         crate::server_factory::AcpServer::new(crate::server_factory::AcpServerFactoryConfig {
-            executors_config_path,
             data_dir: Paths::data_dir(),
             config_dir: Paths::config_dir(),
         });

@@ -38,11 +38,6 @@ struct SessionCli {
     /// Listen on a Unix domain socket.
     #[arg(long = "socket", value_name = "PATH")]
     socket: PathBuf,
-
-    /// Path to executors.toml config file. When omitted, the session server
-    /// starts without executors. Configured server MCPs remain available.
-    #[arg(long = "executors-config", value_name = "PATH")]
-    executors_config: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -95,8 +90,7 @@ fn main() -> anyhow::Result<()> {
                 if let Err(err) = glxy_cli::logging::setup_logging(Some("session")) {
                     eprintln!("Warning: Failed to initialize logging: {err}");
                 }
-                glxy_acp::transport::unix::run_socket(session.socket, session.executors_config)
-                    .await?;
+                glxy_acp::transport::unix::run_socket(session.socket).await?;
                 Ok(())
             }
             Some(Command::Executor(executor)) => {

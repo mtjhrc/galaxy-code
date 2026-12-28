@@ -87,29 +87,12 @@ pub(super) struct Target {
     pub file_lock: tokio::sync::Mutex<()>,
     pub via: String,
     pub permission: std::sync::RwLock<glxy_sdk::custom_requests::ExecutorPermission>,
-    owned: bool,
+    model_attached: bool,
 }
 
 impl Target {
-    pub fn configured(
-        handle: ExecutorHandle,
-        root: PathBuf,
-        manager: Weak<ExtensionManager>,
-    ) -> Self {
-        Self {
-            id: uuid::Uuid::now_v7().to_string(),
-            jobs: super::jobs::Jobs::new(manager),
-            file_lock: Default::default(),
-            permission: std::sync::RwLock::new(handle.permission),
-            handle,
-            root,
-            via: SERVER.into(),
-            owned: false,
-        }
-    }
-
     fn info(&self) -> Value {
-        json!({"executor":self.id,"name":self.handle.name,"via":self.via,"root":self.root,"detachable":self.owned,"permission":*self.permission.read().unwrap(),"processes":self.jobs.inventory()})
+        json!({"executor":self.id,"name":self.handle.name,"via":self.via,"root":self.root,"detachable":self.model_attached,"permission":*self.permission.read().unwrap(),"processes":self.jobs.inventory()})
     }
 }
 
@@ -133,7 +116,7 @@ impl Routes {
                 tool_schema::<Connect>(),
             ),
         ];
-        if self.targets.iter().any(|target| target.owned) {
+        if self.targets.iter().any(|target| target.model_attached) {
             tools.push(Tool::new(
                 "disconnect_executor",
                 "Detach a session-owned executor and all descendants. Does not destroy the environment.",
@@ -196,9 +179,7 @@ impl Routes {
         self.targets.retain(|t| {
             if t.id == id || removed.contains(&t.via) {
                 removed.push(t.id.clone());
-                if t.owned {
-                    t.handle.client.close();
-                }
+                t.handle.client.close();
                 false
             } else {
                 true
@@ -219,11 +200,14 @@ impl Drop for Connections {
     fn drop(&mut self) {
         self.shutdown.cancel();
         for target in &self.routes.get_mut().targets {
-            if target.owned {
-                target.handle.client.close();
-            }
+            target.handle.client.close();
         }
     }
+}
+
+enum Attachment {
+    User(FsRouter),
+    Model,
 }
 
 impl Connections {
@@ -253,6 +237,10 @@ impl Connections {
     }
 
     async fn attach(self: &Arc<Self>, req: Connect) -> Result<Value> {
+        self.attach_from(req, Attachment::Model).await
+    }
+
+    async fn attach_from(self: &Arc<Self>, req: Connect, source: Attachment) -> Result<Value> {
         let parent = self.routes.read().await.parent(&req)?;
         let args = req.socket_args()?;
         let root = super::to_absolute(&req.root).map_err(anyhow::Error::msg)?;
@@ -274,14 +262,16 @@ impl Connections {
             file_lock: Default::default(),
             via: req.via,
             root: req.root,
-            owned: true,
+            model_attached: matches!(source, Attachment::Model),
             permission: Default::default(),
             handle: ExecutorHandle {
-                permission: Default::default(),
                 name: req.name,
                 uri: req.uri,
                 client,
-                fs_router: FsRouter::executor_only(),
+                fs_router: match source {
+                    Attachment::Model => FsRouter::executor_only(),
+                    Attachment::User(router) => router,
+                },
             },
         });
         let result = target.info();
@@ -294,6 +284,67 @@ impl Connections {
 }
 
 impl ToolRouter {
+    pub(crate) async fn user_connect(
+        &self,
+        req: &glxy_sdk::custom_requests::ExecutorConnectRequest,
+    ) -> Result<()> {
+        let mounts = req
+            .mounts
+            .iter()
+            .map(|spec| {
+                super::fs_router::parse_mount(spec)
+                    .with_context(|| format!("Invalid mount {spec:?}, expected absolute paths"))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let router = FsRouter {
+            acp: self.acp_backend.clone(),
+            mounts,
+        };
+        self.connections
+            .attach_from(
+                Connect {
+                    via: SERVER.into(),
+                    name: req.name.clone(),
+                    uri: req.uri.clone(),
+                    root: req.root.clone().unwrap_or_else(|| self.root.clone()),
+                },
+                Attachment::User(router),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn user_disconnect(&self, name: &str) -> Result<()> {
+        let mut routes = self.connections.routes.write().await;
+        let id = routes
+            .targets
+            .iter()
+            .find(|t| t.handle.name == name)
+            .with_context(|| format!("No executor named {name:?}"))?
+            .id
+            .clone();
+        routes.remove(&id);
+        drop(routes);
+        self.connections.refresh().await;
+        Ok(())
+    }
+
+    pub(crate) async fn user_executors(&self) -> Vec<glxy_sdk::custom_requests::ExecutorInfo> {
+        self.connections
+            .routes
+            .read()
+            .await
+            .targets
+            .iter()
+            .map(|t| glxy_sdk::custom_requests::ExecutorInfo {
+                executor: t.id.clone(),
+                name: t.handle.name.clone(),
+                uri: t.handle.uri.clone(),
+                via: t.via.clone(),
+            })
+            .collect()
+    }
+
     pub(super) async fn request_approval(
         &self,
         ctx: &ToolCallContext,
@@ -360,7 +411,7 @@ impl ToolRouter {
                     .read()
                     .await
                     .get(&req.executor)
-                    .filter(|t| t.owned)
+                    .filter(|t| t.model_attached)
                     .context("unknown or user-managed executor")?;
                 self.request_approval(
                     ctx,
@@ -373,7 +424,7 @@ impl ToolRouter {
                 .await?;
                 let mut routes = self.connections.routes.write().await;
                 ensure!(
-                    routes.get(&req.executor).is_some_and(|t| t.owned),
+                    routes.get(&req.executor).is_some_and(|t| t.model_attached),
                     "unknown or user-managed executor"
                 );
                 let removed = routes.remove(&req.executor);
@@ -451,7 +502,14 @@ mod tests {
         assert!(connections.attach(bad).await.is_err());
         assert!(connections.attach(request("bad", "stale")).await.is_err());
         assert_eq!(connections.routes.read().await.inventory(), json!([]));
-        let host = connections.attach(request("host", SERVER)).await?;
+        let host = connections
+            .attach_from(
+                request("host", SERVER),
+                Attachment::User(FsRouter::executor_only()),
+            )
+            .await?;
+        assert_eq!(host["detachable"], false);
+        assert_eq!(host["permission"], "ask");
         let parent = host["executor"].as_str().unwrap();
         assert!(connections.attach(request("host", SERVER)).await.is_err());
         let child = connections.attach(request("child", parent)).await?;
@@ -504,6 +562,7 @@ mod tests {
         let sibling = connections.attach(request("sibling", parent)).await?;
         assert!(Routes::default().parent(&request("private", id)).is_err());
         let old = connections.routes.read().await.get(id).unwrap();
+        *old.permission.write().unwrap() = glxy_sdk::custom_requests::ExecutorPermission::Allow;
         old.handle.client.close();
         timeout(Duration::from_secs(3), async {
             while connections.routes.read().await.get(id).is_some() {
@@ -516,6 +575,7 @@ mod tests {
             json!([host, sibling])
         );
         let replacement = connections.attach(request("child", parent)).await?;
+        assert_eq!(replacement["permission"], "ask");
         assert_ne!(replacement["executor"], child["executor"]);
         assert!(connections
             .routes

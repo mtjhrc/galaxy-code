@@ -254,3 +254,36 @@ pub async fn terminal_profile(ctx: Ctx, provider: Provider) -> Result<()> {
     );
     glxy.shutdown().await
 }
+
+/// Live TUI changes affect the next model request in the same session.
+pub async fn disconnect(ctx: Ctx, provider: Provider) -> Result<()> {
+    let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let executor = local_executor(&glxy).await?;
+    glxy.tui.submit("/executors").await?;
+    glxy.tui.wait_for("via server").await?;
+    glxy.tui.submit("/disconnect local").await?;
+    glxy.tui.wait_for("Disconnected executor 'local'.").await?;
+    glxy.tui.submit("/executors").await?;
+    glxy.tui.wait_for("No executors connected.").await?;
+    let root = glxy.workspace.parent().context("missing test directory")?;
+    insta::assert_snapshot!(
+        "tools_disconnect",
+        glxy.transcript()
+            .await?
+            .replace(&executor, "[EXECUTOR]")
+            .replace(&root.display().to_string(), "[TEST]")
+    );
+    glxy.script(Script::new().on_user("check connection", Reply::text("disconnected now")))
+        .await?;
+    glxy.tui.submit("check connection").await?;
+    glxy.tui.wait_for("disconnected now").await?;
+    let requests = glxy.model_requests().await?;
+    let tools = requests.first().context("no model requests")?.tool_names();
+    assert!(
+        tools
+            .iter()
+            .any(|name| name == "executor-tools__connect_executor")
+    );
+    assert!(!tools.iter().any(|name| name == SHELL || name == WRITE));
+    glxy.shutdown().await
+}

@@ -759,25 +759,29 @@ pub async fn run_permission_persistence<C: Connection>() {
     let SessionData { mut session, .. } = conn.new_session().await.unwrap();
     expected_session_id.set(&session.session_id().0);
 
-    let path = temp_dir.path().join("permission.toml");
+    let path = temp_dir.path().join(BACKEND_CONFIG_FILE);
     for (decision, expected_status, expected_toml) in cases {
         conn.reset_openai();
         conn.reset_permissions();
-        if path.exists() {
-            fs::remove_file(&path).unwrap();
-        }
+        let before = fs::read_to_string(&path)
+            .unwrap()
+            .parse::<toml::Table>()
+            .unwrap();
         let output = session.prompt(prompt, decision).await.unwrap();
 
         assert_eq!(output.tool_status.unwrap(), expected_status);
-        if expected_toml.is_empty() {
-            assert!(!path.try_exists().unwrap());
-        } else {
-            let actual = fs::read_to_string(&path).unwrap();
-            assert_eq!(
-                actual.parse::<toml::Table>().unwrap(),
-                expected_toml.parse::<toml::Table>().unwrap()
+        let actual = fs::read_to_string(&path)
+            .unwrap()
+            .parse::<toml::Table>()
+            .unwrap();
+        let mut expected = before;
+        if !expected_toml.is_empty() {
+            expected.insert(
+                "permissions".into(),
+                toml::Value::Table(expected_toml.parse().unwrap()),
             );
         }
+        assert_eq!(actual, expected);
     }
     expected_session_id.assert_matches(&session.session_id().0);
 }

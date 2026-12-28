@@ -1,6 +1,6 @@
 pub(crate) mod backend;
 mod catalog;
-pub mod config;
+mod config;
 mod connections;
 mod dynamic_mcp;
 mod files;
@@ -9,7 +9,7 @@ mod jobs;
 pub(crate) mod params;
 mod permissions;
 pub(crate) mod profiles;
-pub mod registry;
+mod registry;
 pub(crate) mod working_dir;
 
 use std::sync::Arc;
@@ -54,9 +54,11 @@ use connections::Target;
 /// Extension name under which the ToolRouter is registered in the agent.
 pub(crate) const EXTENSION_NAME: &str = "executor-tools";
 
-/// Routes calls to configured connections and this session’s live attachments.
+/// Routes calls to this session’s live attachments.
 pub(crate) struct ToolRouter {
     connections: Arc<Connections>,
+    root: std::path::PathBuf,
+    acp_backend: Option<Arc<backend::AcpFsBackend>>,
     profiles: profiles::Profiles,
     cx: ConnectionTo<Client>,
     session_id: SessionId,
@@ -65,7 +67,7 @@ pub(crate) struct ToolRouter {
 
 impl ToolRouter {
     pub fn new(
-        handles: Vec<registry::ExecutorHandle>,
+        acp_backend: Option<Arc<backend::AcpFsBackend>>,
         root: std::path::PathBuf,
         manager: std::sync::Weak<glxy::agents::ExtensionManager>,
         profiles: profiles::Profiles,
@@ -74,22 +76,14 @@ impl ToolRouter {
     ) -> Self {
         let info = InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(EXTENSION_NAME, "1.0.0").with_title("Developer"));
-        let targets = handles
-            .into_iter()
-            .map(|h| Arc::new(Target::configured(h, root.clone(), manager.clone())))
-            .collect::<Vec<_>>();
         let connections = Arc::new(Connections {
-            routes: RwLock::new(Routes {
-                targets: targets.clone(),
-                mcps: Default::default(),
-            }),
+            routes: RwLock::new(Routes::default()),
             manager,
             shutdown: CancellationToken::new(),
         });
-        for target in targets {
-            connections.watch(&target);
-        }
         Self {
+            root,
+            acp_backend,
             connections,
             profiles,
             cx,

@@ -243,7 +243,14 @@ impl ProviderRegistry {
             .collect()
     }
 
+    pub(crate) fn is_builtin(&self, name: &str) -> bool {
+        self.entries
+            .get(name)
+            .is_some_and(|entry| entry.provider_type != ProviderType::Custom)
+    }
+
     pub fn remove_custom_providers(&mut self) {
-        self.entries.retain(|name, _| !name.starts_with("custom_"));
+        self.entries
+            .retain(|_, entry| entry.provider_type != ProviderType::Custom);
     }
 }

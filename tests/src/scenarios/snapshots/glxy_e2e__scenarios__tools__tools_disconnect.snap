@@ -1,0 +1,16 @@
+---
+source: src/scenarios/tools.rs
+expression: "glxy.transcript().await?\n.replace(&executor,\n\"[EXECUTOR]\").replace(&root.display().to_string(), \"[TEST]\")"
+---
+• Connected executor 'local'.
+
+• Session executors (1)
+  local ([EXECUTOR])
+  Dynamic MCPs (0)
+
+• Executors:
+  local ([EXECUTOR])  unix://[TEST]/run/executor.sock via server
+
+• Disconnected executor 'local'.
+
+• No executors connected.

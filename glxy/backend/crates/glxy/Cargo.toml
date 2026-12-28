@@ -140,6 +140,7 @@ pkcs8 = { version = "0.10", default-features = false, features = ["alloc"], opti
 sec1 = { version = "0.7", default-features = false, features = ["der", "pkcs8"], optional = true }
 agent-client-protocol.workspace = true
 dirs.workspace = true
+galaxy-code-utils-home-dir.workspace = true
 
 
 [target.'cfg(target_os = "windows")'.dependencies]

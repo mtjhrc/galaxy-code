@@ -22,26 +22,12 @@ For chat without executor tools, start only the session server and skip to
 ./target/debug/glxy session --socket "$PWD/.glxy/session.sock"
 ```
 
-For coding sessions, start the executor first. **A local executor runs
+For coding sessions, start an executor in another terminal. **A local executor runs
 commands with your account's permissions.** Use an isolated environment if
 you want to limit which files and commands the agent can access.
 
 ```sh
 ./target/debug/glxy executor --listen "unix://$PWD/.glxy/executor.sock"
-```
-
-Wait for the executor to print the socket URI. In another terminal, write
-the example [executor configuration](config.md#executors) and start the
-session server with it.
-
-```sh
-cat > .glxy/example-executors.toml <<EOF
-[[executor]]
-name = "local"
-uri = "unix://$PWD/.glxy/executor.sock"
-EOF
-./target/debug/glxy session --socket "$PWD/.glxy/session.sock" \
-  --executors-config .glxy/example-executors.toml
 ```
 
 ## Connect the TUI
@@ -52,8 +38,12 @@ After the session socket appears, run the TUI in a new terminal.
 ./target/debug/glxy --glxy-socket "$PWD/.glxy/session.sock"
 ```
 
-Try `/executors` to check the registry and `/model` to see the session's
-model choices. Use `/new` to start another conversation or `/resume` to
+To attach the executor, type `/connect local unix:///absolute/path/to/.glxy/executor.sock`
+using the URI from the executor terminal. Check the connection with
+`/executors` and set its approval policy with `/permissions`. Each new
+session starts without executors.
+
+Use `/model` to see the model choices. Use `/new` to start another conversation or `/resume` to
 choose a saved session. The socket server accepts one TUI connection.
 The server removes its socket after accepting that connection and exits when
 the client closes it. Start the server again before reconnecting. If a

@@ -1053,13 +1053,16 @@ impl App {
             Ok(ExecutorListResponse { executors }) => {
                 let lines: Vec<String> = executors
                     .into_iter()
-                    .map(|ExecutorInfo { name, uri, default }| {
-                        if default {
-                            format!("  {name} (default)  {uri}")
-                        } else {
-                            format!("  {name}  {uri}")
-                        }
-                    })
+                    .map(
+                        |ExecutorInfo {
+                             name,
+                             uri,
+                             executor,
+                             via,
+                         }| {
+                            format!("  {name} ({executor})  {uri} via {via}")
+                        },
+                    )
                     .collect();
                 self.chat_widget
                     .add_info_message(format!("Executors:\n{}", lines.join("\n")), None);
@@ -2947,45 +2950,76 @@ impl App {
                     tracing::warn!(%thread_id, %err, "MCP request failed in an inactive session");
                 }
             }
-            AppEvent::ExecutorConnect { name, uri } => {
+            AppEvent::ExecutorConnect {
+                thread_id,
+                name,
+                uri,
+            } => {
                 self.send_executor_request(
                     app_server,
-                    ExecutorConnectRequest { name, uri },
-                    AppEvent::ExecutorConnectResult,
+                    ExecutorConnectRequest {
+                        session_id: thread_id.to_string(),
+                        name,
+                        uri,
+                        root: None,
+                        mounts: Vec::new(),
+                    },
+                    move |result| AppEvent::ExecutorConnectResult(thread_id, result),
                 );
             }
-            AppEvent::ExecutorConnectResult(result) => match result {
-                Ok(response) => self
-                    .chat_widget
-                    .add_info_message(format!("Connected executor '{}'.", response.name), None),
-                Err(err) => self
-                    .chat_widget
-                    .add_error_message(format!("/connect failed: {err}")),
-            },
-            AppEvent::ExecutorDisconnect { name } => {
+            AppEvent::ExecutorConnectResult(thread_id, result)
+                if self.current_displayed_thread_id() == Some(thread_id) =>
+            {
+                match result {
+                    Ok(response) => self
+                        .chat_widget
+                        .add_info_message(format!("Connected executor '{}'.", response.name), None),
+                    Err(err) => self
+                        .chat_widget
+                        .add_error_message(format!("/connect failed: {err}")),
+                }
+            }
+            AppEvent::ExecutorDisconnect { thread_id, name } => {
                 self.send_executor_request(
                     app_server,
-                    ExecutorDisconnectRequest { name },
-                    AppEvent::ExecutorDisconnectResult,
+                    ExecutorDisconnectRequest {
+                        session_id: thread_id.to_string(),
+                        name,
+                    },
+                    move |result| AppEvent::ExecutorDisconnectResult(thread_id, result),
                 );
             }
-            AppEvent::ExecutorDisconnectResult(result) => match result {
-                Ok(response) => self
-                    .chat_widget
-                    .add_info_message(format!("Disconnected executor '{}'.", response.name), None),
-                Err(err) => self
-                    .chat_widget
-                    .add_error_message(format!("/disconnect failed: {err}")),
-            },
-            AppEvent::ExecutorList => {
+            AppEvent::ExecutorDisconnectResult(thread_id, result)
+                if self.current_displayed_thread_id() == Some(thread_id) =>
+            {
+                match result {
+                    Ok(response) => self.chat_widget.add_info_message(
+                        format!("Disconnected executor '{}'.", response.name),
+                        None,
+                    ),
+                    Err(err) => self
+                        .chat_widget
+                        .add_error_message(format!("/disconnect failed: {err}")),
+                }
+            }
+            AppEvent::ExecutorList { thread_id } => {
                 self.send_executor_request(
                     app_server,
-                    ExecutorListRequest {},
-                    AppEvent::ExecutorListResult,
+                    ExecutorListRequest {
+                        session_id: thread_id.to_string(),
+                    },
+                    move |result| AppEvent::ExecutorListResult(thread_id, result),
                 );
             }
-            AppEvent::ExecutorListResult(result) => {
+            AppEvent::ExecutorListResult(thread_id, result)
+                if self.current_displayed_thread_id() == Some(thread_id) =>
+            {
                 self.handle_executor_list_result(result);
+            }
+            AppEvent::ExecutorConnectResult(..)
+            | AppEvent::ExecutorDisconnectResult(..)
+            | AppEvent::ExecutorListResult(..) => {
+                tracing::debug!("Executor response for inactive session");
             }
             AppEvent::RefreshRateLimits { request_id } => {
                 self.refresh_rate_limits(app_server, request_id);

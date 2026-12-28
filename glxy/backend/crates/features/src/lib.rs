@@ -82,7 +82,7 @@ pub enum Feature {
     ApplyPatchFreeform,
     /// Allow exec tools to request additional permissions while staying sandboxed.
     ExecPermissionApprovals,
-    /// Enable Claude-style lifecycle hooks loaded from hooks.toml files.
+    /// Enable lifecycle hooks from the backend configuration.
     GalaxyCodeHooks,
     /// Expose the built-in request_permissions tool.
     RequestPermissionsTool,

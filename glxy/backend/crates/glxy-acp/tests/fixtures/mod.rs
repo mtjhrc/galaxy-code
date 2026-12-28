@@ -207,9 +207,6 @@ pub async fn spawn_acp_server_in_process(
         data_root.to_path_buf(),
         data_root.to_path_buf(),
         true,
-        Arc::new(tokio::sync::RwLock::new(
-            glxy_acp::tool_router::registry::ExecutorRegistry::new(),
-        )),
     )
     .await
     .unwrap();

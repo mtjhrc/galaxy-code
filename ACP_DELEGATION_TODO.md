@@ -49,9 +49,8 @@ for session routing and socket attachment details.
 - [ ] Review and rollback already return unsupported errors in the TUI.
   Define the backend behavior before exposing these actions as working.
   There is no `/undo` or `/memory` command.
-- [ ] Decide whether to expose skill browsing. The server already includes
-  skill descriptions from the default executor in the system prompt. The
-  TUI has no `/skills` command.
+- [ ] Decide whether to expose skill browsing. The model can discover
+  skills on a live executor. The TUI has no `/skills` command.
 
 ## Settings and updates
 

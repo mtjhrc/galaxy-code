@@ -39,7 +39,7 @@ impl ToolPermissionStore {
         Self {
             permissions: HashMap::new(),
             version: 1,
-            permissions_dir: Paths::config_dir().join("permissions"),
+            permissions_dir: Paths::state_dir().join("permissions"),
         }
     }
 

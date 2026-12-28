@@ -65,8 +65,19 @@ async fn malformed_executor_list_is_an_error_and_next_request_still_works() -> R
             error.code,
             agent_client_protocol::ErrorCode::METHOD_NOT_FOUND
         );
-        assert!(handle.send_request(ExecutorListRequest {}).await.is_err());
-        let response = handle.send_request(ExecutorListRequest {}).await?;
+        assert!(
+            handle
+                .send_request(ExecutorListRequest {
+                    session_id: "test".into()
+                })
+                .await
+                .is_err()
+        );
+        let response = handle
+            .send_request(ExecutorListRequest {
+                session_id: "test".into(),
+            })
+            .await?;
         assert!(response.executors.is_empty());
         client.shutdown().await?;
         Ok::<_, color_eyre::Report>(())

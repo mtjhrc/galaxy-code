@@ -371,23 +371,27 @@ pub(crate) enum AppEvent {
         result: Result<DynamicMcpResponse, AcpError>,
     },
 
-    /// Connect a new executor to the session server.
+    /// Connect a new executor to the current session.
     ExecutorConnect {
+        thread_id: ThreadId,
         name: String,
         uri: String,
     },
     /// Result of an executor connect attempt.
-    ExecutorConnectResult(Result<ExecutorConnectResponse, AcpError>),
+    ExecutorConnectResult(ThreadId, Result<ExecutorConnectResponse, AcpError>),
 
-    /// Disconnect a named executor from the session server.
+    /// Disconnect a named executor from the current session.
     ExecutorDisconnect {
+        thread_id: ThreadId,
         name: String,
     },
     /// Result of an executor disconnect attempt.
-    ExecutorDisconnectResult(Result<ExecutorDisconnectResponse, AcpError>),
+    ExecutorDisconnectResult(ThreadId, Result<ExecutorDisconnectResponse, AcpError>),
 
     /// Fetch the list of connected executors.
-    ExecutorList,
+    ExecutorList {
+        thread_id: ThreadId,
+    },
     /// Result of fetching the executor list.
-    ExecutorListResult(Result<ExecutorListResponse, AcpError>),
+    ExecutorListResult(ThreadId, Result<ExecutorListResponse, AcpError>),
 }
