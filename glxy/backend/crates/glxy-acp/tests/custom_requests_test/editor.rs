@@ -137,9 +137,9 @@ fn patch_and_save_editor_via_model_tools() {
             ..Default::default()
         };
         std::fs::write(
-            root.join(glxy::config::base::CONFIG_YAML_NAME),
+            root.join(glxy::config::base::BACKEND_CONFIG_FILE),
             format!(
-                "GLXY_MODEL: {}\nGLXY_PROVIDER: openai\nGLXY_TOOL_PROFILES:\n  default: terminal\n",
+                "GLXY_MODEL = '{}'\nGLXY_PROVIDER = 'openai'\n[GLXY_TOOL_PROFILES]\ndefault = 'terminal'\n",
                 config.current_model
             ),
         )

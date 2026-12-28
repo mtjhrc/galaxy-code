@@ -22,7 +22,7 @@ use fixtures::SessionData;
 use fixtures::TerminalFixture;
 use fixtures::TestConnectionConfig;
 use fs_err as fs;
-use glxy::config::base::CONFIG_YAML_NAME;
+use glxy::config::base::BACKEND_CONFIG_FILE;
 use glxy::config::permission::PermissionLevel;
 use glxy::config::permission::PermissionManager;
 use glxy::session::SessionManager;
@@ -163,11 +163,11 @@ pub async fn run_config_mcp<C: Connection>() {
     let prompt = "Use the get_code tool and output only its result.";
     let mcp = McpFixture::new(expected_session_id.clone()).await;
 
-    let config_yaml = format!(
-        "GLXY_MODEL: {TEST_MODEL}\nGLXY_PROVIDER: openai\nextensions:\n  mcp-fixture:\n    enabled: true\n    type: streamable_http\n    name: mcp-fixture\n    description: MCP fixture\n    uri: \"{}\"\n",
+    let config_toml = format!(
+        "GLXY_MODEL = '{TEST_MODEL}'\nGLXY_PROVIDER = 'openai'\n[extensions.mcp-fixture]\nenabled = true\ntype = 'streamable_http'\nname = 'mcp-fixture'\ndescription = 'MCP fixture'\nuri = \"{}\"\n",
         mcp.url
     );
-    fs::write(temp_dir.path().join(CONFIG_YAML_NAME), config_yaml).unwrap();
+    fs::write(temp_dir.path().join(BACKEND_CONFIG_FILE), config_toml).unwrap();
 
     // The test client cancels unexpected prompts. Only the configured tool
     // should run without another approval.
@@ -215,7 +215,7 @@ pub async fn run_config_mcp<C: Connection>() {
     expected_session_id.assert_matches(&session.session_id().0);
 }
 
-// Also proves developer loaded from config.yaml (not CLI args) gets ACP fs delegation.
+// Also proves developer loaded from backend_config.toml (not CLI args) gets ACP fs delegation.
 pub async fn run_fs_read_text_file_true<C: Connection>() {
     // ACP fs-read routing has been removed; the session server no longer provides a
     // standalone `read` tool. ToolRouter (sub-task 5) will re-introduce it.
@@ -360,11 +360,11 @@ pub async fn run_load_permission_denied<C: Connection>() {
     let prompt = "Use the get_code tool and output only its result.";
     let mcp = McpFixture::new(expected_session_id.clone()).await;
 
-    let config_yaml = format!(
-        "GLXY_MODEL: {TEST_MODEL}\nGLXY_PROVIDER: openai\nextensions:\n  mcp-fixture:\n    enabled: true\n    type: streamable_http\n    name: mcp-fixture\n    description: MCP fixture\n    uri: \"{}\"\n",
+    let config_toml = format!(
+        "GLXY_MODEL = '{TEST_MODEL}'\nGLXY_PROVIDER = 'openai'\n[extensions.mcp-fixture]\nenabled = true\ntype = 'streamable_http'\nname = 'mcp-fixture'\ndescription = 'MCP fixture'\nuri = \"{}\"\n",
         mcp.url
     );
-    fs::write(temp_dir.path().join(CONFIG_YAML_NAME), config_yaml).unwrap();
+    fs::write(temp_dir.path().join(BACKEND_CONFIG_FILE), config_toml).unwrap();
 
     let openai = OpenAiFixture::new(
         vec![
@@ -718,13 +718,13 @@ pub async fn run_permission_persistence<C: Connection>() {
         (
             PermissionDecision::AllowAlways,
             ToolCallStatus::Completed,
-            "user:\n  always_allow:\n  - mcp-fixture__get_code\n  ask_before: []\n  never_allow: []\n",
+            "[user]\nalways_allow = ['mcp-fixture__get_code']\nask_before = []\nnever_allow = []\n",
         ),
         (PermissionDecision::AllowOnce, ToolCallStatus::Completed, ""),
         (
             PermissionDecision::RejectAlways,
             ToolCallStatus::Failed,
-            "user:\n  always_allow: []\n  ask_before: []\n  never_allow:\n  - mcp-fixture__get_code\n",
+            "[user]\nalways_allow = []\nask_before = []\nnever_allow = ['mcp-fixture__get_code']\n",
         ),
         (PermissionDecision::RejectOnce, ToolCallStatus::Failed, ""),
         (PermissionDecision::Cancel, ToolCallStatus::Failed, ""),
@@ -759,17 +759,25 @@ pub async fn run_permission_persistence<C: Connection>() {
     let SessionData { mut session, .. } = conn.new_session().await.unwrap();
     expected_session_id.set(&session.session_id().0);
 
-    for (decision, expected_status, expected_yaml) in cases {
+    let path = temp_dir.path().join("permission.toml");
+    for (decision, expected_status, expected_toml) in cases {
         conn.reset_openai();
         conn.reset_permissions();
-        let _ = fs::remove_file(temp_dir.path().join("permission.yaml"));
+        if path.exists() {
+            fs::remove_file(&path).unwrap();
+        }
         let output = session.prompt(prompt, decision).await.unwrap();
 
         assert_eq!(output.tool_status.unwrap(), expected_status);
-        assert_eq!(
-            fs::read_to_string(temp_dir.path().join("permission.yaml")).unwrap_or_default(),
-            expected_yaml,
-        );
+        if expected_toml.is_empty() {
+            assert!(!path.try_exists().unwrap());
+        } else {
+            let actual = fs::read_to_string(&path).unwrap();
+            assert_eq!(
+                actual.parse::<toml::Table>().unwrap(),
+                expected_toml.parse::<toml::Table>().unwrap()
+            );
+        }
     }
     expected_session_id.assert_matches(&session.session_id().0);
 }

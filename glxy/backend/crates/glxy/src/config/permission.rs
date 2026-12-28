@@ -11,7 +11,7 @@ use std::sync::RwLock;
 use tracing;
 use utoipa::ToSchema;
 
-const PERMISSION_FILE: &str = "permission.yaml";
+const PERMISSION_FILE: &str = "permission.toml";
 
 static PERMISSION_MANAGER: LazyLock<Arc<PermissionManager>> =
     LazyLock::new(|| Arc::new(PermissionManager::new(Paths::config_dir())));
@@ -27,6 +27,7 @@ pub enum PermissionLevel {
 
 /// Struct representing the configuration of permissions, categorized by level.
 #[derive(Debug, Deserialize, Serialize, Default, Clone)]
+#[serde(default)]
 pub struct PermissionConfig {
     pub always_allow: Vec<String>, // List of tools that are always allowed
     pub ask_before: Vec<String>,   // List of tools that require user consent
@@ -48,8 +49,8 @@ impl PermissionManager {
         let permission_path = config_dir.join(PERMISSION_FILE);
         let permission_map = if permission_path.exists() {
             let file_contents =
-                fs::read_to_string(&permission_path).expect("Failed to read permission.yaml");
-            serde_yaml::from_str(&file_contents).unwrap_or_else(|e| {
+                fs::read_to_string(&permission_path).expect("Failed to read permission.toml");
+            toml::from_str(&file_contents).unwrap_or_else(|e| {
                 tracing::error!(
                     "Failed to parse {}: {}. Refusing to start with corrupted permission config.",
                     permission_path.display(),
@@ -155,9 +156,9 @@ impl PermissionManager {
         }
 
         // Serialize the updated permission map and write it back to the config file
-        let yaml_content =
-            serde_yaml::to_string(&*map).expect("Failed to serialize permission config");
-        fs::write(&self.config_path, yaml_content).expect("Failed to write to permission.yaml");
+        let toml_content =
+            toml::to_string_pretty(&*map).expect("Failed to serialize permission config");
+        fs::write(&self.config_path, toml_content).expect("Failed to write to permission.toml");
     }
 
     /// Removes all entries where the principal name starts with the given extension name.
@@ -175,9 +176,9 @@ impl PermissionManager {
                 .retain(|p| !p.starts_with(extension_name));
         }
 
-        let yaml_content =
-            serde_yaml::to_string(&*map).expect("Failed to serialize permission config");
-        fs::write(&self.config_path, yaml_content).expect("Failed to write to permission.yaml");
+        let toml_content =
+            toml::to_string_pretty(&*map).expect("Failed to serialize permission config");
+        fs::write(&self.config_path, toml_content).expect("Failed to write to permission.toml");
     }
 }
 
@@ -198,6 +199,26 @@ mod tests {
         let (manager, _temp_dir) = create_test_permission_manager();
 
         assert!(manager.get_permission_names().is_empty());
+    }
+
+    #[test]
+    fn toml_rules_survive_an_update_and_reload() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join(PERMISSION_FILE),
+            "[user]\nnever_allow = ['web__post']\n",
+        )
+        .unwrap();
+        PermissionManager::new(dir.path().to_owned())
+            .update_user_permission("web__search", PermissionLevel::AlwaysAllow);
+        let manager = PermissionManager::new(dir.path().to_owned());
+        assert_eq!(
+            ["web__post", "web__search"].map(|tool| manager.get_user_permission(tool)),
+            [
+                Some(PermissionLevel::NeverAllow),
+                Some(PermissionLevel::AlwaysAllow)
+            ]
+        );
     }
 
     #[test]
@@ -294,7 +315,7 @@ mod tests {
     fn test_corrupted_permission_file_panics() {
         let temp_dir = TempDir::new().unwrap();
         let permission_path = temp_dir.path().join(PERMISSION_FILE);
-        fs::write(&permission_path, "{{invalid yaml: [broken").unwrap();
+        fs::write(&permission_path, "{{invalid toml: [broken").unwrap();
         PermissionManager::new(temp_dir.path().to_path_buf());
     }
 }

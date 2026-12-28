@@ -133,7 +133,7 @@ pub struct ToolSuggestConfig {
     pub discoverables: Vec<ToolSuggestDiscoverable>,
 }
 
-/// Memories settings loaded from config.toml.
+/// Memories settings loaded from tui_config.toml.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct MemoriesToml {
@@ -300,7 +300,7 @@ pub struct AppConfig {
     pub tools: Option<AppToolsConfig>,
 }
 
-/// App/connector settings loaded from `config.toml`.
+/// App/connector settings loaded from `tui_config.toml`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct AppsConfigToml {

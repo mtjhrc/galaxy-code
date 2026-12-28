@@ -215,7 +215,7 @@ fn unstable_warning_event_only_mentions_enabled_under_development_features() {
         Some(&configured_features),
         /*suppress_unstable_features_warning*/ false,
         &features,
-        "/tmp/config.toml",
+        "/tmp/tui_config.toml",
     )
     .expect("warning event");
 
@@ -224,5 +224,5 @@ fn unstable_warning_event_only_mentions_enabled_under_development_features() {
     };
     assert!(message.contains("child_agents_md"));
     assert!(!message.contains("personality"));
-    assert!(message.contains("/tmp/config.toml"));
+    assert!(message.contains("/tmp/tui_config.toml"));
 }

@@ -2,7 +2,7 @@
 //!
 //! Providers can be defined in two places:
 //!   1. Built-in defaults compiled into the binary so GalaxyCode works out-of-the-box.
-//!   2. User-defined entries inside `~/.codex/config.toml` under the `model_providers`
+//!   2. User-defined entries inside `~/.codex/tui_config.toml` under the `model_providers`
 //!      key. These override or extend the defaults at runtime.
 
 use galaxy_code_acp_protocol::AuthMode;
@@ -286,7 +286,7 @@ impl ModelProviderInfo {
                 .into_iter()
                 .collect(),
             ),
-            // Use global defaults for retry/timeout unless overridden in config.toml.
+            // Use global defaults for retry/timeout unless overridden in tui_config.toml.
             request_max_retries: None,
             stream_max_retries: None,
             stream_idle_timeout_ms: None,
@@ -321,7 +321,7 @@ pub fn built_in_model_providers(
     // We do not want to be in the business of adjucating which third-party
     // providers are bundled with GalaxyCode, so we only include the OpenAI and
     // open source ("oss") providers by default. Users are encouraged to add to
-    // `model_providers` in config.toml to add their own providers.
+    // `model_providers` in tui_config.toml to add their own providers.
     [
         (OPENAI_PROVIDER_ID, openai_provider),
         (
@@ -340,7 +340,7 @@ pub fn built_in_model_providers(
 
 pub fn create_oss_provider(default_provider_port: u16, wire_api: WireApi) -> ModelProviderInfo {
     // These CODEX_OSS_ environment variables are experimental: we may
-    // switch to reading values from config.toml instead.
+    // switch to reading values from tui_config.toml instead.
     let default_galaxy_code_oss_base_url = format!(
         "http://localhost:{galaxy_code_oss_port}/v1",
         galaxy_code_oss_port = std::env::var("CODEX_OSS_PORT")

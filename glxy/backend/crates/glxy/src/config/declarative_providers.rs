@@ -153,7 +153,7 @@ pub fn generate_id(display_name: &str) -> String {
     let mut candidate_id = base_id.clone();
     let mut counter = 1;
 
-    while custom_dir.join(format!("{}.json", candidate_id)).exists() {
+    while custom_dir.join(format!("{}.toml", candidate_id)).exists() {
         candidate_id = format!("{}_{}", base_id, counter);
         counter += 1;
     }
@@ -242,9 +242,9 @@ pub fn create_custom_provider(
     let custom_providers_dir = custom_providers_dir();
     std::fs::create_dir_all(&custom_providers_dir)?;
 
-    let json_content = serde_json::to_string_pretty(&provider_config)?;
-    let file_path = custom_providers_dir.join(format!("{}.json", id));
-    std::fs::write(file_path, json_content)?;
+    let toml_content = toml::to_string_pretty(&provider_config)?;
+    let file_path = custom_providers_dir.join(format!("{}.toml", id));
+    std::fs::write(file_path, toml_content)?;
 
     Ok(provider_config)
 }
@@ -306,9 +306,9 @@ pub fn update_custom_provider(params: UpdateCustomProviderParams) -> Result<()> 
             fast_model: existing_config.fast_model.clone(),
         };
 
-        let file_path = custom_providers_dir().join(format!("{}.json", updated_config.name));
-        let json_content = serde_json::to_string_pretty(&updated_config)?;
-        std::fs::write(file_path, json_content)?;
+        let file_path = custom_providers_dir().join(format!("{}.toml", updated_config.name));
+        let toml_content = toml::to_string_pretty(&updated_config)?;
+        std::fs::write(file_path, toml_content)?;
     }
     Ok(())
 }
@@ -319,7 +319,7 @@ pub fn remove_custom_provider(id: &str) -> Result<()> {
     let _ = config.delete_secret(&api_key_name);
 
     let custom_providers_dir = custom_providers_dir();
-    let file_path = custom_providers_dir.join(format!("{}.json", id));
+    let file_path = custom_providers_dir.join(format!("{}.toml", id));
 
     if file_path.exists() {
         std::fs::remove_file(file_path)?;
@@ -329,11 +329,11 @@ pub fn remove_custom_provider(id: &str) -> Result<()> {
 }
 
 pub fn load_provider(id: &str) -> Result<LoadedProvider> {
-    let custom_file_path = custom_providers_dir().join(format!("{}.json", id));
+    let custom_file_path = custom_providers_dir().join(format!("{}.toml", id));
 
     if custom_file_path.exists() {
         let content = std::fs::read_to_string(&custom_file_path)?;
-        let config: DeclarativeProviderConfig = serde_json::from_str(&content)?;
+        let config: DeclarativeProviderConfig = toml::from_str(&content)?;
         return Ok(LoadedProvider {
             config,
             is_editable: true,
@@ -371,11 +371,11 @@ pub fn load_custom_providers(dir: &Path) -> Result<Vec<DeclarativeProviderConfig
     std::fs::read_dir(dir)?
         .filter_map(|entry| {
             let path = entry.ok()?.path();
-            (path.extension()? == "json").then_some(path)
+            (path.extension()? == "toml").then_some(path)
         })
         .map(|path| {
             let content = std::fs::read_to_string(&path)?;
-            serde_json::from_str(&content)
+            toml::from_str(&content)
                 .map_err(|e| anyhow::anyhow!("Failed to parse {}: {}", path.display(), e))
         })
         .collect()

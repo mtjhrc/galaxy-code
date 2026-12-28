@@ -470,7 +470,7 @@ mod tests {
             command: "python3 post_tool_use_hook.py".to_string(),
             timeout_sec: 5,
             status_message: Some("running post tool use hook".to_string()),
-            source_path: PathBuf::from("/tmp/hooks.json"),
+            source_path: PathBuf::from("/tmp/hooks.toml"),
             display_order: 0,
         }
     }

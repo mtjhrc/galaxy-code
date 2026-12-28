@@ -4,7 +4,7 @@ use crate::agents::ExtensionConfig;
 use indexmap::IndexMap;
 use serde::Deserialize;
 use serde::Serialize;
-use serde_yaml::Mapping;
+use toml::Table;
 use tracing::warn;
 use utoipa::ToSchema;
 
@@ -43,7 +43,7 @@ pub(crate) fn is_extension_available(config: &ExtensionConfig) -> bool {
 }
 
 fn get_extensions_map_with_config(config: &Config) -> IndexMap<String, ExtensionEntry> {
-    let raw: Mapping = config
+    let raw: Table = config
         .get_param(EXTENSIONS_CONFIG_KEY)
         .unwrap_or_else(|err| {
             warn!(
@@ -55,14 +55,14 @@ fn get_extensions_map_with_config(config: &Config) -> IndexMap<String, Extension
 
     let mut extensions_map = IndexMap::with_capacity(raw.len());
     for (k, v) in raw {
-        match (k, serde_yaml::from_value::<ExtensionEntry>(v)) {
-            (serde_yaml::Value::String(key), Ok(entry)) => {
+        match v.try_into::<ExtensionEntry>() {
+            Ok(entry) => {
                 if !is_extension_available(&entry.config) {
                     continue;
                 }
-                extensions_map.insert(key, entry);
+                extensions_map.insert(k, entry);
             }
-            (k, v) => {
+            Err(v) => {
                 warn!(
                     key = ?k,
                     value = ?v,

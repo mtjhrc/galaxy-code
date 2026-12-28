@@ -626,7 +626,7 @@ impl ConfigRequirementsWithSources {
     }
 }
 
-/// Currently, `external-sandbox` is not supported in config.toml, but it is
+/// Currently, `external-sandbox` is not supported in tui_config.toml, but it is
 /// supported through programmatic use.
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 pub enum SandboxModeRequirement {

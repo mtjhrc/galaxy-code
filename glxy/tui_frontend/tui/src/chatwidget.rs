@@ -6368,7 +6368,7 @@ impl ChatWidget {
     }
 
     pub(crate) fn add_debug_config_output(&mut self) {
-        panic!("config editing not implemented — use config.toml directly");
+        panic!("config editing not implemented — use tui_config.toml directly");
     }
 
     fn open_status_line_setup(&mut self) {
@@ -6873,7 +6873,7 @@ impl ChatWidget {
 
         let header = self.model_menu_header(
             "Select Model and Effort",
-            "Access legacy models by running glxy -m <model_name> or in your config.toml",
+            "Use glxy -m <model_name> or tui_config.toml to select a legacy model",
         );
         self.bottom_pane.show_selection_view(SelectionViewParams {
             footer_hint: Some("Press enter to select reasoning effort, or esc to dismiss.".into()),

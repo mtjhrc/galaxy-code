@@ -58,15 +58,15 @@ impl Galaxy {
         Self::launch(ctx, provider, executor, None).await
     }
 
-    /// Like [`Galaxy::start`], with `yaml` as the session server's
-    /// `config.yaml`.
+    /// Like [`Galaxy::start`], with `toml` as the session server's
+    /// `backend_config.toml`.
     pub async fn start_with_backend_config(
         ctx: Ctx,
         provider: Provider,
         executor: Executor,
-        yaml: &str,
+        toml: &str,
     ) -> Result<Self> {
-        Self::launch(ctx, provider, executor, Some(yaml)).await
+        Self::launch(ctx, provider, executor, Some(toml)).await
     }
 
     async fn launch(
@@ -80,13 +80,13 @@ impl Galaxy {
         for sub in ["home", "glxy-home", "backend", "workspace", "run"] {
             tokio::fs::create_dir(dir.join(sub)).await?;
         }
-        if let Some(yaml) = backend_config {
+        if let Some(toml) = backend_config {
             // `GALAXY_PATH_ROOT` is `backend`, so its config lives in `backend/config`.
             tokio::fs::create_dir(dir.join("backend/config")).await?;
-            tokio::fs::write(dir.join("backend/config/config.yaml"), yaml).await?;
+            tokio::fs::write(dir.join("backend/config/backend_config.toml"), toml).await?;
         }
         tokio::fs::write(
-            dir.join("glxy-home/config.toml"),
+            dir.join("glxy-home/tui_config.toml"),
             "animations = false\nshow_tooltips = false\ndisable_paste_burst = true\n",
         )
         .await?;

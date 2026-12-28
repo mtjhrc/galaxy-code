@@ -53,7 +53,7 @@ impl ExperimentalFeaturesView {
         let mut header = ColumnRenderable::new();
         header.push(Line::from("Experimental features".bold()));
         header.push(Line::from(
-            "Toggle experimental features. Changes are saved to config.toml.".dim(),
+            "Toggle experimental features. Changes are saved to tui_config.toml.".dim(),
         ));
 
         let mut view = Self {

@@ -11,7 +11,7 @@ It enforces an allow/deny policy and a "limited" mode intended for read-only net
 
 ### 1) Configure
 
-`galaxy-code-network-proxy` reads from Galaxy Code's merged `config.toml` (via `galaxy-code-core` config loading).
+`galaxy-code-network-proxy` reads from Galaxy Code's merged `tui_config.toml` (via `galaxy-code-core` config loading).
 
 Network settings live under the selected permissions profile. Example config:
 

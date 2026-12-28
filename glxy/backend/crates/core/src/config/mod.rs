@@ -174,7 +174,7 @@ pub struct Config {
 
     // ── Backend-owned fields ─────────────────────────────────────────
     // These exist so the TUI can display/check them. They are
-    // populated from ACP SessionConfigured events, not config.toml.
+    // populated from ACP SessionConfigured events, not tui_config.toml.
     // TODO: move these to a separate SessionState struct driven by ACP.
     pub permissions: Permissions,
     pub features: Features,
@@ -198,7 +198,7 @@ pub struct Config {
     pub show_raw_agent_reasoning: bool,
 }
 
-/// What gets deserialized from `config.toml`.
+/// What gets deserialized from `tui_config.toml`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConfigToml {
@@ -218,13 +218,15 @@ pub struct ConfigToml {
 }
 
 impl Config {
-    /// Persist the model (and optionally effort) selection to config.toml.
+    /// Persist the model (and optionally effort) selection to tui_config.toml.
     pub fn persist_model(
         &mut self,
         model: &str,
         effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
     ) -> std::io::Result<()> {
-        let config_path = self.galaxy_code_home.join("config.toml");
+        let config_path = self
+            .galaxy_code_home
+            .join(galaxy_code_config::CONFIG_TOML_FILE);
         let text = if config_path.exists() {
             std::fs::read_to_string(&config_path)?
         } else {
@@ -258,7 +260,11 @@ impl Config {
     pub fn load(cwd: PathBuf) -> std::io::Result<Self> {
         let galaxy_code_home = find_galaxy_code_home()
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotFound, e))?;
-        let config_path = galaxy_code_home.join("config.toml");
+        Self::load_from_home(cwd, galaxy_code_home)
+    }
+
+    fn load_from_home(cwd: PathBuf, galaxy_code_home: PathBuf) -> std::io::Result<Self> {
+        let config_path = galaxy_code_home.join(galaxy_code_config::CONFIG_TOML_FILE);
         let toml: ConfigToml = if config_path.exists() {
             let text = std::fs::read_to_string(&config_path)?;
             toml::from_str(&text).map_err(|e| {
@@ -311,5 +317,32 @@ impl Config {
             ephemeral: false,
             show_raw_agent_reasoning: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+    use pretty_assertions::assert_eq;
+    use std::fs;
+
+    #[test]
+    fn model_selection_only_updates_tui_config() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let home = dir.path();
+        let server_file = home.join("backend_config.toml");
+        let server_settings = "GLXY_MODEL = 'server-default'\n";
+        fs::write(&server_file, server_settings)?;
+        fs::write(home.join("tui_config.toml"), "animations = false\n")?;
+        let load = || Config::load_from_home(home.to_owned(), home.to_owned());
+        let mut config = load()?;
+        assert_eq!(config.model, None);
+        config.persist_model("provider/selected", None)?;
+        let saved = load()?;
+        assert_eq!(saved.model.as_deref(), Some("selected"));
+        assert_eq!(saved.model_provider_id, "provider");
+        assert!(!saved.animations);
+        assert_eq!(fs::read_to_string(server_file)?, server_settings);
+        Ok(())
     }
 }

@@ -1,38 +1,38 @@
 use crate::agents::extension::PLATFORM_EXTENSIONS;
 use crate::agents::ExtensionConfig;
 use crate::config::extensions::ExtensionEntry;
-use serde_yaml::Mapping;
+use toml::Table;
 
 const EXTENSIONS_CONFIG_KEY: &str = "extensions";
 
-pub fn run_migrations(config: &mut Mapping) -> bool {
+pub fn run_migrations(config: &mut Table) -> bool {
     let mut changed = false;
     changed |= migrate_platform_extensions(config);
     changed
 }
 
-fn migrate_platform_extensions(config: &mut Mapping) -> bool {
-    let extensions_key = serde_yaml::Value::String(EXTENSIONS_CONFIG_KEY.to_string());
+fn migrate_platform_extensions(config: &mut Table) -> bool {
+    let extensions_key = EXTENSIONS_CONFIG_KEY.to_string();
 
     let extensions_value = config
         .get(&extensions_key)
         .cloned()
-        .unwrap_or(serde_yaml::Value::Mapping(Mapping::new()));
+        .unwrap_or(toml::Value::Table(Table::new()));
 
-    let mut extensions_map: Mapping = match extensions_value {
-        serde_yaml::Value::Mapping(m) => m,
-        _ => Mapping::new(),
+    let mut extensions_map: Table = match extensions_value {
+        toml::Value::Table(m) => m,
+        _ => Table::new(),
     };
 
     let mut needs_save = false;
 
     for (name, def) in PLATFORM_EXTENSIONS.iter() {
-        let ext_key = serde_yaml::Value::String(name.to_string());
+        let ext_key = name.to_string();
         let existing = extensions_map.get(&ext_key);
 
         let needs_migration = match existing {
             None => true,
-            Some(value) => match serde_yaml::from_value::<ExtensionEntry>(value.clone()) {
+            Some(value) => match value.clone().try_into::<ExtensionEntry>() {
                 Ok(entry) => match &entry.config {
                     ExtensionConfig::Platform {
                         description,
@@ -54,8 +54,7 @@ fn migrate_platform_extensions(config: &mut Mapping) -> bool {
         };
 
         if needs_migration {
-            let existing_entry =
-                existing.and_then(|v| serde_yaml::from_value::<ExtensionEntry>(v.clone()).ok());
+            let existing_entry = existing.and_then(|v| v.clone().try_into::<ExtensionEntry>().ok());
 
             let enabled = existing_entry
                 .as_ref()
@@ -88,7 +87,7 @@ fn migrate_platform_extensions(config: &mut Mapping) -> bool {
 
             let new_entry = ExtensionEntry { config, enabled };
 
-            if let Ok(value) = serde_yaml::to_value(&new_entry) {
+            if let Ok(value) = toml::Value::try_from(&new_entry) {
                 extensions_map.insert(ext_key, value);
                 needs_save = true;
             }
@@ -96,7 +95,7 @@ fn migrate_platform_extensions(config: &mut Mapping) -> bool {
     }
 
     if needs_save {
-        config.insert(extensions_key, serde_yaml::Value::Mapping(extensions_map));
+        config.insert(extensions_key, toml::Value::Table(extensions_map));
     }
 
     needs_save
@@ -108,18 +107,18 @@ mod tests {
 
     #[test]
     fn test_migrate_platform_extensions_empty_config() {
-        let mut config = Mapping::new();
+        let mut config = Table::new();
         let changed = run_migrations(&mut config);
 
         assert!(changed);
-        let extensions_key = serde_yaml::Value::String(EXTENSIONS_CONFIG_KEY.to_string());
+        let extensions_key = EXTENSIONS_CONFIG_KEY.to_string();
         assert!(config.contains_key(&extensions_key));
     }
 
     #[test]
     fn test_migrate_platform_extensions_preserves_enabled_state() {
-        let mut config = Mapping::new();
-        let mut extensions = Mapping::new();
+        let mut config = Table::new();
+        let mut extensions = Table::new();
         let todo_entry = ExtensionEntry {
             config: ExtensionConfig::Platform {
                 name: "todo".to_string(),
@@ -131,29 +130,29 @@ mod tests {
             enabled: false,
         };
         extensions.insert(
-            serde_yaml::Value::String("todo".to_string()),
-            serde_yaml::to_value(&todo_entry).unwrap(),
+            "todo".to_string(),
+            toml::Value::try_from(&todo_entry).unwrap(),
         );
         config.insert(
-            serde_yaml::Value::String(EXTENSIONS_CONFIG_KEY.to_string()),
-            serde_yaml::Value::Mapping(extensions),
+            EXTENSIONS_CONFIG_KEY.to_string(),
+            toml::Value::Table(extensions),
         );
 
         let changed = run_migrations(&mut config);
         assert!(changed);
 
-        let extensions_key = serde_yaml::Value::String(EXTENSIONS_CONFIG_KEY.to_string());
-        let extensions = config.get(&extensions_key).unwrap().as_mapping().unwrap();
-        let todo_key = serde_yaml::Value::String("todo".to_string());
+        let extensions_key = EXTENSIONS_CONFIG_KEY.to_string();
+        let extensions = config.get(&extensions_key).unwrap().as_table().unwrap();
+        let todo_key = "todo".to_string();
         let todo_value = extensions.get(&todo_key).unwrap();
-        let todo_entry: ExtensionEntry = serde_yaml::from_value(todo_value.clone()).unwrap();
+        let todo_entry: ExtensionEntry = todo_value.clone().try_into().unwrap();
 
         assert!(!todo_entry.enabled);
     }
 
     #[test]
     fn test_migrate_platform_extensions_idempotent() {
-        let mut config = Mapping::new();
+        let mut config = Table::new();
         run_migrations(&mut config);
 
         let changed = run_migrations(&mut config);

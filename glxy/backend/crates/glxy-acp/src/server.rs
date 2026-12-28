@@ -83,7 +83,7 @@ use glxy::agents::AgentConfig;
 use glxy::agents::ExtensionConfig;
 use glxy::agents::SessionConfig;
 use glxy::builtin_extension::register_builtin_extensions;
-use glxy::config::base::CONFIG_YAML_NAME;
+use glxy::config::base::BACKEND_CONFIG_FILE;
 use glxy::config::extensions::get_enabled_extensions_with_config;
 use glxy::config::paths::Paths;
 use glxy::config::permission::PermissionManager;
@@ -447,7 +447,7 @@ async fn resolve_provider_and_model(
     goose_session: &Session,
 ) -> Result<(String, glxy::model::ModelConfig), String> {
     let config =
-        Config::new(config_dir.join(CONFIG_YAML_NAME), "glxy").map_err(|e| e.to_string())?;
+        Config::new(config_dir.join(BACKEND_CONFIG_FILE), "glxy").map_err(|e| e.to_string())?;
     resolve_provider_and_model_from_config(&config, goose_session).await
 }
 
@@ -484,7 +484,7 @@ async fn build_live_config(
         return None;
     };
 
-    let config_path = config_dir.join(CONFIG_YAML_NAME);
+    let config_path = config_dir.join(BACKEND_CONFIG_FILE);
     let extensions = Config::new(&config_path, "glxy")
         .ok()
         .map(|config| get_enabled_extensions_with_config(&config))
@@ -573,7 +573,7 @@ impl GlxyAcpAgent {
     }
 
     fn load_config(&self) -> Result<Config> {
-        Config::new(self.config_dir.join(CONFIG_YAML_NAME), "glxy").map_err(Into::into)
+        Config::new(self.config_dir.join(BACKEND_CONFIG_FILE), "glxy").map_err(Into::into)
     }
 
     async fn create_provider(
@@ -624,7 +624,7 @@ impl GlxyAcpAgent {
                     disable_session_naming,
                 )));
 
-                let config_path = config_dir.join(CONFIG_YAML_NAME);
+                let config_path = config_dir.join(BACKEND_CONFIG_FILE);
                 let extensions = Config::new(&config_path, "glxy")
                     .ok()
                     .map(|c| get_enabled_extensions_with_config(&c))
@@ -654,7 +654,7 @@ impl GlxyAcpAgent {
                 // Init provider — reuse the pre-resolved name + model when
                 // available (already computed in on_new_session), otherwise
                 // fall back to reading config (e.g. load_session path).
-                let config = Config::new(config_dir.join(CONFIG_YAML_NAME), "glxy")
+                let config = Config::new(config_dir.join(BACKEND_CONFIG_FILE), "glxy")
                     .map_err(|e| e.to_string())?;
                 let (provider_name, model_config) = match resolved_provider {
                     Some(resolved) => resolved,

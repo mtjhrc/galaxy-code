@@ -807,8 +807,8 @@ available_tools: []
     async fn test_resolve(config: ExtensionConfig, expected: ExtensionConfig) {
         let dir = tempfile::tempdir().unwrap();
         let cfg = config::Config::new_with_file_secrets(
-            dir.path().join("config.yaml"),
-            dir.path().join("secrets.yaml"),
+            dir.path().join("backend_config.toml"),
+            dir.path().join("secrets.toml"),
         )
         .unwrap();
         cfg.set("MY_SECRET", &"secret_value", true).unwrap();

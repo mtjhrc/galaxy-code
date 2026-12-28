@@ -1,4 +1,5 @@
 use crate::config::base::Config;
+use crate::config::base::BACKEND_CONFIG_FILE;
 use crate::config::extensions::get_enabled_extensions;
 use crate::config::paths::Paths;
 use crate::prompt_template::list_templates;
@@ -73,7 +74,7 @@ pub fn get_system_info() -> SystemInfo {
 }
 
 pub fn config_path() -> PathBuf {
-    Paths::config_dir().join("config.yaml")
+    Paths::config_dir().join(BACKEND_CONFIG_FILE)
 }
 
 pub fn latest_server_log_path() -> Option<PathBuf> {
@@ -140,8 +141,7 @@ pub async fn generate_diagnostics(
     session_id: &str,
 ) -> anyhow::Result<Vec<u8>> {
     let logs_dir = Paths::in_state_dir("logs");
-    let config_dir = Paths::config_dir();
-    let config_path = config_dir.join("config.yaml");
+    let config_path = config_path();
     let data_dir = Paths::data_dir();
 
     let system_info = SystemInfo::collect();
@@ -179,7 +179,7 @@ pub async fn generate_diagnostics(
         zip.write_all(session_data.as_bytes())?;
 
         if config_path.exists() {
-            zip.start_file("config.yaml", options)?;
+            zip.start_file(BACKEND_CONFIG_FILE, options)?;
             zip.write_all(&fs::read(&config_path)?)?;
         }
 

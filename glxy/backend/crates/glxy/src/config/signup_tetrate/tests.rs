@@ -67,8 +67,8 @@ fn test_configure_tetrate() {
 
     // Create a test config with temporary paths
     let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("test_config.yaml");
-    let secrets_path = temp_dir.path().join("test_secrets.yaml");
+    let config_path = temp_dir.path().join("test_backend_config.toml");
+    let secrets_path = temp_dir.path().join("test_secrets.toml");
     let config = Config::new_with_file_secrets(&config_path, &secrets_path).unwrap();
 
     // Configure with a test API key

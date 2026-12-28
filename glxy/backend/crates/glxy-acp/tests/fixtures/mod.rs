@@ -179,11 +179,11 @@ pub async fn spawn_acp_server_in_process(
     fs::create_dir_all(data_root).unwrap();
     // TODO: Paths::in_state_dir is global, ignoring per-test data_root
     fs::create_dir_all(Paths::in_state_dir("logs")).unwrap();
-    let config_path = data_root.join(glxy::config::base::CONFIG_YAML_NAME);
+    let config_path = data_root.join(glxy::config::base::BACKEND_CONFIG_FILE);
     if !config_path.exists() {
         fs::write(
             &config_path,
-            format!("GLXY_MODEL: {current_model}\nGLXY_PROVIDER: openai\n"),
+            format!("GLXY_MODEL = '{current_model}'\nGLXY_PROVIDER = 'openai'\n"),
         )
         .unwrap();
     }

@@ -84,7 +84,7 @@ impl ClaudeHooksEngine {
             return Self {
                 handlers: Vec::new(),
                 warnings: vec![
-                    "Disabled `galaxy_code_hooks` for this session because `hooks.json` lifecycle hooks are not supported on Windows yet."
+                    "Disabled `galaxy_code_hooks` for this session because `hooks.toml` lifecycle hooks are not supported on Windows yet."
                         .to_string(),
                 ],
                 shell,

@@ -136,7 +136,7 @@ mod tests {
             command: command.to_string(),
             timeout_sec: 5,
             status_message: None,
-            source_path: PathBuf::from("/tmp/hooks.json"),
+            source_path: PathBuf::from("/tmp/hooks.toml"),
             display_order,
         }
     }

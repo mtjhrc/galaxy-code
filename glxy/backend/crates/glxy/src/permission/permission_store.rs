@@ -6,7 +6,6 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::fs::File;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -46,14 +45,14 @@ impl ToolPermissionStore {
 
     pub fn load() -> Result<Self> {
         let store = Self::new();
-        let file_path = store.permissions_dir.join("tool_permissions.json");
+        let file_path = store.permissions_dir.join("tool_permissions.toml");
 
         if !file_path.exists() {
             return Ok(store);
         }
 
-        let file = File::open(file_path)?;
-        let mut permissions: ToolPermissionStore = serde_json::from_reader(file)?;
+        let contents = std::fs::read_to_string(file_path)?;
+        let mut permissions: ToolPermissionStore = toml::from_str(&contents)?;
         permissions.permissions_dir = store.permissions_dir;
 
         // Clean up expired entries on load
@@ -65,11 +64,11 @@ impl ToolPermissionStore {
     pub fn save(&self) -> anyhow::Result<()> {
         std::fs::create_dir_all(&self.permissions_dir)?;
 
-        let path = self.permissions_dir.join("tool_permissions.json");
+        let path = self.permissions_dir.join("tool_permissions.toml");
         let temp_path = path.with_extension("tmp");
 
         // Write complete content to temporary file
-        let content = serde_json::to_string_pretty(self)?;
+        let content = toml::to_string_pretty(self)?;
         std::fs::write(&temp_path, &content)?;
 
         // Atomically rename temp file to target file

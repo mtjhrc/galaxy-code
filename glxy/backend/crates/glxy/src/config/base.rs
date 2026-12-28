@@ -5,7 +5,6 @@ use once_cell::sync::OnceCell;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
-use serde_yaml::Mapping;
 use std::collections::HashMap;
 use std::env;
 use std::fs::OpenOptions;
@@ -15,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use thiserror::Error;
+use toml::Table;
 
 fn write_secrets_file(path: &Path, content: &str) -> std::io::Result<()> {
     #[cfg(unix)]
@@ -38,10 +38,14 @@ fn write_secrets_file(path: &Path, content: &str) -> std::io::Result<()> {
 
 const KEYRING_SERVICE: &str = "glxy";
 const KEYRING_USERNAME: &str = "secrets";
-pub const CONFIG_YAML_NAME: &str = "config.yaml";
+pub const BACKEND_CONFIG_FILE: &str = "backend_config.toml";
 
 #[derive(Error, Debug)]
 pub enum ConfigError {
+    #[error("Failed to parse TOML configuration: {0}")]
+    ParseToml(#[from] toml::de::Error),
+    #[error("Failed to serialize TOML configuration: {0}")]
+    SerializeToml(#[from] toml::ser::Error),
     #[error("Configuration value not found: {0}")]
     NotFound(String),
     #[error("Failed to deserialize value: {0}")]
@@ -64,12 +68,6 @@ impl From<serde_json::Error> for ConfigError {
     }
 }
 
-impl From<serde_yaml::Error> for ConfigError {
-    fn from(err: serde_yaml::Error) -> Self {
-        ConfigError::DeserializeError(err.to_string())
-    }
-}
-
 impl From<keyring::Error> for ConfigError {
     fn from(err: keyring::Error) -> Self {
         ConfigError::KeyringError(err.to_string())
@@ -82,19 +80,19 @@ impl From<keyring::Error> for ConfigError {
 /// - Dynamic configuration keys
 /// - Multiple value types through serde deserialization
 /// - Environment variable overrides
-/// - YAML-based configuration file storage
+/// - TOML-based configuration file storage
 /// - Hot reloading of configuration changes
 /// - Secure secret storage in system keyring
 ///
 /// Configuration values are loaded with the following precedence:
 /// 1. Environment variables (exact key match)
-/// 2. Configuration file (~/.config/glxy/config.yaml by default)
+/// 2. Configuration file (~/.config/galaxy/backend_config.toml by default)
 ///
 /// Secrets are loaded with the following precedence:
 /// 1. Environment variables (exact key match)
 /// 2. System keyring (which can be disabled with GLXY_DISABLE_KEYRING)
 /// 3. If the keyring is disabled, secrets are stored in a secrets file
-///    (~/.config/glxy/secrets.yaml by default)
+///    (~/.config/galaxy/secrets.toml by default)
 ///
 /// # Examples
 ///
@@ -142,12 +140,12 @@ impl Default for Config {
     fn default() -> Self {
         let config_dir = Paths::config_dir();
 
-        let config_path = config_dir.join(CONFIG_YAML_NAME);
+        let config_path = config_dir.join(BACKEND_CONFIG_FILE);
 
         let defaults_path = find_workspace_or_exe_root().and_then(|root| {
-            let path = root.join("defaults.yaml");
+            let path = root.join("defaults.toml");
             if path.exists() {
-                tracing::info!("Found bundled defaults.yaml at: {:?}", path);
+                tracing::info!("Found bundled defaults.toml at: {:?}", path);
                 Some(path)
             } else {
                 None
@@ -158,7 +156,7 @@ impl Default for Config {
             || keyring_disabled_in_config(&config_path)
         {
             SecretStorage::File {
-                path: config_dir.join("secrets.yaml"),
+                path: config_dir.join("secrets.toml"),
             }
         } else {
             SecretStorage::Keyring {
@@ -250,8 +248,8 @@ macro_rules! config_value {
     };
 }
 
-fn parse_yaml_content(content: &str) -> Result<Mapping, ConfigError> {
-    serde_yaml::from_str(content).map_err(|e| e.into())
+fn parse_toml_content(content: &str) -> Result<Table, ConfigError> {
+    toml::from_str(content).map_err(|e| e.into())
 }
 
 /// Read the GLXY_DISABLE_KEYRING flag from the config file.
@@ -262,7 +260,7 @@ fn parse_yaml_content(content: &str) -> Result<Mapping, ConfigError> {
 fn keyring_disabled_in_config(config_path: &Path) -> bool {
     std::fs::read_to_string(config_path)
         .ok()
-        .and_then(|s| parse_yaml_content(&s).ok())
+        .and_then(|s| parse_toml_content(&s).ok())
         .and_then(|m| {
             m.get("GLXY_DISABLE_KEYRING")
                 .map(|v| v.as_bool().unwrap_or(false) || v.as_str().is_some_and(|s| s == "true"))
@@ -273,7 +271,7 @@ fn keyring_disabled_in_config(config_path: &Path) -> bool {
 impl Config {
     /// Get the global configuration instance.
     ///
-    /// This will initialize the configuration with the default path (~/.config/glxy/config.yaml)
+    /// This will initialize the configuration with the default path (~/.config/galaxy/backend_config.toml)
     /// if it hasn't been initialized yet.
     pub fn global() -> &'static Config {
         GLOBAL_CONFIG.get_or_init(Config::default)
@@ -342,7 +340,7 @@ impl Config {
         self.config_path.to_string_lossy().to_string()
     }
 
-    fn load_raw(&self) -> Result<Mapping, ConfigError> {
+    fn load_raw(&self) -> Result<Table, ConfigError> {
         let mut values = if self.config_path.exists() {
             self.load_values_with_recovery()?
         } else {
@@ -355,7 +353,11 @@ impl Config {
             } else {
                 // No backup available, create a default config
                 tracing::info!("No backup found, creating default configuration");
-                let default_config = self.load_init_config_if_exists().unwrap_or_default();
+                let default_config = match load_init_config_from_workspace() {
+                    Ok(config) => config,
+                    Err(ConfigError::NotFound(_)) => Table::new(),
+                    Err(error) => return Err(error),
+                };
                 self.create_and_save_default_config(default_config)?
             }
         };
@@ -370,28 +372,24 @@ impl Config {
         Ok(values)
     }
 
-    fn load(&self) -> Result<Mapping, ConfigError> {
+    fn load(&self) -> Result<Table, ConfigError> {
         let mut values = self.load_raw()?;
-        self.merge_missing_defaults(&mut values);
+        if let Some(path) = &self.defaults_path {
+            let defaults = parse_toml_content(&std::fs::read_to_string(path)?)?;
+            for (key, value) in defaults {
+                values.entry(key).or_insert(value);
+            }
+        }
         Ok(values)
     }
 
     pub fn all_values(&self) -> Result<HashMap<String, Value>, ConfigError> {
         let config_values = self.load()?;
-        Ok(HashMap::from_iter(config_values.into_iter().filter_map(
-            |(k, v)| {
-                k.as_str()
-                    .map(|k| k.to_string())
-                    .zip(serde_json::to_value(v).ok())
-            },
-        )))
+        Ok(config_values.try_into()?)
     }
 
     // Helper method to create and save default config with consistent logging
-    fn create_and_save_default_config(
-        &self,
-        default_config: Mapping,
-    ) -> Result<Mapping, ConfigError> {
+    fn create_and_save_default_config(&self, default_config: Table) -> Result<Table, ConfigError> {
         // Try to write the default config to disk
         match self.save_values(&default_config) {
             Ok(_) => {
@@ -399,7 +397,7 @@ impl Config {
                     tracing::info!("Created fresh empty config file");
                 } else {
                     tracing::info!(
-                        "Created fresh config file from init-config.yaml with {} keys",
+                        "Created fresh config file from init-config.toml with {} keys",
                         default_config.len()
                     );
                 }
@@ -413,10 +411,10 @@ impl Config {
         }
     }
 
-    fn load_values_with_recovery(&self) -> Result<Mapping, ConfigError> {
+    fn load_values_with_recovery(&self) -> Result<Table, ConfigError> {
         let file_content = std::fs::read_to_string(&self.config_path)?;
 
-        match parse_yaml_content(&file_content) {
+        match parse_toml_content(&file_content) {
             Ok(values) => Ok(values),
             Err(parse_error) => {
                 tracing::warn!(
@@ -430,22 +428,19 @@ impl Config {
                     return Ok(backup_values);
                 }
 
-                // Last resort: create a fresh default config file
-                tracing::error!("Could not recover config file, creating fresh default configuration. Original error: {}", parse_error);
-                let default_config = self.load_init_config_if_exists().unwrap_or_default();
-                self.create_and_save_default_config(default_config)
+                Err(parse_error)
             }
         }
     }
 
-    fn try_restore_from_backup(&self) -> Result<Mapping, ConfigError> {
+    fn try_restore_from_backup(&self) -> Result<Table, ConfigError> {
         let backup_paths = self.get_backup_paths();
 
         for backup_path in backup_paths {
             if backup_path.exists() {
                 match std::fs::read_to_string(&backup_path) {
                     Ok(backup_content) => {
-                        match parse_yaml_content(&backup_content) {
+                        match parse_toml_content(&backup_content) {
                             Ok(values) => {
                                 // Successfully parsed backup, restore it as the main config
                                 if let Err(e) = self.save_values(&values) {
@@ -496,10 +491,6 @@ impl Config {
         paths
     }
 
-    fn load_init_config_if_exists(&self) -> Result<Mapping, ConfigError> {
-        load_init_config_from_workspace()
-    }
-
     fn config_write_target_path(&self) -> Result<PathBuf, ConfigError> {
         let mut path = self.config_path.clone();
 
@@ -535,14 +526,14 @@ impl Config {
         }
     }
 
-    fn save_values(&self, values: &Mapping) -> Result<(), ConfigError> {
+    fn save_values(&self, values: &Table) -> Result<(), ConfigError> {
         // Create backup before writing new config
         self.create_backup_if_needed()?;
 
         let target_path = self.config_write_target_path()?;
 
-        // Convert to YAML for storage
-        let yaml_value = serde_yaml::to_string(values)?;
+        // Convert to TOML for storage
+        let toml_value = toml::to_string_pretty(values)?;
 
         if let Some(parent) = target_path.parent() {
             std::fs::create_dir_all(parent)
@@ -564,7 +555,7 @@ impl Config {
                 .map_err(|e| ConfigError::LockError(e.to_string()))?;
 
             // Write the contents using the same file handle
-            file.write_all(yaml_value.as_bytes())?;
+            file.write_all(toml_value.as_bytes())?;
             file.sync_all()?;
 
             // Unlock is handled automatically when file is dropped
@@ -576,7 +567,7 @@ impl Config {
         Ok(())
     }
 
-    pub fn initialize_if_empty(&self, values: Mapping) -> Result<(), ConfigError> {
+    pub fn initialize_if_empty(&self, values: Table) -> Result<(), ConfigError> {
         let _guard = self.guard.lock().unwrap();
         if !self.exists() {
             self.save_values(&values)
@@ -593,7 +584,7 @@ impl Config {
 
         // Check if current config is valid before backing it up
         let current_content = std::fs::read_to_string(&self.config_path)?;
-        if parse_yaml_content(&current_content).is_err() {
+        if parse_toml_content(&current_content).is_err() {
             // Don't back up corrupted files
             return Ok(());
         }
@@ -713,8 +704,8 @@ impl Config {
     ///
     /// This will attempt to get the value from (in order):
     /// 1. Environment variable with the uppercase key name
-    /// 2. Configuration file (~/.config/glxy/config.yaml)
-    /// 3. Bundled defaults file (defaults.yaml in workspace root or executable directory)
+    /// 2. Configuration file (~/.config/galaxy/backend_config.toml)
+    /// 3. Bundled defaults file (defaults.toml in workspace root or executable directory)
     ///
     /// The value will be deserialized into the requested type. This works with
     /// both simple types (String, i32, etc.) and complex types that implement
@@ -737,31 +728,13 @@ impl Config {
         values
             .get(key)
             .ok_or_else(|| ConfigError::NotFound(key.to_string()))
-            .and_then(|v| Ok(serde_yaml::from_value(v.clone())?))
-    }
-
-    fn load_defaults(&self) -> Option<Mapping> {
-        let path = self.defaults_path.as_ref()?;
-        let content = std::fs::read_to_string(path).ok()?;
-        parse_yaml_content(&content).ok()
-    }
-
-    fn merge_missing_defaults(&self, values: &mut Mapping) {
-        let Some(defaults) = self.load_defaults() else {
-            return;
-        };
-
-        for (key, default_value) in defaults {
-            if !values.contains_key(&key) {
-                values.insert(key, default_value);
-            }
-        }
+            .and_then(|v| Ok(v.clone().try_into()?))
     }
 
     /// Set a configuration value in the config file (non-secret).
     ///
     /// This will immediately write the value to the config file. The value
-    /// can be any type that can be serialized to JSON/YAML.
+    /// can be any type that can be serialized to TOML.
     ///
     /// Note that this does not affect environment variables - those can only
     /// be set through the system environment.
@@ -774,14 +747,14 @@ impl Config {
     pub fn set_param<V: Serialize>(&self, key: &str, value: V) -> Result<(), ConfigError> {
         let _guard = self.guard.lock().unwrap();
         let mut values = self.load_raw()?;
-        values.insert(serde_yaml::to_value(key)?, serde_yaml::to_value(value)?);
+        values.insert(key.to_owned(), toml::Value::try_from(value)?);
         self.save_values(&values)
     }
 
     /// Delete a configuration value in the config file.
     ///
     /// This will immediately write the value to the config file. The value
-    /// can be any type that can be serialized to JSON/YAML.
+    /// can be any type that can be serialized to TOML.
     ///
     /// Note that this does not affect environment variables - those can only
     /// be set through the system environment.
@@ -796,7 +769,7 @@ impl Config {
         let _guard = self.guard.lock().unwrap();
 
         let mut values = self.load_raw()?;
-        values.shift_remove(key);
+        values.remove(key);
 
         self.save_values(&values)
     }
@@ -896,8 +869,8 @@ impl Config {
                 }
             }
             SecretStorage::File { path } => {
-                let yaml_value = serde_yaml::to_string(&values)?;
-                write_secrets_file(path, &yaml_value)?;
+                let toml_value = toml::to_string_pretty(&values)?;
+                write_secrets_file(path, &toml_value)?;
             }
         };
 
@@ -937,8 +910,8 @@ impl Config {
                 }
             }
             SecretStorage::File { path } => {
-                let yaml_value = serde_yaml::to_string(&values)?;
-                write_secrets_file(path, &yaml_value)?;
+                let toml_value = toml::to_string_pretty(&values)?;
+                write_secrets_file(path, &toml_value)?;
             }
         };
 
@@ -947,16 +920,11 @@ impl Config {
         Ok(())
     }
 
-    /// Read secrets from a YAML file
+    /// Read secrets from a TOML file
     fn read_secrets_from_file(&self, path: &Path) -> Result<HashMap<String, Value>, ConfigError> {
         if path.exists() {
             let file_content = std::fs::read_to_string(path)?;
-            let yaml_value: serde_yaml::Value = serde_yaml::from_str(&file_content)?;
-            let json_value: Value = serde_json::to_value(yaml_value)?;
-            match json_value {
-                Value::Object(map) => Ok(map.into_iter().collect()),
-                _ => Ok(HashMap::new()),
-            }
+            Ok(toml::from_str(&file_content)?)
         } else {
             Ok(HashMap::new())
         }
@@ -964,7 +932,7 @@ impl Config {
 
     /// Get the path to the secrets storage file
     fn secrets_file_path() -> PathBuf {
-        Paths::config_dir().join("secrets.yaml")
+        Paths::config_dir().join("secrets.toml")
     }
 
     /// Fall back to file storage when keyring is unavailable
@@ -977,8 +945,8 @@ impl Config {
     fn write_secrets_to_file(&self, values: &HashMap<String, Value>) -> Result<(), ConfigError> {
         std::fs::create_dir_all(Paths::config_dir())?;
         let path = Self::secrets_file_path();
-        let yaml_value = serde_yaml::to_string(values)?;
-        write_secrets_file(&path, &yaml_value)?;
+        let toml_value = toml::to_string_pretty(values)?;
+        write_secrets_file(&path, &toml_value)?;
         Ok(())
     }
 
@@ -1088,7 +1056,7 @@ fn find_workspace_or_exe_root() -> Option<PathBuf> {
     Some(exe_dir)
 }
 
-pub fn load_init_config_from_workspace() -> Result<Mapping, ConfigError> {
+pub fn load_init_config_from_workspace() -> Result<Table, ConfigError> {
     let root = find_workspace_or_exe_root().ok_or_else(|| {
         ConfigError::FileError(std::io::Error::new(
             std::io::ErrorKind::NotFound,
@@ -1096,15 +1064,15 @@ pub fn load_init_config_from_workspace() -> Result<Mapping, ConfigError> {
         ))
     })?;
 
-    let init_config_path = root.join("init-config.yaml");
+    let init_config_path = root.join("init-config.toml");
     if !init_config_path.exists() {
         return Err(ConfigError::NotFound(
-            "init-config.yaml not found".to_string(),
+            "init-config.toml not found".to_string(),
         ));
     }
 
     let init_content = std::fs::read_to_string(&init_config_path)?;
-    parse_yaml_content(&init_content)
+    parse_toml_content(&init_content)
 }
 
 #[cfg(test)]
@@ -1167,7 +1135,7 @@ mod tests {
     }
 
     #[test]
-    fn test_yaml_formatting() -> Result<(), ConfigError> {
+    fn test_toml_formatting() -> Result<(), ConfigError> {
         let config_file = NamedTempFile::new().unwrap();
         let secrets_file = NamedTempFile::new().unwrap();
         let config = Config::new_with_file_secrets(config_file.path(), secrets_file.path())?;
@@ -1175,10 +1143,10 @@ mod tests {
         config.set_param("key1", "value1")?;
         config.set_param("key2", 42)?;
 
-        // Read the file directly to check YAML formatting
+        // Read the file directly to check TOML formatting
         let content = std::fs::read_to_string(config_file.path())?;
-        assert!(content.contains("key1: value1"));
-        assert!(content.contains("key2: 42"));
+        assert!(content.contains("key1 = \"value1\""));
+        assert!(content.contains("key2 = 42"));
 
         Ok(())
     }
@@ -1275,7 +1243,7 @@ mod tests {
 
         let config = Arc::new(new_test_config());
         let barrier = Arc::new(Barrier::new(3)); // For 3 concurrent threads
-        let values = Arc::new(Mutex::new(Mapping::new()));
+        let values = Arc::new(Mutex::new(Table::new()));
         let mut handles = vec![];
 
         // Initialize with empty values
@@ -1292,10 +1260,7 @@ mod tests {
 
                 // Get the lock and update values
                 let mut values = values.lock().unwrap();
-                values.insert(
-                    serde_yaml::to_value(format!("key{}", i)).unwrap(),
-                    serde_yaml::to_value(format!("value{}", i)).unwrap(),
-                );
+                values.insert(format!("key{i}"), toml::Value::String(format!("value{i}")));
 
                 // Write all values
                 config.save_values(&values)?;
@@ -1341,10 +1306,10 @@ mod tests {
         use std::os::unix::fs as unix_fs;
 
         let dir = TempDir::new().unwrap();
-        let target_path = dir.path().join("real_config.yaml");
-        let symlink_path = dir.path().join("config.yaml");
+        let target_path = dir.path().join("real_config.toml");
+        let symlink_path = dir.path().join("backend_config.toml");
 
-        std::fs::write(&target_path, "{}\n")?;
+        std::fs::write(&target_path, "\n")?;
         unix_fs::symlink(&target_path, &symlink_path)?;
 
         let secrets_file = NamedTempFile::new().unwrap();
@@ -1359,10 +1324,10 @@ mod tests {
         );
 
         let content = std::fs::read_to_string(&symlink_path)?;
-        assert!(content.contains("key1: value1"));
+        assert!(content.contains("key1 = \"value1\""));
 
         let content = std::fs::read_to_string(&target_path)?;
-        assert!(content.contains("key1: value1"));
+        assert!(content.contains("key1 = \"value1\""));
 
         Ok(())
     }
@@ -1373,14 +1338,14 @@ mod tests {
         use std::os::unix::fs as unix_fs;
 
         let dir = TempDir::new().unwrap();
-        let target_path = dir.path().join("real_config.yaml");
-        std::fs::write(&target_path, "{}\n")?;
+        let target_path = dir.path().join("real_config.toml");
+        std::fs::write(&target_path, "\n")?;
 
-        // config.yaml -> link1.yaml -> real_config.yaml
+        // backend_config.toml -> link1.toml -> real_config.toml
         // We only allow following one symlink hop. If there's another symlink, we should fail
         // rather than overwrite the intermediate symlink.
-        let config_symlink = dir.path().join("config.yaml");
-        let link1 = dir.path().join("link1.yaml");
+        let config_symlink = dir.path().join("backend_config.toml");
+        let link1 = dir.path().join("link1.toml");
         unix_fs::symlink(&target_path, &link1)?;
         unix_fs::symlink(&link1, &config_symlink)?;
 
@@ -1436,7 +1401,7 @@ mod tests {
         }
 
         // Corrupt the main config file
-        std::fs::write(config_file.path(), "invalid: yaml: content: [unclosed")?;
+        std::fs::write(config_file.path(), "invalid: toml: content: [unclosed")?;
 
         // Try to load values - should recover from backup
         let recovered_values = config.all_values()?;
@@ -1452,34 +1417,17 @@ mod tests {
     }
 
     #[test]
-    fn test_config_recovery_creates_fresh_file() -> Result<(), ConfigError> {
+    fn invalid_toml_without_backup_is_preserved() -> Result<(), ConfigError> {
         let config_file = NamedTempFile::new().unwrap();
         let secrets_file = NamedTempFile::new().unwrap();
         let config = Config::new_with_file_secrets(config_file.path(), secrets_file.path())?;
-
-        // Create a corrupted config file with no backup
-        std::fs::write(config_file.path(), "invalid: yaml: content: [unclosed")?;
-
-        // Try to load values - should create a fresh default config
-        let recovered_values = config.all_values()?;
-
-        // Note: migrations may add keys like "extensions", so we just verify
-        // that no user-defined keys exist (the config was reset)
-        assert!(
-            !recovered_values.contains_key("key1"),
-            "Should not have user keys after recovery"
-        );
-
-        // Verify that a clean config file was written to disk
-        let file_content = std::fs::read_to_string(config_file.path())?;
-
-        // Should be valid YAML
-        let parsed: serde_yaml::Value = serde_yaml::from_str(&file_content)?;
-        assert!(parsed.is_mapping());
-
-        // Should be able to load it again without issues
-        let _reloaded_values = config.all_values()?;
-
+        let invalid = "extensions = [";
+        std::fs::write(config_file.path(), invalid)?;
+        assert!(matches!(
+            config.all_values(),
+            Err(ConfigError::ParseToml(_))
+        ));
+        assert_eq!(std::fs::read_to_string(config_file.path())?, invalid);
         Ok(())
     }
 
@@ -1507,10 +1455,10 @@ mod tests {
         // Verify that the config file was created
         assert!(config_path.exists());
 
-        // Verify that it's valid YAML
+        // Verify that it's valid TOML
         let file_content = std::fs::read_to_string(&config_path)?;
-        let parsed: serde_yaml::Value = serde_yaml::from_str(&file_content)?;
-        assert!(parsed.is_mapping());
+        let parsed: toml::Value = toml::from_str(&file_content)?;
+        assert!(parsed.is_table());
 
         // Should be able to load it again without issues
         let _reloaded_values = config.all_values()?;
@@ -1576,7 +1524,7 @@ mod tests {
         // Verify the config file exists and is valid
         assert!(config_file.path().exists());
         let content = std::fs::read_to_string(config_file.path())?;
-        assert!(serde_yaml::from_str::<serde_yaml::Value>(&content).is_ok());
+        assert!(toml::from_str::<toml::Value>(&content).is_ok());
 
         // The temp file should not exist after successful write
         let temp_path = config_file.path().with_extension("tmp");
@@ -1909,8 +1857,9 @@ mod tests {
 
     #[test]
     fn test_defaults_fallback_when_key_not_in_config() -> Result<(), ConfigError> {
-        let (config, _defaults) =
-            new_test_config_with_defaults("SECURITY_PROMPT_ENABLED: true\nsome_key: default_val");
+        let (config, _defaults) = new_test_config_with_defaults(
+            "SECURITY_PROMPT_ENABLED = true\nsome_key = 'default_val'",
+        );
 
         // Key only in defaults → returns defaults value
         let value: bool = config.get_param("SECURITY_PROMPT_ENABLED")?;
@@ -1925,7 +1874,7 @@ mod tests {
     #[test]
     #[serial]
     fn test_full_precedence_env_over_config_over_defaults() -> Result<(), ConfigError> {
-        let (config, _defaults) = new_test_config_with_defaults("my_key: from_defaults");
+        let (config, _defaults) = new_test_config_with_defaults("my_key = 'from_defaults'");
 
         // Only defaults → returns defaults
         let value: String = config.get_param("my_key")?;
@@ -1960,7 +1909,7 @@ mod tests {
 
     #[test]
     fn test_defaults_not_persisted_on_write() -> Result<(), ConfigError> {
-        let (config, _defaults) = new_test_config_with_defaults("default_key: default_value");
+        let (config, _defaults) = new_test_config_with_defaults("default_key = 'default_value'");
 
         // Read a default value (should work)
         let value: String = config.get_param("default_key")?;
@@ -1995,7 +1944,7 @@ mod tests {
 
         let dir = TempDir::new().unwrap();
         let config_file = NamedTempFile::new().unwrap();
-        let secrets_path = dir.path().join("secrets.yaml");
+        let secrets_path = dir.path().join("secrets.toml");
 
         let config = Config::new_with_file_secrets(config_file.path(), &secrets_path)?;
         config.set_secret("key", &"value")?;

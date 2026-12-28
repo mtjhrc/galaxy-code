@@ -1413,7 +1413,7 @@ pub fn configure_keyring_dialog() -> anyhow::Result<()> {
     };
 
     let _ = cliclack::log::info(format!("Current secret storage: {current_status}"));
-    let secrets_path = Paths::config_dir().join("secrets.yaml");
+    let secrets_path = Paths::config_dir().join("secrets.toml");
     let _ = cliclack::log::warning(format!(
         "Note: Disabling the keyring stores secrets in a plain text file ({})",
         secrets_path.display()

@@ -33,7 +33,7 @@ impl ProviderDef for PiAcpProvider {
         .with_setup_steps(vec![
             "Install the Pi CLI and the pi-acp adapter",
             "Ensure your Pi CLI is authenticated (run `pi` to verify)",
-            "Set in your glxy config file (`~/.config/glxy/config.yaml` on macOS/Linux):\n  GLXY_PROVIDER: pi-acp\n  GLXY_MODEL: current",
+            "Set in your glxy config file (`~/.config/galaxy/backend_config.toml` on macOS/Linux):\n  GLXY_PROVIDER = 'pi-acp'\n  GLXY_MODEL = 'current'",
             "Restart glxy for changes to take effect",
         ])
     }

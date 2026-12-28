@@ -607,7 +607,7 @@ impl App {
     }
 
     async fn update_feature_flags(&mut self, _updates: Vec<(Feature, bool)>) {
-        tracing::warn!("config editing not yet implemented — edit config.toml directly");
+        tracing::warn!("config editing not yet implemented — edit tui_config.toml directly");
     }
 
     fn open_url_in_browser(&mut self, url: String) {
@@ -3036,7 +3036,7 @@ impl App {
             }
             AppEvent::PersistModelSelection { model, effort } => {
                 if let Err(err) = self.config.persist_model(&model, effort) {
-                    tracing::warn!(%err, "failed to persist model selection to config.toml");
+                    tracing::warn!(%err, "failed to persist model selection to tui_config.toml");
                 }
             }
             AppEvent::PluginUninstallLoaded {
@@ -3069,11 +3069,15 @@ impl App {
             }
             AppEvent::PersistPersonalitySelection { personality } => {
                 let _ = personality;
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
+                tracing::warn!(
+                    "config editing not yet implemented — edit tui_config.toml directly"
+                );
             }
             AppEvent::PersistServiceTierSelection { service_tier } => {
                 let _ = service_tier;
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
+                tracing::warn!(
+                    "config editing not yet implemented — edit tui_config.toml directly"
+                );
             }
             AppEvent::UpdateFeatureFlags { updates } => {
                 self.update_feature_flags(updates).await;
@@ -3086,11 +3090,15 @@ impl App {
                 self.chat_widget.set_plan_mode_reasoning_effort(effort);
             }
             AppEvent::PersistRateLimitSwitchPromptHidden => {
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
+                tracing::warn!(
+                    "config editing not yet implemented — edit tui_config.toml directly"
+                );
             }
             AppEvent::PersistPlanModeReasoningEffort(effort) => {
                 let _ = effort;
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
+                tracing::warn!(
+                    "config editing not yet implemented — edit tui_config.toml directly"
+                );
             }
             AppEvent::OpenAgentPicker => {
                 self.open_agent_picker(app_server).await;
@@ -3100,7 +3108,9 @@ impl App {
             }
             AppEvent::SetAppEnabled { id, enabled } => {
                 let _ = (id, enabled);
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
+                tracing::warn!(
+                    "config editing not yet implemented — edit tui_config.toml directly"
+                );
             }
             AppEvent::OpenReviewBranchPicker(cwd) => {
                 self.chat_widget.show_review_branch_picker(&cwd).await;
@@ -3191,7 +3201,9 @@ impl App {
             },
             AppEvent::StatusLineSetup { items } => {
                 let _ = items;
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
+                tracing::warn!(
+                    "config editing not yet implemented — edit tui_config.toml directly"
+                );
             }
             AppEvent::StatusLineBranchUpdated { cwd, branch } => {
                 self.chat_widget.set_status_line_branch(cwd, branch);
@@ -3202,7 +3214,9 @@ impl App {
             }
             AppEvent::TerminalTitleSetup { items } => {
                 let _ = items;
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
+                tracing::warn!(
+                    "config editing not yet implemented — edit tui_config.toml directly"
+                );
             }
             AppEvent::TerminalTitleSetupPreview { items } => {
                 self.chat_widget.preview_terminal_title(items);
@@ -3212,7 +3226,9 @@ impl App {
             }
             AppEvent::SyntaxThemeSelected { name } => {
                 let _ = name;
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
+                tracing::warn!(
+                    "config editing not yet implemented — edit tui_config.toml directly"
+                );
             }
         }
         Ok(AppRunControl::Continue)

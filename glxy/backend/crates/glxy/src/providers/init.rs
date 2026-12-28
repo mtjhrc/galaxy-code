@@ -280,35 +280,35 @@ mod tests {
         let custom_dir = Paths::config_dir().join("custom_providers");
         fs::create_dir_all(&custom_dir).expect("custom providers dir should be created");
 
-        let custom_inf = r#"{
-  "name": "custom_inf",
-  "engine": "openai",
-  "display_name": "Custom Inf",
-  "description": "test provider",
-  "api_key_env": "",
-  "base_url": "https://example.invalid/v1/chat/completions",
-  "models": [
-    {"name": "kimi-k2.5", "context_limit": 256000}
-  ],
-  "requires_auth": false
-}"#;
-        fs::write(custom_dir.join("custom_inf.json"), custom_inf)
-            .expect("custom_inf.json should be written");
+        let custom_inf = r#"
+name = "custom_inf"
+engine = "openai"
+display_name = "Custom Inf"
+description = "test provider"
+api_key_env = ""
+base_url = "https://example.invalid/v1/chat/completions"
+requires_auth = false
+[[models]]
+name = "kimi-k2.5"
+context_limit = 256000
+"#;
+        fs::write(custom_dir.join("custom_inf.toml"), custom_inf)
+            .expect("custom_inf.toml should be written");
 
-        let custom_zero = r#"{
-  "name": "custom_zero",
-  "engine": "openai",
-  "display_name": "Custom Zero",
-  "description": "test provider",
-  "api_key_env": "",
-  "base_url": "https://example.invalid/v1/chat/completions",
-  "models": [
-    {"name": "zero-model", "context_limit": 0}
-  ],
-  "requires_auth": false
-}"#;
-        fs::write(custom_dir.join("custom_zero.json"), custom_zero)
-            .expect("custom_zero.json should be written");
+        let custom_zero = r#"
+name = "custom_zero"
+engine = "openai"
+display_name = "Custom Zero"
+description = "test provider"
+api_key_env = ""
+base_url = "https://example.invalid/v1/chat/completions"
+requires_auth = false
+[[models]]
+name = "zero-model"
+context_limit = 0
+"#;
+        fs::write(custom_dir.join("custom_zero.toml"), custom_zero)
+            .expect("custom_zero.toml should be written");
 
         refresh_custom_providers()
             .await

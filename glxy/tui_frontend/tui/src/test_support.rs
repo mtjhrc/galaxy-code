@@ -27,7 +27,7 @@ pub(crate) fn test_path_display(path: &str) -> String {
     Path::new(path).abs().display().to_string()
 }
 
-/// Construct a local session fixture without reading the user's config.toml.
+/// Construct a local session fixture without reading the user's tui_config.toml.
 pub(crate) fn session_config(
     galaxy_code_home: PathBuf,
     cwd: PathBuf,

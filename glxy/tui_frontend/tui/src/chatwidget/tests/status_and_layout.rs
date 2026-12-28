@@ -1194,12 +1194,12 @@ async fn user_prompt_submit_app_server_hook_notifications_render_snapshot() {
     chat.on_hook_started(galaxy_code_protocol::protocol::HookStartedEvent {
         turn_id: Some("turn-1".to_string()),
         run: galaxy_code_protocol::protocol::HookRunSummary {
-            id: "user-prompt-submit:0:/tmp/hooks.json".to_string(),
+            id: "user-prompt-submit:0:/tmp/hooks.toml".to_string(),
             event_name: galaxy_code_protocol::protocol::HookEventName::UserPromptSubmit,
             handler_type: galaxy_code_protocol::protocol::HookHandlerType::Command,
             execution_mode: galaxy_code_protocol::protocol::HookExecutionMode::Sync,
             scope: galaxy_code_protocol::protocol::HookScope::Turn,
-            source_path: PathBuf::from("/tmp/hooks.json"),
+            source_path: PathBuf::from("/tmp/hooks.toml"),
             display_order: 0,
             status: galaxy_code_protocol::protocol::HookRunStatus::Running,
             status_message: Some("checking go-workflow input policy".to_string()),
@@ -1212,12 +1212,12 @@ async fn user_prompt_submit_app_server_hook_notifications_render_snapshot() {
     chat.on_hook_completed(galaxy_code_protocol::protocol::HookCompletedEvent {
         turn_id: Some("turn-1".to_string()),
         run: galaxy_code_protocol::protocol::HookRunSummary {
-            id: "user-prompt-submit:0:/tmp/hooks.json".to_string(),
+            id: "user-prompt-submit:0:/tmp/hooks.toml".to_string(),
             event_name: galaxy_code_protocol::protocol::HookEventName::UserPromptSubmit,
             handler_type: galaxy_code_protocol::protocol::HookHandlerType::Command,
             execution_mode: galaxy_code_protocol::protocol::HookExecutionMode::Sync,
             scope: galaxy_code_protocol::protocol::HookScope::Turn,
-            source_path: PathBuf::from("/tmp/hooks.json"),
+            source_path: PathBuf::from("/tmp/hooks.toml"),
             display_order: 0,
             status: galaxy_code_protocol::protocol::HookRunStatus::Stopped,
             status_message: Some("checking go-workflow input policy".to_string()),
@@ -1252,7 +1252,7 @@ async fn user_prompt_submit_app_server_hook_notifications_render_snapshot() {
 async fn pre_tool_use_hook_events_render_snapshot() {
     assert_hook_events_snapshot(
         galaxy_code_protocol::protocol::HookEventName::PreToolUse,
-        "pre-tool-use:0:/tmp/hooks.json",
+        "pre-tool-use:0:/tmp/hooks.toml",
         "warming the shell",
         "pre_tool_use_hook_events_render_snapshot",
     )
@@ -1263,7 +1263,7 @@ async fn pre_tool_use_hook_events_render_snapshot() {
 async fn post_tool_use_hook_events_render_snapshot() {
     assert_hook_events_snapshot(
         galaxy_code_protocol::protocol::HookEventName::PostToolUse,
-        "post-tool-use:0:/tmp/hooks.json",
+        "post-tool-use:0:/tmp/hooks.toml",
         "warming the shell",
         "post_tool_use_hook_events_render_snapshot",
     )
@@ -1274,7 +1274,7 @@ async fn post_tool_use_hook_events_render_snapshot() {
 async fn session_start_hook_events_render_snapshot() {
     assert_hook_events_snapshot(
         galaxy_code_protocol::protocol::HookEventName::SessionStart,
-        "session-start:0:/tmp/hooks.json",
+        "session-start:0:/tmp/hooks.toml",
         "warming the shell",
         "session_start_hook_events_render_snapshot",
     )

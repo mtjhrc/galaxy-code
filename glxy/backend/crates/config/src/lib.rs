@@ -12,7 +12,7 @@ mod skills_config;
 mod state;
 pub mod types;
 
-pub const CONFIG_TOML_FILE: &str = "config.toml";
+pub const CONFIG_TOML_FILE: &str = "tui_config.toml";
 
 pub use config_requirements::AppRequirementToml;
 pub use config_requirements::AppsRequirementsToml;

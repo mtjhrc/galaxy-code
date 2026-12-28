@@ -79,8 +79,8 @@ impl ModelConfig {
     fn new_base(model_name: String, context_env_var: Option<&str>) -> Result<Self, ConfigError> {
         // Check a provider-specific env var first (e.g. DATABRICKS_CONTEXT_LIMIT),
         // then fall back to GLXY_CONTEXT_LIMIT.  Using Config::global().get_param()
-        // reads from both environment variables and config.yaml, so users can set
-        // `GLXY_CONTEXT_LIMIT: 1000000` in config.yaml instead of exporting an
+        // reads from both environment variables and backend_config.toml, so users can set
+        // `GLXY_CONTEXT_LIMIT = 1000000` in backend_config.toml instead of exporting an
         // env var.  See #7839.
         let context_limit = if let Some(env_var) = context_env_var {
             if let Ok(val) = std::env::var(env_var) {

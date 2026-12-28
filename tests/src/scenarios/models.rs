@@ -29,7 +29,7 @@ pub async fn titles_use_session_model(ctx: Ctx, provider: Provider) -> Result<()
 /// `GLXY_FAST_MODEL` in the backend config moves titles to that model, and
 /// the conversation stays on the session's model.
 pub async fn titles_use_configured_fast_model(ctx: Ctx, provider: Provider) -> Result<()> {
-    let config = format!("GLXY_FAST_MODEL: {FAST_MODEL}\n");
+    let config = format!("GLXY_FAST_MODEL = '{FAST_MODEL}'\n");
     let glxy = Galaxy::start_with_backend_config(ctx, provider, Executor::None, &config).await?;
     assert_eq!(
         chat_and_title_models(&glxy).await?,

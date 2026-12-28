@@ -4,7 +4,7 @@ use toml::Value as TomlValue;
 
 const DEFAULT_PROJECT_ROOT_MARKERS: &[&str] = &[".git"];
 
-/// Reads `project_root_markers` from a merged `config.toml` [toml::Value].
+/// Reads `project_root_markers` from a merged `tui_config.toml` [toml::Value].
 ///
 /// Invariants:
 /// - If `project_root_markers` is not specified, returns `Ok(None)`.

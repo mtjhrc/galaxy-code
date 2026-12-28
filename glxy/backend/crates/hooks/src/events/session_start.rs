@@ -357,7 +357,7 @@ mod tests {
             command: "echo hook".to_string(),
             timeout_sec: 600,
             status_message: None,
-            source_path: PathBuf::from("/tmp/hooks.json"),
+            source_path: PathBuf::from("/tmp/hooks.toml"),
             display_order: 0,
         }
     }

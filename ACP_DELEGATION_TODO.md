@@ -60,7 +60,7 @@ for session routing and socket attachment details.
   `SessionUpdate` variants are currently ignored. Render file diffs from
   `ToolCallUpdate` alongside text output.
 - [ ] Keep presentation settings in the TUI. Model selection already writes
-  to `config.toml`. Status line, title, theme and notice persistence only
+  to `tui_config.toml`. Status line, title, theme and notice persistence only
   log warnings in [the app](glxy/tui_frontend/tui/src/app.rs).
 - [ ] Decide which server-owned choices to expose through ACP. Feature flags,
   personality, service tier, plan reasoning and app enablement still have

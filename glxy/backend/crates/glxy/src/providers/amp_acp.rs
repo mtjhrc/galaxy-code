@@ -34,7 +34,7 @@ impl ProviderDef for AmpAcpProvider {
             "Install the Amp CLI: `curl -fsSL https://ampcode.com/install.sh | bash`",
             "Install the ACP adapter: `npm install -g amp-acp`",
             "Ensure your Amp CLI is authenticated (run `amp` to verify)",
-            "Set in your glxy config file (`~/.config/glxy/config.yaml` on macOS/Linux):\n  GLXY_PROVIDER: amp-acp\n  GLXY_MODEL: current",
+            "Set in your glxy config file (`~/.config/galaxy/backend_config.toml` on macOS/Linux):\n  GLXY_PROVIDER = 'amp-acp'\n  GLXY_MODEL = 'current'",
             "Restart glxy for changes to take effect",
         ])
     }

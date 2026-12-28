@@ -35,7 +35,7 @@ pub(crate) fn discover_handlers(config_layer_stack: Option<&ConfigLayerStack>) -
         let Some(folder) = layer.config_folder() else {
             continue;
         };
-        let source_path = match folder.join("hooks.json") {
+        let source_path = match folder.join("hooks.toml") {
             Ok(source_path) => source_path,
             Err(err) => {
                 warnings.push(format!(
@@ -60,7 +60,7 @@ pub(crate) fn discover_handlers(config_layer_stack: Option<&ConfigLayerStack>) -
             }
         };
 
-        let parsed: HooksFile = match serde_json::from_str(&contents) {
+        let parsed: HooksFile = match toml::from_str(&contents) {
             Ok(parsed) => parsed,
             Err(err) => {
                 warnings.push(format!(
@@ -221,7 +221,7 @@ mod tests {
             &mut handlers,
             &mut warnings,
             &mut display_order,
-            Path::new("/tmp/hooks.json"),
+            Path::new("/tmp/hooks.toml"),
             HookEventName::UserPromptSubmit,
             matcher_pattern_for_event(HookEventName::UserPromptSubmit, Some("[")),
             vec![HookHandlerConfig::Command {
@@ -241,7 +241,7 @@ mod tests {
                 command: "echo hello".to_string(),
                 timeout_sec: 600,
                 status_message: None,
-                source_path: PathBuf::from("/tmp/hooks.json"),
+                source_path: PathBuf::from("/tmp/hooks.toml"),
                 display_order: 0,
             }]
         );
@@ -257,7 +257,7 @@ mod tests {
             &mut handlers,
             &mut warnings,
             &mut display_order,
-            Path::new("/tmp/hooks.json"),
+            Path::new("/tmp/hooks.toml"),
             HookEventName::PreToolUse,
             matcher_pattern_for_event(HookEventName::PreToolUse, Some("^Bash$")),
             vec![HookHandlerConfig::Command {
@@ -277,7 +277,7 @@ mod tests {
                 command: "echo hello".to_string(),
                 timeout_sec: 600,
                 status_message: None,
-                source_path: PathBuf::from("/tmp/hooks.json"),
+                source_path: PathBuf::from("/tmp/hooks.toml"),
                 display_order: 0,
             }]
         );
@@ -293,7 +293,7 @@ mod tests {
             &mut handlers,
             &mut warnings,
             &mut display_order,
-            Path::new("/tmp/hooks.json"),
+            Path::new("/tmp/hooks.toml"),
             HookEventName::PreToolUse,
             matcher_pattern_for_event(HookEventName::PreToolUse, Some("*")),
             vec![HookHandlerConfig::Command {
@@ -319,7 +319,7 @@ mod tests {
             &mut handlers,
             &mut warnings,
             &mut display_order,
-            Path::new("/tmp/hooks.json"),
+            Path::new("/tmp/hooks.toml"),
             HookEventName::PostToolUse,
             matcher_pattern_for_event(HookEventName::PostToolUse, Some("Edit|Write")),
             vec![HookHandlerConfig::Command {

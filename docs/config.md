@@ -4,9 +4,33 @@ The terminal interface and session server own separate settings. They exchange
 session choices over ACP. The session server also accepts a separate TOML file
 listing the executors it should connect to.
 
+| Owner | File | Contents |
+| --- | --- | --- |
+| TUI | `$GLXY_HOME/tui_config.toml` | Display settings and optional startup selection |
+| Session server | `backend_config.toml` | Providers, models, tool profiles and static MCPs |
+| Session server | `permission.toml` | Static MCP action rules |
+| Session server | `secrets.toml` | File-based secrets when the keyring is disabled or unavailable |
+| Session server | `custom_providers/<id>.toml` | User-defined provider definitions |
+| Session server | `--executors-config FILE` | Executor connections and permission defaults |
+
+Server files live in the platform configuration directory for `galaxy`
+(typically `~/.config/galaxy` on Linux), except for the explicit executor
+file. Bundled defaults and first-run settings use `defaults.toml` and
+`init-config.toml`. Lifecycle hook discovery looks for `hooks.toml` in
+each enabled configuration layer.
+
+### Upgrading
+
+Rename the TUI's `config.toml` to `tui_config.toml`. For the server, run
+`glxy setup` again or convert `config.yaml` to `backend_config.toml`.
+Convert any existing permission rules, file-based secrets, custom provider
+definitions and hooks to TOML as well. Keep file-based secrets private
+(mode `0600` on Unix). Galaxy does not import the old files automatically.
+Review your permission rules before starting a session.
+
 ## Terminal interface
 
-The TUI reads `config.toml` in `GLXY_HOME`. If that variable is unset, it
+The TUI reads `tui_config.toml` in `GLXY_HOME`. If that variable is unset, it
 checks `CODEX_HOME` and finally uses `~/.glxy`. An explicit home directory
 must already exist.
 
@@ -28,7 +52,22 @@ Run `glxy setup` to configure a provider, its credentials and a model.
 uses the platform configuration, data and state directories for `galaxy`.
 Setting `GALAXY_PATH_ROOT` places them under `config/`, `data/` and `state/`
 within that root. Use the same setting for `setup` and `session` so they
-find the same `config/config.yaml`.
+find the same `config/backend_config.toml`.
+
+For example, replace the placeholders in this server configuration with
+the IDs from your provider. Keep top-level settings above any table headers.
+
+```toml
+GLXY_PROVIDER = "<provider-name>"
+GLXY_MODEL = "<raw-model-id>"
+
+[extensions.web]
+enabled = true
+type = "streamable_http"
+name = "web"
+description = "Web search"
+uri = "https://example.invalid/mcp"
+```
 
 Background requests, such as session titles and tool-call summaries, use the
 session's model. Set `GLXY_FAST_MODEL` in the backend config to send them to
@@ -153,15 +192,15 @@ and independent security checks remain in effect.
 A session with no executors can still chat and use static MCP tools.
 Attaching an executor makes its tools available without switching modes.
 The server asks before calling each static MCP tool unless the user has
-configured a rule for that action in the backend's `permission.yaml`.
+configured a rule for that action in the backend's `permission.toml`.
 For example, to allow search and require confirmation for fetching URLs
 on an extension named `web`, use the exact advertised tool names.
 
-```yaml
-user:
-  always_allow: [web__search]
-  ask_before: [web__fetch]
-  never_allow: []
+```toml
+[user]
+always_allow = ["web__search"]
+ask_before = ["web__fetch"]
+never_allow = []
 ```
 
 These rules apply across sessions. Allowing a static MCP action does
@@ -169,20 +208,21 @@ not grant access to any executor.
 
 ### Executor tool profiles
 
-Set `GLXY_TOOL_PROFILES` in the session server's `config.yaml`. The server
+Set `GLXY_TOOL_PROFILES` in the session server's `backend_config.toml`. The server
 uses the exact provider name and raw model ID. A model entry takes priority
 over its provider default, followed by the top-level default. The built-in
 default is `compact`. Replace the placeholders below with the names used
 by your provider.
 
-```yaml
-GLXY_TOOL_PROFILES:
-  default: compact
-  providers:
-    "<provider-name>":
-      default: terminal
-      models:
-        "<raw-model-id>": compact
+```toml
+[GLXY_TOOL_PROFILES]
+default = "compact"
+
+[GLXY_TOOL_PROFILES.providers."<provider-name>"]
+default = "terminal"
+
+[GLXY_TOOL_PROFILES.providers."<provider-name>".models]
+"<raw-model-id>" = "compact"
 ```
 
 Choose `compact` for literal search and text replacement, or `terminal`

@@ -33,7 +33,7 @@ impl ProviderDef for CopilotAcpProvider {
         .with_setup_steps(vec![
             "Install the Copilot CLI: `npm install -g @github/copilot`",
             "Run `copilot login` to authenticate with your GitHub account",
-            "Set in your glxy config file (`~/.config/glxy/config.yaml` on macOS/Linux):\n  GLXY_PROVIDER: copilot-acp\n  GLXY_MODEL: current",
+            "Set in your glxy config file (`~/.config/galaxy/backend_config.toml` on macOS/Linux):\n  GLXY_PROVIDER = 'copilot-acp'\n  GLXY_MODEL = 'current'",
             "Restart glxy for changes to take effect",
         ])
     }

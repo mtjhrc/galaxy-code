@@ -28,7 +28,7 @@ impl AcpServer {
         let config_path = self
             .config
             .config_dir
-            .join(glxy::config::base::CONFIG_YAML_NAME);
+            .join(glxy::config::base::BACKEND_CONFIG_FILE);
         let config = glxy::config::Config::new(&config_path, "glxy")?;
 
         let disable_session_naming = config.get_glxy_disable_session_naming().unwrap_or(false);
