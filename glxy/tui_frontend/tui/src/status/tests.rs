@@ -166,7 +166,7 @@ async fn status_snapshot_includes_reasoning_details() {
 }
 
 #[tokio::test]
-async fn status_permissions_non_default_workspace_write_is_custom() {
+async fn status_directs_users_to_executor_permissions() {
     let temp_home = TempDir::new().expect("temp home");
     let mut config = test_config(&temp_home);
     config.model = Some("gpt-5.1-galaxy-code-max".to_string());
@@ -224,10 +224,7 @@ async fn status_permissions_non_default_workspace_write_is_custom() {
         .map(|text| text.trim_end_matches('│'))
         .map(str::trim);
 
-    assert_eq!(
-        permissions_text,
-        Some("Custom (workspace-write with network access, on-request)")
-    );
+    assert_eq!(permissions_text, Some("Per executor (/permissions)"));
 }
 
 #[tokio::test]

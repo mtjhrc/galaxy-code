@@ -4,7 +4,6 @@ use regex::Regex;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::message::ToolRequest;
 use crate::tool_inspection::InspectionAction;
@@ -241,7 +240,6 @@ impl ToolInspector for EgressInspector {
         _session_id: &str,
         tool_requests: &[ToolRequest],
         _messages: &[Message],
-        _goose_mode: GlxyMode,
     ) -> Result<Vec<InspectionResult>> {
         let mut results = Vec::new();
         let mut seen_destinations: HashSet<String> = HashSet::new();

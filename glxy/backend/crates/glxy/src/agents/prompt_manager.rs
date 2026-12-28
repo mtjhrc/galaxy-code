@@ -5,7 +5,6 @@ use indexmap::IndexMap;
 use serde::Serialize;
 
 use crate::agents::extension::ExtensionInfo;
-use crate::config::GlxyMode;
 use crate::hints::get_context_filenames;
 use crate::hints::load_hint_files;
 use crate::hints::load_hints::build_gitignore;
@@ -36,8 +35,6 @@ struct SystemPromptContext {
     current_date_time: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     extension_tool_limits: Option<(usize, usize)>,
-    glxy_mode: GlxyMode,
-    is_autonomous: bool,
     enable_subagents: bool,
     max_extensions: usize,
     max_tools: usize,
@@ -51,7 +48,6 @@ pub struct SystemPromptBuilder<'a, M> {
     extension_tool_count: Option<(usize, usize)>,
     subagents_enabled: bool,
     hints: Option<String>,
-    glxy_mode: GlxyMode,
 }
 
 impl<'a> SystemPromptBuilder<'a, PromptManager> {
@@ -120,8 +116,6 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
             })
             .collect();
 
-        let glxy_mode = self.glxy_mode;
-
         let extension_tool_limits = self
             .extension_tool_count
             .filter(|(extensions, tools)| *extensions > MAX_EXTENSIONS || *tools > MAX_TOOLS);
@@ -130,8 +124,6 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
             extensions: sanitized_extensions_info,
             current_date_time: self.manager.current_date_timestamp.clone(),
             extension_tool_limits,
-            glxy_mode,
-            is_autonomous: glxy_mode == GlxyMode::Auto,
             enable_subagents: self.subagents_enabled,
             max_extensions: MAX_EXTENSIONS,
             max_tools: MAX_TOOLS,
@@ -149,14 +141,6 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
         // Add hints if provided
         if let Some(hints) = self.hints {
             system_prompt_extras.insert("hints".to_string(), hints);
-        }
-
-        if glxy_mode == GlxyMode::Chat {
-            system_prompt_extras.insert(
-                "chat_mode".to_string(),
-                "Right now you are in the chat only mode, no access to any tool use and system."
-                    .to_string(),
-            );
         }
 
         if system_prompt_extras.is_empty() {
@@ -227,7 +211,7 @@ impl PromptManager {
         self.system_prompt_override = Some(template);
     }
 
-    pub fn builder(&self, glxy_mode: GlxyMode) -> SystemPromptBuilder<'_, Self> {
+    pub fn builder(&self) -> SystemPromptBuilder<'_, Self> {
         SystemPromptBuilder {
             manager: self,
 
@@ -236,7 +220,6 @@ impl PromptManager {
             extension_tool_count: None,
             subagents_enabled: false,
             hints: None,
-            glxy_mode,
         }
     }
 }
@@ -251,7 +234,7 @@ mod tests {
     fn invalid_system_prompt_is_reported() {
         let mut manager = PromptManager::new();
         manager.set_system_prompt_override("{{ unfinished".to_string());
-        assert!(manager.builder(GlxyMode::Chat).build().is_err());
+        assert!(manager.builder().build().is_err());
     }
 
     #[test]
@@ -260,7 +243,7 @@ mod tests {
         let malicious_override = "System prompt\u{E0041}\u{E0042}\u{E0043}with hidden text";
         manager.set_system_prompt_override(malicious_override.to_string());
 
-        let result = manager.builder(GlxyMode::Auto).build().unwrap();
+        let result = manager.builder().build().unwrap();
 
         assert!(!result.contains('\u{E0041}'));
         assert!(!result.contains('\u{E0042}'));
@@ -275,7 +258,7 @@ mod tests {
         let malicious_extra = "Extra instruction\u{E0041}\u{E0042}\u{E0043}hidden";
         manager.add_system_prompt_extra("test".to_string(), malicious_extra.to_string());
 
-        let result = manager.builder(GlxyMode::Auto).build().unwrap();
+        let result = manager.builder().build().unwrap();
 
         assert!(!result.contains('\u{E0041}'));
         assert!(!result.contains('\u{E0042}'));
@@ -296,7 +279,7 @@ mod tests {
         manager
             .add_system_prompt_extra("test3".to_string(), "Third\u{E0043}instruction".to_string());
 
-        let result = manager.builder(GlxyMode::Auto).build().unwrap();
+        let result = manager.builder().build().unwrap();
 
         assert!(!result.contains('\u{E0041}'));
         assert!(!result.contains('\u{E0042}'));
@@ -312,7 +295,7 @@ mod tests {
         let legitimate_unicode = "Instruction with 世界 and 🌍 emojis";
         manager.add_system_prompt_extra("test".to_string(), legitimate_unicode.to_string());
 
-        let result = manager.builder(GlxyMode::Auto).build().unwrap();
+        let result = manager.builder().build().unwrap();
 
         assert!(result.contains("世界"));
         assert!(result.contains("🌍"));
@@ -330,7 +313,7 @@ mod tests {
         );
 
         let result = manager
-            .builder(GlxyMode::Auto)
+            .builder()
             .with_extension(malicious_extension_info)
             .build()
             .unwrap();
@@ -346,7 +329,7 @@ mod tests {
     fn test_basic() {
         let manager = PromptManager::with_timestamp(DateTime::<Utc>::from_timestamp(0, 0).unwrap());
 
-        let system_prompt = manager.builder(GlxyMode::Auto).build().unwrap();
+        let system_prompt = manager.builder().build().unwrap();
 
         assert_snapshot!(system_prompt)
     }
@@ -356,7 +339,7 @@ mod tests {
         let manager = PromptManager::with_timestamp(DateTime::<Utc>::from_timestamp(0, 0).unwrap());
 
         let system_prompt = manager
-            .builder(GlxyMode::Auto)
+            .builder()
             .with_extension(ExtensionInfo::new(
                 "test",
                 "how to use this extension",
@@ -373,7 +356,7 @@ mod tests {
         let manager = PromptManager::with_timestamp(DateTime::<Utc>::from_timestamp(0, 0).unwrap());
 
         let system_prompt = manager
-            .builder(GlxyMode::Auto)
+            .builder()
             .with_extension(ExtensionInfo::new(
                 "extension_A",
                 "<instructions on how to use extension A>",
@@ -395,7 +378,6 @@ mod tests {
     async fn test_all_platform_extensions() {
         use crate::agents::platform_extensions::PlatformExtensionContext;
         use crate::agents::platform_extensions::PLATFORM_EXTENSIONS;
-        use crate::config::GlxyMode;
         use crate::session::SessionManager;
         use std::sync::Arc;
 
@@ -406,7 +388,6 @@ mod tests {
                 tmp_dir.path().to_path_buf(),
                 "test session".to_owned(),
                 crate::session::SessionType::Hidden,
-                GlxyMode::default(),
             )
             .await
             .unwrap();
@@ -435,7 +416,7 @@ mod tests {
 
         let manager = PromptManager::with_timestamp(DateTime::<Utc>::from_timestamp(0, 0).unwrap());
         let system_prompt = manager
-            .builder(GlxyMode::Auto)
+            .builder()
             .with_extensions(extensions.into_iter())
             .build()
             .unwrap();

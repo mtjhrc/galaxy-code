@@ -11,7 +11,7 @@ use crate::tool_router::config::load_executors_config;
 pub struct AcpServerFactoryConfig {
     pub data_dir: std::path::PathBuf,
     pub config_dir: std::path::PathBuf,
-    /// Path to `executors.toml`. `None` = no executors, chat-only mode.
+    /// Path to `executors.toml`. `None` starts with no executors.
     pub executors_config_path: Option<std::path::PathBuf>,
 }
 
@@ -31,9 +31,6 @@ impl AcpServer {
             .join(glxy::config::base::CONFIG_YAML_NAME);
         let config = glxy::config::Config::new(&config_path, "glxy")?;
 
-        let glxy_mode = config
-            .get_glxy_mode()
-            .unwrap_or(glxy::config::GlxyMode::Auto);
         let disable_session_naming = config.get_glxy_disable_session_naming().unwrap_or(false);
 
         let provider_factory: AcpProviderFactory =
@@ -47,7 +44,7 @@ impl AcpServer {
         // that is per-session and created in spawn_agent_setup.
         let executor_registry = match &self.config.executors_config_path {
             None => {
-                info!("no executors config; starting in chat-only mode");
+                info!("no executors configured");
                 crate::tool_router::registry::ExecutorRegistry::new()
             }
             Some(path) => match load_executors_config(path) {
@@ -76,7 +73,6 @@ impl AcpServer {
             provider_factory,
             self.config.data_dir.clone(),
             self.config.config_dir.clone(),
-            glxy_mode,
             disable_session_naming,
             executor_registry,
         )

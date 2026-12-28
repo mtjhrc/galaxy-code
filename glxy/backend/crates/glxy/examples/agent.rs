@@ -4,7 +4,6 @@ use glxy::agents::Agent;
 use glxy::agents::AgentEvent;
 use glxy::agents::ExtensionConfig;
 use glxy::agents::SessionConfig;
-use glxy::config::GlxyMode;
 use glxy::config::DEFAULT_EXTENSION_DESCRIPTION;
 use glxy::config::DEFAULT_EXTENSION_TIMEOUT;
 use glxy::conversation::message::Message;
@@ -29,7 +28,6 @@ async fn main() -> anyhow::Result<()> {
             PathBuf::default(),
             "max-turn-test".to_string(),
             SessionType::Hidden,
-            GlxyMode::default(),
         )
         .await?;
 

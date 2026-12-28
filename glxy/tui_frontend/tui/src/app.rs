@@ -70,7 +70,6 @@ use galaxy_code_protocol::approvals::ExecApprovalRequestEvent;
 use galaxy_code_protocol::config_types::Personality;
 use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
-use galaxy_code_protocol::protocol::AskForApproval;
 use galaxy_code_protocol::protocol::FinalOutput;
 use galaxy_code_protocol::protocol::GetHistoryEntryResponseEvent;
 
@@ -79,7 +78,6 @@ use galaxy_code_protocol::protocol::McpAuthStatus;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::Op;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
-use galaxy_code_protocol::protocol::SandboxPolicy;
 
 use galaxy_code_protocol::protocol::TokenUsage;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
@@ -494,8 +492,6 @@ pub(crate) struct App {
     pub(crate) chat_widget: ChatWidget,
     /// Config is stored here so we can recreate ChatWidgets as needed.
     pub(crate) config: Config,
-    runtime_approval_policy_override: Option<AskForApproval>,
-    runtime_sandbox_policy_override: Option<SandboxPolicy>,
 
     pub(crate) transcript_cells: Vec<Arc<dyn HistoryCell>>,
 
@@ -569,10 +565,9 @@ impl App {
     }
 
     async fn refresh_in_memory_config_from_disk(&mut self) -> Result<()> {
-        let mut config = self
+        let config = self
             .rebuild_config_for_cwd(self.chat_widget.config_ref().cwd.to_path_buf())
             .await?;
-        self.apply_runtime_policy_overrides(&mut config);
         self.config = config;
         self.chat_widget.sync_plugin_mentions_config(&self.config);
         Ok(())
@@ -609,59 +604,6 @@ impl App {
                 }
             }
         }
-    }
-
-    fn apply_runtime_policy_overrides(&mut self, config: &mut Config) {
-        if let Some(policy) = self.runtime_approval_policy_override.as_ref()
-            && let Err(err) = config.permissions.approval_policy.set(*policy)
-        {
-            tracing::warn!(%err, "failed to carry forward approval policy override");
-            self.chat_widget.add_error_message(format!(
-                "Failed to carry forward approval policy override: {err}"
-            ));
-        }
-        if let Some(policy) = self.runtime_sandbox_policy_override.as_ref()
-            && let Err(err) = config.permissions.sandbox_policy.set(policy.clone())
-        {
-            tracing::warn!(%err, "failed to carry forward sandbox policy override");
-            self.chat_widget.add_error_message(format!(
-                "Failed to carry forward sandbox policy override: {err}"
-            ));
-        }
-    }
-
-    fn try_set_approval_policy_on_config(
-        &mut self,
-        config: &mut Config,
-        policy: AskForApproval,
-        user_message_prefix: &str,
-        log_message: &str,
-    ) -> bool {
-        if let Err(err) = config.permissions.approval_policy.set(policy) {
-            tracing::warn!(error = %err, "{log_message}");
-            self.chat_widget
-                .add_error_message(format!("{user_message_prefix}: {err}"));
-            return false;
-        }
-
-        true
-    }
-
-    fn try_set_sandbox_policy_on_config(
-        &mut self,
-        config: &mut Config,
-        policy: SandboxPolicy,
-        user_message_prefix: &str,
-        log_message: &str,
-    ) -> bool {
-        if let Err(err) = config.permissions.sandbox_policy.set(policy) {
-            tracing::warn!(error = %err, "{log_message}");
-            self.chat_widget
-                .add_error_message(format!("{user_message_prefix}: {err}"));
-            return false;
-        }
-
-        true
     }
 
     async fn update_feature_flags(&mut self, _updates: Vec<(Feature, bool)>) {
@@ -2375,8 +2317,6 @@ impl App {
             app_event_tx,
             chat_widget,
             config,
-            runtime_approval_policy_override: None,
-            runtime_sandbox_policy_override: None,
             enhanced_keys_supported,
             transcript_cells: Vec::new(),
             overlay: None,
@@ -2613,7 +2553,7 @@ impl App {
                     SessionSelection::Resume(target_session) => {
                         let current_cwd = self.config.cwd.to_path_buf();
                         let resume_cwd = current_cwd.clone();
-                        let mut resume_config = match self
+                        let resume_config = match self
                             .rebuild_config_for_resume_or_fallback(&current_cwd, resume_cwd)
                             .await
                         {
@@ -2625,7 +2565,6 @@ impl App {
                                 return Ok(AppRunControl::Continue);
                             }
                         };
-                        self.apply_runtime_policy_overrides(&mut resume_config);
                         let summary = session_summary(
                             self.chat_widget.token_usage(),
                             self.chat_widget.thread_id(),
@@ -2954,6 +2893,36 @@ impl App {
             AppEvent::McpInventoryLoaded { result } => {
                 self.handle_mcp_inventory_result(result);
             }
+            AppEvent::ExecutorPermissions { thread_id, change } => {
+                self.send_executor_request(
+                    app_server,
+                    glxy_sdk::custom_requests::ExecutorPermissionsRequest {
+                        session_id: thread_id.to_string(),
+                        change,
+                    },
+                    move |result| AppEvent::ExecutorPermissionsResult { thread_id, result },
+                );
+            }
+            AppEvent::ExecutorPermissionsResult { thread_id, result } => {
+                if self.current_displayed_thread_id() == Some(thread_id) {
+                    match result {
+                        Ok(list) => self
+                            .chat_widget
+                            .show_executor_permissions(thread_id, list.executors),
+                        Err(err) => self
+                            .chat_widget
+                            .add_error_message(format!("Executor permissions failed: {err}")),
+                    }
+                } else if let Err(err) = result {
+                    tracing::warn!(%thread_id,%err,"Permission request failed in an inactive session");
+                }
+            }
+            AppEvent::ChooseExecutorPermission { thread_id, target } => {
+                if self.current_displayed_thread_id() == Some(thread_id) {
+                    self.chat_widget
+                        .choose_executor_permission(thread_id, target);
+                }
+            }
             AppEvent::DynamicMcp { thread_id, action } => {
                 self.send_executor_request(
                     app_server,
@@ -3060,13 +3029,6 @@ impl App {
             AppEvent::OpenAllModelsPopup { models } => {
                 self.chat_widget.open_all_models_popup(models);
             }
-            AppEvent::OpenFullAccessConfirmation {
-                preset,
-                return_to_permissions,
-            } => {
-                self.chat_widget
-                    .open_full_access_confirmation(preset, return_to_permissions);
-            }
             AppEvent::LaunchExternalEditor => {
                 if self.chat_widget.external_editor_state() == ExternalEditorState::Active {
                     self.launch_external_editor(tui).await;
@@ -3113,53 +3075,8 @@ impl App {
                 let _ = service_tier;
                 tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
-            AppEvent::UpdateAskForApprovalPolicy(policy) => {
-                let mut config = self.config.clone();
-                if !self.try_set_approval_policy_on_config(
-                    &mut config,
-                    policy,
-                    "Failed to set approval policy",
-                    "failed to set approval policy on app config",
-                ) {
-                    return Ok(AppRunControl::Continue);
-                }
-                self.config = config;
-                self.runtime_approval_policy_override =
-                    Some(self.config.permissions.approval_policy.value());
-                self.chat_widget
-                    .set_approval_policy(self.config.permissions.approval_policy.value());
-            }
-            AppEvent::UpdateSandboxPolicy(policy) => {
-                let policy_for_chat = policy.clone();
-
-                let mut config = self.config.clone();
-                if !self.try_set_sandbox_policy_on_config(
-                    &mut config,
-                    policy,
-                    "Failed to set sandbox policy",
-                    "failed to set sandbox policy on app config",
-                ) {
-                    return Ok(AppRunControl::Continue);
-                }
-                self.config = config;
-                if let Err(err) = self.chat_widget.set_sandbox_policy(policy_for_chat) {
-                    tracing::warn!(%err, "failed to set sandbox policy on chat config");
-                    self.chat_widget
-                        .add_error_message(format!("Failed to set sandbox policy: {err}"));
-                    return Ok(AppRunControl::Continue);
-                }
-                self.runtime_sandbox_policy_override =
-                    Some(self.config.permissions.sandbox_policy.get().clone());
-            }
-            AppEvent::UpdateApprovalsReviewer(policy) => {
-                self.config.approvals_reviewer = policy;
-                self.chat_widget.set_approvals_reviewer(policy);
-            }
             AppEvent::UpdateFeatureFlags { updates } => {
                 self.update_feature_flags(updates).await;
-            }
-            AppEvent::UpdateFullAccessWarningAcknowledged(ack) => {
-                self.chat_widget.set_full_access_warning_acknowledged(ack);
             }
             AppEvent::UpdateRateLimitSwitchPromptHidden(hidden) => {
                 self.chat_widget.set_rate_limit_switch_prompt_hidden(hidden);
@@ -3168,18 +3085,12 @@ impl App {
                 self.config.plan_mode_reasoning_effort = effort;
                 self.chat_widget.set_plan_mode_reasoning_effort(effort);
             }
-            AppEvent::PersistFullAccessWarningAcknowledged => {
-                tracing::warn!("config editing not yet implemented — edit config.toml directly");
-            }
             AppEvent::PersistRateLimitSwitchPromptHidden => {
                 tracing::warn!("config editing not yet implemented — edit config.toml directly");
             }
             AppEvent::PersistPlanModeReasoningEffort(effort) => {
                 let _ = effort;
                 tracing::warn!("config editing not yet implemented — edit config.toml directly");
-            }
-            AppEvent::OpenApprovalsPopup => {
-                self.chat_widget.open_approvals_popup();
             }
             AppEvent::OpenAgentPicker => {
                 self.open_agent_picker(app_server).await;
@@ -3190,9 +3101,6 @@ impl App {
             AppEvent::SetAppEnabled { id, enabled } => {
                 let _ = (id, enabled);
                 tracing::warn!("config editing not yet implemented — edit config.toml directly");
-            }
-            AppEvent::OpenPermissionsPopup => {
-                self.chat_widget.open_permissions_popup();
             }
             AppEvent::OpenReviewBranchPicker(cwd) => {
                 self.chat_widget.show_review_branch_picker(&cwd).await;
@@ -5433,8 +5341,6 @@ mod tests {
             app_event_tx,
             chat_widget,
             config,
-            runtime_approval_policy_override: None,
-            runtime_sandbox_policy_override: None,
             transcript_cells: Vec::new(),
             overlay: None,
             deferred_history_lines: Vec::new(),
@@ -5472,8 +5378,6 @@ mod tests {
                 app_event_tx,
                 chat_widget,
                 config,
-                runtime_approval_policy_override: None,
-                runtime_sandbox_policy_override: None,
                 transcript_cells: Vec::new(),
                 overlay: None,
                 deferred_history_lines: Vec::new(),

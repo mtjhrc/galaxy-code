@@ -1,5 +1,4 @@
 use crate::config::paths::Paths;
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::Conversation;
 use crate::model::ModelConfig;
@@ -25,7 +24,7 @@ use tracing::info;
 use tracing::warn;
 use utoipa::ToSchema;
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 10;
+pub const CURRENT_SCHEMA_VERSION: i32 = 11;
 pub const SESSIONS_FOLDER: &str = "sessions";
 pub const DB_NAME: &str = "sessions.db";
 
@@ -83,9 +82,6 @@ pub struct Session {
     pub message_count: usize,
     pub provider_name: Option<String>,
     pub model_config: Option<ModelConfig>,
-    // Keep the persisted key shared by session exports and the v8+ SQLite schema.
-    #[serde(default, rename = "goose_mode")]
-    pub glxy_mode: GlxyMode,
     #[serde(default)]
     pub thread_id: Option<String>,
 }
@@ -107,7 +103,6 @@ pub struct SessionUpdateBuilder<'a> {
     schedule_id: Option<Option<String>>,
     provider_name: Option<Option<String>>,
     model_config: Option<Option<ModelConfig>>,
-    glxy_mode: Option<GlxyMode>,
     thread_id: Option<Option<String>>,
 }
 
@@ -137,7 +132,6 @@ impl<'a> SessionUpdateBuilder<'a> {
             schedule_id: None,
             provider_name: None,
             model_config: None,
-            glxy_mode: None,
             thread_id: None,
         }
     }
@@ -229,11 +223,6 @@ impl<'a> SessionUpdateBuilder<'a> {
         self
     }
 
-    pub fn glxy_mode(mut self, mode: GlxyMode) -> Self {
-        self.glxy_mode = Some(mode);
-        self
-    }
-
     pub fn thread_id(mut self, thread_id: Option<String>) -> Self {
         self.thread_id = Some(thread_id);
         self
@@ -266,10 +255,9 @@ impl SessionManager {
         working_dir: PathBuf,
         name: String,
         session_type: SessionType,
-        glxy_mode: GlxyMode,
     ) -> Result<Session> {
         self.storage
-            .create_session(working_dir, name, session_type, glxy_mode)
+            .create_session(working_dir, name, session_type)
             .await
     }
 
@@ -448,7 +436,6 @@ impl Default for Session {
             message_count: 0,
             provider_name: None,
             model_config: None,
-            glxy_mode: GlxyMode::default(),
             thread_id: None,
         }
     }
@@ -505,13 +492,6 @@ impl sqlx::FromRow<'_, sqlx::sqlite::SqliteRow> for Session {
             message_count: row.try_get("message_count").unwrap_or(0) as usize,
             provider_name: row.try_get("provider_name").ok().flatten(),
             model_config,
-            glxy_mode: row
-                .try_get::<String, _>("goose_mode")?
-                .parse::<GlxyMode>()
-                .map_err(|source| sqlx::Error::ColumnDecode {
-                    index: "goose_mode".to_string(),
-                    source: Box::new(source),
-                })?,
             thread_id: row.try_get("thread_id").ok().flatten(),
         })
     }
@@ -610,7 +590,6 @@ impl SessionStorage {
                 schedule_id TEXT,
                 provider_name TEXT,
                 model_config_json TEXT,
-                goose_mode TEXT NOT NULL DEFAULT 'auto',
                 thread_id TEXT
             )
         "#,
@@ -756,8 +735,8 @@ impl SessionStorage {
             total_tokens, input_tokens, output_tokens,
             accumulated_total_tokens, accumulated_input_tokens, accumulated_output_tokens,
             schedule_id,
-            provider_name, model_config_json, goose_mode
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            provider_name, model_config_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#,
         )
         .bind(&session.id)
@@ -777,7 +756,6 @@ impl SessionStorage {
         .bind(&session.schedule_id)
         .bind(&session.provider_name)
         .bind(model_config_json)
-        .bind(session.glxy_mode.to_string())
         .execute(&mut *tx)
         .await?;
 
@@ -1023,6 +1001,20 @@ impl SessionStorage {
                     .execute(&mut **tx)
                     .await?;
             }
+            11 => {
+                sqlx::query("ALTER TABLE sessions DROP COLUMN goose_mode")
+                    .execute(&mut **tx)
+                    .await?;
+                // Remove the retired key so it cannot resurface through
+                // ThreadMetadata's flattened extension fields.
+                sqlx::query(
+                    "UPDATE threads
+                     SET metadata_json = json_remove(metadata_json, '$.mode')
+                     WHERE json_type(metadata_json, '$.mode') IS NOT NULL",
+                )
+                .execute(&mut **tx)
+                .await?;
+            }
             _ => {
                 anyhow::bail!("Unknown migration version: {}", version);
             }
@@ -1036,7 +1028,6 @@ impl SessionStorage {
         working_dir: PathBuf,
         name: String,
         session_type: SessionType,
-        glxy_mode: GlxyMode,
     ) -> Result<Session> {
         let pool = self.pool().await?;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -1044,7 +1035,7 @@ impl SessionStorage {
         let today = chrono::Utc::now().format("%Y%m%d").to_string();
         let session = sqlx::query_as(
             r#"
-                INSERT INTO sessions (id, name, user_set_name, session_type, working_dir, extension_data, goose_mode)
+                INSERT INTO sessions (id, name, user_set_name, session_type, working_dir, extension_data)
                 VALUES (
                     ? || '_' || CAST(COALESCE((
                         SELECT MAX(CAST(SUBSTR(id, 10) AS INTEGER))
@@ -1055,8 +1046,7 @@ impl SessionStorage {
                     FALSE,
                     ?,
                     ?,
-                    '{}',
-                    ?
+                    '{}'
                 )
                 RETURNING *
                 "#,
@@ -1066,7 +1056,6 @@ impl SessionStorage {
             .bind(&name)
             .bind(session_type.to_string())
             .bind(&*working_dir.to_string_lossy())
-            .bind(glxy_mode.to_string())
             .fetch_one(&mut *tx)
             .await?;
 
@@ -1084,7 +1073,7 @@ impl SessionStorage {
                total_tokens, input_tokens, output_tokens,
                accumulated_total_tokens, accumulated_input_tokens, accumulated_output_tokens,
                schedule_id,
-               provider_name, model_config_json, goose_mode, thread_id
+               provider_name, model_config_json, thread_id
         FROM sessions
         WHERE id = ?
     "#,
@@ -1145,7 +1134,6 @@ impl SessionStorage {
         add_update!(builder.schedule_id, "schedule_id");
         add_update!(builder.provider_name, "provider_name");
         add_update!(builder.model_config, "model_config_json");
-        add_update!(builder.glxy_mode, "goose_mode");
         add_update!(builder.thread_id, "thread_id");
 
         if updates.is_empty() {
@@ -1201,9 +1189,6 @@ impl SessionStorage {
                 .map(|mc| serde_json::to_string(&mc))
                 .transpose()?;
             q = q.bind(model_config_json);
-        }
-        if let Some(glxy_mode) = builder.glxy_mode {
-            q = q.bind(glxy_mode.to_string());
         }
         if let Some(thread_id) = builder.thread_id {
             q = q.bind(thread_id);
@@ -1359,7 +1344,7 @@ impl SessionStorage {
                    s.total_tokens, s.input_tokens, s.output_tokens,
                    s.accumulated_total_tokens, s.accumulated_input_tokens, s.accumulated_output_tokens,
                    s.schedule_id,
-                   s.provider_name, s.model_config_json, s.goose_mode, s.thread_id,
+                   s.provider_name, s.model_config_json, s.thread_id,
                    COUNT(m.id) as message_count
             FROM sessions s
             LEFT JOIN messages m ON s.id = m.session_id
@@ -1463,7 +1448,6 @@ impl SessionStorage {
                 import.working_dir.clone(),
                 import.name.clone(),
                 session_type_override.unwrap_or(import.session_type),
-                import.glxy_mode,
             )
             .await?;
 
@@ -1505,7 +1489,6 @@ impl SessionStorage {
                 original_session.working_dir.clone(),
                 new_name,
                 original_session.session_type,
-                original_session.glxy_mode,
             )
             .await?;
 
@@ -1514,7 +1497,6 @@ impl SessionStorage {
             .extension_data(original_session.extension_data)
             .schedule_id(original_session.schedule_id);
 
-        // Preserve provider, model config, and glxy_mode from original session
         if let Some(provider_name) = original_session.provider_name {
             builder = builder.provider_name(provider_name);
         }
@@ -1522,8 +1504,6 @@ impl SessionStorage {
         if let Some(model_config) = original_session.model_config {
             builder = builder.model_config(model_config);
         }
-
-        builder = builder.glxy_mode(original_session.glxy_mode);
 
         builder.apply().await?;
 
@@ -1619,8 +1599,8 @@ mod tests {
     use super::*;
     use crate::conversation::message::Message;
     use crate::conversation::message::MessageContent;
+    use pretty_assertions::assert_eq;
     use tempfile::TempDir;
-    use test_case::test_case;
 
     const NUM_CONCURRENT_SESSIONS: i32 = 10;
 
@@ -1692,7 +1672,6 @@ mod tests {
                 PathBuf::from("/tmp/lock-upgrade-test"),
                 "Lock Upgrade Session".to_string(),
                 SessionType::User,
-                GlxyMode::default(),
             )
             .await
             .unwrap();
@@ -1730,12 +1709,7 @@ mod tests {
                 let description = format!("Test session {}", i);
 
                 let session = sm
-                    .create_session(
-                        working_dir.clone(),
-                        description,
-                        SessionType::User,
-                        GlxyMode::default(),
-                    )
+                    .create_session(working_dir.clone(), description, SessionType::User)
                     .await
                     .unwrap();
 
@@ -1823,7 +1797,6 @@ mod tests {
                 PathBuf::from("/tmp/test"),
                 DESCRIPTION.to_string(),
                 SessionType::User,
-                GlxyMode::default(),
             )
             .await
             .unwrap();
@@ -1891,7 +1864,6 @@ mod tests {
                 PathBuf::from("/tmp/test"),
                 "User session".to_string(),
                 SessionType::User,
-                GlxyMode::default(),
             )
             .await
             .unwrap();
@@ -1914,7 +1886,6 @@ mod tests {
                 PathBuf::from("/tmp/test"),
                 "ACP session".to_string(),
                 SessionType::Acp,
-                GlxyMode::default(),
             )
             .await
             .unwrap();
@@ -1964,85 +1935,53 @@ mod tests {
         let imported = sm.import_session(OLD_FORMAT_JSON, None).await.unwrap();
 
         assert_eq!(imported.name, "Old format session");
-        assert_eq!(imported.glxy_mode, GlxyMode::Approve);
+        let exported: serde_json::Value =
+            serde_json::from_str(&sm.export_session(&imported.id).await.unwrap()).unwrap();
+        assert!(exported.get("goose_mode").is_none());
         assert!(imported.user_set_name);
         assert_eq!(imported.working_dir, PathBuf::from("/tmp/test"));
     }
 
-    #[test_case(GlxyMode::Approve)]
-    #[test_case(GlxyMode::SmartApprove)]
-    #[test_case(GlxyMode::Chat)]
     #[tokio::test]
-    async fn test_goose_mode_persists(mode: GlxyMode) {
-        let temp_dir = TempDir::new().unwrap();
+    async fn upgrade_v10_removes_only_the_retired_settings() -> Result<()> {
+        let temp_dir = TempDir::new()?;
         let sm = SessionManager::new(temp_dir.path().to_path_buf());
+        let pool = sm.storage().pool().await?;
+        let mut tx = pool.begin().await?;
+        SessionStorage::apply_migration(&mut tx, 8).await?;
+        sqlx::query("UPDATE schema_version SET version = 10")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO sessions (id, working_dir, goose_mode, thread_id)
+                     VALUES ('s', '/work', 'old', 't')",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO threads (id, metadata_json) VALUES ('t', ?)")
+            .bind(r#"{"mode":"auto","provider_id":"example","extra":{"mode":"nested"}}"#)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
 
-        let session = sm
-            .create_session(
-                temp_dir.path().to_path_buf(),
-                "test".into(),
-                SessionType::User,
-                mode,
-            )
-            .await
-            .unwrap();
-
-        let reloaded = sm.get_session(&session.id, false).await.unwrap();
-        assert_eq!(reloaded.glxy_mode, mode);
-    }
-
-    #[tokio::test]
-    async fn test_goose_mode_update() {
-        let temp_dir = TempDir::new().unwrap();
-        let sm = SessionManager::new(temp_dir.path().to_path_buf());
-
-        let session = sm
-            .create_session(
-                temp_dir.path().to_path_buf(),
-                "test".into(),
-                SessionType::User,
-                GlxyMode::default(),
-            )
-            .await
-            .unwrap();
-
-        sm.update(&session.id)
-            .glxy_mode(GlxyMode::Approve)
-            .apply()
-            .await
-            .unwrap();
-
-        let reloaded = sm.get_session(&session.id, false).await.unwrap();
-        assert_eq!(reloaded.glxy_mode, GlxyMode::Approve);
-    }
-
-    #[tokio::test]
-    async fn test_malformed_session_mode_fails_to_load() {
-        let temp_dir = TempDir::new().unwrap();
-        let sm = SessionManager::new(temp_dir.path().to_path_buf());
-
-        let session = sm
-            .create_session(
-                temp_dir.path().to_path_buf(),
-                "test".into(),
-                SessionType::User,
-                GlxyMode::Approve,
-            )
-            .await
-            .unwrap();
-
-        let pool = &sm.storage().pool;
-        sqlx::query("UPDATE sessions SET goose_mode = 'garbage' WHERE id = ?")
-            .bind(&session.id)
-            .execute(pool)
-            .await
-            .unwrap();
-
-        let error = sm.get_session(&session.id, false).await.unwrap_err();
-        assert!(matches!(
-            error.downcast_ref::<sqlx::Error>(),
-            Some(sqlx::Error::ColumnDecode { index, .. }) if index == "goose_mode"
-        ));
+        SessionStorage::run_migrations(pool).await?;
+        let columns = sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM pragma_table_info('sessions') WHERE name = 'goose_mode'",
+        )
+        .fetch_one(pool)
+        .await?;
+        assert_eq!(columns, 0);
+        let session = sm.get_session("s", false).await?;
+        assert_eq!(session.thread_id.as_deref(), Some("t"));
+        let metadata: String =
+            sqlx::query_scalar("SELECT metadata_json FROM threads WHERE id = 't'")
+                .fetch_one(pool)
+                .await?;
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&metadata)?,
+            serde_json::json!({"provider_id":"example","extra":{"mode":"nested"}})
+        );
+        Ok(())
     }
 
     #[tokio::test]
@@ -2065,16 +2004,15 @@ mod tests {
 
         SessionStorage::create_schema(&pool).await.unwrap();
 
-        // Demote the schema back to v8 to simulate a database
-        // that has never seen migration 9.
-        sqlx::query("UPDATE schema_version SET version = 8")
+        // Start before v8 so this also exercises adding and retiring its column.
+        sqlx::query("UPDATE schema_version SET version = 7")
             .execute(&pool)
             .await
             .unwrap();
 
         sqlx::query(
-            "INSERT INTO sessions (id, name, user_set_name, session_type, working_dir, extension_data, goose_mode)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO sessions (id, name, user_set_name, session_type, working_dir, extension_data)
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind("user_id")
         .bind("User Session")
@@ -2082,14 +2020,13 @@ mod tests {
         .bind("user")
         .bind("/tmp")
         .bind("{}")
-        .bind("auto")
         .execute(&pool)
         .await
         .unwrap();
 
         sqlx::query(
-            "INSERT INTO sessions (id, name, user_set_name, session_type, working_dir, extension_data, goose_mode)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO sessions (id, name, user_set_name, session_type, working_dir, extension_data)
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind("acp_id")
         .bind("ACP Session")
@@ -2097,7 +2034,6 @@ mod tests {
         .bind("user")
         .bind("/tmp")
         .bind("{}")
-        .bind("chat")
         .execute(&pool)
         .await
         .unwrap();
@@ -2112,6 +2048,5 @@ mod tests {
 
         let acp_session = sm.storage().get_session("acp_id", false).await.unwrap();
         assert_eq!(acp_session.session_type, SessionType::Acp);
-        assert_eq!(acp_session.glxy_mode, GlxyMode::Chat);
     }
 }

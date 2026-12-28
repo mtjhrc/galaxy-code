@@ -7,6 +7,7 @@ mod files;
 pub(crate) mod fs_router;
 mod jobs;
 pub(crate) mod params;
+mod permissions;
 pub(crate) mod profiles;
 pub mod registry;
 pub(crate) mod working_dir;
@@ -147,6 +148,10 @@ fn tool_schema<T: JsonSchema>() -> rmcp::model::JsonObject {
 
 #[async_trait]
 impl McpClientTrait for ToolRouter {
+    fn handles_tool_approval(&self) -> bool {
+        true
+    }
+
     async fn list_tools(
         &self,
         _session_id: &str,
@@ -221,6 +226,18 @@ impl McpClientTrait for ToolRouter {
             };
             target
         };
+        if let Err(err) = self
+            .authorize(
+                ctx,
+                &target,
+                name,
+                serde_json::Value::Object(arguments.clone().unwrap_or_default()),
+                &cancel_token,
+            )
+            .await
+        {
+            return Ok(error_result(err));
+        }
         let handle = &target.handle;
         let availability = || (target.jobs.has_processes(), target.jobs.has_editor());
         let before = availability();

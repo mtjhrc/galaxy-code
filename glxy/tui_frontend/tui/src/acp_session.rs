@@ -3,7 +3,6 @@ use crate::status::plan_type_display_name;
 
 use agent_client_protocol::Error as AcpError;
 use color_eyre::eyre::Result;
-use color_eyre::eyre::WrapErr;
 use galaxy_code_acp_client::AcpClient;
 use galaxy_code_acp_client::AcpEvent;
 use galaxy_code_acp_client::AcpPermissionDecision;
@@ -31,7 +30,6 @@ use agent_client_protocol::v1::schema::SessionConfigSelectOption;
 use agent_client_protocol::v1::schema::SessionConfigSelectOptions;
 use agent_client_protocol::v1::schema::SessionConfigValueId;
 use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
-use agent_client_protocol::v1::schema::SetSessionModeRequest;
 use agent_client_protocol::v1::schema::StopReason;
 use agent_client_protocol::v1::schema::TextContent;
 use galaxy_code_protocol::ThreadId;
@@ -103,10 +101,10 @@ impl AcpSession {
             .clone()
             .unwrap_or_else(|| config.cwd.clone());
 
-        let approval_policy = Some(config.permissions.approval_policy.value().into());
-        let session = create_acp_session(&handle, &cwd, approval_policy)
+        let session: NewSessionResponse = handle
+            .send_request(NewSessionRequest::new(cwd.clone()).mcp_servers(Vec::new()))
             .await
-            .wrap_err("session/new failed during TUI bootstrap")?;
+            .map_err(|e| color_eyre::eyre::eyre!("session/new failed during TUI bootstrap: {e}"))?;
         let session_id = session.session_id.to_string();
         let mut config_options = session.config_options.clone().unwrap_or_default();
 
@@ -184,9 +182,6 @@ impl AcpSession {
         let thread_id = ThreadId::from_string(&session_id)
             .map_err(|e| color_eyre::eyre::eyre!("invalid session id: {e}"))?;
 
-        // Determine approval policy from response modes, falling back to config.
-        let approval_policy = config.permissions.approval_policy.value();
-
         let available_models = models_from_config_options(&provider, config_options);
 
         Ok(AcpStartedThread {
@@ -197,7 +192,7 @@ impl AcpSession {
                 model,
                 model_provider_id: provider,
                 service_tier: None,
-                approval_policy,
+                approval_policy: config.permissions.approval_policy.value(),
                 approvals_reviewer: config.approvals_reviewer,
                 sandbox_policy: config.permissions.sandbox_policy.get().clone(),
                 cwd,
@@ -475,26 +470,6 @@ impl AcpSession {
 // ACP helpers
 // ---------------------------------------------------------------------------
 
-async fn create_acp_session(
-    handle: &AcpRequestHandle,
-    cwd: &Path,
-    approval_policy: Option<galaxy_code_acp_protocol::AskForApproval>,
-) -> Result<NewSessionResponse> {
-    let session: NewSessionResponse = handle
-        .send_request(NewSessionRequest::new(cwd.to_path_buf()).mcp_servers(Vec::new()))
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("session/new failed: {e}"))?;
-    let mode = mode_id_for_policy(approval_policy);
-    let _: agent_client_protocol::v1::schema::SetSessionModeResponse = handle
-        .send_request(SetSessionModeRequest::new(
-            session.session_id.clone(),
-            mode.to_string(),
-        ))
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("session/set_mode failed: {e}"))?;
-    Ok(session)
-}
-
 async fn set_config_option(
     handle: &AcpRequestHandle,
     session_id: &str,
@@ -513,13 +488,6 @@ async fn set_config_option(
             color_eyre::eyre::eyre!("set config option `{config_id_owned}` failed: {e}")
         })?;
     Ok(response.config_options)
-}
-
-fn mode_id_for_policy(policy: Option<galaxy_code_acp_protocol::AskForApproval>) -> &'static str {
-    match policy {
-        Some(galaxy_code_acp_protocol::AskForApproval::Never) => "auto",
-        _ => "approve",
-    }
 }
 
 fn normalized_provider_id(provider_id: String) -> String {

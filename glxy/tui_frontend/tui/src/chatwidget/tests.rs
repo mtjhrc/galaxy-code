@@ -29,7 +29,6 @@ pub(super) use galaxy_code_acp_protocol::TurnStatus as AppServerTurnStatus;
 pub(super) use galaxy_code_config::types::ApprovalsReviewer;
 pub(super) use galaxy_code_config::types::Notifications;
 pub(super) use galaxy_code_core::config::Config;
-pub(super) use galaxy_code_core::config::Constrained;
 
 pub(super) use galaxy_code_features::FEATURES;
 pub(super) use galaxy_code_features::Feature;
@@ -62,6 +61,7 @@ pub(super) use galaxy_code_protocol::protocol::AgentReasoningDeltaEvent;
 pub(super) use galaxy_code_protocol::protocol::AgentReasoningEvent;
 pub(super) use galaxy_code_protocol::protocol::AgentStatus;
 pub(super) use galaxy_code_protocol::protocol::ApplyPatchApprovalRequestEvent;
+pub(super) use galaxy_code_protocol::protocol::AskForApproval;
 pub(super) use galaxy_code_protocol::protocol::BackgroundEventEvent;
 pub(super) use galaxy_code_protocol::protocol::CodexErrorInfo;
 pub(super) use galaxy_code_protocol::protocol::CollabAgentSpawnBeginEvent;
@@ -92,6 +92,7 @@ pub(super) use galaxy_code_protocol::protocol::PatchApplyStatus as CorePatchAppl
 pub(super) use galaxy_code_protocol::protocol::RateLimitWindow;
 pub(super) use galaxy_code_protocol::protocol::ReviewRequest;
 pub(super) use galaxy_code_protocol::protocol::ReviewTarget;
+pub(super) use galaxy_code_protocol::protocol::SandboxPolicy;
 pub(super) use galaxy_code_protocol::protocol::SessionConfiguredEvent;
 
 pub(super) use galaxy_code_protocol::protocol::StreamErrorEvent;
@@ -116,7 +117,6 @@ pub(super) use galaxy_code_terminal_detection::Multiplexer;
 pub(super) use galaxy_code_terminal_detection::TerminalInfo;
 pub(super) use galaxy_code_terminal_detection::TerminalName;
 pub(super) use galaxy_code_utils_absolute_path::AbsolutePathBuf;
-pub(super) use galaxy_code_utils_approval_presets::builtin_approval_presets;
 pub(super) use insta::assert_snapshot;
 #[cfg(target_os = "windows")]
 pub(super) use serial_test::serial;

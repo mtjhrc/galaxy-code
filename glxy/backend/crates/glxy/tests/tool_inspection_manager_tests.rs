@@ -1,7 +1,6 @@
 use anyhow::anyhow;
 use anyhow::Result;
 use async_trait::async_trait;
-use glxy::config::GlxyMode;
 use glxy::conversation::message::Message;
 use glxy::conversation::message::ToolRequest;
 use glxy::tool_inspection::InspectionAction;
@@ -31,7 +30,6 @@ impl ToolInspector for MockInspectorOk {
         _session_id: &str,
         _tool_requests: &[ToolRequest],
         _messages: &[Message],
-        _goose_mode: GlxyMode,
     ) -> Result<Vec<InspectionResult>> {
         Ok(self.results.clone())
     }
@@ -50,7 +48,6 @@ impl ToolInspector for MockInspectorErr {
         _session_id: &str,
         _tool_requests: &[ToolRequest],
         _messages: &[Message],
-        _goose_mode: GlxyMode,
     ) -> Result<Vec<InspectionResult>> {
         Err(anyhow!("simulated failure"))
     }
@@ -95,7 +92,6 @@ async fn test_inspect_tools_aggregates_and_handles_errors() {
             glxy_test_support::TEST_SESSION_ID,
             &tool_requests,
             &messages,
-            GlxyMode::Approve,
         )
         .await
         .expect("inspect_tools should not fail when one inspector errors");

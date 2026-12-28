@@ -1,4 +1,3 @@
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::message::ToolRequest;
 use crate::tool_inspection::InspectionAction;
@@ -104,7 +103,6 @@ impl ToolInspector for RepetitionInspector {
         _session_id: &str,
         tool_requests: &[ToolRequest],
         _messages: &[Message],
-        _goose_mode: GlxyMode,
     ) -> Result<Vec<InspectionResult>> {
         let mut results = Vec::new();
 

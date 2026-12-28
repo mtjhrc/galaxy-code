@@ -14,6 +14,7 @@ use agent_client_protocol::v1::schema::ToolCallUpdate;
 use agent_client_protocol::v1::schema::ToolCallUpdateFields;
 use anyhow::bail;
 use anyhow::ensure;
+use anyhow::Context;
 use anyhow::Result;
 use galaxy_code_acp_protocol::FsGetMetadataParams;
 use galaxy_code_executor_client::ExecServerClient;
@@ -84,7 +85,8 @@ pub(super) struct Target {
     pub root: PathBuf,
     pub jobs: super::jobs::Jobs,
     pub file_lock: tokio::sync::Mutex<()>,
-    via: String,
+    pub via: String,
+    pub permission: std::sync::RwLock<glxy_sdk::custom_requests::ExecutorPermission>,
     owned: bool,
 }
 
@@ -98,6 +100,7 @@ impl Target {
             id: uuid::Uuid::now_v7().to_string(),
             jobs: super::jobs::Jobs::new(manager),
             file_lock: Default::default(),
+            permission: std::sync::RwLock::new(handle.permission),
             handle,
             root,
             via: SERVER.into(),
@@ -106,7 +109,7 @@ impl Target {
     }
 
     fn info(&self) -> Value {
-        json!({"executor":self.id,"name":self.handle.name,"via":self.via,"root":self.root,"detachable":self.owned,"processes":self.jobs.inventory()})
+        json!({"executor":self.id,"name":self.handle.name,"via":self.via,"root":self.root,"detachable":self.owned,"permission":*self.permission.read().unwrap(),"processes":self.jobs.inventory()})
     }
 }
 
@@ -272,7 +275,9 @@ impl Connections {
             via: req.via,
             root: req.root,
             owned: true,
+            permission: Default::default(),
             handle: ExecutorHandle {
+                permission: Default::default(),
                 name: req.name,
                 uri: req.uri,
                 client,
@@ -289,7 +294,7 @@ impl Connections {
 }
 
 impl ToolRouter {
-    pub(super) async fn approve_connection(
+    pub(super) async fn request_approval(
         &self,
         ctx: &ToolCallContext,
         title: String,
@@ -298,17 +303,13 @@ impl ToolRouter {
         let id = ctx
             .tool_call_request_id
             .clone()
-            .ok_or_else(|| anyhow::anyhow!("connection requires an interactive approval"))?;
+            .ok_or_else(|| anyhow::anyhow!("Operation requires an interactive approval"))?;
         let update = ToolCallUpdate::new(
             ToolCallId::new(id),
             ToolCallUpdateFields::new().title(title).raw_input(args),
         );
         let options = vec![
-            PermissionOption::new(
-                "allow_once",
-                "Connect once",
-                PermissionOptionKind::AllowOnce,
-            ),
+            PermissionOption::new("allow_once", "Allow once", PermissionOptionKind::AllowOnce),
             PermissionOption::new("reject_once", "Deny", PermissionOptionKind::RejectOnce),
         ];
         let response = self
@@ -326,7 +327,7 @@ impl ToolRouter {
                 RequestPermissionOutcome::Selected(choice)
                     if choice.option_id.0.as_ref() == "allow_once"
             ),
-            "connection denied"
+            "Operation denied"
         );
         Ok(())
     }
@@ -348,11 +349,28 @@ impl ToolRouter {
                     "Connect {:?} via {} to {:?} (root {:?})",
                     req.name, req.via, req.uri, req.root
                 );
-                self.approve_connection(ctx, title, args).await?;
+                self.request_approval(ctx, title, args).await?;
                 self.connections.attach(req).await
             }
             "disconnect_executor" => {
-                let req: Disconnect = serde_json::from_value(args)?;
+                let req: Disconnect = serde_json::from_value(args.clone())?;
+                let target = self
+                    .connections
+                    .routes
+                    .read()
+                    .await
+                    .get(&req.executor)
+                    .filter(|t| t.owned)
+                    .context("unknown or user-managed executor")?;
+                self.request_approval(
+                    ctx,
+                    format!(
+                        "Disconnect {:?} ({}) and its descendants",
+                        target.handle.name, target.id
+                    ),
+                    args,
+                )
+                .await?;
                 let mut routes = self.connections.routes.write().await;
                 ensure!(
                     routes.get(&req.executor).is_some_and(|t| t.owned),

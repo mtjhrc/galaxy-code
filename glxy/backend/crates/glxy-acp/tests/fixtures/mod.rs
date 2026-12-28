@@ -9,7 +9,6 @@ use agent_client_protocol::v1::schema::ReadTextFileRequest;
 use agent_client_protocol::v1::schema::ReadTextFileResponse;
 use agent_client_protocol::v1::schema::ReleaseTerminalResponse;
 use agent_client_protocol::v1::schema::SessionConfigSelect;
-use agent_client_protocol::v1::schema::SessionModeState;
 use agent_client_protocol::v1::schema::SessionUpdate;
 use agent_client_protocol::v1::schema::TerminalExitStatus;
 use agent_client_protocol::v1::schema::TerminalId;
@@ -26,7 +25,6 @@ pub use glxy::acp::map_permission_response;
 pub use glxy::acp::PermissionDecision;
 use glxy::builtin_extension::register_builtin_extensions;
 use glxy::config::paths::Paths;
-use glxy::config::GlxyMode;
 use glxy::config::PermissionManager;
 use glxy::providers::api_client::ApiClient;
 use glxy::providers::api_client::AuthMethod as ApiAuthMethod;
@@ -175,7 +173,6 @@ pub async fn spawn_acp_server_in_process(
     openai_base_url: &str,
     _builtins: &[String],
     data_root: &std::path::Path,
-    glxy_mode: GlxyMode,
     provider_factory: Option<AcpProviderFactory>,
     current_model: &str,
 ) -> (DuplexTransport, JoinHandle<()>, Arc<PermissionManager>) {
@@ -209,7 +206,6 @@ pub async fn spawn_acp_server_in_process(
         provider_factory,
         data_root.to_path_buf(),
         data_root.to_path_buf(),
-        glxy_mode,
         true,
         Arc::new(tokio::sync::RwLock::new(
             glxy_acp::tool_router::registry::ExecutorRegistry::new(),
@@ -241,7 +237,6 @@ pub enum Notification {
     ToolCallStatus(ToolCallStatus),
     Plan,
     AvailableCommands,
-    CurrentMode,
     ConfigOption,
 }
 
@@ -286,7 +281,6 @@ pub fn to_notifications(updates: &[SessionUpdate]) -> Vec<Notification> {
             }
             SessionUpdate::Plan(_) => out.push(Notification::Plan),
             SessionUpdate::AvailableCommandsUpdate(_) => out.push(Notification::AvailableCommands),
-            SessionUpdate::CurrentModeUpdate(_) => out.push(Notification::CurrentMode),
             SessionUpdate::ConfigOptionUpdate(_) => out.push(Notification::ConfigOption),
             _ => {}
         }
@@ -499,13 +493,11 @@ impl TerminalFixture {
 pub struct SessionData<S> {
     pub session: S,
     pub models: Option<SessionConfigSelect>,
-    pub modes: Option<SessionModeState>,
 }
 
 pub struct TestConnectionConfig {
     pub mcp_servers: Vec<McpServer>,
     pub builtins: Vec<String>,
-    pub glxy_mode: GlxyMode,
     pub cwd: Option<tempfile::TempDir>,
     pub data_root: PathBuf,
     pub provider_factory: Option<AcpProviderFactory>,
@@ -521,7 +513,6 @@ impl Default for TestConnectionConfig {
         Self {
             mcp_servers: Vec::new(),
             builtins: Vec::new(),
-            glxy_mode: GlxyMode::default(),
             cwd: None,
             data_root: PathBuf::new(),
             provider_factory: None,
@@ -548,7 +539,6 @@ pub trait Connection: Sized {
     async fn list_sessions(&self) -> anyhow::Result<ListSessionsResponse>;
     async fn close_session(&self, session_id: &str) -> anyhow::Result<()>;
     async fn delete_session(&self, session_id: &str) -> anyhow::Result<()>;
-    async fn set_mode(&self, session_id: &str, mode_id: &str) -> anyhow::Result<()>;
     async fn set_config_option(
         &self,
         session_id: &str,

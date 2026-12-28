@@ -18,7 +18,6 @@ use uuid::Uuid;
 use super::platform_tools;
 use super::tool_confirmation_router::ToolConfirmationRouter;
 use super::tool_execution::ToolCallResult;
-use super::tool_execution::CHAT_MODE_TOOL_SKIPPED_RESPONSE;
 use super::tool_execution::DECLINED_RESPONSE;
 use crate::action_required_manager::ActionRequiredManager;
 use crate::agents::extension::ExtensionConfig;
@@ -35,7 +34,6 @@ use crate::agents::types::SharedProvider;
 use crate::agents::types::ToolResultReceiver;
 use crate::config::permission::PermissionManager;
 use crate::config::Config;
-use crate::config::GlxyMode;
 use crate::context_mgmt::check_if_compaction_needed;
 use crate::context_mgmt::compact_messages;
 use crate::context_mgmt::DEFAULT_COMPACTION_THRESHOLD;
@@ -50,7 +48,7 @@ use crate::conversation::message::ToolRequest;
 use crate::conversation::Conversation;
 use crate::mcp_utils::ToolResult;
 use crate::permission::permission_inspector::PermissionInspector;
-use crate::permission::permission_judge::PermissionCheckResult;
+use crate::permission::PermissionCheckResult;
 use crate::permission::PermissionConfirmation;
 use crate::providers::base::PermissionRouting;
 use crate::providers::base::Provider;
@@ -68,7 +66,6 @@ use crate::tool_monitor::RepetitionInspector;
 use crate::utils::is_token_cancelled;
 use rmcp::model::CallToolRequestParams;
 use rmcp::model::CallToolResult;
-use rmcp::model::Content;
 use rmcp::model::ErrorCode;
 use rmcp::model::ErrorData;
 use rmcp::model::GetPromptResult;
@@ -93,7 +90,6 @@ pub struct ReplyContext {
     pub tools: Vec<Tool>,
     pub toolshim_tools: Vec<Tool>,
     pub system_prompt: String,
-    pub glxy_mode: GlxyMode,
     pub tool_call_cut_off: usize,
 }
 
@@ -116,7 +112,6 @@ pub struct AgentConfig {
     pub session_manager: Arc<SessionManager>,
     pub permission_manager: Arc<PermissionManager>,
     pub scheduler_service: Option<Arc<dyn SchedulerTrait>>,
-    pub glxy_mode: GlxyMode,
     pub disable_session_naming: bool,
 }
 
@@ -125,14 +120,12 @@ impl AgentConfig {
         session_manager: Arc<SessionManager>,
         permission_manager: Arc<PermissionManager>,
         scheduler_service: Option<Arc<dyn SchedulerTrait>>,
-        glxy_mode: GlxyMode,
         disable_session_naming: bool,
     ) -> Self {
         Self {
             session_manager,
             permission_manager,
             scheduler_service,
-            glxy_mode,
             disable_session_naming,
         }
     }
@@ -142,7 +135,6 @@ impl AgentConfig {
 pub struct Agent {
     pub(super) provider: SharedProvider,
     pub config: AgentConfig,
-    pub(super) current_goose_mode: Mutex<GlxyMode>,
 
     pub extension_manager: Arc<ExtensionManager>,
     pub(super) frontend_tools: Mutex<HashMap<String, FrontendTool>>,
@@ -220,7 +212,6 @@ impl Agent {
             Arc::new(SessionManager::instance()),
             PermissionManager::instance(),
             None,
-            config.get_glxy_mode().unwrap_or_default(),
             config.get_glxy_disable_session_naming().unwrap_or(false),
         ))
     }
@@ -229,14 +220,13 @@ impl Agent {
         let (tool_tx, tool_rx) = mpsc::channel(32);
         let provider = Arc::new(Mutex::new(None));
 
-        let initial_mode = config.glxy_mode;
         let session_manager = Arc::clone(&config.session_manager);
         let permission_manager = Arc::clone(&config.permission_manager);
+        let extension_manager = Arc::new(ExtensionManager::new(provider.clone(), session_manager));
         Self {
             provider: provider.clone(),
             config,
-            current_goose_mode: Mutex::new(initial_mode),
-            extension_manager: Arc::new(ExtensionManager::new(provider.clone(), session_manager)),
+            extension_manager: extension_manager.clone(),
             frontend_tools: Mutex::new(HashMap::new()),
             frontend_instructions: Mutex::new(None),
             prompt_manager: Mutex::new(PromptManager::new()),
@@ -245,6 +235,7 @@ impl Agent {
             tool_result_rx: Arc::new(Mutex::new(tool_rx)),
             tool_inspection_manager: Self::create_tool_inspection_manager(
                 permission_manager,
+                Arc::downgrade(&extension_manager),
                 provider.clone(),
             ),
             tool_output_tx: Mutex::new(None),
@@ -254,6 +245,7 @@ impl Agent {
     /// Create a tool inspection manager with default inspectors
     fn create_tool_inspection_manager(
         permission_manager: Arc<PermissionManager>,
+        extension_manager: std::sync::Weak<ExtensionManager>,
         provider: SharedProvider,
     ) -> ToolInspectionManager {
         let mut tool_inspection_manager = ToolInspectionManager::new();
@@ -268,7 +260,7 @@ impl Agent {
         // Add permission inspector (medium-high priority)
         tool_inspection_manager.add_inspector(Box::new(PermissionInspector::new(
             permission_manager,
-            provider,
+            extension_manager,
         )));
 
         // Add repetition inspector (lower priority - basic repetition checking)
@@ -315,12 +307,6 @@ impl Agent {
             .prepare_tools_and_prompt(session_id, working_dir)
             .await?;
 
-        let glxy_mode = *self.current_goose_mode.lock().await;
-
-        if glxy_mode == GlxyMode::SmartApprove {
-            self.tool_inspection_manager.apply_tool_annotations(&tools);
-        }
-
         let tool_call_cut_off = match Config::global().get_param::<usize>("GLXY_TOOL_CALL_CUTOFF") {
             Ok(v) => v,
             Err(_) => {
@@ -341,7 +327,6 @@ impl Agent {
             tools,
             toolshim_tools,
             system_prompt,
-            glxy_mode,
             tool_call_cut_off,
         })
     }
@@ -1088,7 +1073,6 @@ impl Agent {
             mut toolshim_tools,
             mut system_prompt,
             tool_call_cut_off,
-            glxy_mode,
         } = context;
 
         let provider = self.provider().await?;
@@ -1136,9 +1120,6 @@ impl Agent {
                 if version != tools_version {
                     (tools, toolshim_tools, system_prompt) =
                         self.prepare_tools_and_prompt(&session_config.id, &session.working_dir).await?;
-                    if glxy_mode == GlxyMode::SmartApprove {
-                        self.tool_inspection_manager.apply_tool_annotations(&tools);
-                    }
                     tools_version = version;
                 }
 
@@ -1261,24 +1242,13 @@ impl Agent {
                                         yield AgentEvent::Message(msg);
                                     }
                                 }
-                                if glxy_mode == GlxyMode::Chat {
-                                    for request in remaining_requests.iter() {
-                                        if let Some(response) = request_to_response_map.get_mut(&request.id) {
-                                            response.add_tool_response_with_metadata(
-                                                request.id.clone(),
-                                                Ok(CallToolResult::success(vec![Content::text(CHAT_MODE_TOOL_SKIPPED_RESPONSE)])),
-                                                request.metadata.as_ref(),
-                                            );
-                                        }
-                                    }
-                                } else {
+                                {
                                     // Run all tool inspectors
                                     let inspection_results = self.tool_inspection_manager
                                         .inspect_tools(
                                             &session_config.id,
                                             &remaining_requests,
                                             conversation.messages(),
-                                            glxy_mode,
                                         )
                                         .await?;
 
@@ -1692,28 +1662,6 @@ impl Agent {
             .context("Failed to persist provider config to session")
     }
 
-    pub async fn update_glxy_mode(&self, mode: GlxyMode, session_id: &str) -> Result<()> {
-        if let Some(provider) = self.provider.lock().await.as_ref() {
-            provider
-                .update_mode(session_id, mode)
-                .await
-                .map_err(|e| anyhow::anyhow!("Provider rejected mode update: {e}"))?;
-        }
-        *self.current_goose_mode.lock().await = mode;
-        self.config
-            .session_manager
-            .clone()
-            .update(session_id)
-            .glxy_mode(mode)
-            .apply()
-            .await
-            .context("Failed to persist glxy_mode to session")
-    }
-
-    pub async fn glxy_mode(&self) -> GlxyMode {
-        *self.current_goose_mode.lock().await
-    }
-
     /// Restore the provider from session data or fall back to global config
     /// This is used when resuming a session to restore the provider state
     /// Returns true if the session's provider was replaced with a fallback.
@@ -1807,14 +1755,6 @@ impl Agent {
         };
 
         self.update_provider(provider, &session.id).await?;
-        // Propagate session mode to the new provider
-        if let Some(provider) = self.provider.lock().await.as_ref() {
-            provider
-                .update_mode(&session.id, session.glxy_mode)
-                .await
-                .map_err(|e| anyhow!("Failed to propagate mode to provider: {}", e))?;
-        }
-        *self.current_goose_mode.lock().await = session.glxy_mode;
         Ok(provider_changed)
     }
 

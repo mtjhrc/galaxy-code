@@ -7,6 +7,7 @@ use super::fs_router::FsRouter;
 
 /// A connected executor together with its routing configuration.
 pub struct ExecutorHandle {
+    pub(crate) permission: glxy_sdk::custom_requests::ExecutorPermission,
     /// Unique name used as identifier and display label.
     pub name: String,
     /// URI this executor was connected to (e.g. `unixstream:///path`).

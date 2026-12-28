@@ -10,7 +10,6 @@ use agent_client_protocol::v1::schema::McpServerHttp;
 use agent_client_protocol::v1::schema::SessionConfigSelectOptions;
 use agent_client_protocol::v1::schema::SessionConfigValueId;
 use agent_client_protocol::v1::schema::SessionInfo;
-use agent_client_protocol::v1::schema::SessionModeId;
 use agent_client_protocol::v1::schema::ToolCallStatus;
 use fixtures::assert_notifications;
 use fixtures::Connection;
@@ -24,7 +23,8 @@ use fixtures::TerminalFixture;
 use fixtures::TestConnectionConfig;
 use fs_err as fs;
 use glxy::config::base::CONFIG_YAML_NAME;
-use glxy::config::GlxyMode;
+use glxy::config::permission::PermissionLevel;
+use glxy::config::permission::PermissionManager;
 use glxy::session::SessionManager;
 use glxy::session::ThreadManager;
 use glxy_acp::server::AcpProviderFactory;
@@ -168,6 +168,11 @@ pub async fn run_config_mcp<C: Connection>() {
         mcp.url
     );
     fs::write(temp_dir.path().join(CONFIG_YAML_NAME), config_yaml).unwrap();
+
+    // The test client cancels unexpected prompts. Only the configured tool
+    // should run without another approval.
+    PermissionManager::new(temp_dir.path().to_path_buf())
+        .update_user_permission("mcp-fixture__get_code", PermissionLevel::AlwaysAllow);
 
     let openai = OpenAiFixture::new(
         vec![
@@ -349,7 +354,7 @@ pub async fn run_initialize_doesnt_hit_provider<C: Connection>() {
     let _conn = C::new(config, openai).await;
 }
 
-pub async fn run_load_mode<C: Connection>() {
+pub async fn run_load_permission_denied<C: Connection>() {
     let temp_dir = tempfile::tempdir().unwrap();
     let expected_session_id = C::expected_session_id();
     let prompt = "Use the get_code tool and output only its result.";
@@ -382,27 +387,12 @@ pub async fn run_load_mode<C: Connection>() {
     };
     let mut conn = C::new(config, openai).await;
 
-    let SessionData { session, modes, .. } = conn.new_session().await.unwrap();
-    assert_eq!(
-        modes.unwrap().current_mode_id,
-        SessionModeId::new(<&str>::from(GlxyMode::default()))
-    );
+    let SessionData { session, .. } = conn.new_session().await.unwrap();
     let session_id = session.session_id().0.to_string();
-    conn.set_mode(&session_id, <&str>::from(GlxyMode::Approve))
-        .await
-        .unwrap();
-
     let SessionData {
         session: mut loaded,
-        modes,
         ..
     } = conn.load_session(&session_id, vec![]).await.unwrap();
-    assert_eq!(
-        modes.unwrap().current_mode_id,
-        SessionModeId::new(<&str>::from(GlxyMode::Approve))
-    );
-
-    // Approve mode + Cancel = permission denied → tool fails
     expected_session_id.set(&loaded.session_id().0);
     let output = loaded
         .prompt(prompt, PermissionDecision::Cancel)
@@ -492,7 +482,7 @@ pub async fn run_load_session_mcp<C: Connection>() {
 
     // First prompt: tool should work in the new session.
     let output = session
-        .prompt(prompt, PermissionDecision::Cancel)
+        .prompt(prompt, PermissionDecision::AllowOnce)
         .await
         .unwrap();
     assert_eq!(output.text, FAKE_CODE, "tool call failed in new session");
@@ -506,7 +496,7 @@ pub async fn run_load_session_mcp<C: Connection>() {
 
     // Second prompt: tool should work in the loaded session.
     let output = loaded_session
-        .prompt(prompt, PermissionDecision::Cancel)
+        .prompt(prompt, PermissionDecision::AllowOnce)
         .await
         .unwrap();
     assert_eq!(output.text, FAKE_CODE, "tool call failed in loaded session");
@@ -528,10 +518,6 @@ pub async fn run_load_session_error<C: Connection>() {
             agent_client_protocol::v1::schema::Error::session_not_found("nonexistent-session-id")
         )
     );
-}
-
-pub async fn run_config_option_mode_set<C: Connection>() {
-    run_mode_set_impl::<C>(SetModeVia::ConfigOption).await;
 }
 
 pub async fn run_config_option_set_error<C: Connection>(
@@ -560,8 +546,7 @@ pub async fn run_config_option_set_error<C: Connection>(
 #[macro_export]
 macro_rules! tests_config_option_set_error {
     ($conn:ty) => {
-        #[test_case::test_case("mode", "not_a_mode", None, agent_client_protocol::Error::invalid_params().data("Invalid mode: not_a_mode") ; "invalid mode via config option")]
-        #[test_case::test_case("mode", "auto", Some("nonexistent-session-id"), agent_client_protocol::Error::from(agent_client_protocol::v1::schema::Error::session_not_found("nonexistent-session-id")) ; "session not found via config option")]
+        #[test_case::test_case("model", "unused", Some("nonexistent-session-id"), agent_client_protocol::Error::from(agent_client_protocol::v1::schema::Error::session_not_found("nonexistent-session-id")) ; "session not found via config option")]
         #[test_case::test_case("thought_level", "high", None, agent_client_protocol::Error::invalid_params().data("Unsupported config option: thought_level") ; "unsupported config option")]
         fn test_config_option_set_error(
             config_id: &'static str,
@@ -572,170 +557,6 @@ macro_rules! tests_config_option_set_error {
             common_tests::fixtures::run_test(async move {
                 common_tests::run_config_option_set_error::<$conn>(
                     config_id, value, session_id, expected,
-                )
-                .await
-            });
-        }
-    };
-}
-
-pub async fn run_mode_set<C: Connection>() {
-    run_mode_set_impl::<C>(SetModeVia::Dedicated).await;
-}
-
-enum SetModeVia {
-    Dedicated,
-    ConfigOption,
-}
-
-async fn run_mode_set_impl<C: Connection>(via: SetModeVia) {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let expected_session_id = C::expected_session_id();
-    let prompt = "Use the get_code tool and output only its result.";
-    let mcp = McpFixture::new(expected_session_id.clone()).await;
-
-    let config_yaml = format!(
-        "GLXY_MODEL: {TEST_MODEL}\nGLXY_PROVIDER: openai\nextensions:\n  mcp-fixture:\n    enabled: true\n    type: streamable_http\n    name: mcp-fixture\n    description: MCP fixture\n    uri: \"{}\"\n",
-        mcp.url
-    );
-    fs::write(temp_dir.path().join(CONFIG_YAML_NAME), config_yaml).unwrap();
-
-    let openai = OpenAiFixture::new(
-        vec![
-            (
-                prompt.to_string(),
-                include_str!("../test_data/openai_tool_call.txt"),
-            ),
-            (
-                format!(r#""content":"{FAKE_CODE}""#),
-                include_str!("../test_data/openai_tool_result.txt"),
-            ),
-        ],
-        expected_session_id.clone(),
-    )
-    .await;
-
-    let config = TestConnectionConfig {
-        data_root: temp_dir.path().to_path_buf(),
-        ..Default::default()
-    };
-    let mut conn = C::new(config, openai).await;
-
-    let SessionData {
-        session: mut changed_session,
-        ..
-    } = conn.new_session().await.unwrap();
-    let session_id = &changed_session.session_id().0;
-    let approve = <&str>::from(GlxyMode::Approve);
-    match via {
-        SetModeVia::Dedicated => conn.set_mode(session_id, approve).await.unwrap(),
-        SetModeVia::ConfigOption => conn
-            .set_config_option(session_id, "mode", approve)
-            .await
-            .unwrap(),
-    }
-
-    match via {
-        SetModeVia::Dedicated => assert_notifications(
-            &changed_session.notifications(),
-            &[Notification::CurrentMode],
-        ),
-        SetModeVia::ConfigOption => assert_notifications(
-            &changed_session.notifications(),
-            &[Notification::ConfigOption],
-        ),
-    }
-
-    // Approve mode + Cancel = permission denied -> tool fails
-    expected_session_id.set(&changed_session.session_id().0);
-    let output = changed_session
-        .prompt(prompt, PermissionDecision::Cancel)
-        .await
-        .unwrap();
-    assert_eq!(output.tool_status.unwrap(), ToolCallStatus::Failed);
-    assert_notifications(
-        &changed_session.notifications(),
-        &[
-            Notification::ToolCall,
-            Notification::ToolCallContent("content".into()),
-            Notification::ToolCallStatus(ToolCallStatus::Failed),
-            Notification::AgentMessage,
-        ],
-    );
-
-    // Switching discards empty threads. Create the default session after the
-    // first prompt so the changed session can be reloaded.
-    conn.reset_openai();
-    let SessionData {
-        session: mut default_session,
-        modes,
-        ..
-    } = conn.new_session().await.unwrap();
-    assert_eq!(
-        modes.unwrap().current_mode_id,
-        SessionModeId::new(<&str>::from(GlxyMode::Auto))
-    );
-    expected_session_id.set(&default_session.session_id().0);
-    let output = default_session
-        .prompt(prompt, PermissionDecision::Cancel)
-        .await
-        .unwrap();
-    assert_eq!(output.text, FAKE_CODE);
-    assert_notifications(
-        &default_session.notifications(),
-        &[
-            Notification::ToolCall,
-            Notification::ToolCallContent("content".into()),
-            Notification::ToolCallStatus(ToolCallStatus::Completed),
-            Notification::AgentMessage,
-        ],
-    );
-
-    let loaded = conn
-        .load_session(&changed_session.session_id().0, vec![])
-        .await
-        .unwrap();
-    assert_eq!(
-        loaded.modes.unwrap().current_mode_id,
-        SessionModeId::new(approve)
-    );
-}
-
-pub async fn run_mode_set_error<C: Connection>(
-    mode_id: &str,
-    session_id_override: Option<&str>,
-    expected: agent_client_protocol::Error,
-) {
-    let openai = OpenAiFixture::new(vec![], C::expected_session_id()).await;
-    let mut conn = C::new(TestConnectionConfig::default(), openai).await;
-    let SessionData { session, .. } = conn.new_session().await.unwrap();
-
-    let target_session_id = session_id_override
-        .map(str::to_string)
-        .unwrap_or_else(|| session.session_id().0.to_string());
-
-    let err = conn
-        .set_mode(&target_session_id, mode_id)
-        .await
-        .unwrap_err();
-
-    let acp_err = err.downcast::<agent_client_protocol::Error>().unwrap();
-    assert_eq!(acp_err, expected);
-}
-
-#[macro_export]
-macro_rules! tests_mode_set_error {
-    ($conn:ty) => {
-        #[test_case::test_case("not_a_mode", None, agent_client_protocol::Error::invalid_params().data("Invalid mode: not_a_mode") ; "invalid mode")]
-        #[test_case::test_case("auto", Some("nonexistent-session-id"), agent_client_protocol::Error::from(agent_client_protocol::v1::schema::Error::session_not_found("nonexistent-session-id")) ; "session not found")]
-        fn test_mode_set_error(
-            mode_id: &'static str,
-            session_id: Option<&'static str>,
-            expected: agent_client_protocol::Error,
-        ) {
-            common_tests::fixtures::run_test(async move {
-                common_tests::run_mode_set_error::<$conn>(
-                    mode_id, session_id, expected,
                 )
                 .await
             });
@@ -758,9 +579,7 @@ pub async fn run_model_list<C: Connection>() {
     let openai = OpenAiFixture::new(vec![], expected_session_id.clone()).await;
 
     let mut conn = C::new(TestConnectionConfig::default(), openai).await;
-    let SessionData {
-        session, models, ..
-    } = conn.new_session().await.unwrap();
+    let SessionData { session, models } = conn.new_session().await.unwrap();
     expected_session_id.set(&session.session_id().0);
 
     let models = models.unwrap();
@@ -774,14 +593,9 @@ pub async fn run_new_session_returns_initial_config<C: Connection>() {
     let openai = OpenAiFixture::new(vec![], expected_session_id.clone()).await;
 
     let mut conn = C::new(TestConnectionConfig::default(), openai).await;
-    let SessionData {
-        session,
-        models,
-        modes,
-    } = conn.new_session().await.unwrap();
+    let SessionData { session, models } = conn.new_session().await.unwrap();
     expected_session_id.set(&session.session_id().0);
 
-    assert!(modes.is_some());
     let models = models.expect("new_session should return models inline");
     assert_model_choices(&models.options);
 }
@@ -836,7 +650,6 @@ pub async fn run_config_option_model_set<C: Connection>() {
     let SessionData {
         session: mut default_session,
         models,
-        ..
     } = conn.new_session().await.unwrap();
     assert_eq!(
         models.unwrap().current_value,
@@ -938,7 +751,6 @@ pub async fn run_permission_persistence<C: Connection>() {
 
     let config = TestConnectionConfig {
         mcp_servers: vec![McpServer::Http(McpServerHttp::new("mcp-fixture", &mcp.url))],
-        glxy_mode: GlxyMode::Approve,
         data_root: temp_dir.path().to_path_buf(),
         ..Default::default()
     };
@@ -1016,7 +828,7 @@ pub async fn run_prompt_image<C: Connection>() {
     let output = session
         .prompt(
             "Use the get_image tool and describe what you see in its result.",
-            PermissionDecision::Cancel,
+            PermissionDecision::AllowOnce,
         )
         .await
         .unwrap();
@@ -1091,7 +903,7 @@ pub async fn run_prompt_mcp<C: Connection>() {
     let output = session
         .prompt(
             "Use the get_code tool and output only its result.",
-            PermissionDecision::Cancel,
+            PermissionDecision::AllowOnce,
         )
         .await
         .unwrap();

@@ -11,7 +11,6 @@ use crate::agents::subagent_task_config::DEFAULT_SUBAGENT_MAX_TURNS;
 use crate::agents::tool_execution::ToolCallContext;
 use crate::agents::AgentConfig;
 use crate::config::Config;
-use crate::config::GlxyMode;
 use crate::providers;
 
 use crate::session::extension_data::EnabledExtensionsState;
@@ -709,7 +708,6 @@ impl SummonClient {
             self.context.session_manager.clone(),
             crate::config::permission::PermissionManager::instance(),
             None,
-            GlxyMode::Auto,
             true, // disable session naming for subagents
         );
 
@@ -720,7 +718,6 @@ impl SummonClient {
                 working_dir,
                 "Delegated task".to_string(),
                 SessionType::SubAgent,
-                GlxyMode::Auto,
             )
             .await
             .map_err(|e| format!("Failed to create subagent session: {}", e))?;
@@ -972,19 +969,13 @@ impl SummonClient {
             self.context.session_manager.clone(),
             crate::config::permission::PermissionManager::instance(),
             None,
-            GlxyMode::Auto,
             true, // disable session naming for subagents
         );
 
         let subagent_session = self
             .context
             .session_manager
-            .create_session(
-                working_dir,
-                description.clone(),
-                SessionType::SubAgent,
-                GlxyMode::Auto,
-            )
+            .create_session(working_dir, description.clone(), SessionType::SubAgent)
             .await
             .map_err(|e| format!("Failed to create subagent session: {}", e))?;
 

@@ -1,6 +1,5 @@
 use anyhow::Result;
 use futures::future::BoxFuture;
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crate::acp::extension_configs_to_mcp_servers;
@@ -8,8 +7,6 @@ use crate::acp::AcpProvider;
 use crate::acp::AcpProviderConfig;
 use crate::acp::ACP_CURRENT_MODEL;
 use crate::config::search_path::SearchPaths;
-use crate::config::Config;
-use crate::config::GlxyMode;
 use crate::model::ModelConfig;
 use crate::providers::base::ProviderDef;
 use crate::providers::base::ProviderMetadata;
@@ -46,24 +43,10 @@ impl ProviderDef for ClaudeAcpProvider {
         extensions: Vec<crate::config::ExtensionConfig>,
     ) -> BoxFuture<'static, Result<AcpProvider>> {
         Box::pin(async move {
-            let config = Config::global();
             // with_npm() includes npm global bin dir (desktop app PATH may not)
             let resolved_command = SearchPaths::builder()
                 .with_npm()
                 .resolve(CLAUDE_ACP_BINARY)?;
-            let glxy_mode = config.get_glxy_mode().unwrap_or(GlxyMode::Auto);
-
-            let mode_mapping = HashMap::from([
-                // Closest to "autonomous": bypassPermissions skips confirmations.
-                (GlxyMode::Auto, "bypassPermissions".to_string()),
-                // Claude Code's default matches "ask before risky actions".
-                (GlxyMode::Approve, "default".to_string()),
-                // acceptEdits auto-accepts file edits but still prompts for risky ops.
-                (GlxyMode::SmartApprove, "acceptEdits".to_string()),
-                // Plan mode disables tool execution, aligning with chat-only intent.
-                (GlxyMode::Chat, "plan".to_string()),
-            ]);
-
             let provider_config = AcpProviderConfig {
                 command: resolved_command,
                 args: vec![],
@@ -72,13 +55,11 @@ impl ProviderDef for ClaudeAcpProvider {
                 env_remove: vec!["CLAUDECODE".to_string()],
                 work_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
                 mcp_servers: extension_configs_to_mcp_servers(&extensions),
-                session_mode_id: Some(mode_mapping[&glxy_mode].clone()),
-                mode_mapping,
                 notification_callback: None,
             };
 
             let metadata = Self::metadata();
-            AcpProvider::connect(metadata.name, model, glxy_mode, provider_config).await
+            AcpProvider::connect(metadata.name, model, provider_config).await
         })
     }
 }

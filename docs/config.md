@@ -38,8 +38,7 @@ takes precedence.
 
 If upgrading a Goose-based checkout, replace `GOOSE_PROVIDER` and `GOOSE_MODEL`
 with `GLXY_PROVIDER` and `GLXY_MODEL` in your launch environment. Run
-`glxy setup` again if the backend config still uses old keys. Existing session
-databases retain the stored `goose_mode` field. No database rename is needed.
+`glxy setup` again if the backend config still uses old keys.
 
 ### Connecting to MCP servers
 
@@ -110,6 +109,64 @@ The executor discovers skills in `~/.agents/skills` and `glxy/skills` under
 its platform config directory. Agent definitions use `~/.agents/agents` and
 `glxy/agents` respectively. These paths belong to the executor's environment.
 
+### Executor permissions
+
+Open **/permissions** or **/approvals** in a live session. Select
+the executor, check its ID, route and workspace, then choose a policy.
+
+| UI setting | TOML value | Model operations on this executor |
+| --- | --- | --- |
+| Ask every time | `"ask"` | Require one-time approval for every call, including reads |
+| Allow all | `"allow"` | Skip routine approval on this executor |
+
+The default is **Ask every time**. The UI applies changes to the current
+session and live executor ID. Reusing an executor name does not transfer a
+grant. To set a default for future sessions, edit the server's executor file.
+
+```toml
+[[executor]]
+name = "workstation"
+uri = "unix:///run/user/1000/workstation.sock"
+permission = "ask"
+
+[[executor]]
+name = "disposable-vm"
+uri = "unix:///run/user/1000/vm.sock"
+permission = "allow"
+```
+
+**Allow all does not create a sandbox.** Verify the executor's filesystem,
+ACP mounts, credentials and network access before enabling it. An executor
+can reach everything its operating system account can access.
+
+The policy covers shell and process calls, file tools, editor drafts and
+dynamic MCP operations. It applies to new calls. Changing it does not stop
+running processes. Inventory queries do not access the executor. Model
+requests to attach or detach an executor always require confirmation.
+New attachments start in Ask every time, independent of their parent.
+
+Only an ACP client can change a live executor's policy. Explicit denials
+and independent security checks remain in effect.
+
+### Sessions without executors
+
+A session with no executors can still chat and use static MCP tools.
+Attaching an executor makes its tools available without switching modes.
+The server asks before calling each static MCP tool unless the user has
+configured a rule for that action in the backend's `permission.yaml`.
+For example, to allow search and require confirmation for fetching URLs
+on an extension named `web`, use the exact advertised tool names.
+
+```yaml
+user:
+  always_allow: [web__search]
+  ask_before: [web__fetch]
+  never_allow: []
+```
+
+These rules apply across sessions. Allowing a static MCP action does
+not grant access to any executor.
+
 ### Executor tool profiles
 
 Set `GLXY_TOOL_PROFILES` in the session server's `config.yaml`. The server
@@ -142,7 +199,7 @@ The provider sees the extension prefix, for example
 `executor-tools__connect_executor`.
 
 - `list_executors()` returns session-local executor IDs, names, routes,
-  roots, process inventory and whether the model may detach each target.
+  roots, permission settings, process inventory and whether the model may detach each target.
 - `connect_executor(via, name, uri, root)` requests one-time ACP approval
   and attaches a running executor. `via` is required. Use `"server"` for
   a socket on the session host or an executor ID for a socket on that

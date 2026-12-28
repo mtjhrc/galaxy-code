@@ -23,10 +23,6 @@ static TEMPLATE_REGISTRY: &[(&str, &str)] = &[
         "System prompt for subagents spawned to handle specific tasks",
     ),
     (
-        "permission_judge.md",
-        "Prompt for analyzing tool operations for read-only detection",
-    ),
-    (
         "plan.md",
         "Prompt used when glxy creates step-by-step plans. CLI only",
     ),

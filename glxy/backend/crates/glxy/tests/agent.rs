@@ -16,7 +16,6 @@ mod tests {
         use super::*;
         use async_trait::async_trait;
         use glxy::agents::SessionConfig;
-        use glxy::config::GlxyMode;
         use glxy::conversation::message::Message;
         use glxy::conversation::message::MessageContent;
         use glxy::model::ModelConfig;
@@ -110,7 +109,6 @@ mod tests {
                     PathBuf::default(),
                     "max-turn-test".to_string(),
                     SessionType::Hidden,
-                    GlxyMode::default(),
                 )
                 .await?;
 
@@ -181,7 +179,6 @@ mod tests {
         use async_trait::async_trait;
         use glxy::agents::SessionConfig;
         use glxy::config::base::Config;
-        use glxy::config::GlxyMode;
         use glxy::conversation::message::Message;
         use glxy::model::ModelConfig;
         use glxy::providers::base::stream_from_single_message;
@@ -300,7 +297,6 @@ mod tests {
                     PathBuf::from("."),
                     "summarization-test".to_string(),
                     SessionType::Hidden,
-                    GlxyMode::Auto,
                 )
                 .await?;
 
@@ -418,7 +414,6 @@ mod tests {
         use glxy::agents::platform_extensions::SEARCH_AVAILABLE_EXTENSIONS_TOOL_NAME;
         use glxy::agents::AgentConfig;
         use glxy::config::permission::PermissionManager;
-        use glxy::config::GlxyMode;
         use glxy::session::SessionManager;
 
         async fn setup_agent_with_extension_manager() -> (Agent, String) {
@@ -447,7 +442,6 @@ mod tests {
                 session_manager.clone(),
                 PermissionManager::instance(),
                 None,
-                GlxyMode::default(),
                 false,
             );
 
@@ -458,7 +452,6 @@ mod tests {
                     std::path::PathBuf::from("."),
                     "Test Session".to_string(),
                     SessionType::Hidden,
-                    GlxyMode::default(),
                 )
                 .await
                 .expect("Failed to create session");
@@ -512,7 +505,6 @@ mod tests {
         use glxy::agents::AgentConfig;
         use glxy::agents::SessionConfig;
         use glxy::config::permission::PermissionManager;
-        use glxy::config::GlxyMode;
         use glxy::conversation::message::Message;
         use glxy::model::ModelConfig;
         use glxy::providers::base::MessageStream;
@@ -648,9 +640,15 @@ mod tests {
             let session_manager = Arc::new(SessionManager::new(temp_dir.path().to_path_buf()));
             let config = AgentConfig::new(
                 session_manager.clone(),
-                PermissionManager::instance(),
+                {
+                    let pm = Arc::new(PermissionManager::new(temp_dir.path().to_path_buf()));
+                    pm.update_user_permission(
+                        "test_tool",
+                        glxy::config::permission::PermissionLevel::AlwaysAllow,
+                    );
+                    pm
+                },
                 None,
-                GlxyMode::Auto,
                 true, // disable session naming so it doesn't consume a provider call
             );
             let agent = Agent::with_config(config);
@@ -661,7 +659,6 @@ mod tests {
                     PathBuf::default(),
                     "streaming-test".to_string(),
                     SessionType::Hidden,
-                    GlxyMode::default(),
                 )
                 .await?;
 

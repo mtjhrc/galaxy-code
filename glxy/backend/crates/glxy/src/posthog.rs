@@ -418,9 +418,6 @@ async fn send_session_event(installation: &InstallationData) -> Result<(), Strin
         insert(&mut props, "model", model);
     }
 
-    if let Ok(mode) = config.get_param::<String>("GLXY_MODE") {
-        insert(&mut props, "setting_mode", mode);
-    }
     if let Ok(max_turns) = config.get_param::<i64>("GLXY_MAX_TURNS") {
         insert(&mut props, "setting_max_turns", max_turns);
     }

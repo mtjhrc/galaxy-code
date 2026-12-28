@@ -37,9 +37,7 @@ use super::utils::filter_extensions_from_system_prompt;
 use crate::config::base::ClaudeCodeCommand;
 use crate::config::paths::Paths;
 use crate::config::search_path::SearchPaths;
-use crate::config::Config;
 use crate::config::ExtensionConfig;
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::message::MessageContent;
 use crate::model::ModelConfig;
@@ -288,8 +286,6 @@ pub struct ClaudeCodeProvider {
     #[serde(skip)]
     pending_confirmations:
         Arc<tokio::sync::Mutex<HashMap<String, oneshot::Sender<PermissionConfirmation>>>>,
-    #[serde(skip)]
-    initial_mode: tokio::sync::Mutex<Option<GlxyMode>>,
 }
 
 impl ClaudeCodeProvider {
@@ -364,24 +360,6 @@ impl ClaudeCodeProvider {
         cmd
     }
 
-    /// Returns true when the control protocol is enabled.
-    fn apply_permission_flags(cmd: &mut Command) -> Result<bool, ProviderError> {
-        let config = Config::global();
-        let glxy_mode = config.get_glxy_mode().unwrap_or(GlxyMode::Auto);
-
-        match glxy_mode {
-            GlxyMode::Auto => {
-                cmd.arg("--dangerously-skip-permissions");
-                Ok(false)
-            }
-            GlxyMode::SmartApprove | GlxyMode::Approve => {
-                cmd.arg("--permission-prompt-tool").arg("stdio");
-                Ok(true)
-            }
-            GlxyMode::Chat => Ok(false),
-        }
-    }
-
     async fn spawn_process(&self, filtered_system: &str) -> Result<CliProcess, ProviderError> {
         let mut cmd = self.build_stream_json_command();
 
@@ -396,7 +374,7 @@ impl ClaudeCodeProvider {
             .arg("--model")
             .arg(&self.model.model_name);
 
-        let control_protocol_enabled = Self::apply_permission_flags(&mut cmd)?;
+        cmd.arg("--permission-prompt-tool").arg("stdio");
 
         let mut child = cmd.spawn().map_err(|e| {
             ProviderError::RequestFailed(format!(
@@ -435,11 +413,9 @@ impl ClaudeCodeProvider {
             needs_drain: false,
         };
 
-        if control_protocol_enabled {
-            process
-                .send_control_request(ControlRequestBody::Initialize)
-                .await?;
-        }
+        process
+            .send_control_request(ControlRequestBody::Initialize)
+            .await?;
 
         Ok(process)
     }
@@ -640,7 +616,6 @@ impl ProviderDef for ClaudeCodeProvider {
                 mcp_config_file,
                 cli_process: tokio::sync::OnceCell::new(),
                 pending_confirmations: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-                initial_mode: tokio::sync::Mutex::new(None),
             })
         })
     }
@@ -689,19 +664,6 @@ impl Provider for ClaudeCodeProvider {
         .await;
         let _ = child.kill().await;
         Ok(extract_model_aliases(response.ok().flatten().as_ref()))
-    }
-
-    async fn update_mode(&self, _session_id: &str, mode: GlxyMode) -> Result<(), ProviderError> {
-        // Mode is baked into the subprocess at spawn; claude-acp replaces
-        // this provider (#7801).
-        let mut guard = self.initial_mode.lock().await;
-        let current = *guard.get_or_insert(mode);
-        if current != mode {
-            return Err(ProviderError::RequestFailed(format!(
-                "Mode change not supported: session is {current}, requested {mode}",
-            )));
-        }
-        Ok(())
     }
 
     fn permission_routing(&self) -> PermissionRouting {
@@ -1223,7 +1185,6 @@ mod tests {
             mcp_config_file: None,
             cli_process: tokio::sync::OnceCell::new(),
             pending_confirmations: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            initial_mode: tokio::sync::Mutex::new(None),
         }
     }
 

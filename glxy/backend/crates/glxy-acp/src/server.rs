@@ -11,7 +11,6 @@ use agent_client_protocol::v1::schema::ConfigOptionUpdate;
 use agent_client_protocol::v1::schema::Content;
 use agent_client_protocol::v1::schema::ContentBlock;
 use agent_client_protocol::v1::schema::ContentChunk;
-use agent_client_protocol::v1::schema::CurrentModeUpdate;
 use agent_client_protocol::v1::schema::DeleteSessionRequest;
 use agent_client_protocol::v1::schema::DeleteSessionResponse;
 use agent_client_protocol::v1::schema::EmbeddedResource;
@@ -50,15 +49,10 @@ use agent_client_protocol::v1::schema::SessionForkCapabilities;
 use agent_client_protocol::v1::schema::SessionId;
 use agent_client_protocol::v1::schema::SessionInfo;
 use agent_client_protocol::v1::schema::SessionListCapabilities;
-use agent_client_protocol::v1::schema::SessionMode;
-use agent_client_protocol::v1::schema::SessionModeId;
-use agent_client_protocol::v1::schema::SessionModeState;
 use agent_client_protocol::v1::schema::SessionNotification;
 use agent_client_protocol::v1::schema::SessionUpdate;
 use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
 use agent_client_protocol::v1::schema::SetSessionConfigOptionResponse;
-use agent_client_protocol::v1::schema::SetSessionModeRequest;
-use agent_client_protocol::v1::schema::SetSessionModeResponse;
 use agent_client_protocol::v1::schema::StopReason;
 use agent_client_protocol::v1::schema::TextContent;
 use agent_client_protocol::v1::schema::TextResourceContents;
@@ -94,7 +88,6 @@ use glxy::config::extensions::get_enabled_extensions_with_config;
 use glxy::config::paths::Paths;
 use glxy::config::permission::PermissionManager;
 use glxy::config::Config;
-use glxy::config::GlxyMode;
 use glxy::conversation::message::ActionRequiredData;
 use glxy::conversation::message::Message;
 use glxy::conversation::message::MessageContent;
@@ -114,8 +107,6 @@ use rmcp::model::ResourceContents;
 use rmcp::model::Role;
 use std::collections::HashMap;
 use std::sync::Arc;
-use strum::EnumMessage;
-use strum::VariantNames;
 use tokio::sync::Mutex;
 use tokio_util::compat::TokioAsyncReadCompatExt as _;
 use tokio_util::compat::TokioAsyncWriteCompatExt as _;
@@ -200,7 +191,6 @@ pub struct GlxyAcpAgent {
     session_manager: Arc<SessionManager>,
     thread_manager: Arc<glxy::session::ThreadManager>,
     permission_manager: Arc<PermissionManager>,
-    glxy_mode: GlxyMode,
     disable_session_naming: bool,
     executor_registry: Arc<tokio::sync::RwLock<crate::tool_router::registry::ExecutorRegistry>>,
     /// The client advertises read and write support independently at initialization.
@@ -461,25 +451,6 @@ async fn resolve_provider_and_model(
     resolve_provider_and_model_from_config(&config, goose_session).await
 }
 
-fn build_mode_state(
-    current_mode: GlxyMode,
-) -> Result<SessionModeState, agent_client_protocol::Error> {
-    let mut available = Vec::with_capacity(GlxyMode::VARIANTS.len());
-    for &name in GlxyMode::VARIANTS {
-        let glxy_mode: GlxyMode = name.parse().map_err(|_| {
-            agent_client_protocol::Error::internal_error() // impossible but satisfy linters
-                .data(format!("Failed to parse GlxyMode variant: {}", name))
-        })?;
-        let mut mode = SessionMode::new(SessionModeId::new(name), name);
-        mode.description = glxy_mode.get_message().map(Into::into);
-        available.push(mode);
-    }
-    Ok(SessionModeState::new(
-        SessionModeId::new(current_mode.to_string()),
-        available,
-    ))
-}
-
 /// Build model state and config options eagerly from the canonical registry.
 ///
 /// TODO: This trades speed for correctness — the canonical registry may not perfectly
@@ -488,7 +459,6 @@ fn build_mode_state(
 /// whether to reconcile with a live API call in the background.
 async fn build_eager_config(
     resolved: &Result<(String, glxy::model::ModelConfig), String>,
-    mode_state: &SessionModeState,
 ) -> Option<Vec<SessionConfigOption>> {
     let Ok((ref provider_name, ref mc)) = resolved else {
         return None;
@@ -501,7 +471,7 @@ async fn build_eager_config(
     let ms = SessionConfigSelect::new(mc.model_name.clone(), available);
     let provider_selection = provider_name.as_str();
     let provider_options = build_provider_options(Some(provider_name.as_str())).await;
-    let config_options = build_config_options(mode_state, ms, provider_selection, provider_options);
+    let config_options = build_config_options(ms, provider_selection, provider_options);
     Some(config_options)
 }
 
@@ -509,7 +479,6 @@ async fn build_live_config(
     provider_factory: &AcpProviderFactory,
     config_dir: &std::path::Path,
     resolved: &Result<(String, glxy::model::ModelConfig), String>,
-    mode_state: &SessionModeState,
 ) -> Option<Vec<SessionConfigOption>> {
     let Ok((provider_name, model_config)) = resolved.as_ref() else {
         return None;
@@ -525,12 +494,8 @@ async fn build_live_config(
         Ok(provider) => match build_model_state(&*provider).await {
             Ok(model_state) => {
                 let provider_options = build_provider_options(Some(provider_name.as_str())).await;
-                let config_options = build_config_options(
-                    mode_state,
-                    model_state,
-                    provider_name.as_str(),
-                    provider_options,
-                );
+                let config_options =
+                    build_config_options(model_state, provider_name.as_str(), provider_options);
                 Some(config_options)
             }
             Err(err) => {
@@ -539,7 +504,7 @@ async fn build_live_config(
                     error = %err,
                     "failed to build live ACP model state; falling back to eager config"
                 );
-                build_eager_config(resolved, mode_state).await
+                build_eager_config(resolved).await
             }
         },
         Err(err) => {
@@ -548,25 +513,16 @@ async fn build_live_config(
                 error = %err,
                 "failed to create provider for live ACP model state; falling back to eager config"
             );
-            build_eager_config(resolved, mode_state).await
+            build_eager_config(resolved).await
         }
     }
 }
 
 fn build_config_options(
-    mode_state: &SessionModeState,
     model_state: SessionConfigSelect,
     provider_selection: &str,
     provider_options: Vec<SessionConfigSelectOption>,
 ) -> Vec<SessionConfigOption> {
-    let mode_options: Vec<SessionConfigSelectOption> = mode_state
-        .available_modes
-        .iter()
-        .map(|m| {
-            SessionConfigSelectOption::new(m.id.0.clone(), m.name.clone())
-                .description(m.description.clone())
-        })
-        .collect();
     vec![
         SessionConfigOption::select(
             "provider",
@@ -574,13 +530,6 @@ fn build_config_options(
             provider_selection.to_string(),
             provider_options,
         ),
-        SessionConfigOption::select(
-            "mode",
-            "Mode",
-            mode_state.current_mode_id.0.clone(),
-            mode_options,
-        )
-        .category(SessionConfigOptionCategory::Mode),
         SessionConfigOption::select(
             "model",
             "Model",
@@ -601,7 +550,6 @@ impl GlxyAcpAgent {
         provider_factory: AcpProviderFactory,
         data_dir: std::path::PathBuf,
         config_dir: std::path::PathBuf,
-        glxy_mode: GlxyMode,
         disable_session_naming: bool,
         executor_registry: Arc<tokio::sync::RwLock<crate::tool_router::registry::ExecutorRegistry>>,
     ) -> Result<Self> {
@@ -618,7 +566,6 @@ impl GlxyAcpAgent {
             session_manager,
             thread_manager,
             permission_manager,
-            glxy_mode,
             disable_session_naming,
             executor_registry,
             acp_fs: std::sync::OnceLock::new(),
@@ -651,7 +598,6 @@ impl GlxyAcpAgent {
             resolved_provider,
         } = req;
 
-        let glxy_mode = goose_session.glxy_mode;
         let internal_session_id = goose_session.id.clone();
         let agent_session_id = SessionId::new(internal_session_id.clone());
 
@@ -675,7 +621,6 @@ impl GlxyAcpAgent {
                     session_manager,
                     permission_manager,
                     None,
-                    glxy_mode,
                     disable_session_naming,
                 )));
 
@@ -727,11 +672,6 @@ impl GlxyAcpAgent {
                     .await
                     .map_err(|e| e.to_string())?;
 
-                agent
-                    .update_glxy_mode(glxy_mode, &internal_session_id)
-                    .await
-                    .map_err(|e| e.to_string())?;
-
                 GlxyAcpAgent::add_mcp_extensions(&agent, mcp_servers, &internal_session_id)
                     .await
                     .map_err(|e| e.to_string())?;
@@ -757,6 +697,7 @@ impl GlxyAcpAgent {
                     let mut session_reg = Vec::new();
                     for handle in global.all() {
                         session_reg.push(ExecutorHandle {
+                            permission: handle.permission,
                             name: handle.name.clone(),
                             uri: handle.uri.clone(),
                             client: handle.client.clone(),
@@ -1366,7 +1307,6 @@ impl GlxyAcpAgent {
         // Create the Thread — this IS the ACP session from the client's perspective.
         let thread_metadata = glxy::session::ThreadMetadata {
             provider_id: requested_provider.clone(),
-            mode: Some(self.glxy_mode.to_string()),
             ..Default::default()
         };
         let thread = self
@@ -1412,18 +1352,11 @@ impl GlxyAcpAgent {
             .await
             .insert(thread_id.clone(), session);
 
-        let mode_state = build_mode_state(self.glxy_mode)?;
-
         // Resolve provider + model from config so we can include the current
         // model in the response without waiting for the full agent setup.
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let config_options = build_live_config(
-            &self.provider_factory,
-            &self.config_dir,
-            &resolved,
-            &mode_state,
-        )
-        .await;
+        let config_options =
+            build_live_config(&self.provider_factory, &self.config_dir, &resolved).await;
 
         self.spawn_agent_setup(
             cx,
@@ -1436,7 +1369,7 @@ impl GlxyAcpAgent {
             },
         );
 
-        let mut response = NewSessionResponse::new(SessionId::new(thread_id)).modes(mode_state);
+        let mut response = NewSessionResponse::new(SessionId::new(thread_id));
         if let Some(co) = config_options {
             response = response.config_options(co);
         }
@@ -1454,12 +1387,7 @@ impl GlxyAcpAgent {
     ) -> Result<Session, agent_client_protocol::Error> {
         let goose_session = self
             .session_manager
-            .create_session(
-                cwd,
-                "ACP Session".to_string(),
-                SessionType::Acp,
-                self.glxy_mode,
-            )
+            .create_session(cwd, "ACP Session".to_string(), SessionType::Acp)
             .await
             .map_err(|e| {
                 agent_client_protocol::Error::internal_error()
@@ -1585,7 +1513,7 @@ impl GlxyAcpAgent {
 
         // Reuse the thread's current internal session so the agent retains
         // conversation context (compaction state, full message history, etc.).
-        // The internal session is the source of truth for provider/mode.
+        // The internal session is the source of truth for the provider.
         let internal_session_id = thread.current_session_id.clone().ok_or_else(|| {
             agent_client_protocol::Error::internal_error()
                 .data(format!("Thread {} has no internal session", thread_id))
@@ -1598,7 +1526,6 @@ impl GlxyAcpAgent {
                 agent_client_protocol::Error::internal_error()
                     .data(format!("Failed to load internal session: {}", e))
             })?;
-        let loaded_mode = goose_session.glxy_mode;
 
         // ── REPLAY MESSAGES FIRST ──
         // Stream the thread's human-visible message history back to the client
@@ -1748,16 +1675,9 @@ impl GlxyAcpAgent {
             .await
             .insert(thread_id.clone(), session);
 
-        let mode_state = build_mode_state(loaded_mode)?;
-
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let config_options = build_live_config(
-            &self.provider_factory,
-            &self.config_dir,
-            &resolved,
-            &mode_state,
-        )
-        .await;
+        let config_options =
+            build_live_config(&self.provider_factory, &self.config_dir, &resolved).await;
 
         self.spawn_agent_setup(
             cx,
@@ -1770,7 +1690,7 @@ impl GlxyAcpAgent {
             },
         );
 
-        let mut response = LoadSessionResponse::new().modes(mode_state);
+        let mut response = LoadSessionResponse::new();
         if let Some(co) = config_options {
             response = response.config_options(co);
         }
@@ -1980,15 +1900,6 @@ impl GlxyAcpAgent {
                     .data(format!("Failed to update provider: {}", e))
             })?;
 
-        let mode = agent.glxy_mode().await;
-        agent
-            .update_glxy_mode(mode, &internal_id)
-            .await
-            .map_err(|e| {
-                agent_client_protocol::Error::internal_error()
-                    .data(format!("Failed to propagate mode: {}", e))
-            })?;
-
         let model_id = model_id.to_string();
         self.update_thread_metadata(thread_id, move |meta| {
             meta.model_name = Some(model_id);
@@ -1996,6 +1907,22 @@ impl GlxyAcpAgent {
         .await?;
 
         Ok(())
+    }
+
+    async fn session_router(
+        &self,
+        id: &str,
+    ) -> Result<Arc<crate::tool_router::ToolRouter>, agent_client_protocol::Error> {
+        self.get_session_agent(id, None).await?;
+        self.sessions
+            .lock()
+            .await
+            .get(id)
+            .and_then(|session| session.router.upgrade())
+            .ok_or_else(|| {
+                agent_client_protocol::Error::internal_error()
+                    .data("Session executor router unavailable")
+            })
     }
 
     async fn internal_session_id(
@@ -2041,50 +1968,15 @@ impl GlxyAcpAgent {
             agent_client_protocol::Error::internal_error()
                 .data(format!("Failed to get provider: {}", e))
         })?;
-        let glxy_mode = agent.glxy_mode().await;
         let model_state = build_model_state(&*provider).await?;
-        let mode_state = build_mode_state(glxy_mode)?;
         let provider_options = build_provider_options(Some(provider.get_name())).await;
-        let config_options = build_config_options(
-            &mode_state,
-            model_state,
-            provider.get_name(),
-            provider_options,
-        );
+        let config_options =
+            build_config_options(model_state, provider.get_name(), provider_options);
         let notification = SessionNotification::new(
             thread_id.clone(),
             SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(config_options.clone())),
         );
         Ok((notification, config_options))
-    }
-
-    async fn on_set_mode(
-        &self,
-        thread_id: &str,
-        mode_id: &str,
-    ) -> Result<SetSessionModeResponse, agent_client_protocol::Error> {
-        let internal_id = self.internal_session_id(thread_id).await?;
-        let mode = mode_id.parse::<GlxyMode>().map_err(|_| {
-            agent_client_protocol::Error::invalid_params()
-                .data(format!("Invalid mode: {}", mode_id))
-        })?;
-
-        let agent = self.get_session_agent(thread_id, None).await?;
-        agent
-            .update_glxy_mode(mode, &internal_id)
-            .await
-            .map_err(|e| {
-                agent_client_protocol::Error::internal_error()
-                    .data(format!("Failed to update mode: {}", e))
-            })?;
-
-        let mode_id = mode_id.to_string();
-        self.update_thread_metadata(thread_id, move |meta| {
-            meta.mode = Some(mode_id);
-        })
-        .await?;
-
-        Ok(SetSessionModeResponse::new())
     }
 
     async fn update_provider(
@@ -2160,15 +2052,6 @@ impl GlxyAcpAgent {
             .map_err(|e| {
                 agent_client_protocol::Error::internal_error()
                     .data(format!("Failed to update provider: {}", e))
-            })?;
-
-        let mode = agent.glxy_mode().await;
-        agent
-            .update_glxy_mode(mode, &internal_id)
-            .await
-            .map_err(|e| {
-                agent_client_protocol::Error::internal_error()
-                    .data(format!("Failed to propagate mode: {}", e))
             })?;
 
         let provider = agent.provider().await.map_err(|e| {
@@ -2297,15 +2180,9 @@ impl GlxyAcpAgent {
             .await
             .insert(new_thread_id.clone(), session);
 
-        let mode_state = build_mode_state(self.glxy_mode)?;
         let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let config_options = build_live_config(
-            &self.provider_factory,
-            &self.config_dir,
-            &resolved,
-            &mode_state,
-        )
-        .await;
+        let config_options =
+            build_live_config(&self.provider_factory, &self.config_dir, &resolved).await;
 
         self.spawn_agent_setup(
             cx,
@@ -2324,9 +2201,7 @@ impl GlxyAcpAgent {
             serde_json::Value::Number(new_thread.message_count.into()),
         );
 
-        let mut response = ForkSessionResponse::new(SessionId::new(new_thread_id))
-            .modes(mode_state)
-            .meta(meta);
+        let mut response = ForkSessionResponse::new(SessionId::new(new_thread_id)).meta(meta);
         if let Some(co) = config_options {
             response = response.config_options(co);
         }
@@ -2729,22 +2604,24 @@ impl GlxyAcpAgent {
         Ok(EmptyResponse {})
     }
 
+    #[custom_method(ExecutorPermissionsRequest)]
+    async fn on_executor_permissions(
+        &self,
+        req: ExecutorPermissionsRequest,
+    ) -> Result<ExecutorPermissionsResponse, agent_client_protocol::Error> {
+        self.session_router(&req.session_id)
+            .await?
+            .executor_permissions(req.change)
+            .await
+            .map_err(|err| agent_client_protocol::Error::invalid_params().data(err.to_string()))
+    }
+
     #[custom_method(DynamicMcpRequest)]
     async fn on_dynamic_mcp(
         &self,
         req: DynamicMcpRequest,
     ) -> Result<DynamicMcpResponse, agent_client_protocol::Error> {
-        self.get_session_agent(&req.session_id, None).await?;
-        let router = self
-            .sessions
-            .lock()
-            .await
-            .get(&req.session_id)
-            .and_then(|session| session.router.upgrade())
-            .ok_or_else(|| {
-                agent_client_protocol::Error::internal_error()
-                    .data("Session executor router unavailable")
-            })?;
+        let router = self.session_router(&req.session_id).await?;
         router
             .user_mcp(req.action)
             .await
@@ -2762,6 +2639,7 @@ impl GlxyAcpAgent {
         use crate::tool_router::registry::ExecutorHandle;
 
         let def = ExecutorDef {
+            permission: Default::default(),
             name: req.name.clone(),
             uri: req.uri.clone(),
             mounts: vec![],
@@ -2770,6 +2648,7 @@ impl GlxyAcpAgent {
             .await
             .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         let handle = ExecutorHandle {
+            permission: def.permission,
             name: req.name.clone(),
             uri: req.uri.clone(),
             client,
@@ -2911,12 +2790,6 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                                     Err(e) => { responder.respond_with_error(e)?; return Ok(()); }
                                 }
                             }
-                            "mode" => {
-                                match agent.on_set_mode(&session_id.0, &value_id.0).await {
-                                    Ok(_) => {}
-                                    Err(e) => { responder.respond_with_error(e)?; return Ok(()); }
-                                }
-                            }
                             "model" => {
                                 match agent.on_set_model(&session_id.0, &value_id.0).await {
                                     Ok(_) => {}
@@ -2933,31 +2806,6 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                         let (notification, config_options) = agent.build_config_update(&session_id).await?;
                         cx.send_notification(notification)?;
                         responder.respond(SetSessionConfigOptionResponse::new(config_options))?;
-                        Ok(())
-                    }
-                })
-                .await
-                .if_request({
-                    let agent = agent.clone();
-                    let cx = cx.clone();
-                    |req: SetSessionModeRequest, responder: Responder<SetSessionModeResponse>| async move {
-                        let session_id = req.session_id.clone();
-                        let mode_id = req.mode_id.clone();
-                        match agent.on_set_mode(&session_id.0, &mode_id.0).await {
-                            Ok(resp) => {
-                                // Notify before responding so clients see the mode update before block_task unblocks.
-                                cx.send_notification(SessionNotification::new(
-                                    session_id,
-                                    SessionUpdate::CurrentModeUpdate(
-                                        CurrentModeUpdate::new(mode_id),
-                                    ),
-                                ))?;
-                                responder.respond(resp)?;
-                            }
-                            Err(e) => {
-                                responder.respond_with_error(e)?;
-                            }
-                        }
                         Ok(())
                     }
                 })
@@ -3066,9 +2914,6 @@ mod tests {
     use agent_client_protocol::v1::schema::ResourceLink;
     use agent_client_protocol::v1::schema::SelectedPermissionOutcome;
     use agent_client_protocol::v1::schema::SessionConfigSelectOption;
-    use agent_client_protocol::v1::schema::SessionMode;
-    use agent_client_protocol::v1::schema::SessionModeId;
-    use agent_client_protocol::v1::schema::SessionModeState;
     use glxy::conversation::message::ToolRequest;
     use glxy::conversation::message::ToolResponse;
     use glxy::providers::errors::ProviderError;
@@ -3377,47 +3222,6 @@ print(\"hello, world\")
     }
 
     #[test_case(
-        GlxyMode::Auto
-        => Ok(SessionModeState::new(
-            SessionModeId::new("auto"),
-            vec![
-                SessionMode::new(SessionModeId::new("auto"), "auto")
-                    .description("Automatically approve tool calls"),
-                SessionMode::new(SessionModeId::new("approve"), "approve")
-                    .description("Ask before every tool call"),
-                SessionMode::new(SessionModeId::new("smart_approve"), "smart_approve")
-                    .description("Ask only for sensitive tool calls"),
-                SessionMode::new(SessionModeId::new("chat"), "chat")
-                    .description("Chat only, no tool calls"),
-            ],
-        ))
-        ; "auto mode"
-    )]
-    #[test_case(
-        GlxyMode::Approve
-        => Ok(SessionModeState::new(
-            SessionModeId::new("approve"),
-            vec![
-                SessionMode::new(SessionModeId::new("auto"), "auto")
-                    .description("Automatically approve tool calls"),
-                SessionMode::new(SessionModeId::new("approve"), "approve")
-                    .description("Ask before every tool call"),
-                SessionMode::new(SessionModeId::new("smart_approve"), "smart_approve")
-                    .description("Ask only for sensitive tool calls"),
-                SessionMode::new(SessionModeId::new("chat"), "chat")
-                    .description("Chat only, no tool calls"),
-            ],
-        ))
-        ; "approve mode"
-    )]
-    fn test_build_mode_state(
-        current_mode: GlxyMode,
-    ) -> Result<SessionModeState, agent_client_protocol::Error> {
-        build_mode_state(current_mode)
-    }
-
-    #[test_case(
-        build_mode_state(GlxyMode::Auto).unwrap(),
         "openai",
         vec![
             SessionConfigSelectOption::new("anthropic", "anthropic"),
@@ -3436,15 +3240,6 @@ print(\"hello, world\")
                 ],
             ),
             SessionConfigOption::select(
-                "mode", "Mode", "auto",
-                vec![
-                    SessionConfigSelectOption::new("auto", "auto").description("Automatically approve tool calls"),
-                    SessionConfigSelectOption::new("approve", "approve").description("Ask before every tool call"),
-                    SessionConfigSelectOption::new("smart_approve", "smart_approve").description("Ask only for sensitive tool calls"),
-                    SessionConfigSelectOption::new("chat", "chat").description("Chat only, no tool calls"),
-                ],
-            ).category(SessionConfigOptionCategory::Mode),
-            SessionConfigOption::select(
                 "model", "Model", "gpt-4",
                 vec![
                     SessionConfigSelectOption::new("gpt-4", "gpt-4"),
@@ -3452,10 +3247,9 @@ print(\"hello, world\")
                 ],
             ).category(SessionConfigOptionCategory::Model),
         ]
-        ; "auto mode with multiple models"
+        ; "multiple models"
     )]
     #[test_case(
-        build_mode_state(GlxyMode::Approve).unwrap(),
         "openai",
         vec![SessionConfigSelectOption::new("openai", "openai")],
         SessionConfigSelect::new("only-model", vec![SessionConfigSelectOption::new("only-model", "only-model")])
@@ -3465,27 +3259,17 @@ print(\"hello, world\")
                 vec![SessionConfigSelectOption::new("openai", "openai")],
             ),
             SessionConfigOption::select(
-                "mode", "Mode", "approve",
-                vec![
-                    SessionConfigSelectOption::new("auto", "auto").description("Automatically approve tool calls"),
-                    SessionConfigSelectOption::new("approve", "approve").description("Ask before every tool call"),
-                    SessionConfigSelectOption::new("smart_approve", "smart_approve").description("Ask only for sensitive tool calls"),
-                    SessionConfigSelectOption::new("chat", "chat").description("Chat only, no tool calls"),
-                ],
-            ).category(SessionConfigOptionCategory::Mode),
-            SessionConfigOption::select(
                 "model", "Model", "only-model",
                 vec![SessionConfigSelectOption::new("only-model", "only-model")],
             ).category(SessionConfigOptionCategory::Model),
         ]
-        ; "approve mode with single model"
+        ; "single model"
     )]
     fn test_build_config_options(
-        mode_state: SessionModeState,
         provider_name: &'static str,
         provider_options: Vec<SessionConfigSelectOption>,
         model_state: SessionConfigSelect,
     ) -> Vec<SessionConfigOption> {
-        build_config_options(&mode_state, model_state, provider_name, provider_options)
+        build_config_options(model_state, provider_name, provider_options)
     }
 }

@@ -13,7 +13,7 @@ expression: sanitized
 │  Model:            gpt-5.1-galaxy-code-max (reasoning high, summaries detail │
 │  Model provider:   openai                                                    │
 │  Directory: [[workspace]]                                                    │
-│  Permissions:      Default                                                   │
+│  Permissions:      Per executor (/permissions)                               │
 │  Agents.md:        <none>                                                    │
 │                                                                              │
 │  Token usage:      1.9K total  (1K input + 900 output)                       │

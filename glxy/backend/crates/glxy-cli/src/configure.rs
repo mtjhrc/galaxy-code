@@ -11,7 +11,6 @@ use glxy::config::Config;
 use glxy::config::ConfigError;
 use glxy::config::ExperimentManager;
 use glxy::config::ExtensionEntry;
-use glxy::config::GlxyMode;
 use glxy::config::PermissionManager;
 use glxy::config::configure_tetrate;
 use glxy::config::declarative_providers::CreateCustomProviderParams;
@@ -324,7 +323,7 @@ async fn handle_existing_config() -> anyhow::Result<()> {
         .item(
             "settings",
             "glxy settings",
-            "Set the glxy mode, Tool Output, Tool Permissions, Experiment and more",
+            "Configure tool output, tool permissions, experiments and more",
         )
         .interact()?;
 
@@ -1260,20 +1259,13 @@ pub fn remove_extension_dialog() -> anyhow::Result<()> {
 }
 
 pub async fn configure_settings_dialog() -> anyhow::Result<()> {
-    #[allow(unused_mut)]
-    let mut setting_select = cliclack::select("What setting would you like to configure?").item(
-        "glxy_mode",
-        "glxy mode",
-        "Configure glxy mode",
-    );
+    let setting_select = cliclack::select("What setting would you like to configure?");
     #[cfg(feature = "telemetry")]
-    {
-        setting_select = setting_select.item(
-            "telemetry",
-            "Telemetry",
-            "Enable or disable anonymous usage data collection",
-        );
-    }
+    let setting_select = setting_select.item(
+        "telemetry",
+        "Telemetry",
+        "Enable or disable anonymous usage data collection",
+    );
     let setting_type = setting_select
         .item(
             "tool_permission",
@@ -1305,9 +1297,6 @@ pub async fn configure_settings_dialog() -> anyhow::Result<()> {
     let mut should_print_config_path = true;
 
     match setting_type {
-        "glxy_mode" => {
-            configure_mode_dialog()?;
-        }
         #[cfg(feature = "telemetry")]
         "telemetry" => {
             configure_telemetry_dialog()?;
@@ -1336,49 +1325,6 @@ pub async fn configure_settings_dialog() -> anyhow::Result<()> {
         print_config_file_saved()?;
     }
 
-    Ok(())
-}
-
-pub fn configure_mode_dialog() -> anyhow::Result<()> {
-    let config = Config::global();
-
-    if std::env::var("GLXY_MODE").is_ok() {
-        let _ = cliclack::log::info(
-            "Notice: GLXY_MODE environment variable is set and will override the configuration here.",
-        );
-    }
-
-    let mode = cliclack::select("Which glxy mode would you like to configure?")
-        .item(
-            GlxyMode::Auto,
-            "Auto Mode",
-            "Full file modification, extension usage, edit, create and delete files freely"
-        )
-        .item(
-            GlxyMode::Approve,
-            "Approve Mode",
-            "All tools, extensions and file modifications will require human approval"
-        )
-        .item(
-            GlxyMode::SmartApprove,
-            "Smart Approve Mode",
-            "Editing, creating, deleting files and using extensions will require human approval"
-        )
-        .item(
-            GlxyMode::Chat,
-            "Chat Mode",
-            "Engage with the selected provider without using tools, extensions, or file modification"
-        )
-        .interact()?;
-
-    config.set_glxy_mode(mode)?;
-    let msg = match mode {
-        GlxyMode::Auto => "Set to Auto Mode - full file modification enabled",
-        GlxyMode::Approve => "Set to Approve Mode - all tools and modifications require approval",
-        GlxyMode::SmartApprove => "Set to Smart Approve Mode - modifications require approval",
-        GlxyMode::Chat => "Set to Chat Mode - no tools or modifications enabled",
-    };
-    cliclack::outro(msg)?;
     Ok(())
 }
 
@@ -1589,7 +1535,6 @@ pub async fn configure_tool_permissions_dialog() -> anyhow::Result<()> {
             std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
             "Tool Permission Configuration".to_string(),
             SessionType::Hidden,
-            agent.config.glxy_mode,
         )
         .await?;
 

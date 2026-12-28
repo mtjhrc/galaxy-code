@@ -31,11 +31,9 @@ use agent_client_protocol::v1::schema::SessionConfigOptionCategory;
 use agent_client_protocol::v1::schema::SessionConfigOptionValue;
 use agent_client_protocol::v1::schema::SessionConfigSelect;
 use agent_client_protocol::v1::schema::SessionId;
-use agent_client_protocol::v1::schema::SessionModeId;
 use agent_client_protocol::v1::schema::SessionNotification;
 use agent_client_protocol::v1::schema::SessionUpdate;
 use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
-use agent_client_protocol::v1::schema::SetSessionModeRequest;
 use agent_client_protocol::v1::schema::StopReason;
 use agent_client_protocol::v1::schema::TerminalOutputRequest;
 use agent_client_protocol::v1::schema::TextContent;
@@ -151,7 +149,6 @@ impl Connection for AcpServerConnection {
             openai.uri(),
             &config.builtins,
             data_root.as_path(),
-            config.glxy_mode,
             config.provider_factory,
             &config.current_model,
         )
@@ -364,7 +361,6 @@ impl Connection for AcpServerConnection {
         Ok(SessionData {
             session,
             models: model_selector(response.config_options),
-            modes: response.modes,
         })
     }
 
@@ -395,7 +391,6 @@ impl Connection for AcpServerConnection {
         Ok(SessionData {
             session,
             models: model_selector(response.config_options),
-            modes: response.modes,
         })
     }
 
@@ -422,18 +417,6 @@ impl Connection for AcpServerConnection {
             .block_task()
             .await?;
         Ok(())
-    }
-
-    async fn set_mode(&self, session_id: &str, mode_id: &str) -> anyhow::Result<()> {
-        self.cx
-            .send_request(SetSessionModeRequest::new(
-                SessionId::new(session_id),
-                SessionModeId::new(mode_id),
-            ))
-            .block_task()
-            .await
-            .map(|_| ())
-            .map_err(|e| e.into())
     }
 
     async fn set_config_option(

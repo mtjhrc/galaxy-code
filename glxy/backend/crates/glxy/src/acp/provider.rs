@@ -23,13 +23,9 @@ use agent_client_protocol::v1::schema::RequestPermissionResponse;
 use agent_client_protocol::v1::schema::SessionConfigKind;
 use agent_client_protocol::v1::schema::SessionConfigOptionCategory;
 use agent_client_protocol::v1::schema::SessionConfigSelectOptions;
-use agent_client_protocol::v1::schema::SessionConfigValueId;
 use agent_client_protocol::v1::schema::SessionId;
 use agent_client_protocol::v1::schema::SessionNotification;
 use agent_client_protocol::v1::schema::SessionUpdate;
-use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
-use agent_client_protocol::v1::schema::SetSessionModeRequest;
-use agent_client_protocol::v1::schema::SetSessionModeResponse;
 use agent_client_protocol::v1::schema::StopReason;
 use agent_client_protocol::v1::schema::TextContent;
 use agent_client_protocol::v1::schema::ToolCallContent;
@@ -68,7 +64,6 @@ use tokio_util::compat::TokioAsyncWriteCompatExt as _;
 use crate::acp::map_permission_response;
 use crate::acp::PermissionDecision;
 use crate::config::ExtensionConfig;
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::message::MessageContent;
 use crate::conversation::message::TOOL_META_EXTERNAL_DISPATCH_KEY;
@@ -94,25 +89,12 @@ pub struct AcpProviderConfig {
     pub env_remove: Vec<String>,
     pub work_dir: PathBuf,
     pub mcp_servers: Vec<McpServer>,
-    pub session_mode_id: Option<String>,
-    pub mode_mapping: HashMap<GlxyMode, String>,
     pub notification_callback: Option<Arc<dyn Fn(SessionNotification) + Send + Sync>>,
 }
 
 enum ClientRequest {
     NewSession {
         response_tx: oneshot::Sender<Result<NewSessionResponse>>,
-    },
-    SetMode {
-        session_id: SessionId,
-        mode_id: String,
-        response_tx: oneshot::Sender<Result<()>>,
-    },
-    SetConfigOption {
-        session_id: SessionId,
-        config_id: String,
-        value: String,
-        response_tx: oneshot::Sender<Result<()>>,
     },
     Prompt {
         session_id: SessionId,
@@ -164,20 +146,10 @@ struct AccumulatedToolCall {
     content: Vec<ToolCallContent>,
 }
 
-/// The single ACP session backing this provider instance.
-#[derive(Clone)]
-struct AcpSession {
-    id: SessionId,
-    response: NewSessionResponse,
-}
-
 pub struct AcpProvider {
     name: String,
     model: ModelConfig,
-    glxy_mode: Arc<Mutex<GlxyMode>>,
-    mode_mapping: HashMap<GlxyMode, String>,
-
-    session: AcpSession,
+    session: NewSessionResponse,
 
     pending_confirmations:
         Arc<TokioMutex<HashMap<String, oneshot::Sender<PermissionConfirmation>>>>,
@@ -210,13 +182,11 @@ impl AcpProvider {
     pub async fn connect(
         name: String,
         model: ModelConfig,
-        glxy_mode: GlxyMode,
         config: AcpProviderConfig,
     ) -> Result<Self> {
         Self::start(
             name,
             model,
-            glxy_mode,
             config,
             Box::new(|cl, rx, init_tx| Box::pin(cl.spawn(rx, init_tx))),
         )
@@ -227,14 +197,12 @@ impl AcpProvider {
     pub async fn connect_with_transport(
         name: String,
         model: ModelConfig,
-        glxy_mode: GlxyMode,
         config: AcpProviderConfig,
         transport: impl agent_client_protocol::ConnectTo<Client> + 'static,
     ) -> Result<Self> {
         Self::start(
             name,
             model,
-            glxy_mode,
             config,
             Box::new(move |cl, mut rx, init_tx| {
                 Box::pin(async move {
@@ -250,21 +218,14 @@ impl AcpProvider {
     async fn start(
         name: String,
         model: ModelConfig,
-        glxy_mode: GlxyMode,
         config: AcpProviderConfig,
         run: ClientLoopFn,
     ) -> Result<Self> {
         let (tx, rx) = mpsc::channel(32);
         let (init_tx, init_rx) = oneshot::channel();
-        let mode_mapping = config.mode_mapping.clone();
-        let goose_mode_shared = Arc::new(Mutex::new(glxy_mode));
         let pending_tool_updates: Arc<Mutex<HashMap<String, AccumulatedToolCall>>> =
             Arc::new(Mutex::new(HashMap::new()));
-        let client_loop = AcpClientLoop::new(
-            config,
-            goose_mode_shared.clone(),
-            pending_tool_updates.clone(),
-        );
+        let client_loop = AcpClientLoop::new(config, pending_tool_updates.clone());
         let loop_thread = spawn_client_loop(run(client_loop, rx, init_tx));
 
         let init_response = init_rx
@@ -298,64 +259,15 @@ impl AcpProvider {
             model
         };
 
-        let session = AcpSession {
-            id: response.session_id.clone(),
-            response,
-        };
-
         Ok(Self {
             name,
             model: resolved_model,
-            glxy_mode: goose_mode_shared,
-            mode_mapping,
-            session,
+            session: response,
             pending_confirmations: Arc::new(TokioMutex::new(HashMap::new())),
             pending_tool_updates,
             tx: Some(tx),
             loop_thread: Some(loop_thread),
         })
-    }
-
-    fn acp_session_id(&self) -> SessionId {
-        self.session.id.clone()
-    }
-
-    pub(crate) async fn send_set_mode(&self, _goose_id: &str, mode_id: String) -> Result<()> {
-        let session_id = self.acp_session_id();
-        let (response_tx, response_rx) = oneshot::channel();
-        self.tx
-            .as_ref()
-            .unwrap()
-            .send(ClientRequest::SetMode {
-                session_id,
-                mode_id,
-                response_tx,
-            })
-            .await
-            .context("ACP client is unavailable")?;
-        response_rx.await.context("ACP request cancelled")?
-    }
-
-    pub(crate) async fn send_set_config_option(
-        &self,
-        _goose_id: &str,
-        config_id: String,
-        value: String,
-    ) -> Result<()> {
-        let session_id = self.acp_session_id();
-        let (response_tx, response_rx) = oneshot::channel();
-        self.tx
-            .as_ref()
-            .unwrap()
-            .send(ClientRequest::SetConfigOption {
-                session_id,
-                config_id,
-                value,
-                response_tx,
-            })
-            .await
-            .context("ACP client is unavailable")?;
-        response_rx.await.context("ACP request cancelled")?
     }
 
     async fn prompt(
@@ -376,14 +288,6 @@ impl AcpProvider {
             .context("ACP client is unavailable")?;
         Ok(response_rx)
     }
-
-    fn session_has_config_option(&self, category: SessionConfigOptionCategory) -> bool {
-        self.session
-            .response
-            .config_options
-            .as_ref()
-            .is_some_and(|opts| opts.iter().any(|o| o.category.as_ref() == Some(&category)))
-    }
 }
 
 #[async_trait::async_trait]
@@ -394,29 +298,6 @@ impl Provider for AcpProvider {
 
     fn get_model_config(&self) -> ModelConfig {
         self.model.clone()
-    }
-
-    async fn update_mode(&self, session_id: &str, mode: GlxyMode) -> Result<(), ProviderError> {
-        let mode_str = self
-            .mode_mapping
-            .get(&mode)
-            .cloned()
-            .unwrap_or_else(|| format!("{mode:?}"));
-
-        if self.session_has_config_option(SessionConfigOptionCategory::Mode) {
-            self.send_set_config_option(session_id, "mode".into(), mode_str)
-                .await
-                .map_err(|e| ProviderError::RequestFailed(format!("Failed to set mode: {e}")))?;
-        } else {
-            self.send_set_mode(session_id, mode_str)
-                .await
-                .map_err(|e| ProviderError::RequestFailed(format!("Failed to set mode: {e}")))?;
-        }
-
-        if let Ok(mut guard) = self.glxy_mode.lock() {
-            *guard = mode;
-        }
-        Ok(())
     }
 
     fn permission_routing(&self) -> PermissionRouting {
@@ -448,7 +329,7 @@ impl Provider for AcpProvider {
         messages: &[Message],
         _tools: &[Tool],
     ) -> Result<MessageStream, ProviderError> {
-        let session_id = self.acp_session_id();
+        let session_id = self.session.session_id.clone();
 
         let prompt_blocks = messages_to_prompt(messages);
         // Drop any tool-call buffer state left over from a prior prompt
@@ -462,25 +343,16 @@ impl Provider for AcpProvider {
             .map_err(|e| ProviderError::RequestFailed(format!("Failed to send ACP prompt: {e}")))?;
 
         let pending_confirmations = self.pending_confirmations.clone();
-        let glxy_mode = *self
-            .glxy_mode
-            .lock()
-            .map_err(|_| ProviderError::RequestFailed("glxy_mode lock poisoned".into()))?;
-
-        let reject_all_tools = glxy_mode == GlxyMode::Chat;
         let model_name = model_config.model_name.clone();
 
         Ok(Box::pin(try_stream! {
-            let mut suppress_text = false;
             let mut rejected_tool_calls: HashSet<String> = HashSet::new();
 
             while let Some(update) = rx.recv().await {
                 match update {
                     AcpUpdate::Text(text) => {
-                        if !suppress_text {
-                            let message = Message::assistant().with_text(text);
-                            yield (Some(message), None);
-                        }
+                        let message = Message::assistant().with_text(text);
+                        yield (Some(message), None);
                     }
                     AcpUpdate::Thought(text) => {
                         let message = Message::assistant()
@@ -489,30 +361,25 @@ impl Provider for AcpProvider {
                         yield (Some(message), None);
                     }
                     AcpUpdate::ToolCallStart { id, name, kind, raw_input } => {
-                        if reject_all_tools {
-                            suppress_text = true;
-                            rejected_tool_calls.insert(id);
-                        } else {
-                            let mut params = CallToolRequestParams::new(name);
-                            if let Some(serde_json::Value::Object(map)) = raw_input {
-                                params = params.with_arguments(map);
-                            }
-                            // external_dispatch tells the agent loop not to redispatch this
-                            // call. goose.acp.kind preserves ACP's stable categorization for
-                            // downstream consumers (metrics, observability, icon selection)
-                            // independent of the display title we put in `name`.
-                            let tool_meta = Some(serde_json::json!({
-                                TOOL_META_EXTERNAL_DISPATCH_KEY: true,
-                                "goose.acp.kind": kind,
-                            }));
-                            let message = Message::assistant().with_tool_request_with_metadata(
-                                id,
-                                Ok(params),
-                                None,
-                                tool_meta,
-                            );
-                            yield (Some(message), None);
+                        let mut params = CallToolRequestParams::new(name);
+                        if let Some(serde_json::Value::Object(map)) = raw_input {
+                            params = params.with_arguments(map);
                         }
+                        // external_dispatch tells the agent loop not to redispatch this
+                        // call. goose.acp.kind preserves ACP's stable categorization for
+                        // downstream consumers (metrics, observability, icon selection)
+                        // independent of the display title we put in `name`.
+                        let tool_meta = Some(serde_json::json!({
+                            TOOL_META_EXTERNAL_DISPATCH_KEY: true,
+                            "goose.acp.kind": kind,
+                        }));
+                        let message = Message::assistant().with_tool_request_with_metadata(
+                            id,
+                            Ok(params),
+                            None,
+                            tool_meta,
+                        );
+                        yield (Some(message), None);
                     }
                     AcpUpdate::ToolCallComplete {
                         id,
@@ -521,21 +388,11 @@ impl Provider for AcpProvider {
                         is_error,
                     } => {
                         if rejected_tool_calls.remove(&id) {
-                            // In chat mode no tool_request was emitted (suppressed at
-                            // ToolCallStart), so surface a plain text message. In other
-                            // modes a tool_request WAS emitted, so pair it with an error
-                            // tool_response so downstream consumers see the rejection.
-                            if reject_all_tools {
-                                let message = Message::assistant()
-                                    .with_text("Tool call was denied.");
-                                yield (Some(message), None);
-                            } else {
-                                let denial = vec![RmcpContent::text("Tool call was denied.")];
-                                let result = CallToolResult::error(denial);
-                                let message =
-                                    Message::user().with_tool_response(id, Ok(result));
-                                yield (Some(message), None);
-                            }
+                            let denial = vec![RmcpContent::text("Tool call was denied.")];
+                            let result = CallToolResult::error(denial);
+                            let message =
+                                Message::user().with_tool_response(id, Ok(result));
+                            yield (Some(message), None);
                         } else {
                             let result_content =
                                 acp_tool_call_content_to_rmcp(content, raw_output);
@@ -549,14 +406,6 @@ impl Provider for AcpProvider {
                         }
                     }
                     AcpUpdate::PermissionRequest { request, response_tx } => {
-                        if let Some(decision) = permission_decision_from_mode(glxy_mode) {
-                            if decision.should_record_rejection() {
-                                rejected_tool_calls.insert(request.tool_call.tool_call_id.0.to_string());
-                            }
-                            let _ = response_tx.send(map_permission_response(&request, decision));
-                            continue;
-                        }
-
                         let request_id = request.tool_call.tool_call_id.0.to_string();
                         let (tx, rx) = oneshot::channel();
 
@@ -565,9 +414,7 @@ impl Provider for AcpProvider {
                             .await
                             .insert(request_id.clone(), tx);
 
-                        if let Some(action_required) = build_action_required_message(&request) {
-                            yield (Some(action_required), None);
-                        }
+                        yield (Some(build_action_required_message(&request)), None);
 
                         let confirmation = rx.await.unwrap_or(PermissionConfirmation {
                             principal_type: PrincipalType::Tool,
@@ -605,7 +452,7 @@ impl Provider for AcpProvider {
     }
 
     async fn fetch_supported_models(&self) -> Result<Vec<String>, ProviderError> {
-        let (_, available) = resolve_model_info(&self.name, &self.session.response)?;
+        let (_, available) = resolve_model_info(&self.name, &self.session)?;
         Ok(available)
     }
 }
@@ -623,7 +470,6 @@ impl Drop for AcpProvider {
 
 struct AcpClientLoop {
     config: AcpProviderConfig,
-    glxy_mode: Arc<Mutex<GlxyMode>>,
     prompt_response_tx: Arc<Mutex<Option<mpsc::Sender<AcpUpdate>>>>,
     pending_tool_updates: Arc<Mutex<HashMap<String, AccumulatedToolCall>>>,
 }
@@ -631,12 +477,10 @@ struct AcpClientLoop {
 impl AcpClientLoop {
     fn new(
         config: AcpProviderConfig,
-        glxy_mode: Arc<Mutex<GlxyMode>>,
         pending_tool_updates: Arc<Mutex<HashMap<String, AccumulatedToolCall>>>,
     ) -> Self {
         Self {
             config,
-            glxy_mode,
             prompt_response_tx: Arc::new(Mutex::new(None)),
             pending_tool_updates,
         }
@@ -683,55 +527,20 @@ impl AcpClientLoop {
     ) -> Result<()> {
         let AcpClientLoop {
             config,
-            glxy_mode,
             prompt_response_tx,
             pending_tool_updates,
         } = self;
         let notification_callback = config.notification_callback.clone();
-        let reverse_modes = reverse_mode_mapping(&config.mode_mapping);
 
         Client
             .v1()
             .on_receive_notification(
                 {
                     let prompt_response_tx = prompt_response_tx.clone();
-                    let reverse_modes = reverse_modes.clone();
-                    let glxy_mode = glxy_mode.clone();
                     let pending_tool_updates = pending_tool_updates.clone();
                     async move |notification: SessionNotification, _cx| {
                         if let Some(ref cb) = notification_callback {
                             cb(notification.clone());
-                        }
-                        match &notification.update {
-                            SessionUpdate::CurrentModeUpdate(update) => {
-                                if let Some(mode) = resolve_mode(
-                                    &reverse_modes,
-                                    update.current_mode_id.0.as_ref(),
-                                    &glxy_mode,
-                                ) {
-                                    if let Ok(mut guard) = glxy_mode.lock() {
-                                        *guard = mode;
-                                    }
-                                }
-                            }
-                            SessionUpdate::ConfigOptionUpdate(update) => {
-                                for opt in &update.config_options {
-                                    if opt.category == Some(SessionConfigOptionCategory::Mode) {
-                                        if let SessionConfigKind::Select(sel) = &opt.kind {
-                                            if let Some(mode) = resolve_mode(
-                                                &reverse_modes,
-                                                sel.current_value.0.as_ref(),
-                                                &glxy_mode,
-                                            ) {
-                                                if let Ok(mut guard) = glxy_mode.lock() {
-                                                    *guard = mode;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            _ => {}
                         }
                         if let Some(tx) = prompt_response_tx
                             .lock()
@@ -885,7 +694,7 @@ impl AcpClientLoop {
                 agent_client_protocol::on_receive_request!(),
             )
             .connect_with(transport, async move |cx: ConnectionTo<Agent>| {
-                handle_requests(config, glxy_mode, cx, rx, prompt_response_tx, init_tx).await
+                handle_requests(config, cx, rx, prompt_response_tx, init_tx).await
             })
             .await?;
 
@@ -921,7 +730,6 @@ fn log_undelivered<E: std::fmt::Debug>(result: Result<(), E>, method: &str) {
 
 async fn handle_requests(
     config: AcpProviderConfig,
-    glxy_mode: Arc<Mutex<GlxyMode>>,
     cx: ConnectionTo<Agent>,
     rx: &mut mpsc::Receiver<ClientRequest>,
     prompt_response_tx: Arc<Mutex<Option<mpsc::Sender<AcpUpdate>>>>,
@@ -971,7 +779,7 @@ async fn handle_requests(
                 let result = match session {
                     Ok(session) => {
                         session_ids.push(session.session_id.clone());
-                        apply_session_mode(&config, &glxy_mode, &cx, session).await
+                        Ok(session)
                     }
                     Err(err) => Err(anyhow::anyhow!(
                         "ACP {} failed: {err}",
@@ -979,41 +787,6 @@ async fn handle_requests(
                     )),
                 };
                 log_undelivered(response_tx.send(result), AGENT_METHOD_NAMES.session_new);
-            }
-            ClientRequest::SetMode {
-                session_id,
-                mode_id,
-                response_tx,
-            } => {
-                let result: Result<()> = cx
-                    .send_request(SetSessionModeRequest::new(session_id, mode_id))
-                    .block_task()
-                    .await
-                    .map(|_| ())
-                    .map_err(anyhow::Error::from);
-                log_undelivered(
-                    response_tx.send(result),
-                    AGENT_METHOD_NAMES.session_set_mode,
-                );
-            }
-            ClientRequest::SetConfigOption {
-                session_id,
-                config_id,
-                value,
-                response_tx,
-            } => {
-                let value_id = SessionConfigValueId::new(value);
-                let req = SetSessionConfigOptionRequest::new(session_id, config_id, value_id);
-                let result: Result<()> = cx
-                    .send_request(req)
-                    .block_task()
-                    .await
-                    .map(|_| ())
-                    .map_err(anyhow::Error::from);
-                log_undelivered(
-                    response_tx.send(result),
-                    AGENT_METHOD_NAMES.session_set_config_option,
-                );
             }
             ClientRequest::Prompt {
                 session_id,
@@ -1060,51 +833,6 @@ async fn handle_requests(
     }
 
     Ok(())
-}
-
-async fn apply_session_mode(
-    config: &AcpProviderConfig,
-    glxy_mode: &Arc<Mutex<GlxyMode>>,
-    cx: &ConnectionTo<Agent>,
-    session: NewSessionResponse,
-) -> Result<NewSessionResponse> {
-    let current_mode = glxy_mode.lock().ok().map(|mode| *mode);
-    let requested_mode_id = current_mode
-        .and_then(|mode| config.mode_mapping.get(&mode).cloned())
-        .or_else(|| config.session_mode_id.clone());
-
-    if let (Some(mode_id), Some(modes)) = (requested_mode_id, session.modes.as_ref()) {
-        if modes.current_mode_id.0.as_ref() != mode_id.as_str() {
-            let available: Vec<String> = modes
-                .available_modes
-                .iter()
-                .map(|mode| mode.id.0.to_string())
-                .collect();
-
-            if !available.iter().any(|id| id == &mode_id) {
-                return Err(anyhow::anyhow!(
-                    "Requested mode '{}' not offered by agent. Available modes: {}",
-                    mode_id,
-                    available.join(", ")
-                ));
-            }
-            let _: SetSessionModeResponse = cx
-                .send_request(SetSessionModeRequest::new(
-                    session.session_id.clone(),
-                    mode_id,
-                ))
-                .block_task()
-                .await
-                .map_err(|err| {
-                    anyhow::anyhow!(
-                        "ACP agent rejected {}: {err}",
-                        AGENT_METHOD_NAMES.session_set_mode
-                    )
-                })?;
-        }
-    }
-
-    Ok(session)
 }
 
 pub fn extension_configs_to_mcp_servers(configs: &[ExtensionConfig]) -> Vec<McpServer> {
@@ -1262,7 +990,7 @@ fn acp_tool_call_content_to_rmcp(
     out
 }
 
-fn build_action_required_message(request: &RequestPermissionRequest) -> Option<Message> {
+fn build_action_required_message(request: &RequestPermissionRequest) -> Message {
     let tool_title = request
         .tool_call
         .fields
@@ -1293,16 +1021,14 @@ fn build_action_required_message(request: &RequestPermissionRequest) -> Option<M
             })
         });
 
-    Some(
-        Message::assistant()
-            .with_action_required(
-                request.tool_call.tool_call_id.0.to_string(),
-                tool_title,
-                arguments,
-                prompt,
-            )
-            .user_only(),
-    )
+    Message::assistant()
+        .with_action_required(
+            request.tool_call.tool_call_id.0.to_string(),
+            tool_title,
+            arguments,
+            prompt,
+        )
+        .user_only()
 }
 
 fn resolve_model_info(
@@ -1350,41 +1076,6 @@ fn resolve_model_info(
         }
     };
     Ok((current, available))
-}
-
-fn reverse_mode_mapping(
-    mode_mapping: &HashMap<GlxyMode, String>,
-) -> HashMap<String, Vec<GlxyMode>> {
-    let mut reverse: HashMap<String, Vec<GlxyMode>> = HashMap::new();
-    for (mode, id) in mode_mapping {
-        reverse.entry(id.clone()).or_default().push(*mode);
-    }
-    reverse
-}
-
-fn resolve_mode(
-    reverse_modes: &HashMap<String, Vec<GlxyMode>>,
-    mode_id: &str,
-    current: &Arc<Mutex<GlxyMode>>,
-) -> Option<GlxyMode> {
-    let candidates = reverse_modes.get(mode_id)?;
-    if candidates.len() == 1 {
-        return Some(candidates[0]);
-    }
-    let current = current.lock().ok()?;
-    if candidates.contains(&*current) {
-        Some(*current)
-    } else {
-        Some(candidates[0])
-    }
-}
-
-fn permission_decision_from_mode(glxy_mode: GlxyMode) -> Option<PermissionDecision> {
-    match glxy_mode {
-        GlxyMode::Auto => Some(PermissionDecision::AllowOnce),
-        GlxyMode::Chat => Some(PermissionDecision::RejectOnce),
-        GlxyMode::Approve | GlxyMode::SmartApprove => None,
-    }
 }
 
 #[cfg(test)]
@@ -1477,77 +1168,6 @@ mod tests {
         assert!(filtered.is_empty());
     }
 
-    #[test_case(GlxyMode::Auto => Some(PermissionDecision::AllowOnce) ; "auto allows")]
-    #[test_case(GlxyMode::Chat => Some(PermissionDecision::RejectOnce) ; "chat rejects")]
-    #[test_case(GlxyMode::Approve => None ; "approve defers")]
-    #[test_case(GlxyMode::SmartApprove => None ; "smart_approve defers")]
-    fn test_permission_decision_from_mode(mode: GlxyMode) -> Option<PermissionDecision> {
-        permission_decision_from_mode(mode)
-    }
-
-    #[test_case(
-        HashMap::from([
-            (GlxyMode::Auto, "yolo".to_string()),
-            (GlxyMode::Approve, "default".to_string()),
-            (GlxyMode::SmartApprove, "auto_edit".to_string()),
-            (GlxyMode::Chat, "plan".to_string()),
-        ]),
-        HashMap::from([
-            ("yolo".to_string(), vec![GlxyMode::Auto]),
-            ("default".to_string(), vec![GlxyMode::Approve]),
-            ("auto_edit".to_string(), vec![GlxyMode::SmartApprove]),
-            ("plan".to_string(), vec![GlxyMode::Chat]),
-        ])
-        ; "gemini provider mapping"
-    )]
-    #[test_case(
-        HashMap::from([
-            (GlxyMode::Auto, "bypassPermissions".to_string()),
-            (GlxyMode::Approve, "default".to_string()),
-            (GlxyMode::SmartApprove, "acceptEdits".to_string()),
-            (GlxyMode::Chat, "plan".to_string()),
-        ]),
-        HashMap::from([
-            ("bypassPermissions".to_string(), vec![GlxyMode::Auto]),
-            ("default".to_string(), vec![GlxyMode::Approve]),
-            ("acceptEdits".to_string(), vec![GlxyMode::SmartApprove]),
-            ("plan".to_string(), vec![GlxyMode::Chat]),
-        ])
-        ; "claude provider mapping"
-    )]
-    #[test_case(
-        HashMap::from([
-            (GlxyMode::Auto, "full-access".to_string()),
-            (GlxyMode::Approve, "read-only".to_string()),
-            (GlxyMode::SmartApprove, "auto".to_string()),
-            (GlxyMode::Chat, "read-only".to_string()),
-        ]),
-        HashMap::from([
-            ("full-access".to_string(), vec![GlxyMode::Auto]),
-            ("read-only".to_string(), vec![GlxyMode::Approve, GlxyMode::Chat]),
-            ("auto".to_string(), vec![GlxyMode::SmartApprove]),
-        ])
-        ; "codex duplicate read-only"
-    )]
-    fn test_reverse_mode_mapping(
-        forward: HashMap<GlxyMode, String>,
-        expected: HashMap<String, Vec<GlxyMode>>,
-    ) {
-        let result = reverse_mode_mapping(&forward);
-        assert_eq!(result.len(), expected.len());
-        for (key, expected_modes) in &expected {
-            let actual = result.get(key).expect("missing key");
-            assert_eq!(
-                actual.len(),
-                expected_modes.len(),
-                "length mismatch for key {key}"
-            );
-            for mode in expected_modes {
-                assert!(actual.contains(mode), "missing {mode:?} for key {key}");
-            }
-        }
-    }
-
     #[test_case(
         NewSessionResponse::new("s1")
             .config_options(vec![
@@ -1588,48 +1208,6 @@ mod tests {
         response: NewSessionResponse,
     ) -> Result<(String, Vec<String>), ProviderError> {
         resolve_model_info("test", &response)
-    }
-
-    fn codex_reverse_modes() -> HashMap<String, Vec<GlxyMode>> {
-        HashMap::from([
-            ("full-access".to_string(), vec![GlxyMode::Auto]),
-            (
-                "read-only".to_string(),
-                vec![GlxyMode::Approve, GlxyMode::Chat],
-            ),
-            ("auto".to_string(), vec![GlxyMode::SmartApprove]),
-        ])
-    }
-
-    #[test_case(
-        "full-access", GlxyMode::Auto, Some(GlxyMode::Auto)
-        ; "unique mapping returns the only candidate"
-    )]
-    #[test_case(
-        "read-only", GlxyMode::Approve, Some(GlxyMode::Approve)
-        ; "duplicate prefers current when current is Approve"
-    )]
-    #[test_case(
-        "read-only", GlxyMode::Chat, Some(GlxyMode::Chat)
-        ; "duplicate prefers current when current is Chat"
-    )]
-    #[test_case(
-        "read-only", GlxyMode::Auto, Some(GlxyMode::Approve)
-        ; "duplicate falls back to first when current not in candidates"
-    )]
-    #[test_case(
-        "unknown-id", GlxyMode::Auto, None
-        ; "unknown mode id returns None"
-    )]
-    fn test_resolve_mode(mode_id: &str, current: GlxyMode, expected: Option<GlxyMode>) {
-        let reverse_modes = codex_reverse_modes();
-        let current = Arc::new(Mutex::new(current));
-        let result = resolve_mode(&reverse_modes, mode_id, &current);
-        if mode_id == "read-only" && expected == Some(GlxyMode::Approve) {
-            assert!(result == Some(GlxyMode::Approve) || result == Some(GlxyMode::Chat));
-        } else {
-            assert_eq!(result, expected);
-        }
     }
 
     #[test]

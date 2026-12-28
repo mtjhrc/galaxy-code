@@ -10,9 +10,6 @@ use galaxy_code_core::config::Config;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::account::PlanType;
 use galaxy_code_protocol::openai_models::ReasoningEffort;
-use galaxy_code_protocol::protocol::AskForApproval;
-use galaxy_code_protocol::protocol::NetworkAccess;
-use galaxy_code_protocol::protocol::SandboxPolicy;
 use galaxy_code_protocol::protocol::TokenUsage;
 use galaxy_code_protocol::protocol::TokenUsageInfo;
 use ratatui::prelude::*;
@@ -95,7 +92,6 @@ struct StatusHistoryCell {
     model_name: String,
     model_details: Vec<String>,
     directory: PathBuf,
-    permissions: String,
     agents_summary: String,
     collaboration_mode: Option<String>,
     model_provider: Option<String>,
@@ -243,14 +239,6 @@ impl StatusHistoryCell {
             ("workdir", config.cwd.display().to_string()),
             ("model", model_name.to_string()),
             ("provider", config.model_provider_id.clone()),
-            (
-                "approval",
-                config.permissions.approval_policy.value().to_string(),
-            ),
-            (
-                "sandbox",
-                format!("{:?}", config.permissions.sandbox_policy.get()),
-            ),
         ];
         {
             let effort_value = reasoning_effort_override
@@ -267,39 +255,6 @@ impl StatusHistoryCell {
             ));
         }
         let (model_name, model_details) = compose_model_display(model_name, &config_entries);
-        let approval = config_entries
-            .iter()
-            .find(|(k, _)| *k == "approval")
-            .map(|(_, v)| v.clone())
-            .unwrap_or_else(|| "<unknown>".to_string());
-        let sandbox = match config.permissions.sandbox_policy.get() {
-            SandboxPolicy::DangerFullAccess => "danger-full-access".to_string(),
-            SandboxPolicy::ReadOnly { .. } => "read-only".to_string(),
-            SandboxPolicy::WorkspaceWrite {
-                network_access: true,
-                ..
-            } => "workspace-write with network access".to_string(),
-            SandboxPolicy::WorkspaceWrite { .. } => "workspace-write".to_string(),
-            SandboxPolicy::ExternalSandbox { network_access } => {
-                if matches!(network_access, NetworkAccess::Enabled) {
-                    "external-sandbox (network access enabled)".to_string()
-                } else {
-                    "external-sandbox".to_string()
-                }
-            }
-        };
-        let permissions = if config.permissions.approval_policy.value() == AskForApproval::OnRequest
-            && *config.permissions.sandbox_policy.get()
-                == SandboxPolicy::new_workspace_write_policy()
-        {
-            "Default".to_string()
-        } else if config.permissions.approval_policy.value() == AskForApproval::Never
-            && *config.permissions.sandbox_policy.get() == SandboxPolicy::DangerFullAccess
-        {
-            "Full Access".to_string()
-        } else {
-            format!("Custom ({sandbox}, {approval})")
-        };
         let agents_summary = compose_agents_summary(config);
         let model_provider = format_model_provider(config);
         let account = compose_account_display(account_display);
@@ -337,7 +292,6 @@ impl StatusHistoryCell {
                 model_name,
                 model_details,
                 directory: config.cwd.to_path_buf(),
-                permissions,
                 agents_summary,
                 collaboration_mode: collaboration_mode.map(ToString::to_string),
                 model_provider,
@@ -618,7 +572,10 @@ impl HistoryCell for StatusHistoryCell {
             lines.push(formatter.line("Model provider", vec![Span::from(model_provider.clone())]));
         }
         lines.push(formatter.line("Directory", vec![Span::from(directory_value)]));
-        lines.push(formatter.line("Permissions", vec![Span::from(self.permissions.clone())]));
+        lines.push(formatter.line(
+            "Permissions",
+            vec![Span::from("Per executor (/permissions)")],
+        ));
         lines.push(formatter.line("Agents.md", vec![Span::from(self.agents_summary.clone())]));
 
         if let Some(account_value) = account_value {

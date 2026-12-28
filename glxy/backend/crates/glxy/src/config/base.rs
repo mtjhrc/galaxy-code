@@ -1,5 +1,4 @@
 use crate::config::paths::Paths;
-use crate::config::GlxyMode;
 use fs2::FileExt;
 use keyring::Entry;
 use once_cell::sync::OnceCell;
@@ -1057,7 +1056,6 @@ config_value!(CODEX_SKIP_GIT_CHECK, String, "false");
 config_value!(CHATGPT_CODEX_REASONING_EFFORT, String, "medium");
 
 config_value!(GLXY_SEARCH_PATHS, Vec<String>);
-config_value!(GLXY_MODE, GlxyMode);
 config_value!(GLXY_PROVIDER, String);
 config_value!(GLXY_MODEL, String);
 config_value!(GLXY_FAST_MODEL, String);

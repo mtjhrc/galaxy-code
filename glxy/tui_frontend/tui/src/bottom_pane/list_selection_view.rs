@@ -1315,7 +1315,7 @@ mod tests {
                 }],
                 is_searchable: true,
                 on_cancel: Some(Box::new(|tx: &_| {
-                    tx.send(AppEvent::OpenApprovalsPopup);
+                    tx.send(AppEvent::OpenAgentPicker);
                 })),
                 ..Default::default()
             },
@@ -1327,8 +1327,8 @@ mod tests {
 
         assert!(view.is_complete());
         match rx.try_recv() {
-            Ok(AppEvent::OpenApprovalsPopup) => {}
-            Ok(other) => panic!("expected OpenApprovalsPopup cancel event, got {other:?}"),
+            Ok(AppEvent::OpenAgentPicker) => {}
+            Ok(other) => panic!("expected OpenAgentPicker cancel event, got {other:?}"),
             Err(err) => panic!("expected cancel callback event, got {err}"),
         }
     }
@@ -1345,7 +1345,7 @@ mod tests {
                     ..Default::default()
                 }],
                 on_selection_changed: Some(Box::new(|_idx, tx: &_| {
-                    tx.send(AppEvent::OpenApprovalsPopup);
+                    tx.send(AppEvent::OpenAgentPicker);
                 })),
                 ..Default::default()
             },

@@ -13,7 +13,7 @@ expression: sanitized
 │  Model:            gpt-5.1-codex (reasoning none, summaries auto)   │
 │  Model provider:   openai                                           │
 │  Directory: [[workspace]]                                           │
-│  Permissions:      Custom (danger-full-access, on-request)          │
+│  Permissions:      Per executor (/permissions)                      │
 │  Agents.md:        <none>                                           │
 │                                                                     │
 │  Token usage:      1.05K total  (700 input + 350 output)            │

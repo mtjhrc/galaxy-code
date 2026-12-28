@@ -27,6 +27,8 @@ pub(crate) struct ExecutorsConfig {
 /// A single executor entry in `executors.toml`.
 #[derive(Debug, Deserialize)]
 pub(crate) struct ExecutorDef {
+    #[serde(default)]
+    pub permission: glxy_sdk::custom_requests::ExecutorPermission,
     pub name: String,
     /// URI of the executor socket. Supported schemes:
     /// - `unixstream:///path/to/socket`
@@ -123,6 +125,7 @@ pub(crate) async fn build_registry(
             mounts,
         };
         registry.add(ExecutorHandle {
+            permission: def.permission,
             name: def.name.clone(),
             uri: def.uri.clone(),
             client,
@@ -130,4 +133,39 @@ pub(crate) async fn build_registry(
         });
     }
     Ok(registry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glxy_sdk::custom_requests::ExecutorPermission;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn permission_is_per_executor_and_defaults_to_ask() {
+        let config: ExecutorsConfig = toml::from_str(
+            r#"
+[[executor]]
+name="host"
+uri="unix:///host"
+[[executor]]
+name="guest"
+uri="unix:///guest"
+permission="allow"
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            config
+                .executor
+                .iter()
+                .map(|t| t.permission)
+                .collect::<Vec<_>>(),
+            [ExecutorPermission::Ask, ExecutorPermission::Allow]
+        );
+        assert!(toml::from_str::<ExecutorDef>(
+            "name='test'\nuri='unix:///test'\npermission='unknown'"
+        )
+        .is_err());
+    }
 }

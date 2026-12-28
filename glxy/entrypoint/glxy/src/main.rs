@@ -40,7 +40,7 @@ struct SessionCli {
     socket: PathBuf,
 
     /// Path to executors.toml config file. When omitted, the session server
-    /// starts in chat-only mode (no shell/filesystem tools).
+    /// starts without executors. Configured server MCPs remain available.
     #[arg(long = "executors-config", value_name = "PATH")]
     executors_config: Option<PathBuf>,
 }

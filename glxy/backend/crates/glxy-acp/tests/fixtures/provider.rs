@@ -16,7 +16,6 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use glxy::acp::AcpProvider;
 use glxy::acp::AcpProviderConfig;
-use glxy::config::GlxyMode;
 use glxy::config::PermissionManager;
 use glxy::conversation::message::ActionRequiredData;
 use glxy::conversation::message::Message;
@@ -29,9 +28,7 @@ use glxy::providers::base::Provider;
 use glxy_test_support::ExpectedSessionId;
 use glxy_test_support::IgnoreSessionId;
 use glxy_test_support::TEST_MODEL;
-use std::str::FromStr;
 use std::sync::Arc;
-use strum::VariantNames;
 use tokio::sync::Mutex;
 
 pub type NotificationSink = Arc<std::sync::Mutex<Vec<SessionUpdate>>>;
@@ -152,7 +149,6 @@ impl Connection for AcpProviderConnection {
             false => (config.data_root.clone(), None),
         };
 
-        let glxy_mode = config.glxy_mode;
         let mcp_servers = config.mcp_servers;
 
         let current_model = config.current_model.clone();
@@ -160,7 +156,6 @@ impl Connection for AcpProviderConnection {
             openai.uri(),
             &config.builtins,
             data_root.as_path(),
-            glxy_mode,
             config.provider_factory,
             &current_model,
         )
@@ -181,14 +176,6 @@ impl Connection for AcpProviderConnection {
             env_remove: vec![],
             work_dir: cwd_path.clone(),
             mcp_servers,
-            session_mode_id: None,
-            mode_mapping: GlxyMode::VARIANTS
-                .iter()
-                .map(|v| {
-                    let mode = GlxyMode::from_str(v).unwrap();
-                    (mode, mode.to_string())
-                })
-                .collect(),
             notification_callback: Some(Arc::new(move |n| {
                 sink_clone.lock().unwrap().push(n.update.clone());
             })),
@@ -197,7 +184,6 @@ impl Connection for AcpProviderConnection {
         let provider = AcpProvider::connect_with_transport(
             "acp-test".to_string(),
             ModelConfig::new(TEST_MODEL).unwrap(),
-            glxy_mode,
             provider_config,
             transport,
         )
@@ -243,7 +229,6 @@ impl Connection for AcpProviderConnection {
         Ok(SessionData {
             session,
             models: Some(models),
-            modes: None,
         })
     }
 
@@ -273,10 +258,6 @@ impl Connection for AcpProviderConnection {
 
     fn data_root(&self) -> std::path::PathBuf {
         self.data_root.clone()
-    }
-
-    async fn set_mode(&self, _session_id: &str, _mode_id: &str) -> anyhow::Result<()> {
-        Err(anyhow::anyhow!("not implemented for AcpProviderConnection"))
     }
 
     async fn set_config_option(

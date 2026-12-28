@@ -1,4 +1,3 @@
-use glxy::config::GlxyMode;
 use glxy::conversation::message::Message;
 use glxy::conversation::message::MessageContent;
 use glxy::conversation::message::ToolRequest;
@@ -46,7 +45,6 @@ async fn test_adversary_disabled_without_config_file() {
                 object!({"command": "rm -rf /"}),
             )],
             &[],
-            GlxyMode::SmartApprove,
         )
         .await
         .unwrap();
@@ -80,7 +78,6 @@ async fn test_adversary_enabled_default_tools() {
                 object!({"command": "cargo build"}),
             )],
             &messages,
-            GlxyMode::SmartApprove,
         )
         .await
         .unwrap();
@@ -101,7 +98,6 @@ async fn test_adversary_enabled_default_tools() {
                 object!({"path": "foo.txt", "content": "hi"}),
             )],
             &messages,
-            GlxyMode::SmartApprove,
         )
         .await
         .unwrap();
@@ -134,7 +130,6 @@ async fn test_adversary_custom_tool_filter() {
             "test",
             &[make_request("r1", "shell", object!({"command": "ls"}))],
             &messages,
-            GlxyMode::Auto,
         )
         .await
         .unwrap();
@@ -150,7 +145,6 @@ async fn test_adversary_custom_tool_filter() {
                 object!({"script": "echo hi", "language": "shell"}),
             )],
             &messages,
-            GlxyMode::Auto,
         )
         .await
         .unwrap();
@@ -166,7 +160,6 @@ async fn test_adversary_custom_tool_filter() {
                 object!({"path": "x.txt", "content": "y"}),
             )],
             &messages,
-            GlxyMode::Auto,
         )
         .await
         .unwrap();

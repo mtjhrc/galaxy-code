@@ -10,8 +10,8 @@ use common_tests::run_delete_session;
 use common_tests::run_fs_read_text_file_true;
 use common_tests::run_fs_write_text_file_false;
 use common_tests::run_fs_write_text_file_true;
-use common_tests::run_load_mode;
 use common_tests::run_load_model;
+use common_tests::run_load_permission_denied;
 use common_tests::run_load_session_error;
 use common_tests::run_load_session_mcp;
 use common_tests::run_model_list;
@@ -62,8 +62,8 @@ fn test_fs_write_text_file_true() {
 
 #[test]
 #[ignore = "TODO: implement load_session in ACP provider"]
-fn test_load_mode() {
-    run_test(async { run_load_mode::<AcpProviderConnection>().await });
+fn test_load_permission_denied() {
+    run_test(async { run_load_permission_denied::<AcpProviderConnection>().await });
 }
 
 #[test]

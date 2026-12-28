@@ -86,8 +86,9 @@ impl SlashCommand {
             SlashCommand::Plan => "switch to Plan mode",
             SlashCommand::Collab => "change collaboration mode (experimental)",
             SlashCommand::Agent | SlashCommand::MultiAgents => "switch the active agent thread",
-            SlashCommand::Approvals => "choose what Galaxy Code is allowed to do",
-            SlashCommand::Permissions => "choose what Galaxy Code is allowed to do",
+            SlashCommand::Approvals | SlashCommand::Permissions => {
+                "choose when each executor asks for approval"
+            }
             SlashCommand::Experimental => "toggle experimental features",
             SlashCommand::Mcp => "list MCP tools or connect and disconnect MCPs on executors",
             SlashCommand::Apps => "manage apps",

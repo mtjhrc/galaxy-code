@@ -4,7 +4,6 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures::future::BoxFuture;
 use serde_json::json;
-use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
@@ -31,7 +30,6 @@ use crate::config::paths::Paths;
 use crate::config::search_path::SearchPaths;
 use crate::config::Config;
 use crate::config::ExtensionConfig;
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::message::MessageContent;
 use crate::model::ModelConfig;
@@ -68,8 +66,6 @@ pub struct CodexProvider {
     skip_git_check: bool,
     /// CLI config overrides for MCP servers
     mcp_config_overrides: Vec<String>,
-    #[serde(skip)]
-    mode_by_session: tokio::sync::RwLock<HashMap<String, GlxyMode>>,
 }
 
 impl CodexProvider {
@@ -85,36 +81,12 @@ impl CodexProvider {
         true
     }
 
-    /// Apply permission flags based on GlxyMode
-    fn apply_permission_flags(cmd: &mut Command, glxy_mode: GlxyMode) -> Result<(), ProviderError> {
-        match glxy_mode {
-            GlxyMode::Auto => {
-                // --yolo is shorthand for --dangerously-bypass-approvals-and-sandbox
-                cmd.arg("--yolo");
-            }
-            GlxyMode::SmartApprove => {
-                // --full-auto applies workspace-write sandbox and approvals only on failure
-                cmd.arg("--full-auto");
-            }
-            GlxyMode::Approve => {
-                // Default codex behavior - interactive approvals
-                // No special flags needed
-            }
-            GlxyMode::Chat => {
-                // Read-only sandbox mode
-                cmd.arg("--sandbox").arg("read-only");
-            }
-        }
-        Ok(())
-    }
-
     /// Execute codex CLI command
     async fn execute_command(
         &self,
         system: &str,
         messages: &[Message],
         _tools: &[Tool],
-        glxy_mode: GlxyMode,
     ) -> Result<Vec<String>, ProviderError> {
         // Single pass: text → prompt (stdin), images → temp files (-i flags)
         let image_dir = Paths::state_dir().join("codex/images");
@@ -164,8 +136,6 @@ impl CodexProvider {
 
         // JSON output format for structured parsing
         cmd.arg("--json");
-
-        Self::apply_permission_flags(&mut cmd, glxy_mode)?;
 
         // Skip git repo check if configured
         if self.skip_git_check {
@@ -663,7 +633,6 @@ impl ProviderDef for CodexProvider {
                 reasoning_effort,
                 skip_git_check,
                 mcp_config_overrides: codex_mcp_config_overrides(&resolved),
-                mode_by_session: tokio::sync::RwLock::new(HashMap::new()),
             })
         })
     }
@@ -682,7 +651,7 @@ impl Provider for CodexProvider {
     async fn stream(
         &self,
         model_config: &ModelConfig,
-        session_id: &str,
+        _session_id: &str,
         system: &str,
         messages: &[Message],
         tools: &[Tool],
@@ -698,13 +667,7 @@ impl Provider for CodexProvider {
             ));
         }
 
-        let glxy_mode = {
-            let map = self.mode_by_session.read().await;
-            map.get(session_id).copied().unwrap_or_default()
-        };
-        let lines = self
-            .execute_command(system, messages, tools, glxy_mode)
-            .await?;
+        let lines = self.execute_command(system, messages, tools).await?;
 
         let (message, usage) = self.parse_response(&lines)?;
 
@@ -735,14 +698,6 @@ impl Provider for CodexProvider {
             message,
             provider_usage,
         ))
-    }
-
-    async fn update_mode(&self, session_id: &str, mode: GlxyMode) -> Result<(), ProviderError> {
-        self.mode_by_session
-            .write()
-            .await
-            .insert(session_id.to_string(), mode);
-        Ok(())
     }
 
     async fn fetch_supported_models(&self) -> Result<Vec<String>, ProviderError> {
@@ -934,7 +889,6 @@ mod tests {
             reasoning_effort: "high".to_string(),
             skip_git_check: false,
             mcp_config_overrides: Vec::new(),
-            mode_by_session: tokio::sync::RwLock::new(HashMap::new()),
         };
 
         let lines = vec!["Hello, world!".to_string()];
@@ -955,7 +909,6 @@ mod tests {
             reasoning_effort: "high".to_string(),
             skip_git_check: false,
             mcp_config_overrides: Vec::new(),
-            mode_by_session: tokio::sync::RwLock::new(HashMap::new()),
         };
 
         // Test with actual Codex CLI output format
@@ -989,7 +942,6 @@ mod tests {
             reasoning_effort: "high".to_string(),
             skip_git_check: false,
             mcp_config_overrides: Vec::new(),
-            mode_by_session: tokio::sync::RwLock::new(HashMap::new()),
         };
 
         let lines: Vec<String> = vec![];
@@ -1038,7 +990,6 @@ mod tests {
             reasoning_effort: "high".to_string(),
             skip_git_check: false,
             mcp_config_overrides: Vec::new(),
-            mode_by_session: tokio::sync::RwLock::new(HashMap::new()),
         };
 
         let lines = vec![
@@ -1064,7 +1015,6 @@ mod tests {
             reasoning_effort: "high".to_string(),
             skip_git_check: false,
             mcp_config_overrides: Vec::new(),
-            mode_by_session: tokio::sync::RwLock::new(HashMap::new()),
         };
 
         let lines = vec![
@@ -1137,7 +1087,6 @@ mod tests {
             reasoning_effort: "high".to_string(),
             skip_git_check: false,
             mcp_config_overrides: Vec::new(),
-            mode_by_session: tokio::sync::RwLock::new(HashMap::new()),
         };
 
         let lines: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
@@ -1154,7 +1103,6 @@ mod tests {
             reasoning_effort: "high".to_string(),
             skip_git_check: false,
             mcp_config_overrides: Vec::new(),
-            mode_by_session: tokio::sync::RwLock::new(HashMap::new()),
         };
 
         let lines = vec![
@@ -1245,7 +1193,6 @@ mod tests {
             reasoning_effort: "high".to_string(),
             skip_git_check: false,
             mcp_config_overrides: Vec::new(),
-            mode_by_session: tokio::sync::RwLock::new(HashMap::new()),
         };
 
         let lines = vec![
@@ -1272,20 +1219,5 @@ mod tests {
     #[test]
     fn test_default_model() {
         assert_eq!(CODEX_DEFAULT_MODEL, "gpt-5.2-codex");
-    }
-
-    #[test_case(GlxyMode::Auto, &["--yolo"] ; "auto_yolo")]
-    #[test_case(GlxyMode::SmartApprove, &["--full-auto"] ; "smart_approve_full_auto")]
-    #[test_case(GlxyMode::Approve, &[] as &[&str] ; "approve_no_flags")]
-    #[test_case(GlxyMode::Chat, &["--sandbox", "read-only"] ; "chat_read_only")]
-    fn test_apply_permission_flags(mode: GlxyMode, expected: &[&str]) {
-        let mut cmd = tokio::process::Command::new("codex");
-        CodexProvider::apply_permission_flags(&mut cmd, mode).unwrap();
-        let args: Vec<&str> = cmd
-            .as_std()
-            .get_args()
-            .map(|a| a.to_str().unwrap())
-            .collect();
-        assert_eq!(args, expected);
     }
 }

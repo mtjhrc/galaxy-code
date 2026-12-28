@@ -117,8 +117,7 @@ impl GeminiCliProvider {
         cmd.arg("-p")
             .arg(prompt)
             .arg("--output-format")
-            .arg("stream-json")
-            .arg("--yolo");
+            .arg("stream-json");
 
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())

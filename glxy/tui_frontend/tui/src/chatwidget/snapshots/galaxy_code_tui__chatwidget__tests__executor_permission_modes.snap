@@ -1,0 +1,13 @@
+---
+source: tui_frontend/tui/src/chatwidget/tests/permissions.rs
+assertion_line: 344
+expression: "render_bottom_popup(&chat,90)"
+---
+  Permissions for workstation
+  /work · e1 via server
+
+› 1. Ask every time (current)  Approve each operation, including reads.
+  2. Allow all                 Run commands, edit files and use MCPs without asking.
+
+  Allow all does not create a sandbox. Check the executor’s isolation first.
+  Press enter to confirm or esc to go back

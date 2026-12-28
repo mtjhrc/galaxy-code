@@ -113,8 +113,8 @@ once the relay is listening.
 Use `list_mcp()` to find live executor IDs and dynamic attachments. The
 model and [slash commands](../../docs/config.md#connecting-to-mcp-servers)
 share these attachments. `connect_mcp` appears when a session has an
-executor. A model request requires approval for the specific executor
-and endpoint before the executor opens it. There is no `via` argument
+executor. The [executor permission](../../docs/config.md#executor-permissions)
+controls approval for model attachments and tool calls. There is no `via` argument
 and `server` is never an executor ID.
 
 ```text
@@ -221,7 +221,7 @@ handles. Each executor tracks up to 32 jobs per session.
 
 | Call | Contract |
 | --- | --- |
-| `list_executors()` | Return session-visible IDs, names, `via`, roots, detach permissions and process inventory. An empty list is valid. |
+| `list_executors()` | Return session-visible IDs, names, `via`, roots, approval policies, detach permissions and process inventory. An empty list is valid. |
 | `connect_executor(via, name, uri, root)` | Connect to an authorized Unix socket, initialize the executor and validate the absolute root in its filesystem. Return a ready session-local ID and its route. Reject duplicate names. |
 | `disconnect_executor(executor)` | Revoke the attachment and its descendants. Return affected IDs. Only model-created attachments can be detached this way. |
 | `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Start a command. Only terminal accepts the last two parameters. |
@@ -235,6 +235,12 @@ after losing a connection. Never retry a stale call on another machine.
 If the connection drops during a command its outcome may be unknown.
 
 ## Authority and failure handling
+
+The session server resolves the live target before checking its
+[approval policy](../../docs/config.md#executor-permissions). A tool name
+alone cannot authorize a different executor. Dynamic MCP tools use the
+executor that owns their attachment. The model can see the policy in
+`list_executors` and cannot grant itself access.
 
 - Treat a socket path as a request to use the selected dialer's local privileges.
   Accept absolute Unix socket URIs only. Before dialing, require user

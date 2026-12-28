@@ -50,8 +50,6 @@ pub struct ThreadMetadata {
     pub provider_id: Option<String>,
     #[serde(default)]
     pub model_name: Option<String>,
-    #[serde(default)]
-    pub mode: Option<String>,
     #[serde(flatten)]
     pub extra: std::collections::HashMap<String, serde_json::Value>,
 }

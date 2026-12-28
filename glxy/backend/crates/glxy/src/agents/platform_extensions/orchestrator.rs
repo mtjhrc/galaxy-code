@@ -6,7 +6,6 @@ use crate::agents::AgentEvent;
 use crate::agents::SessionConfig;
 use crate::config::Config;
 use crate::config::ExtensionConfig;
-use crate::config::GlxyMode;
 use crate::context_mgmt::format_message_for_compacting;
 use crate::conversation::message::Message;
 use crate::execution::manager::AgentManager;
@@ -393,12 +392,10 @@ impl OrchestratorClient {
             base.join(&raw_path)
         };
 
-        let mode = GlxyMode::default();
-
         let session = self
             .context
             .session_manager
-            .create_session(path, name.clone(), SessionType::User, mode)
+            .create_session(path, name.clone(), SessionType::User)
             .await
             .map_err(|e| format!("Failed to create session: {}", e))?;
 

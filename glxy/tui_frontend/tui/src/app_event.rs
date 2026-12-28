@@ -24,7 +24,6 @@ use galaxy_code_protocol::protocol::GetHistoryEntryResponseEvent;
 use galaxy_code_protocol::protocol::Op;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
-use galaxy_code_utils_approval_presets::ApprovalPreset;
 use glxy_sdk::custom_requests::DynamicMcpAction;
 use glxy_sdk::custom_requests::DynamicMcpResponse;
 use glxy_sdk::custom_requests::ExecutorConnectResponse;
@@ -36,14 +35,11 @@ use crate::bottom_pane::StatusLineItem;
 use crate::bottom_pane::TerminalTitleItem;
 use crate::history_cell::HistoryCell;
 
-use galaxy_code_config::types::ApprovalsReviewer;
 use galaxy_code_features::Feature;
 use galaxy_code_protocol::config_types::CollaborationModeMask;
 use galaxy_code_protocol::config_types::Personality;
 use galaxy_code_protocol::config_types::ServiceTier;
 use galaxy_code_protocol::openai_models::ReasoningEffort;
-use galaxy_code_protocol::protocol::AskForApproval;
-use galaxy_code_protocol::protocol::SandboxPolicy;
 
 #[derive(Debug, Clone)]
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -280,28 +276,10 @@ pub(crate) enum AppEvent {
         models: Vec<ModelPreset>,
     },
 
-    /// Open the confirmation prompt before enabling full access mode.
-    OpenFullAccessConfirmation {
-        preset: ApprovalPreset,
-        return_to_permissions: bool,
-    },
-
-    /// Update the current approval policy in the running app and widget.
-    UpdateAskForApprovalPolicy(AskForApproval),
-
-    /// Update the current sandbox policy in the running app and widget.
-    UpdateSandboxPolicy(SandboxPolicy),
-
-    /// Update the current approvals reviewer in the running app and widget.
-    UpdateApprovalsReviewer(ApprovalsReviewer),
-
     /// Update feature flags and persist them to the top-level config.
     UpdateFeatureFlags {
         updates: Vec<(Feature, bool)>,
     },
-
-    /// Update whether the full access warning prompt has been acknowledged.
-    UpdateFullAccessWarningAcknowledged(bool),
 
     /// Update whether the rate limit switch prompt has been acknowledged for the session.
     UpdateRateLimitSwitchPromptHidden(bool),
@@ -309,26 +287,17 @@ pub(crate) enum AppEvent {
     /// Update the Plan-mode-specific reasoning effort in memory.
     UpdatePlanModeReasoningEffort(Option<ReasoningEffort>),
 
-    /// Persist the acknowledgement flag for the full access warning prompt.
-    PersistFullAccessWarningAcknowledged,
-
     /// Persist the acknowledgement flag for the rate limit switch prompt.
     PersistRateLimitSwitchPromptHidden,
 
     /// Persist the Plan-mode-specific reasoning effort.
     PersistPlanModeReasoningEffort(Option<ReasoningEffort>),
 
-    /// Re-open the approval presets popup.
-    OpenApprovalsPopup,
-
     /// Enable or disable an app by connector ID.
     SetAppEnabled {
         id: String,
         enabled: bool,
     },
-
-    /// Re-open the permissions presets popup.
-    OpenPermissionsPopup,
 
     /// Open the branch picker option from the review popup.
     OpenReviewBranchPicker(PathBuf),
@@ -377,6 +346,19 @@ pub(crate) enum AppEvent {
     /// Apply a user-confirmed syntax theme selection.
     SyntaxThemeSelected {
         name: String,
+    },
+
+    ExecutorPermissions {
+        thread_id: ThreadId,
+        change: Option<glxy_sdk::custom_requests::ExecutorPermissionChange>,
+    },
+    ExecutorPermissionsResult {
+        thread_id: ThreadId,
+        result: Result<glxy_sdk::custom_requests::ExecutorPermissionsResponse, AcpError>,
+    },
+    ChooseExecutorPermission {
+        thread_id: ThreadId,
+        target: glxy_sdk::custom_requests::ExecutorPermissionInfo,
     },
 
     /// Keep a typed command tied to the session where it was entered.

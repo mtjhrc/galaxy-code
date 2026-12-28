@@ -171,11 +171,9 @@ impl Agent {
         let provider = self.provider().await?;
         let model_config = provider.get_model_config();
 
-        let glxy_mode = *self.current_goose_mode.lock().await;
-
         let prompt_manager = self.prompt_manager.lock().await;
         let mut system_prompt = prompt_manager
-            .builder(glxy_mode)
+            .builder()
             .with_extensions(extensions_info.into_iter())
             .with_frontend_instructions(self.frontend_instructions.lock().await.clone())
             .with_extension_and_tool_counts(extension_count, tool_count)
@@ -505,7 +503,6 @@ pub fn is_tool_visible_to_model(tool: &Tool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::GlxyMode;
     use crate::conversation::message::Message;
     use crate::model::ModelConfig;
     use crate::providers::base::Provider;
@@ -556,7 +553,6 @@ mod tests {
                 std::env::current_dir().unwrap(),
                 "test-prepare-tools".to_string(),
                 SessionType::Hidden,
-                GlxyMode::default(),
             )
             .await?;
 

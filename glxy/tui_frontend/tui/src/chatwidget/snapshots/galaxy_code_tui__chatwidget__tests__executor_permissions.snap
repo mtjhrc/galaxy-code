@@ -1,0 +1,12 @@
+---
+source: tui_frontend/tui/src/chatwidget/tests/permissions.rs
+assertion_line: 339
+expression: "render_bottom_popup(&chat,90)"
+---
+  Executor permissions
+  Select an executor to change its permissions for this session.
+
+› 1. workstation  Ask every time · /work
+  2. sandbox      Allow all · /work
+
+  Press enter to confirm or esc to go back

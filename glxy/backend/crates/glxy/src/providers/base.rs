@@ -11,7 +11,6 @@ use super::errors::ProviderError;
 use super::retry::RetryConfig;
 use crate::config::base::ConfigValue;
 use crate::config::ExtensionConfig;
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::message::MessageContent;
 use crate::conversation::Conversation;
@@ -770,10 +769,6 @@ pub trait Provider: Send + Sync {
         Err(ProviderError::NotImplemented(
             "credential refresh not supported by this provider".to_string(),
         ))
-    }
-
-    async fn update_mode(&self, _session_id: &str, _mode: GlxyMode) -> Result<(), ProviderError> {
-        Ok(())
     }
 
     fn permission_routing(&self) -> PermissionRouting {

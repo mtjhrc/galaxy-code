@@ -2,11 +2,10 @@ use anyhow::Result;
 use async_trait::async_trait;
 use std::collections::HashMap;
 
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::message::ToolRequest;
 use crate::permission::permission_inspector::PermissionInspector;
-use crate::permission::permission_judge::PermissionCheckResult;
+use crate::permission::PermissionCheckResult;
 
 /// Result of inspecting a tool call
 #[derive(Debug, Clone)]
@@ -42,7 +41,6 @@ pub trait ToolInspector: Send + Sync {
         session_id: &str,
         tool_requests: &[ToolRequest],
         messages: &[Message],
-        glxy_mode: GlxyMode,
     ) -> Result<Vec<InspectionResult>>;
 
     /// Whether this inspector is enabled
@@ -78,7 +76,6 @@ impl ToolInspectionManager {
         session_id: &str,
         tool_requests: &[ToolRequest],
         messages: &[Message],
-        glxy_mode: GlxyMode,
     ) -> Result<Vec<InspectionResult>> {
         let mut all_results = Vec::new();
 
@@ -93,10 +90,7 @@ impl ToolInspectionManager {
                 "Running tool inspector"
             );
 
-            match inspector
-                .inspect(session_id, tool_requests, messages, glxy_mode)
-                .await
-            {
+            match inspector.inspect(session_id, tool_requests, messages).await {
                 Ok(results) => {
                     tracing::debug!(
                         inspector_name = inspector.name(),
@@ -129,12 +123,6 @@ impl ToolInspectionManager {
             .iter()
             .find(|i| i.name() == "permission")
             .and_then(|i| i.as_any().downcast_ref::<PermissionInspector>())
-    }
-
-    pub fn apply_tool_annotations(&self, tools: &[rmcp::model::Tool]) {
-        if let Some(inspector) = self.get_permission_inspector() {
-            inspector.apply_tool_annotations(tools);
-        }
     }
 
     pub async fn update_permission_manager(
@@ -225,7 +213,14 @@ pub fn apply_inspection_results_to_permissions(
                 }
             }
             InspectionAction::RequireApproval(_) => {
-                // Remove from approved, add to needs_approval if not already there
+                // An inspector may require extra consent, but cannot lift a denial.
+                if permission_result
+                    .denied
+                    .iter()
+                    .any(|req| req.id == *request_id)
+                {
+                    continue;
+                }
                 permission_result
                     .approved
                     .retain(|req| req.id != *request_id);
@@ -266,6 +261,7 @@ pub fn get_security_finding_id_from_results(
 mod tests {
     use super::*;
     use crate::conversation::message::ToolRequest;
+    use pretty_assertions::assert_eq;
     use rmcp::model::CallToolRequestParams;
     use rmcp::object;
 
@@ -284,20 +280,33 @@ mod tests {
             denied: vec![],
         };
 
-        let inspection_results = vec![InspectionResult {
+        let denial = InspectionResult {
             tool_request_id: "req_1".to_string(),
             action: InspectionAction::Deny,
             reason: "Test denial".to_string(),
             confidence: 0.9,
             inspector_name: "test_inspector".to_string(),
             finding_id: Some("TEST-001".to_string()),
-        }];
+        };
+        let inspection_results = [
+            denial.clone(),
+            InspectionResult {
+                action: InspectionAction::RequireApproval(None),
+                inspector_name: "another_inspector".into(),
+                ..denial
+            },
+        ];
 
         let updated_result =
             apply_inspection_results_to_permissions(permission_result, &inspection_results);
 
-        assert_eq!(updated_result.approved.len(), 0);
-        assert_eq!(updated_result.denied.len(), 1);
-        assert_eq!(updated_result.denied[0].id, "req_1");
+        assert_eq!(
+            updated_result,
+            PermissionCheckResult {
+                approved: vec![],
+                needs_approval: vec![],
+                denied: vec![tool_request],
+            }
+        );
     }
 }

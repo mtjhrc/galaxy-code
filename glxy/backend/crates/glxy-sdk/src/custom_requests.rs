@@ -346,3 +346,42 @@ pub enum DynamicMcpEndpoint {
 pub struct DynamicMcpResponse {
     pub message: String,
 }
+
+/// Approval for model operations on one live executor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutorPermission {
+    #[default]
+    Ask,
+    Allow,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutorPermissionChange {
+    pub executor: String,
+    pub permission: ExecutorPermission,
+}
+
+/// Only ACP clients can set an override. Omit change to read the current list.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method="_glxy/executor/permissions", response=ExecutorPermissionsResponse)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExecutorPermissionsRequest {
+    pub session_id: String,
+    pub change: Option<ExecutorPermissionChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ExecutorPermissionInfo {
+    pub executor: String,
+    pub name: String,
+    pub root: String,
+    pub via: String,
+    pub permission: ExecutorPermission,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+pub struct ExecutorPermissionsResponse {
+    pub executors: Vec<ExecutorPermissionInfo>,
+}

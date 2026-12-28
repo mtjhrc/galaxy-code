@@ -4,7 +4,6 @@ use futures::StreamExt;
 use glxy::agents::Agent;
 use glxy::agents::AgentEvent;
 use glxy::agents::SessionConfig;
-use glxy::config::GlxyMode;
 use glxy::conversation::message::Message;
 use glxy::conversation::message::MessageContent;
 use glxy::conversation::Conversation;
@@ -224,7 +223,6 @@ async fn setup_test_session(
             temp_dir.path().to_path_buf(),
             session_name.to_string(),
             SessionType::Hidden,
-            GlxyMode::default(),
         )
         .await?;
 

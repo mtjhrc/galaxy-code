@@ -5,7 +5,6 @@ use std::sync::OnceLock;
 
 use crate::agents::types::SharedProvider;
 use crate::config::paths::Paths;
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::message::MessageContent;
 use crate::conversation::message::ToolRequest;
@@ -365,7 +364,6 @@ impl ToolInspector for AdversaryInspector {
         _session_id: &str,
         tool_requests: &[ToolRequest],
         messages: &[Message],
-        _goose_mode: GlxyMode,
     ) -> Result<Vec<InspectionResult>> {
         let config = match self.get_config() {
             Some(c) => c,
@@ -625,10 +623,7 @@ mod tests {
             tool_meta: None,
         };
 
-        let results = inspector
-            .inspect("test", &[request], &[], GlxyMode::Auto)
-            .await
-            .unwrap();
+        let results = inspector.inspect("test", &[request], &[]).await.unwrap();
         assert!(results.is_empty());
     }
 }

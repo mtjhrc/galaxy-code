@@ -1,6 +1,5 @@
 use anyhow::Result;
 use futures::future::BoxFuture;
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crate::acp::extension_configs_to_mcp_servers;
@@ -8,8 +7,6 @@ use crate::acp::AcpProvider;
 use crate::acp::AcpProviderConfig;
 use crate::acp::ACP_CURRENT_MODEL;
 use crate::config::search_path::SearchPaths;
-use crate::config::Config;
-use crate::config::GlxyMode;
 use crate::model::ModelConfig;
 use crate::providers::base::ProviderDef;
 use crate::providers::base::ProviderMetadata;
@@ -45,23 +42,19 @@ impl ProviderDef for CodexAcpProvider {
         extensions: Vec<crate::config::ExtensionConfig>,
     ) -> BoxFuture<'static, Result<AcpProvider>> {
         Box::pin(async move {
-            let config = Config::global();
             // with_npm() includes npm global bin dir (desktop app PATH may not)
             let resolved_command = SearchPaths::builder()
                 .with_npm()
                 .resolve(CODEX_ACP_PROVIDER_NAME)?;
             let work_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
             let env = vec![];
-            let glxy_mode = config.get_glxy_mode().unwrap_or(GlxyMode::Auto);
             let mcp_servers = extension_configs_to_mcp_servers(&extensions);
 
-            // fixed goose mode via -c overrides until session/set-mode works
-            let (approval_policy, sandbox_mode) = map_goose_mode(glxy_mode);
             let mut args = vec![
                 "-c".to_string(),
-                format!("approval_policy={approval_policy}"),
+                "approval_policy=on-request".to_string(),
                 "-c".to_string(),
-                format!("sandbox_mode={sandbox_mode}"),
+                "sandbox_mode=read-only".to_string(),
             ];
 
             // Codex sandbox blocks network by default. Enable it when HTTP MCP
@@ -76,14 +69,6 @@ impl ProviderDef for CodexAcpProvider {
                 ]);
             }
 
-            // Chat and Approve both map to "read-only".
-            let mode_mapping = HashMap::from([
-                (GlxyMode::Auto, "full-access".to_string()),
-                (GlxyMode::Approve, "read-only".to_string()),
-                (GlxyMode::SmartApprove, "auto".to_string()),
-                (GlxyMode::Chat, "read-only".to_string()),
-            ]);
-
             let provider_config = AcpProviderConfig {
                 command: resolved_command,
                 args,
@@ -91,42 +76,11 @@ impl ProviderDef for CodexAcpProvider {
                 env_remove: vec![],
                 work_dir,
                 mcp_servers,
-                // Disabled until https://github.com/zed-industries/codex-acp/issues/179 is fixed.
-                session_mode_id: None,
-                mode_mapping,
                 notification_callback: None,
             };
 
             let metadata = Self::metadata();
-            AcpProvider::connect(metadata.name, model, glxy_mode, provider_config).await
+            AcpProvider::connect(metadata.name, model, provider_config).await
         })
-    }
-}
-
-// Codex sandbox scope determines what needs approval: operations within the
-// sandbox are auto-approved, operations outside it trigger on-request prompts.
-// So Approve uses read-only sandbox to force write approvals through goose.
-fn map_goose_mode(glxy_mode: GlxyMode) -> (&'static str, &'static str) {
-    match glxy_mode {
-        GlxyMode::Auto => ("never", "danger-full-access"),
-        GlxyMode::SmartApprove => ("on-request", "workspace-write"),
-        GlxyMode::Approve => ("on-request", "read-only"),
-        GlxyMode::Chat => ("never", "read-only"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use test_case::test_case;
-
-    #[test_case(GlxyMode::Auto, "never", "danger-full-access")]
-    #[test_case(GlxyMode::SmartApprove, "on-request", "workspace-write")]
-    #[test_case(GlxyMode::Approve, "on-request", "read-only")]
-    #[test_case(GlxyMode::Chat, "never", "read-only")]
-    fn test_map_goose_mode(mode: GlxyMode, expected_approval: &str, expected_sandbox: &str) {
-        let (approval, sandbox) = map_goose_mode(mode);
-        assert_eq!(approval, expected_approval);
-        assert_eq!(sandbox, expected_sandbox);
     }
 }

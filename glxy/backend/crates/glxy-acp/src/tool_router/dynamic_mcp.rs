@@ -169,7 +169,7 @@ impl ToolRouter {
     async fn attach_mcp(
         &self,
         req: Connect,
-        approval: Option<(&ToolCallContext, Value)>,
+        approval: Option<(&ToolCallContext, Value, &CancellationToken)>,
     ) -> Result<Value> {
         let target = self.connections.routes.read().await.validate(&req)?;
         let endpoint = match &req.endpoint {
@@ -196,14 +196,13 @@ impl ToolRouter {
                 McpEndpoint::Http { url: url.clone() }
             }
         };
-        if let Some((ctx, args)) = approval {
-            self.approve_connection(
+        if let Some((ctx, args, cancel)) = approval {
+            self.authorize(
                 ctx,
-                format!(
-                    "Attach MCP {:?} on executor {:?} ({}) using {endpoint:?}",
-                    req.name, target.handle.name, target.id
-                ),
+                &target,
+                &format!("Attach MCP {:?} using {endpoint:?}", req.name),
                 args,
+                cancel,
             )
             .await?;
             self.connections.routes.read().await.validate(&req)?;
@@ -317,15 +316,27 @@ impl ToolRouter {
     ) -> Result<CallToolResult> {
         ensure!(!cancel.is_cancelled(), "MCP call cancelled");
         if let Some((alias, tool)) = name.strip_prefix("mcp_").and_then(|s| s.split_once("__")) {
-            let peer = {
+            let (peer, target, lifetime) = {
                 let routes = self.connections.routes.read().await;
                 let mcp = routes
                     .mcps
                     .get(alias)
                     .context("Unknown dynamic MCP attachment")?;
                 ensure!(mcp.tools.contains_key(tool), "Unknown dynamic MCP tool");
-                mcp.peer.clone()
+                (
+                    mcp.peer.clone(),
+                    routes
+                        .get(&mcp.executor)
+                        .context("MCP executor disconnected")?,
+                    mcp.lifetime.clone(),
+                )
             };
+            self.authorize(ctx, &target, name, json!(&arguments), &cancel)
+                .await?;
+            ensure!(
+                !lifetime.is_cancelled() && !peer.is_transport_closed(),
+                "MCP disconnected"
+            );
             let mut params = CallToolRequestParams::new(tool.to_owned());
             if let Some(args) = arguments {
                 params = params.with_arguments(args);
@@ -361,12 +372,40 @@ impl ToolRouter {
                 let req = serde_json::from_value(args.clone())?;
                 tokio::select! {
                     _=cancel.cancelled()=>bail!("MCP connection cancelled"),
-                    result=self.attach_mcp(req,Some((ctx,args)))=>result?,
+                    result=self.attach_mcp(req,Some((ctx,args,&cancel)))=>result?,
                 }
             }
             "disconnect_mcp" => {
                 let Disconnect { name } = serde_json::from_value(args)?;
-                self.detach_mcp(&name).await?;
+                let (target, lifetime) = {
+                    let routes = self.connections.routes.read().await;
+                    let mcp = routes
+                        .mcps
+                        .get(&name)
+                        .context("Unknown dynamic MCP attachment")?;
+                    (
+                        routes
+                            .get(&mcp.executor)
+                            .context("MCP executor disconnected")?,
+                        mcp.lifetime.clone(),
+                    )
+                };
+                self.authorize(
+                    ctx,
+                    &target,
+                    "disconnect_mcp",
+                    json!({"name":name}),
+                    &cancel,
+                )
+                .await?;
+                let mut routes = self.connections.routes.write().await;
+                ensure!(!lifetime.is_cancelled(), "MCP disconnected");
+                routes
+                    .mcps
+                    .remove(&name)
+                    .context("Unknown dynamic MCP attachment")?;
+                drop(routes);
+                self.connections.refresh().await;
                 json!({"disconnected":name})
             }
             _ => bail!("Unknown MCP tool"),

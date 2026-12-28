@@ -111,6 +111,12 @@ pub type Error = rmcp::ServiceError;
 
 #[async_trait::async_trait]
 pub trait McpClientTrait: Send + Sync {
+    /// Trusted in-process routers can enforce approval at dispatch, after
+    /// resolving the actual target. External MCP servers cannot opt into this.
+    fn handles_tool_approval(&self) -> bool {
+        false
+    }
+
     async fn list_tools(
         &self,
         session_id: &str,

@@ -3,7 +3,6 @@ use crate::agents::AgentConfig;
 use crate::config::paths::Paths;
 use crate::config::permission::PermissionManager;
 use crate::config::Config;
-use crate::config::GlxyMode;
 use crate::scheduler::Scheduler;
 use crate::scheduler_trait::SchedulerTrait;
 use crate::session::SessionManager;
@@ -27,7 +26,6 @@ pub struct AgentManager {
     scheduler: Arc<dyn SchedulerTrait>,
     session_manager: Arc<SessionManager>,
     default_provider: Arc<RwLock<Option<Arc<dyn crate::providers::base::Provider>>>>,
-    default_mode: GlxyMode,
     cancel_tokens: Arc<RwLock<HashMap<String, CancellationToken>>>,
 }
 
@@ -36,7 +34,6 @@ impl AgentManager {
         session_manager: Arc<SessionManager>,
         schedule_file_path: std::path::PathBuf,
         max_sessions: Option<usize>,
-        default_mode: GlxyMode,
     ) -> Result<Self> {
         let scheduler = Scheduler::new(schedule_file_path, session_manager.clone()).await?;
 
@@ -48,7 +45,6 @@ impl AgentManager {
             scheduler,
             session_manager,
             default_provider: Arc::new(RwLock::new(None)),
-            default_mode,
             cancel_tokens: Arc::new(RwLock::new(HashMap::new())),
         };
 
@@ -62,16 +58,10 @@ impl AgentManager {
                 let max_sessions = config
                     .get_glxy_max_active_agents()
                     .unwrap_or(DEFAULT_MAX_SESSION);
-                let default_mode = config.get_glxy_mode().unwrap_or_default();
                 let schedule_file_path = Paths::data_dir().join("schedule.json");
                 let session_manager = Arc::new(SessionManager::instance());
-                let manager = Self::new(
-                    session_manager,
-                    schedule_file_path,
-                    Some(max_sessions),
-                    default_mode,
-                )
-                .await?;
+                let manager =
+                    Self::new(session_manager, schedule_file_path, Some(max_sessions)).await?;
                 Ok(Arc::new(manager))
             })
             .await
@@ -100,19 +90,12 @@ impl AgentManager {
             }
         }
 
-        let mut mode = self.default_mode;
         let permission_manager = PermissionManager::instance();
-
-        if let Ok(session) = self.session_manager.get_session(&session_id, false).await {
-            mode = session.glxy_mode;
-            info!(glxy_mode = %mode, session_id = %session_id, "Session loaded");
-        }
 
         let config = AgentConfig::new(
             Arc::clone(&self.session_manager),
             permission_manager,
             Some(Arc::clone(&self.scheduler)),
-            mode,
             Config::global()
                 .get_glxy_disable_session_naming()
                 .unwrap_or(false),
@@ -141,10 +124,6 @@ impl AgentManager {
                 agent
                     .update_provider(Arc::clone(provider), &session_id)
                     .await?;
-                provider
-                    .update_mode(&session_id, mode)
-                    .await
-                    .map_err(|e| anyhow::anyhow!("Failed to propagate mode to provider: {}", e))?;
             }
         }
 
@@ -228,9 +207,6 @@ mod tests {
     use std::sync::Arc;
     use tempfile::TempDir;
 
-    use test_case::test_case;
-
-    use crate::config::GlxyMode;
     use crate::execution::SessionExecutionMode;
     use crate::session::SessionManager;
 
@@ -239,14 +215,9 @@ mod tests {
     async fn create_test_manager(temp_dir: &TempDir) -> AgentManager {
         let session_manager = Arc::new(SessionManager::new(temp_dir.path().to_path_buf()));
         let schedule_path = temp_dir.path().join("schedule.json");
-        AgentManager::new(
-            session_manager,
-            schedule_path,
-            Some(100),
-            GlxyMode::default(),
-        )
-        .await
-        .unwrap()
+        AgentManager::new(session_manager, schedule_path, Some(100))
+            .await
+            .unwrap()
     }
 
     #[test]
@@ -451,60 +422,5 @@ mod tests {
         let result = manager.remove_session(&session).await;
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("not found"));
-    }
-
-    #[test_case(GlxyMode::Approve ; "approve")]
-    #[test_case(GlxyMode::Chat ; "chat")]
-    #[test_case(GlxyMode::SmartApprove ; "smart_approve")]
-    #[tokio::test]
-    async fn test_agent_inherits_session_mode(mode: GlxyMode) {
-        let temp_dir = TempDir::new().unwrap();
-        let manager = create_test_manager(&temp_dir).await;
-
-        let session = manager
-            .session_manager()
-            .create_session(
-                temp_dir.path().to_path_buf(),
-                "test".into(),
-                crate::session::SessionType::User,
-                mode,
-            )
-            .await
-            .unwrap();
-
-        let agent = manager.get_or_create_agent(session.id).await.unwrap();
-        assert_eq!(agent.glxy_mode().await, mode);
-    }
-
-    #[tokio::test]
-    async fn test_session_mode_isolation() {
-        let temp_dir = TempDir::new().unwrap();
-        let manager = create_test_manager(&temp_dir).await;
-        let sm = manager.session_manager();
-
-        let s1 = sm
-            .create_session(
-                temp_dir.path().to_path_buf(),
-                "s1".into(),
-                crate::session::SessionType::User,
-                GlxyMode::Approve,
-            )
-            .await
-            .unwrap();
-        let s2 = sm
-            .create_session(
-                temp_dir.path().to_path_buf(),
-                "s2".into(),
-                crate::session::SessionType::User,
-                GlxyMode::Auto,
-            )
-            .await
-            .unwrap();
-
-        let a1 = manager.get_or_create_agent(s1.id).await.unwrap();
-        let a2 = manager.get_or_create_agent(s2.id).await.unwrap();
-
-        assert_eq!(a1.glxy_mode().await, GlxyMode::Approve);
-        assert_eq!(a2.glxy_mode().await, GlxyMode::Auto);
     }
 }

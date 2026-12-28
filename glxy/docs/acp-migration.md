@@ -22,13 +22,13 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Start | `session/new` | Create a persisted thread and start agent setup |
 | Browse | `session/list` | Filter by working directory when supplied and populate the resume picker |
 | Resume | `session/load` | Replay history through `session/update` notifications |
-| Set approval mode | `session/set_mode` | Send the selected policy when starting a session |
 | Select provider or model | `session/set_config_option` | Read choices from session config options and apply overrides |
 | Prompt | `session/prompt` | Send text and use the response to finish the turn |
 | Stream | `session/update` | Render message chunks, tool calls, output and plans |
 | Ask for permission | `session/request_permission` | Forward the decision from the TUI to the pending request |
 | Interrupt | `session/cancel` | Send a notification and await the prompt result |
 | Manage dynamic MCPs | `_glxy/mcp` | List, connect or disconnect session-scoped MCPs on live executors |
+| Executor permissions | `_glxy/executor/permissions` | Read the session inventory or set `ask` or `allow` for one live ID |
 | Manage executors | `_glxy/executor/connect`, `_glxy/executor/disconnect`, `_glxy/executor/list` | Update or inspect the server registry |
 
 The server checks the client’s read and write capabilities independently

@@ -1,7 +1,6 @@
 use anyhow::Result;
 use async_trait::async_trait;
 
-use crate::config::GlxyMode;
 use crate::conversation::message::Message;
 use crate::conversation::message::ToolRequest;
 use crate::security::SecurityManager;
@@ -65,7 +64,6 @@ impl ToolInspector for SecurityInspector {
         _session_id: &str,
         tool_requests: &[ToolRequest],
         messages: &[Message],
-        _goose_mode: GlxyMode,
     ) -> Result<Vec<InspectionResult>> {
         let security_results = self
             .security_manager
@@ -118,7 +116,7 @@ mod tests {
         }];
 
         let results = inspector
-            .inspect("test", &tool_requests, &[], GlxyMode::Approve)
+            .inspect("test", &tool_requests, &[])
             .await
             .unwrap();
 
