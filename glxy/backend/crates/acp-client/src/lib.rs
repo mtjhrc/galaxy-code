@@ -1,6 +1,7 @@
 //! ACP client for the glxy session server over a Unix socket.
 
 mod glxy;
+mod streams;
 
 pub use crate::glxy::AcpClient;
 pub use crate::glxy::AcpConnectArgs;

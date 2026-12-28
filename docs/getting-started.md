@@ -43,7 +43,9 @@ or use an SSH alias. OpenSSH handles authentication and Galaxy deploys
 the running binary automatically. You can skip starting a local executor.
 
 To attach a local executor, type `/connect local unix:///absolute/path/to/.glxy/executor.sock`
-using the URI from the executor terminal. Check the connection with
+using the URI from the executor terminal. If the socket is on the TUI machine,
+use `/connect --local local unix:///absolute/path/to/.glxy/executor.sock`
+to forward it over ACP. Check the connection with
 `/executors` and set its approval policy with `/permissions`. Each new
 session starts without executors.
 

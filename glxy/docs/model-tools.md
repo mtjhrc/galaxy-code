@@ -55,7 +55,10 @@ A fresh image checkout does not contain uncommitted changes from `e1`.
 
 Every `connect_executor` call names the host that opens the socket. Use
 `via="server"` for the session server itself, including the first connection
-from an empty session. Reserve `server` outside the executor ID space.
+from an empty session. The inventory also shows
+`via="client"` for user attachments through `/ssh` and `/connect --local`.
+Only a user can open a stream on the client. A model cannot request
+`via="client"`, but can use the live ID of an attached executor as a parent.
 Use a live executor ID for any other host. Missing, stale, unauthorized or
 unsupported routes fail before dialing. Never try the same path on another
 host. The `uri` belongs to the dialer and `root` belongs to the new child.

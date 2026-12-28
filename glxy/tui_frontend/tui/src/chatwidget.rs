@@ -4631,7 +4631,7 @@ impl ChatWidget {
             }
             SlashCommand::Connect => {
                 self.add_error_message(
-                    "Usage: /connect <name> <uri>  (e.g. /connect sandbox unixstream:///tmp/exec.sock)".to_string(),
+                    "Usage: /connect [--local] <name> <uri>  (e.g. /connect sandbox unixstream:///tmp/exec.sock)".to_string(),
                 );
             }
             SlashCommand::Disconnect => {
@@ -4824,14 +4824,30 @@ impl ChatWidget {
                         thread_id,
                         name: args,
                     });
-                } else if let Some((name, uri)) = args.split_once(char::is_whitespace) {
-                    self.app_event_tx.send(AppEvent::ExecutorConnect {
-                        thread_id,
-                        name: name.into(),
-                        uri: uri.trim().into(),
-                    });
                 } else {
-                    self.dispatch_command(cmd);
+                    let local = args
+                        .strip_prefix("--local")
+                        .and_then(|s| s.strip_prefix(char::is_whitespace));
+                    let target = local.unwrap_or(&args).trim();
+                    let Some((name, uri)) = target.split_once(char::is_whitespace) else {
+                        self.dispatch_command(cmd);
+                        return;
+                    };
+                    let name = name.to_owned();
+                    let uri = uri.trim().to_owned();
+                    self.app_event_tx.send(if local.is_some() {
+                        AppEvent::LocalExecutorConnect {
+                            thread_id,
+                            name,
+                            uri,
+                        }
+                    } else {
+                        AppEvent::ExecutorConnect {
+                            thread_id,
+                            name,
+                            uri,
+                        }
+                    });
                 }
             }
             _ => self.dispatch_command(cmd),

@@ -9,7 +9,8 @@ Type `/` in the TUI to see available commands.
 | `/model` | Browse the model choices supplied by the session server |
 | `/executors` | Show the session's connected executors and routes |
 | `/ssh [user@]host` | [Deploy and attach an executor over OpenSSH](config.md#ssh-executors) |
-| `/connect NAME URI` | Attach a new executor using a Unix socket URI |
+| `/connect NAME URI` | Open the executor socket on the session server |
+| `/connect --local NAME URI` | Open the socket on the TUI machine and forward the stream over ACP |
 | `/disconnect NAME` | Detach the executor and its dependent connections |
 | `/permissions` | Change the approval policy for a live executor |
 | `/quit` or `/exit` | Leave the TUI |

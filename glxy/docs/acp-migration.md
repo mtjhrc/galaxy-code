@@ -30,12 +30,14 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Manage dynamic MCPs | `_glxy/mcp` | List, connect or disconnect session-scoped MCPs on live executors |
 | Executor permissions | `_glxy/executor/permissions` | Read the session inventory or set `ask` or `allow` for one live ID |
 | Manage executors | `_glxy/executor/connect`, `_glxy/executor/disconnect`, `_glxy/executor/list` | Manage live connections for the required `sessionId` |
+| Attach a client stream | `_glxy/executor/forward` | Attach an open stream to one session |
+| Transfer executor bytes | `_glxy/executor/stream` | Server-to-client read, write and close requests |
 
 The server checks the client’s read and write capabilities independently
 before delegating mounted filesystem operations.
 
 The TUI uses [SDK request and response types](../backend/crates/glxy-sdk/src/custom_requests.rs)
-for all three executor operations. The [socket regression test](../tui_frontend/tui/tests/executor_requests.rs)
+for executor operations. The [socket regression test](../tui_frontend/tui/tests/executor_requests.rs)
 checks that unadvertised listing requests stay off the wire and that malformed
 executor replies surface as errors while leaving the connection usable.
 The [Unix transport](../backend/crates/glxy-acp/src/transport/unix.rs) accepts
@@ -44,6 +46,23 @@ one client, removes its socket after accepting and exits on client EOF.
 The server also advertises `session/close`, `session/delete` and
 `session/fork`. Model selection uses config options. The server does
 not advertise an authentication flow.
+
+## Client-owned executor streams
+
+The client opens a socket or SSH process at the user's request. It registers
+the reader and writer under a new random `streamId` and sends `sessionId`,
+`streamId`, `name`, `uri` and an absolute `root` in the forward request. The
+server treats the URI as display text and performs the usual executor handshake
+and root validation on that stream.
+
+The server sends reverse requests carrying the same ID pair and an
+`operation` of `"read"`, `{"write":"<base64>"}` or `"close"`. A read returns
+base64 `data`, with the empty string indicating EOF. Write and close return
+`data: null`. A stream supports one outstanding read and one outstanding
+write, each limited to 32 KiB of decoded data. Handle reverse requests
+while the forward request is pending. A blocked read must allow writes
+and closes to proceed. Closing the route cancels pending I/O, and ACP
+shutdown drops all registered streams.
 
 ## Remaining migration work
 

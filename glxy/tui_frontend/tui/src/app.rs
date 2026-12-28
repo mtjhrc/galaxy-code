@@ -113,6 +113,7 @@ pub(crate) mod acp_adapter;
 #[path = "app/acp_requests.rs"]
 pub(crate) mod acp_requests;
 mod agent_navigation;
+mod local_executor;
 mod pending_interactive_replay;
 mod ssh;
 
@@ -2969,6 +2970,19 @@ impl App {
                     self.chat_widget
                         .add_error_message(format!("Failed to answer connection request: {err}"));
                 }
+            }
+            AppEvent::LocalExecutorConnect {
+                thread_id,
+                name,
+                uri,
+            } => {
+                let handle = app_server.request_handle();
+                let tx = self.app_event_tx.clone();
+                let root = self.config.cwd.to_path_buf();
+                tokio::spawn(async move {
+                    let result = local_executor::attach(handle, thread_id, name, uri, root).await;
+                    tx.send(AppEvent::ExecutorConnectResult(thread_id, result));
+                });
             }
             AppEvent::ExecutorConnect {
                 thread_id,

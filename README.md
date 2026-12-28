@@ -36,8 +36,9 @@ TUI  ◄──── ACP over Unix socket ────►  Session server
 
 **The session server is a pure router for project tools.** Keep shell and
 project filesystem operations out of the server. An executor runs commands
-on its own machine. To target a remote machine, run the executor there and
-forward its Unix socket to the session server.
+on its own machine. Use `/ssh user@host` for a remote machine.
+Use `/connect --local NAME URI` when the TUI can reach an executor socket.
+Both use the existing ACP connection to carry executor traffic.
 
 Attach an executor to the current session with `/connect NAME URI`.
 Use `/executors` to see live IDs and `/permissions` to adjust approvals.

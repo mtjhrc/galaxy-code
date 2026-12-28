@@ -2555,6 +2555,22 @@ impl GlxyAcpAgent {
             .map_err(|err| agent_client_protocol::Error::invalid_params().data(format!("{err:#}")))
     }
 
+    #[custom_method(ExecutorForwardRequest)]
+    async fn on_executor_forward(
+        &self,
+        req: ExecutorForwardRequest,
+    ) -> Result<ExecutorConnectResponse, agent_client_protocol::Error> {
+        let router = self.session_router(&req.session_id).await?;
+        router
+            .user_forward(&req)
+            .await
+            .map_err(|e| agent_client_protocol::Error::invalid_params().data(format!("{e:#}")))?;
+        Ok(ExecutorConnectResponse {
+            name: req.name,
+            uri: req.uri,
+        })
+    }
+
     #[custom_method(ExecutorConnectRequest)]
     async fn on_executor_connect(
         &self,
@@ -2739,6 +2755,15 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                     |message: Dispatch| async move {
                         match message {
                             Dispatch::Request(req, responder) => {
+                                use agent_client_protocol::JsonRpcMessage;
+                                // These operations can issue reverse stream requests. Keep
+                                // dispatch available to route their replies during the handshake.
+                                if ExecutorForwardRequest::matches_method(&req.method) || DynamicMcpRequest::matches_method(&req.method) {
+                                    cx.spawn(async move {
+                                        responder.respond_with_result(agent.handle_custom_request(&req.method, req.params).await)
+                                    })?;
+                                    return Ok(());
+                                }
                                 match agent.handle_custom_request(&req.method, req.params).await {
                                     Ok(json) => responder.respond(json)?,
                                     Err(e) => responder.respond_with_error(e)?,

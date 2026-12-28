@@ -1,5 +1,5 @@
 //! Interactive SSH belongs to the TUI. OpenSSH owns authentication on the
-//! controlling terminal. Only executor protocol bytes enter the local socket.
+//! controlling terminal. Only executor protocol bytes enter ACP.
 use super::App;
 use crate::acp_session::AcpSession;
 use crate::tui;
@@ -7,17 +7,13 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::ensure;
 use galaxy_code_protocol::ThreadId;
-use glxy_sdk::custom_requests::ExecutorConnectRequest;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
-use tokio::net::UnixListener;
 use tokio::process::Command;
 
 impl App {
@@ -86,10 +82,6 @@ printf "glxy-ready %s\n" "$HOME"
 '"#;
 
 async fn attach(server: &AcpSession, thread: ThreadId, destination: &str) -> Result<()> {
-    let dir = tempfile::Builder::new().prefix("glxy-ssh-").tempdir()?;
-    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))?;
-    let path = dir.path().join("executor.sock");
-    let listener = UnixListener::bind(&path)?;
     let mut binary = tokio::fs::File::open(std::env::current_exe()?).await?;
     let size = binary.metadata().await?.len();
     let mut ssh = Command::new("ssh")
@@ -132,47 +124,28 @@ async fn attach(server: &AcpSession, thread: ThreadId, destination: &str) -> Res
         .and_then(|s| s.strip_prefix("glxy-ready "))
         .filter(|s| s.starts_with('/') && !s.chars().any(char::is_control))
         .context("remote bootstrap failed or unexpected shell output")?;
-    let request = ExecutorConnectRequest {
-        session_id: thread.to_string(),
-        name: destination.to_owned(),
-        uri: format!("unix://{}", path.display()),
-        root: Some(PathBuf::from(home)),
-        mounts: Vec::new(),
-    };
-
-    // Serve exactly one connection. Removing the socket after accept prevents
-    // reuse. Dropping the session route closes the pipe and the remote executor.
-    let bridge = tokio::spawn(async move {
-        let (mut stream, _) =
-            tokio::time::timeout(Duration::from_secs(15), listener.accept()).await??;
-        drop(listener);
-        drop(dir);
-        let (mut reader, mut writer) = stream.split();
-        let result = tokio::select! {
-            result = tokio::io::copy(&mut reader, &mut input) => result,
-            result = tokio::io::copy(&mut output, &mut writer) => result,
-        };
-        drop(stream);
-        input.shutdown().await?;
-        drop(input);
-        let status = tokio::time::timeout(Duration::from_secs(10), ssh.wait()).await??;
-        result?;
-        ensure!(status.success(), "OpenSSH exited with {status}");
-        Ok::<_, anyhow::Error>(())
-    });
-    let result = server.request_handle().send_request(request).await;
-    if result.is_err() && !bridge.is_finished() {
-        bridge.abort();
-    }
+    let root = PathBuf::from(home);
+    // When the server closes the stream, dropping its registered writer
+    // sends EOF to the remote executor. Reap SSH after the shell cleans up.
     tokio::spawn(async move {
-        match bridge.await {
-            Ok(Ok(())) => {}
-            Err(err) if err.is_cancelled() => {}
-            Ok(Err(err)) => tracing::warn!("SSH executor disconnected: {err}"),
-            Err(err) => tracing::warn!("SSH bridge failed: {err}"),
+        match ssh.wait().await {
+            Ok(status) if status.success() => {}
+            Ok(status) => tracing::warn!("OpenSSH exited with {status}"),
+            Err(err) => tracing::warn!("Failed to wait for OpenSSH: {err}"),
         }
     });
-    result.context("cannot attach remote executor. Check binary compatibility and that the session server can access the TUI socket")?;
+    server
+        .request_handle()
+        .forward_executor(
+            thread.to_string(),
+            destination.to_owned(),
+            format!("ssh://{destination}"),
+            root,
+            output,
+            input,
+        )
+        .await
+        .context("cannot attach remote executor. Check binary compatibility")?;
     Ok(())
 }
 

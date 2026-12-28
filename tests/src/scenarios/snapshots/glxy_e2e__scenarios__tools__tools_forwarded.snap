@@ -1,0 +1,7 @@
+---
+source: src/scenarios/tools.rs
+expression: "list.join(\"\\n\")"
+---
+  local ([ID])  unix://[TEST]/run/executor.sock via server
+  idle ([ID])  unix://[TEST]/run/executor.sock via client
+  active ([ID])  unix://[TEST]/run/executor.sock via client

@@ -389,3 +389,61 @@ pub async fn ssh(ctx: Ctx, provider: Provider) -> Result<()> {
     .context("SSH deployment still present after disconnect")??;
     glxy.shutdown().await
 }
+
+/// Direct and forwarded transports coexist. One idle stream must not block
+/// the other or the ACP approval and disconnect traffic.
+pub async fn forwarded(ctx: Ctx, provider: Provider) -> Result<()> {
+    let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let dir = glxy.workspace.parent().context("missing test directory")?;
+    let path = dir.join("run/executor.sock");
+    for name in ["idle", "active"] {
+        glxy.tui
+            .submit(&format!(
+                "/connect --local {name} unix://{}",
+                path.display()
+            ))
+            .await?;
+        glxy.tui
+            .wait_for(&format!("Connected executor '{name}'."))
+            .await?;
+    }
+    glxy.tui.submit("/executors").await?;
+    glxy.tui.wait_for("via client").await?;
+    let screen = glxy.tui.screen().await?;
+    let (active, _) = screen
+        .split_once("active (")
+        .and_then(|(_, tail)| tail.split_once(')'))
+        .context("missing forwarded executor")?;
+    assert_eq!(screen.matches("via client").count(), 2);
+    assert_eq!(screen.matches("via server").count(), 1);
+    let list = screen
+        .lines()
+        .filter(|s| s.contains(" via "))
+        .map(|line| {
+            let (name, rest) = line.split_once('(').context("missing name")?;
+            let (_, uri) = rest.split_once(')').context("missing executor id")?;
+            Ok(format!("{name}([ID]){uri}").replace(&dir.display().to_string(), "[TEST]"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    insta::assert_snapshot!("tools_forwarded", list.join("\n"));
+    glxy.tui.submit("/disconnect idle").await?;
+    glxy.tui.wait_for("Disconnected executor 'idle'.").await?;
+    glxy.script(
+        Script::new()
+            .on_user(
+                "check active",
+                Reply::tool_call(
+                    SHELL,
+                    json!({"executor": active, "command":"printf forwarded"}),
+                ),
+            )
+            .on_tool_result(SHELL, Reply::text("active verified")),
+    )
+    .await?;
+    glxy.tui.submit("check active").await?;
+    glxy.approve().await?;
+    glxy.tui.wait_for("active verified").await?;
+    let requests = glxy.model_requests().await?;
+    assert_eq!(shell_outputs(&requests[1])?, vec!["forwarded"]);
+    glxy.shutdown().await
+}

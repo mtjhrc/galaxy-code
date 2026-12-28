@@ -441,7 +441,8 @@ impl ExecServerClient {
         self.inner.remove_session(process_id).await;
     }
 
-    async fn connect(
+    /// Initialize an executor on an already authenticated byte transport.
+    pub async fn connect(
         connection: JsonRpcConnection,
         options: ExecServerClientConnectOptions,
     ) -> Result<Self, ExecServerError> {

@@ -380,6 +380,11 @@ pub(crate) enum AppEvent {
         id: String,
         option: agent_client_protocol::v1::schema::PermissionOptionId,
     },
+    LocalExecutorConnect {
+        thread_id: ThreadId,
+        name: String,
+        uri: String,
+    },
     ExecutorConnect {
         thread_id: ThreadId,
         name: String,

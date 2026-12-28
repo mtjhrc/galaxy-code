@@ -151,9 +151,14 @@ Connect it in the active TUI session with the same socket URI.
 /disconnect local
 ```
 
-- The session server dials the socket. The TUI uses the session working
+- With `/connect NAME URI` the session server dials the socket. The TUI uses the session working
   directory as the executor root. Other ACP clients can specify an absolute
   `root` and optional `mounts` in the connect request.
+- Use `/connect --local lab unix:///absolute/path/to/executor.sock` to dial
+  on the TUI machine. The TUI forwards the open stream over the existing
+  ACP connection and uses its workspace directory as the executor root.
+  The server needs no access to the socket path. Check `/executors` for
+  `via client` or `via server`. Both kinds start in Ask.
 - Choose a unique name. Disconnecting removes that executor and every
   connection routed through it. The external runtime remains under your
   control. Other sessions keep their own connections.
@@ -180,9 +185,12 @@ The TUI reads its own executable using Rust's `std::env::current_exe()`
 and uploads a fresh copy on each connection. The remote shell creates a
 private `$HOME/.glxy-ssh.XXXXXXXX` directory and runs
 `glxy executor --listen stdio://` there with the remote home as the
-executor root. The SSH session carries executor RPC. The session server
-connects through a temporary, single-use Unix socket on the TUI machine.
-It must be able to access that socket. The remote host needs a compatible
+executor root. OpenSSH encrypts the link from the TUI to the executor.
+The TUI relays the executor's standard streams over the existing ACP
+connection. There is no additional socket or listener. Protect the ACP
+connection separately if it crosses a network.
+
+The remote host needs a compatible
 OS, architecture and runtime, a writable and executable home directory,
 a POSIX shell, `mktemp`, `head -c`, `wc` and `chmod`.
 

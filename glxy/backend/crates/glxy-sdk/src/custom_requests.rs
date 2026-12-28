@@ -399,3 +399,43 @@ pub struct ExecutorPermissionInfo {
 pub struct ExecutorPermissionsResponse {
     pub executors: Vec<ExecutorPermissionInfo>,
 }
+
+/// Client-owned, already open executor transport. URI is a display label only.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/executor/forward", response = ExecutorConnectResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorForwardRequest {
+    pub session_id: String,
+    pub stream_id: String,
+    pub name: String,
+    pub uri: String,
+    pub root: std::path::PathBuf,
+}
+
+/// Maximum decoded byte count per acknowledged transfer.
+pub const EXECUTOR_CHUNK: usize = 32 * 1024;
+
+/// Reverse ACP request. The client can service one read and one write concurrently.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/executor/stream", response = ExecutorStreamResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorStreamRequest {
+    pub session_id: String,
+    pub stream_id: String,
+    pub operation: ExecutorStreamOp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ExecutorStreamOp {
+    Read,
+    Write(String),
+    Close,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorStreamResponse {
+    /// Base64 bytes for a read (empty at EOF). Absent for write and close.
+    pub data: Option<String>,
+}

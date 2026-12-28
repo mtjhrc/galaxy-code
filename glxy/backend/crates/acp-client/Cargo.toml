@@ -12,11 +12,13 @@ path = "src/lib.rs"
 workspace = true
 
 [dependencies]
+base64.workspace = true
+glxy-sdk.workspace = true
 galaxy-code-acp-protocol = { workspace = true }
 serde_json = { workspace = true }
 agent-client-protocol = { workspace = true }
-tokio = { workspace = true, features = ["sync", "time", "rt", "net"] }
-tokio-util = { workspace = true, features = ["compat"] }
+tokio = { workspace = true, features = ["sync", "time", "rt", "net", "io-util"] }
+tokio-util = { workspace = true, features = ["compat", "rt"] }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 

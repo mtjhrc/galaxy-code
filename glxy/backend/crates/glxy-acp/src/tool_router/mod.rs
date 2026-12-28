@@ -4,6 +4,7 @@ mod config;
 mod connections;
 mod dynamic_mcp;
 mod files;
+mod forwarding;
 pub(crate) mod fs_router;
 mod jobs;
 pub(crate) mod params;

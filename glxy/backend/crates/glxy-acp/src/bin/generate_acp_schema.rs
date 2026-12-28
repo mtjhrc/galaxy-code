@@ -1,4 +1,7 @@
+use agent_client_protocol::JsonRpcMessage;
 use glxy_acp::server::GlxyAcpAgent;
+use glxy_sdk::custom_requests::ExecutorStreamRequest;
+use glxy_sdk::custom_requests::ExecutorStreamResponse;
 use schemars::SchemaGenerator;
 use serde_json::json;
 use serde_json::Map;
@@ -13,12 +16,25 @@ fn main() {
     let mut generator = SchemaGenerator::default();
     let methods = GlxyAcpAgent::custom_method_schemas(&mut generator);
 
+    // Reverse requests are implemented by the ACP client. Keep these out
+    // of the agent's callable methods.
+    let stream_method = "_glxy/executor/stream";
+    assert!(ExecutorStreamRequest::matches_method(stream_method));
+    generator.subschema_for::<ExecutorStreamRequest>();
+    generator.subschema_for::<ExecutorStreamResponse>();
+
     // Collect $defs from the generator (all types referenced via subschema_for).
     let mut defs: Map<String, Value> = generator
         .take_definitions(true)
         .into_iter()
         .map(|(k, v)| (k, serde_json::to_value(v).unwrap_or(json!({}))))
         .collect();
+
+    for ty in ["ExecutorStreamRequest", "ExecutorStreamResponse"] {
+        let schema = defs.get_mut(ty).expect("missing executor stream schema");
+        schema["x-side"] = json!("client");
+        schema["x-method"] = json!(stream_method);
+    }
 
     // Track which types map to which methods so we can detect shared types.
     let mut type_methods: HashMap<String, Vec<String>> = HashMap::new();
@@ -183,7 +199,11 @@ fn main() {
             })
         })
         .collect();
-    let meta = json!({ "methods": method_entries });
+    let meta = json!({ "methods": method_entries, "clientMethods": [{
+        "method": stream_method,
+        "requestType": "ExecutorStreamRequest",
+        "responseType": "ExecutorStreamResponse",
+    }] });
     let meta_str = serde_json::to_string_pretty(&meta).expect("failed to serialize meta");
     let meta_path = package_path.join("acp-meta.json");
     fs::write(&meta_path, format!("{meta_str}\n")).expect("failed to write meta file");

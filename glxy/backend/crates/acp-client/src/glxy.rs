@@ -74,6 +74,7 @@ pub struct AcpConnectArgs {
 
 #[derive(Clone)]
 pub struct AcpRequestHandle {
+    pub(crate) streams: crate::streams::Streams,
     connection: ConnectionTo<Agent>,
     capabilities: Arc<AgentCapabilities>,
     event_tx: mpsc::Sender<AcpEvent>,
@@ -142,6 +143,7 @@ impl AcpClient {
         let (ready_tx, ready_rx) = oneshot::channel();
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
 
+        let streams = crate::streams::Streams::default();
         let client = Client
             .v1()
             .name(args.client_name.clone())
@@ -156,6 +158,22 @@ impl AcpClient {
                     }
                 },
                 agent_client_protocol::on_receive_notification!(),
+            )
+            .on_receive_request(
+                {
+                    let streams = streams.clone();
+                    async move |request: glxy_sdk::custom_requests::ExecutorStreamRequest,
+                                responder,
+                                cx| {
+                        let streams = streams.clone();
+                        // A read may remain pending while the peer writes or closes.
+                        cx.spawn(async move {
+                            responder.respond_with_result(streams.serve(request).await)
+                        })?;
+                        Ok(())
+                    }
+                },
+                agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 {
@@ -187,6 +205,7 @@ impl AcpClient {
             );
 
         let worker_tx = event_tx.clone();
+        let active = streams.clone();
         let worker_handle = tokio::spawn(async move {
             let result = client
                 .connect_with(transport, async move |cx| {
@@ -199,6 +218,7 @@ impl AcpClient {
                     }
                 })
                 .await;
+            active.shutdown();
             if let Err(err) = result {
                 let _ = worker_tx
                     .send(AcpEvent::Disconnected {
@@ -230,6 +250,7 @@ impl AcpClient {
 
         Ok(Self {
             handle: AcpRequestHandle {
+                streams,
                 connection,
                 capabilities: Arc::new(response.agent_capabilities),
                 event_tx,

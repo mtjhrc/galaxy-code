@@ -49,7 +49,7 @@ pub enum SlashCommand {
     TestApproval,
     #[strum(serialize = "subagents")]
     MultiAgents,
-    /// Connect a new executor: /connect <name> <uri>
+    /// Connect a new executor: /connect [--local] <name> <uri>
     Connect,
     Ssh,
     /// Disconnect a named executor: /disconnect <name>
@@ -97,7 +97,7 @@ impl SlashCommand {
             SlashCommand::Rollout => "print the rollout file path",
             SlashCommand::TestApproval => "test approval request",
             SlashCommand::Ssh => "deploy and connect an executor: /ssh [user@]host",
-            SlashCommand::Connect => "connect an executor: /connect <name> <uri>",
+            SlashCommand::Connect => "connect an executor: /connect [--local] <name> <uri>",
             SlashCommand::Disconnect => "disconnect an executor: /disconnect <name>",
             SlashCommand::Executors => "list connected executors",
         }

@@ -3139,7 +3139,9 @@ name = "galaxy-code-acp-client"
 version = "0.0.0"
 dependencies = [
  "agent-client-protocol",
+ "base64 0.22.1",
  "galaxy-code-acp-protocol",
+ "glxy-sdk",
  "pretty_assertions",
  "serde_json",
  "tokio",
