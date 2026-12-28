@@ -198,6 +198,11 @@ impl App {
                 id: request.request_id.to_string(),
                 tool: request.title,
                 arguments: request.raw_input,
+                connection_options: request
+                    .options
+                    .iter()
+                    .any(|o| o.option_id.0.as_ref() == glxy_sdk::custom_requests::CONNECT_ASK)
+                    .then_some(request.options),
             },
         };
         self.chat_widget.push_approval_request(approval_request);

@@ -66,6 +66,7 @@ pub(crate) enum ApprovalRequest {
         tool: Option<String>,
         /// The arguments the model sent, when the server included them.
         arguments: Option<serde_json::Value>,
+        connection_options: Option<Vec<agent_client_protocol::v1::schema::PermissionOption>>,
     },
     Permissions {
         thread_id: ThreadId,
@@ -181,6 +182,23 @@ impl ApprovalOverlay {
                     },
                 ),
             ),
+            ApprovalRequest::ToolCall {
+                connection_options: Some(choices),
+                ..
+            } => (
+                choices
+                    .iter()
+                    .map(|choice| ApprovalOption {
+                        label: choice.name.clone(),
+                        decision: ApprovalDecision::Connection(choice.option_id.clone()),
+                        display_shortcut: (choice.kind
+                            == agent_client_protocol::v1::schema::PermissionOptionKind::RejectOnce)
+                            .then(|| key_hint::plain(KeyCode::Esc)),
+                        additional_shortcuts: vec![],
+                    })
+                    .collect(),
+                "Connect this executor?".into(),
+            ),
             ApprovalRequest::ToolCall { .. } => (
                 exec_options(
                     &[ReviewDecision::Approved, ReviewDecision::Abort],
@@ -240,6 +258,12 @@ impl ApprovalOverlay {
         };
         if let Some(request) = self.current_request.as_ref() {
             match (request, &option.decision) {
+                (ApprovalRequest::ToolCall { id, .. }, ApprovalDecision::Connection(option)) => {
+                    self.app_event_tx.send(AppEvent::SelectPermissionOption {
+                        id: id.clone(),
+                        option: option.clone(),
+                    });
+                }
                 (ApprovalRequest::Exec { id, command, .. }, ApprovalDecision::Review(decision)) => {
                     let subject = ApprovalSubject::Command(command.clone());
                     self.handle_exec_decision(id, subject, decision.clone());
@@ -683,6 +707,7 @@ fn tool_call_subject(tool: Option<&str>) -> ApprovalSubject {
 
 #[derive(Clone)]
 enum ApprovalDecision {
+    Connection(agent_client_protocol::v1::schema::PermissionOptionId),
     Review(ReviewDecision),
     McpElicitation(ElicitationAction),
 }
@@ -1048,6 +1073,7 @@ mod tests {
                 thread_id: ThreadId::new(),
                 thread_label: None,
                 id: "test".to_string(),
+                connection_options: None,
                 tool: Some("executor-tools: write".to_string()),
                 arguments: Some(serde_json::json!({
                     "path": "notes.txt",

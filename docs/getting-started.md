@@ -38,7 +38,11 @@ After the session socket appears, run the TUI in a new terminal.
 ./target/debug/glxy --glxy-socket "$PWD/.glxy/session.sock"
 ```
 
-To attach the executor, type `/connect local unix:///absolute/path/to/.glxy/executor.sock`
+For a remote executor, type [`/ssh user@host`](config.md#ssh-executors)
+or use an SSH alias. OpenSSH handles authentication and Galaxy deploys
+the running binary automatically. You can skip starting a local executor.
+
+To attach a local executor, type `/connect local unix:///absolute/path/to/.glxy/executor.sock`
 using the URI from the executor terminal. Check the connection with
 `/executors` and set its approval policy with `/permissions`. Each new
 session starts without executors.

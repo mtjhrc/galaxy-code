@@ -48,6 +48,8 @@ pub fn all() -> Vec<Test> {
     tests.add("tools::writes_file", all, tools::writes_file);
     tests.add("tools::declines_shell", one, tools::declines_shell);
     tests.add("tools::disconnect", one, tools::disconnect);
+    tests.add("tools::connect_policy", one, tools::connect_policy);
+    tests.add("tools::ssh", one, tools::ssh);
     tests.add(
         "tools::shell_runs_in_workspace",
         one,

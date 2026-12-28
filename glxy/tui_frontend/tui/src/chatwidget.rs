@@ -4626,6 +4626,9 @@ impl ChatWidget {
                     self.add_error_message("No active session.".into());
                 }
             }
+            SlashCommand::Ssh => {
+                self.add_error_message("Usage: /ssh [user@]host".into());
+            }
             SlashCommand::Connect => {
                 self.add_error_message(
                     "Usage: /connect <name> <uri>  (e.g. /connect sandbox unixstream:///tmp/exec.sock)".to_string(),
@@ -4799,7 +4802,7 @@ impl ChatWidget {
                 self.bottom_pane.drain_pending_submission_state();
             }
             SlashCommand::Mcp if !trimmed.is_empty() => self.dispatch_dynamic_mcp(),
-            SlashCommand::Connect | SlashCommand::Disconnect => {
+            SlashCommand::Connect | SlashCommand::Disconnect | SlashCommand::Ssh => {
                 let Some((args, _)) = self
                     .bottom_pane
                     .prepare_inline_args_submission(/*record_history*/ false)
@@ -4811,7 +4814,12 @@ impl ChatWidget {
                     self.add_error_message("No active session.".into());
                     return;
                 };
-                if cmd == SlashCommand::Disconnect {
+                if cmd == SlashCommand::Ssh {
+                    self.app_event_tx.send(AppEvent::SshExecutor {
+                        thread_id,
+                        destination: args,
+                    });
+                } else if cmd == SlashCommand::Disconnect {
                     self.app_event_tx.send(AppEvent::ExecutorDisconnect {
                         thread_id,
                         name: args,

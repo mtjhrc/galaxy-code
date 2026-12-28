@@ -168,6 +168,36 @@ The executor discovers skills in `~/.agents/skills` and `glxy/skills` under
 its platform config directory. Agent definitions use `~/.agents/agents` and
 `glxy/agents` respectively. These paths belong to the executor's environment.
 
+### SSH executors
+
+In the TUI, enter `/ssh alice@lab.example` or `/ssh lab` using an existing
+OpenSSH host alias. Keep ports, jump hosts and identity files in your SSH
+configuration. Enter passwords or passphrases only at OpenSSH's prompt.
+The TUI pauses input while OpenSSH uses the terminal. The command accepts
+one destination and has no password or key argument.
+
+The TUI reads its own executable using Rust's `std::env::current_exe()`
+and uploads a fresh copy on each connection. The remote shell creates a
+private `$HOME/.glxy-ssh.XXXXXXXX` directory and runs
+`glxy executor --listen stdio://` there with the remote home as the
+executor root. The SSH session carries executor RPC. The session server
+connects through a temporary, single-use Unix socket on the TUI machine.
+It must be able to access that socket. The remote host needs a compatible
+OS, architecture and runtime, a writable and executable home directory,
+a POSIX shell, `mktemp`, `head -c`, `wc` and `chmod`.
+
+Use `/disconnect alice@lab.example` or `/disconnect lab` to close the route.
+On normal exit the remote shell removes the deployed binary and its temporary
+directory. An interrupted deployment or abrupt process termination can leave
+files behind.
+
+The model can see the destination and remote workspace. OpenSSH handles
+authentication locally with agent forwarding disabled. Galaxy does not pass
+the password or private key to the model. This does not isolate files
+already accessible to an executor. A model with unrestricted shell access
+under your local account could read that account's SSH files or use its
+agent socket. Keep sensitive credentials outside executor environments.
+
 ### Executor permissions
 
 Open **/permissions** or **/approvals** in a live session. Select
@@ -179,8 +209,15 @@ the executor, check its ID, route and workspace, then choose a policy.
 | Allow all | Skip routine approval on this executor |
 
 The policy belongs to one live executor ID in the current session.
-Reconnecting the same socket or reusing a name starts with a fresh ID
-and **Ask every time**.
+Reusing a name or socket gives the connection a fresh ID. User connections
+through `/connect` and `/ssh` start with **Ask every time**.
+
+For a model's `connect_executor` request, choose **Connect and ask for each
+operation**, **Connect and allow all operations on this connection**, or
+**Reject**. The TUI highlights Allow first if the parent executor has Allow.
+It highlights Ask for a direct server connection or a parent with Ask.
+The user must confirm. Changing the parent policy later leaves the child's
+policy unchanged.
 
 **Allow all does not create a sandbox.** Verify the executor's filesystem,
 ACP mounts, credentials and network access before enabling it. An executor
@@ -190,7 +227,6 @@ The policy covers shell and process calls, file tools, editor drafts and
 dynamic MCP operations. It applies to new calls. Changing it does not stop
 running processes. Inventory queries do not access the executor. Model
 requests to attach or detach an executor always require confirmation.
-New attachments start in Ask every time, independent of their parent.
 
 Only an ACP client can change a live executor's policy. Explicit denials
 and independent security checks remain in effect.

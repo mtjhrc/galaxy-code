@@ -114,6 +114,7 @@ pub(crate) mod acp_adapter;
 pub(crate) mod acp_requests;
 mod agent_navigation;
 mod pending_interactive_replay;
+mod ssh;
 
 use self::acp_requests::PendingAcpRequests;
 use self::agent_navigation::AgentNavigationDirection;
@@ -2948,6 +2949,25 @@ impl App {
                     }
                 } else if let Err(err) = result {
                     tracing::warn!(%thread_id, %err, "MCP request failed in an inactive session");
+                }
+            }
+            AppEvent::SshExecutor {
+                thread_id,
+                destination,
+            } => {
+                self.connect_ssh(tui, app_server, thread_id, destination)
+                    .await;
+            }
+            AppEvent::SelectPermissionOption { id, option } => {
+                if let Err(err) = app_server
+                    .resolve_permission_request(
+                        RequestId::String(id),
+                        AcpPermissionDecision::Select(option),
+                    )
+                    .await
+                {
+                    self.chat_widget
+                        .add_error_message(format!("Failed to answer connection request: {err}"));
                 }
             }
             AppEvent::ExecutorConnect {

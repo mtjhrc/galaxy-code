@@ -287,3 +287,105 @@ pub async fn disconnect(ctx: Ctx, provider: Provider) -> Result<()> {
     assert!(!tools.iter().any(|name| name == SHELL || name == WRITE));
     glxy.shutdown().await
 }
+
+/// Only an explicit selection can grant a model attachment unrestricted access.
+pub async fn connect_policy(ctx: Ctx, provider: Provider) -> Result<()> {
+    const CONNECT: &str = "executor-tools__connect_executor";
+    let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let parent = local_executor(&glxy).await?;
+    let dir = glxy.workspace.parent().context("missing test directory")?;
+    let socket = dir.join("run/executor.sock");
+    glxy.script(Script::new().on_user("attach guest", Reply::tool_call(CONNECT,
+        json!({"via":parent, "name":"guest", "uri":format!("unix://{}",socket.display()), "root":glxy.workspace})))
+        .on_tool_result(CONNECT, Reply::text("guest attached"))).await?;
+    glxy.tui.submit("attach guest").await?;
+    glxy.tui
+        .wait_for("Connect and allow all operations")
+        .await?;
+    let screen = glxy.tui.screen().await?;
+    let screen = &screen[screen
+        .find("Connect this executor?")
+        .context("missing prompt")?..];
+    insta::assert_snapshot!(
+        "tools_connect_policy",
+        screen
+            .replace(&parent, "[PARENT]")
+            .replace(&dir.display().to_string(), "[TEST]")
+    );
+    glxy.tui.press("Down").await?;
+    glxy.tui.press("Enter").await?;
+    glxy.tui.wait_for("guest attached").await?;
+    let requests = glxy.model_requests().await?;
+    let result: serde_json::Value = serde_json::from_str(&requests[1].tool_results()[0])?;
+    assert_eq!(result["permission"], "allow");
+    glxy.shutdown().await
+}
+
+pub async fn ssh(ctx: Ctx, provider: Provider) -> Result<()> {
+    let glxy = Galaxy::start(ctx, provider, Executor::Ssh).await?;
+    glxy.tui.submit("/ssh alice@lab").await?;
+    glxy.tui.wait_for("SSH test password:").await?;
+    glxy.tui.type_text("only-at-terminal").await?;
+    glxy.tui.press("Enter").await?;
+    glxy.tui
+        .wait_for("Connected executor 'alice@lab' over SSH")
+        .await?;
+    let screen = glxy.tui.screen().await?;
+    assert!(!screen.contains("only-at-terminal"));
+    let message = screen
+        .lines()
+        .find(|line| line.contains("Connected executor 'alice@lab'"))
+        .context("missing SSH confirmation")?;
+    insta::assert_snapshot!("tools_ssh", message);
+    assert!(glxy.model_requests().await?.is_empty());
+    glxy.tui.submit("/mcp list").await?;
+    glxy.tui.wait_for("Dynamic MCPs (0)").await?;
+    let screen = glxy.tui.screen().await?;
+    let (executor, _) = screen
+        .split_once("alice@lab (")
+        .and_then(|(_, tail)| tail.split_once(')'))
+        .context("missing remote ID")?;
+    glxy.script(
+        Script::new()
+            .on_user(
+                "check remote",
+                Reply::tool_call(
+                    SHELL,
+                    json!({"executor": executor, "command":"printf remote-ok"}),
+                ),
+            )
+            .on_tool_result(SHELL, Reply::text("remote verified")),
+    )
+    .await?;
+    glxy.tui.submit("check remote").await?;
+    glxy.approve().await?;
+    glxy.tui.wait_for("remote verified").await?;
+    let requests = glxy.model_requests().await?;
+    assert_eq!(shell_outputs(&requests[1])?, vec!["remote-ok"]);
+    assert!(
+        requests
+            .iter()
+            .all(|r| !r.body.to_string().contains("only-at-terminal"))
+    );
+    glxy.tui.submit("/disconnect alice@lab").await?;
+    glxy.tui
+        .wait_for("Disconnected executor 'alice@lab'.")
+        .await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let entries = std::fs::read_dir(&glxy.home)?.collect::<std::io::Result<Vec<_>>>()?;
+            if !entries.iter().any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".glxy-ssh.")
+            }) {
+                return Ok::<(), std::io::Error>(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .context("SSH deployment still present after disconnect")??;
+    glxy.shutdown().await
+}

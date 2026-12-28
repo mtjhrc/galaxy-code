@@ -1,0 +1,5 @@
+---
+source: src/scenarios/tools.rs
+expression: message
+---
+• Connected executor 'alice@lab' over SSH. Approval is set to Ask.

@@ -49,8 +49,9 @@ See [configuration](docs/config.md) for filesystem routing rules.
   The server replays history and streams messages, command output and tool
   updates, including recorded duration in `_meta.durationMs`.
 - **Executor routing** — New sessions start without executors. The TUI and
-  model share the session's live connections. Each connection starts in
-  Ask every time. Disconnecting also removes dependent connections.
+  model share the session's live connections. Use `/ssh user@host` to deploy and
+  attach a remote executor. User attachments start in Ask. For model
+  attachments you choose the policy when approving the connection.
 - **Open work** — Wire up session forking.
   The current TUI fork action starts a fresh session without copying history.
 

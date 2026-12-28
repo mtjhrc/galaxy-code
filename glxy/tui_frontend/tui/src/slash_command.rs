@@ -51,6 +51,7 @@ pub enum SlashCommand {
     MultiAgents,
     /// Connect a new executor: /connect <name> <uri>
     Connect,
+    Ssh,
     /// Disconnect a named executor: /disconnect <name>
     Disconnect,
     /// List connected executors.
@@ -95,6 +96,7 @@ impl SlashCommand {
             SlashCommand::Plugins => "browse plugins",
             SlashCommand::Rollout => "print the rollout file path",
             SlashCommand::TestApproval => "test approval request",
+            SlashCommand::Ssh => "deploy and connect an executor: /ssh [user@]host",
             SlashCommand::Connect => "connect an executor: /connect <name> <uri>",
             SlashCommand::Disconnect => "disconnect an executor: /disconnect <name>",
             SlashCommand::Executors => "list connected executors",
@@ -117,6 +119,7 @@ impl SlashCommand {
                 | SlashCommand::Fast
                 | SlashCommand::Mcp
                 | SlashCommand::Connect
+                | SlashCommand::Ssh
                 | SlashCommand::Disconnect
         )
     }
@@ -156,7 +159,7 @@ impl SlashCommand {
             SlashCommand::Collab => true,
             SlashCommand::Agent | SlashCommand::MultiAgents => true,
             SlashCommand::Statusline => false,
-            SlashCommand::Theme => false,
+            SlashCommand::Theme | SlashCommand::Ssh => false,
             SlashCommand::Title => false,
             SlashCommand::Connect | SlashCommand::Disconnect | SlashCommand::Executors => true,
         }

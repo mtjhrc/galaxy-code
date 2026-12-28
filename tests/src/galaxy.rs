@@ -36,6 +36,7 @@ pub struct Ctx {
 pub enum Executor {
     None,
     Local,
+    Ssh,
 }
 
 pub struct Galaxy {
@@ -141,11 +142,23 @@ impl Galaxy {
             .await
             .context("starting the session server")?;
 
+        let mut tui_env = base_env(dir);
+        if executor == Executor::Ssh {
+            use std::os::unix::fs::PermissionsExt;
+            let ssh = run.join("ssh");
+            tokio::fs::write(&ssh, include_str!("scenarios/ssh.py")).await?;
+            tokio::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).await?;
+            let (_, path) = tui_env
+                .iter_mut()
+                .find(|(k, _)| k == "PATH")
+                .context("missing PATH")?;
+            *path = format!("{}:{path}", run.display());
+        }
         let tui = Tui::launch(
             &ctx.name,
             &ctx.bin,
             vec![format!("--glxy-socket={}", socket.display())],
-            base_env(dir),
+            tui_env,
             &workspace,
         )
         .await?;

@@ -21,6 +21,9 @@ use galaxy_code_executor_client::ExecServerClient;
 use galaxy_code_executor_client::UnixExecServerConnectArgs;
 use glxy::agents::ExtensionManager;
 use glxy::agents::ToolCallContext;
+use glxy_sdk::custom_requests::ExecutorPermission;
+use glxy_sdk::custom_requests::CONNECT_ALLOW;
+use glxy_sdk::custom_requests::CONNECT_ASK;
 use rmcp::model::JsonObject;
 use rmcp::model::Tool;
 use schemars::JsonSchema;
@@ -207,7 +210,7 @@ impl Drop for Connections {
 
 enum Attachment {
     User(FsRouter),
-    Model,
+    Model(ExecutorPermission),
 }
 
 impl Connections {
@@ -236,8 +239,10 @@ impl Connections {
         }
     }
 
+    #[cfg(test)]
     async fn attach(self: &Arc<Self>, req: Connect) -> Result<Value> {
-        self.attach_from(req, Attachment::Model).await
+        self.attach_from(req, Attachment::Model(ExecutorPermission::Ask))
+            .await
     }
 
     async fn attach_from(self: &Arc<Self>, req: Connect, source: Attachment) -> Result<Value> {
@@ -262,14 +267,17 @@ impl Connections {
             file_lock: Default::default(),
             via: req.via,
             root: req.root,
-            model_attached: matches!(source, Attachment::Model),
-            permission: Default::default(),
+            model_attached: matches!(source, Attachment::Model(_)),
+            permission: std::sync::RwLock::new(match &source {
+                Attachment::Model(permission) => *permission,
+                Attachment::User(_) => ExecutorPermission::Ask,
+            }),
             handle: ExecutorHandle {
                 name: req.name,
                 uri: req.uri,
                 client,
                 fs_router: match source {
-                    Attachment::Model => FsRouter::executor_only(),
+                    Attachment::Model(_) => FsRouter::executor_only(),
                     Attachment::User(router) => router,
                 },
             },
@@ -351,6 +359,24 @@ impl ToolRouter {
         title: String,
         args: Value,
     ) -> Result<()> {
+        let options = vec![
+            PermissionOption::new("allow_once", "Allow once", PermissionOptionKind::AllowOnce),
+            PermissionOption::new("reject_once", "Deny", PermissionOptionKind::RejectOnce),
+        ];
+        ensure!(
+            self.select_approval(ctx, title, args, options).await? == "allow_once",
+            "Operation denied"
+        );
+        Ok(())
+    }
+
+    async fn select_approval(
+        &self,
+        ctx: &ToolCallContext,
+        title: String,
+        args: Value,
+        options: Vec<PermissionOption>,
+    ) -> Result<String> {
         let id = ctx
             .tool_call_request_id
             .clone()
@@ -359,10 +385,6 @@ impl ToolRouter {
             ToolCallId::new(id),
             ToolCallUpdateFields::new().title(title).raw_input(args),
         );
-        let options = vec![
-            PermissionOption::new("allow_once", "Allow once", PermissionOptionKind::AllowOnce),
-            PermissionOption::new("reject_once", "Deny", PermissionOptionKind::RejectOnce),
-        ];
         let response = self
             .cx
             .send_request(RequestPermissionRequest::new(
@@ -372,15 +394,10 @@ impl ToolRouter {
             ))
             .block_task()
             .await?;
-        ensure!(
-            matches!(
-                response.outcome,
-                RequestPermissionOutcome::Selected(choice)
-                    if choice.option_id.0.as_ref() == "allow_once"
-            ),
-            "Operation denied"
-        );
-        Ok(())
+        let RequestPermissionOutcome::Selected(choice) = response.outcome else {
+            bail!("Operation cancelled");
+        };
+        Ok(choice.option_id.0.to_string())
     }
 
     pub(super) async fn connection_call(
@@ -395,13 +412,29 @@ impl ToolRouter {
             "connect_executor" => {
                 let req: Connect = serde_json::from_value(args.clone())?;
                 req.socket_args()?;
-                self.connections.routes.read().await.parent(&req)?;
+                let parent = self.connections.routes.read().await.parent(&req)?;
+                let default = parent.as_ref().map_or(ExecutorPermission::Ask, |target| {
+                    *target.permission.read().unwrap()
+                });
+                let via = parent.as_ref().map_or_else(
+                    || SERVER.to_owned(),
+                    |t| format!("{:?} ({})", t.handle.name, t.id),
+                );
                 let title = format!(
                     "Connect {:?} via {} to {:?} (root {:?})",
-                    req.name, req.via, req.uri, req.root
+                    req.name, via, req.uri, req.root
                 );
-                self.request_approval(ctx, title, args).await?;
-                self.connections.attach(req).await
+                let choice = self
+                    .select_approval(ctx, title, args, connection_options(default))
+                    .await?;
+                let permission = match choice.as_str() {
+                    CONNECT_ASK => ExecutorPermission::Ask,
+                    CONNECT_ALLOW => ExecutorPermission::Allow,
+                    _ => bail!("Connection denied"),
+                };
+                self.connections
+                    .attach_from(req, Attachment::Model(permission))
+                    .await
             }
             "disconnect_executor" => {
                 let req: Disconnect = serde_json::from_value(args.clone())?;
@@ -437,12 +470,53 @@ impl ToolRouter {
     }
 }
 
+fn connection_options(default: ExecutorPermission) -> Vec<PermissionOption> {
+    let ask = PermissionOption::new(
+        CONNECT_ASK,
+        "Connect and ask for each operation",
+        PermissionOptionKind::AllowOnce,
+    );
+    let allow = PermissionOption::new(
+        CONNECT_ALLOW,
+        "Connect and allow all operations on this connection",
+        PermissionOptionKind::AllowAlways,
+    );
+    let reject = PermissionOption::new("reject_once", "Reject", PermissionOptionKind::RejectOnce);
+    match default {
+        ExecutorPermission::Ask => vec![ask, allow, reject],
+        ExecutorPermission::Allow => vec![allow, ask, reject],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tool_router::params::ShellParams;
     use crate::tool_router::profiles::Profile;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn connection_permission_is_a_suggestion_only() {
+        for (default, expected) in [
+            (
+                ExecutorPermission::Ask,
+                [CONNECT_ASK, CONNECT_ALLOW, "reject_once"],
+            ),
+            (
+                ExecutorPermission::Allow,
+                [CONNECT_ALLOW, CONNECT_ASK, "reject_once"],
+            ),
+        ] {
+            let options = connection_options(default);
+            assert_eq!(
+                options
+                    .iter()
+                    .map(|option| option.option_id.0.as_ref())
+                    .collect::<Vec<_>>(),
+                expected.to_vec()
+            );
+        }
+    }
 
     #[test]
     fn via_and_explicit_targets_are_required() {
@@ -512,7 +586,13 @@ mod tests {
         assert_eq!(host["permission"], "ask");
         let parent = host["executor"].as_str().unwrap();
         assert!(connections.attach(request("host", SERVER)).await.is_err());
-        let child = connections.attach(request("child", parent)).await?;
+        let child = connections
+            .attach_from(
+                request("child", parent),
+                Attachment::Model(ExecutorPermission::Allow),
+            )
+            .await?;
+        assert_eq!(child["permission"], "allow");
         let id = child["executor"].as_str().unwrap();
         let nested = connections.attach(request("nested", id)).await?;
         let guest = connections
@@ -562,7 +642,6 @@ mod tests {
         let sibling = connections.attach(request("sibling", parent)).await?;
         assert!(Routes::default().parent(&request("private", id)).is_err());
         let old = connections.routes.read().await.get(id).unwrap();
-        *old.permission.write().unwrap() = glxy_sdk::custom_requests::ExecutorPermission::Allow;
         old.handle.client.close();
         timeout(Duration::from_secs(3), async {
             while connections.routes.read().await.get(id).is_some() {

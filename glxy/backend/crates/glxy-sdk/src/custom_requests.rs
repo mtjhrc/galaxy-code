@@ -357,6 +357,10 @@ pub struct DynamicMcpResponse {
     pub message: String,
 }
 
+/// ACP choices for a single model-requested executor attachment.
+pub const CONNECT_ALLOW: &str = "connect_allow";
+pub const CONNECT_ASK: &str = "connect_ask";
+
 /// Approval for model operations on one live executor.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

@@ -42,7 +42,7 @@ struct SessionCli {
 
 #[derive(Args, Debug)]
 struct ExecutorCli {
-    /// Transport endpoint URL. Supported: `ws://IP:PORT`, `unix:///path`.
+    /// Transport endpoint URL. Supported: `stdio://`, `ws://IP:PORT`, `unix:///path`.
     #[arg(
         long = "listen",
         value_name = "URL",

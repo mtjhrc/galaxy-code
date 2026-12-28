@@ -137,5 +137,8 @@ pub(crate) async fn run_connection(connection: JsonRpcConnection) {
         task.abort();
         let _ = task.await;
     }
+    // Exited processes retain notification senders for 30 seconds. Once the
+    // transport is closed there is no peer left to receive those notifications.
+    outbound_task.abort();
     let _ = outbound_task.await;
 }

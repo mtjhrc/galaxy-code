@@ -12,10 +12,11 @@ use crate::server::processor::run_connection;
 
 pub const DEFAULT_LISTEN_URL: &str = "ws://127.0.0.1:0";
 
-/// Parsed listen address — either a WebSocket TCP address or a Unix domain
+/// A single stdio connection, a WebSocket TCP address or a Unix domain
 /// socket path.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(crate) enum ListenAddress {
+    Stdio,
     WebSocket(SocketAddr),
     Unix(PathBuf),
 }
@@ -31,7 +32,7 @@ impl std::fmt::Display for ExecServerListenUrlParseError {
         match self {
             ExecServerListenUrlParseError::UnsupportedListenUrl(listen_url) => write!(
                 f,
-                "unsupported --listen URL `{listen_url}`; expected `ws://IP:PORT` or `unix:///path`"
+                "unsupported --listen URL `{listen_url}`; expected `stdio://`, `ws://IP:PORT` or `unix:///path`"
             ),
             ExecServerListenUrlParseError::InvalidWebSocketListenUrl(listen_url) => write!(
                 f,
@@ -46,6 +47,9 @@ impl std::error::Error for ExecServerListenUrlParseError {}
 pub(crate) fn parse_listen_url(
     listen_url: &str,
 ) -> Result<ListenAddress, ExecServerListenUrlParseError> {
+    if listen_url == "stdio://" {
+        return Ok(ListenAddress::Stdio);
+    }
     if let Some(socket_addr) = listen_url.strip_prefix("ws://") {
         return socket_addr
             .parse::<SocketAddr>()
@@ -68,6 +72,15 @@ pub(crate) async fn run_transport(
     listen_url: &str,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     match parse_listen_url(listen_url)? {
+        ListenAddress::Stdio => {
+            run_connection(JsonRpcConnection::from_stream(
+                tokio::io::stdin(),
+                tokio::io::stdout(),
+                "stdio".into(),
+            ))
+            .await;
+            Ok(())
+        }
         ListenAddress::WebSocket(addr) => run_websocket_listener(addr).await,
         ListenAddress::Unix(path) => run_unix_listener(&path).await,
     }

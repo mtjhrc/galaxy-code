@@ -8,6 +8,7 @@ Type `/` in the TUI to see available commands.
 | `/resume` | Choose a saved conversation |
 | `/model` | Browse the model choices supplied by the session server |
 | `/executors` | Show the session's connected executors and routes |
+| `/ssh [user@]host` | [Deploy and attach an executor over OpenSSH](config.md#ssh-executors) |
 | `/connect NAME URI` | Attach a new executor using a Unix socket URI |
 | `/disconnect NAME` | Detach the executor and its dependent connections |
 | `/permissions` | Change the approval policy for a live executor |

@@ -6,8 +6,9 @@ the decision over ACP. A separate executor runs approved shell commands.
 ## When a tool needs approval
 
 The [executor permission check](../backend/crates/glxy-acp/src/tool_router/permissions.rs)
-looks up the live connection by ID. Each connection starts in **Ask every
-time**. The server sends an ACP `session/request_permission` request for
+looks up the live connection by ID. User attachments start in **Ask every
+time**. For a model attachment the user chooses the policy in the connection
+prompt. In Ask mode the server sends an ACP `session/request_permission` request for
 each operation, including reads. The TUI displays the operation and target.
 Cancellation, rejection or disconnection prevents dispatch.
 

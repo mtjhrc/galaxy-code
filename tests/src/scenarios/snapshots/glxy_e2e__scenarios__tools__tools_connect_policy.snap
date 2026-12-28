@@ -1,0 +1,19 @@
+---
+source: src/scenarios/tools.rs
+expression: "screen.replace(&parent,\n\"[PARENT]\").replace(&dir.display().to_string(), \"[TEST]\")"
+---
+Connect this executor?
+
+  Tool: Connect "guest" via "local" ([PARENT]) to
+  "unix://[TEST]/run/executor.sock" (root "[TEST]/workspace")
+
+  name: guest
+  root: [TEST]/workspace
+  uri: unix://[TEST]/run/executor.sock
+  via: [PARENT]
+
+› 1. Connect and ask for each operation
+  2. Connect and allow all operations on this connection
+  3. Reject (esc)
+
+  Press enter to confirm or esc to cancel

@@ -52,11 +52,13 @@ pub struct AcpPermissionRequest {
     pub thread_id: String,
     pub item_id: String,
     pub title: Option<String>,
+    pub options: Vec<agent_client_protocol::v1::schema::PermissionOption>,
     pub raw_input: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum AcpPermissionDecision {
+    Select(agent_client_protocol::v1::schema::PermissionOptionId),
     AllowOnce,
     RejectOnce,
     Cancel,
@@ -97,7 +99,8 @@ fn acp_permission_response(
     decision: AcpPermissionDecision,
 ) -> RequestPermissionResponse {
     // A one-time decision must never be promoted to a persistent one.
-    let selected = request.options.iter().find(|option| match decision {
+    let selected = request.options.iter().find(|option| match &decision {
+        AcpPermissionDecision::Select(id) => option.option_id == *id,
         AcpPermissionDecision::AllowOnce => option.kind == PermissionOptionKind::AllowOnce,
         AcpPermissionDecision::RejectOnce => option.kind == PermissionOptionKind::RejectOnce,
         AcpPermissionDecision::Cancel => false,
@@ -165,6 +168,7 @@ impl AcpClient {
                             thread_id: request.session_id.to_string(),
                             item_id: request.tool_call.tool_call_id.to_string(),
                             title: request.tool_call.fields.title.clone(),
+                            options: request.options.clone(),
                             raw_input: request.tool_call.fields.raw_input.clone(),
                         });
                         // Keep the typed responder so other messages (including

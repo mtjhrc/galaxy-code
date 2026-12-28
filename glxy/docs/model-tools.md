@@ -269,7 +269,10 @@ executor that owns their attachment. The model can see the policy in
 
 1. [Session setup](../backend/crates/glxy-acp/src/server.rs) starts with
    no connections. The TUI's `/executors` lists both user and model
-   attachments in the active session. Each attachment starts in Ask.
+   attachments in the active session. User attachments start in Ask.
+   Model attachments use the ACP selection for that connection. The TUI
+   presents `connect_allow` first only when the parent has Allow. Otherwise
+   it presents `connect_ask` first. Rejection or cancellation stops the dial.
 2. The [router](../backend/crates/glxy-acp/src/tool_router/mod.rs) advertises
    connection tools even when the session is empty. Changes invalidate the
    [extension cache](../backend/crates/glxy/src/agents/extension_manager.rs).

@@ -372,6 +372,14 @@ pub(crate) enum AppEvent {
     },
 
     /// Connect a new executor to the current session.
+    SshExecutor {
+        thread_id: ThreadId,
+        destination: String,
+    },
+    SelectPermissionOption {
+        id: String,
+        option: agent_client_protocol::v1::schema::PermissionOptionId,
+    },
     ExecutorConnect {
         thread_id: ThreadId,
         name: String,
