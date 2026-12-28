@@ -89,7 +89,7 @@ impl SlashCommand {
             SlashCommand::Approvals => "choose what Galaxy Code is allowed to do",
             SlashCommand::Permissions => "choose what Galaxy Code is allowed to do",
             SlashCommand::Experimental => "toggle experimental features",
-            SlashCommand::Mcp => "list configured MCP tools",
+            SlashCommand::Mcp => "list MCP tools or connect and disconnect MCPs on executors",
             SlashCommand::Apps => "manage apps",
             SlashCommand::Plugins => "browse plugins",
             SlashCommand::Rollout => "print the rollout file path",
@@ -114,6 +114,7 @@ impl SlashCommand {
                 | SlashCommand::Rename
                 | SlashCommand::Plan
                 | SlashCommand::Fast
+                | SlashCommand::Mcp
                 | SlashCommand::Connect
                 | SlashCommand::Disconnect
         )

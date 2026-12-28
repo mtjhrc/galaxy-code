@@ -175,6 +175,15 @@ impl ExtensionManagerClient {
                 )
             })?;
 
+        let static_mcp_error = || {
+            ErrorData::invalid_params(
+                "Session server MCPs are static. Use connect_mcp with an executor.",
+                None,
+            )
+        };
+        if extension_manager.is_static_mcp(&extension_name).await {
+            return Err(static_mcp_error());
+        }
         if action == ManageExtensionAction::Disable {
             return extension_manager
                 .remove_extension(&extension_name)
@@ -189,6 +198,7 @@ impl ExtensionManagerClient {
         }
 
         let config = match get_extension_by_name(&extension_name) {
+            Some(config) if config.is_static_mcp() => return Err(static_mcp_error()),
             Some(config) => config,
             None => {
                 return Err(ErrorData::new(

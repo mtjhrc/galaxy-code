@@ -108,6 +108,41 @@ once the relay is listening.
    Parent loss invalidates the route, including for calls still awaiting
    approval. A lost connection can leave the outcome of a command unknown.
 
+## Dynamic MCP servers
+
+Use `list_mcp()` to find live executor IDs and dynamic attachments. The
+model and [slash commands](../../docs/config.md#connecting-to-mcp-servers)
+share these attachments. `connect_mcp` appears when a session has an
+executor. A model request requires approval for the specific executor
+and endpoint before the executor opens it. There is no `via` argument
+and `server` is never an executor ID.
+
+```text
+connect_mcp(executor="e2", name="demo", transport="stdio",
+            command=["python3", "echo_mcp.py"], workdir="/work")
+executor-tools__mcp_demo__echo(text="hello")
+disconnect_mcp(name="demo")
+```
+
+The example assumes a server that provides an `echo` tool. For a service
+already listening on the executor, use a Streamable HTTP endpoint instead.
+
+```text
+connect_mcp(executor="e2", name="browser", transport="http",
+            url="http://localhost:8931/mcp")
+```
+
+The executor starts the process or opens the HTTP(S) connection. The
+session server negotiates MCP over a relayed stream and publishes the
+discovered tools on the next inference. Each tool is bound to the selected
+executor and accepts its original arguments. Discovery runs on attachment.
+Reconnect to pick up a changed tool list. This interface exposes tools only.
+It does not forward session credentials or support interactive OAuth.
+
+`disconnect_mcp` appears while dynamic attachments exist. A disconnect,
+transport failure or loss of the executor route removes the tools. Static
+session-server extensions remain separate.
+
 ## Choose the tool set
 
 [Configure tool profiles](../../docs/config.md#executor-tool-profiles) by

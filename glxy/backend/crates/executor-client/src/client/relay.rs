@@ -1,6 +1,7 @@
 use galaxy_code_executor_protocol::JsonRpcConnection;
 use galaxy_code_executor_protocol::relay::CHUNK_SIZE;
 use galaxy_code_executor_protocol::relay::METHOD;
+use galaxy_code_executor_protocol::relay::McpEndpoint;
 use galaxy_code_executor_protocol::relay::Relay;
 use galaxy_code_executor_protocol::relay::Reply;
 use tokio::io::AsyncReadExt;
@@ -22,12 +23,39 @@ impl ExecServerClient {
     ) -> Result<Self, ExecServerError> {
         let path = args.socket_path.clone();
         let label = format!("relayed executor {}", path.display());
+        let stream = timeout(args.connect_timeout, self.open_relay(Relay::Open { path }))
+            .await
+            .map_err(|_| ExecServerError::UnixConnectTimeout {
+                path: args.socket_path.clone(),
+                timeout: args.connect_timeout,
+            })??;
+        let (reader, writer) = tokio::io::split(stream);
+        Self::connect(
+            JsonRpcConnection::from_stream(reader, writer, label),
+            ExecServerClientConnectOptions {
+                client_name: args.client_name,
+                initialize_timeout: args.initialize_timeout,
+            },
+        )
+        .await
+    }
+
+    /// Return an MCP JSON-lines stream. The executor opens and owns the
+    /// child process or HTTP session until this stream is dropped.
+    pub async fn open_mcp(
+        &self,
+        endpoint: McpEndpoint,
+    ) -> Result<tokio::io::DuplexStream, ExecServerError> {
+        self.open_relay(Relay::OpenMcp { endpoint }).await
+    }
+
+    async fn open_relay(&self, op: Relay) -> Result<tokio::io::DuplexStream, ExecServerError> {
         let parent = self.clone();
         let (ready, opened) = oneshot::channel();
         let (stream, relay) = tokio::io::duplex(CHUNK_SIZE);
         // Keep ownership of the open request even when the caller cancels.
         tokio::spawn(async move {
-            let id = match parent.relay(Relay::Open { path }).await {
+            let id = match parent.relay(op).await {
                 Ok(Reply::Opened(id)) => id,
                 Ok(_) => {
                     let _ = ready.send(Err(ExecServerError::Protocol(
@@ -49,22 +77,8 @@ impl ExecServerClient {
                 tracing::debug!(%err, id, "failed to close relay");
             }
         });
-        timeout(args.connect_timeout, opened)
-            .await
-            .map_err(|_| ExecServerError::UnixConnectTimeout {
-                path: args.socket_path.clone(),
-                timeout: args.connect_timeout,
-            })?
-            .map_err(|_| ExecServerError::Closed)??;
-        let (reader, writer) = tokio::io::split(stream);
-        Self::connect(
-            JsonRpcConnection::from_stream(reader, writer, label),
-            ExecServerClientConnectOptions {
-                client_name: args.client_name,
-                initialize_timeout: args.initialize_timeout,
-            },
-        )
-        .await
+        opened.await.map_err(|_| ExecServerError::Closed)??;
+        Ok(stream)
     }
 
     async fn relay(&self, op: Relay) -> Result<Reply, ExecServerError> {

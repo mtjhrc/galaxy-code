@@ -25,6 +25,8 @@ use galaxy_code_protocol::protocol::Op;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use galaxy_code_utils_approval_presets::ApprovalPreset;
+use glxy_sdk::custom_requests::DynamicMcpAction;
+use glxy_sdk::custom_requests::DynamicMcpResponse;
 use glxy_sdk::custom_requests::ExecutorConnectResponse;
 use glxy_sdk::custom_requests::ExecutorDisconnectResponse;
 use glxy_sdk::custom_requests::ExecutorListResponse;
@@ -375,6 +377,16 @@ pub(crate) enum AppEvent {
     /// Apply a user-confirmed syntax theme selection.
     SyntaxThemeSelected {
         name: String,
+    },
+
+    /// Keep a typed command tied to the session where it was entered.
+    DynamicMcp {
+        thread_id: ThreadId,
+        action: DynamicMcpAction,
+    },
+    DynamicMcpResult {
+        thread_id: ThreadId,
+        result: Result<DynamicMcpResponse, AcpError>,
     },
 
     /// Connect a new executor to the session server.

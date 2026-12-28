@@ -306,6 +306,7 @@ use crate::status_indicator_widget::STATUS_DETAILS_DEFAULT_MAX_LINES;
 use crate::status_indicator_widget::StatusDetailsCapitalization;
 use crate::text_formatting::truncate_text;
 use crate::tui::FrameRequester;
+mod dynamic_mcp;
 mod interrupts;
 use self::interrupts::InterruptManager;
 mod session_header;
@@ -4795,6 +4796,7 @@ impl ChatWidget {
                 }));
                 self.bottom_pane.drain_pending_submission_state();
             }
+            SlashCommand::Mcp if !trimmed.is_empty() => self.dispatch_dynamic_mcp(),
             SlashCommand::Connect => {
                 let mut parts = trimmed.splitn(2, char::is_whitespace);
                 let name = parts.next().unwrap_or("").trim().to_string();

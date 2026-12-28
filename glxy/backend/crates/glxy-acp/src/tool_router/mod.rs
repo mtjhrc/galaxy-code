@@ -2,6 +2,7 @@ pub(crate) mod backend;
 mod catalog;
 pub mod config;
 mod connections;
+mod dynamic_mcp;
 mod files;
 pub(crate) mod fs_router;
 mod jobs;
@@ -79,6 +80,7 @@ impl ToolRouter {
         let connections = Arc::new(Connections {
             routes: RwLock::new(Routes {
                 targets: targets.clone(),
+                mcps: Default::default(),
             }),
             manager,
             shutdown: CancellationToken::new(),
@@ -167,6 +169,13 @@ impl McpClientTrait for ToolRouter {
         arguments: Option<JsonObject>,
         cancel_token: CancellationToken,
     ) -> Result<CallToolResult, McpError> {
+        if matches!(name, "list_mcp" | "connect_mcp" | "disconnect_mcp") || name.starts_with("mcp_")
+        {
+            return Ok(self
+                .mcp_tool(ctx, name, arguments, cancel_token)
+                .await
+                .unwrap_or_else(|err| error_result(format!("{err:#}"))));
+        }
         if matches!(
             name,
             "connect_executor" | "disconnect_executor" | "list_executors"

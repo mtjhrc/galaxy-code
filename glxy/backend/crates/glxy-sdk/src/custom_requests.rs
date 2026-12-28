@@ -305,3 +305,44 @@ pub struct ExecutorInfo {
     /// True for the first-registered executor (used when no `executor=` param given).
     pub default: bool,
 }
+
+/// Manage ephemeral MCP servers in a session's executor namespace.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/mcp", response = DynamicMcpResponse)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DynamicMcpRequest {
+    pub session_id: String,
+    pub action: DynamicMcpAction,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DynamicMcpAction {
+    #[default]
+    List,
+    Connect {
+        executor: String,
+        name: String,
+        endpoint: DynamicMcpEndpoint,
+    },
+    Disconnect {
+        name: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "transport", rename_all = "lowercase", deny_unknown_fields)]
+pub enum DynamicMcpEndpoint {
+    Stdio {
+        command: Vec<String>,
+        workdir: Option<String>,
+    },
+    Http {
+        url: String,
+    },
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+pub struct DynamicMcpResponse {
+    pub message: String,
+}

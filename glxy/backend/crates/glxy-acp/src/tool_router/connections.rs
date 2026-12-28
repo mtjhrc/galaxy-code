@@ -112,6 +112,7 @@ impl Target {
 
 #[derive(Default)]
 pub(super) struct Routes {
+    pub mcps: std::collections::BTreeMap<String, super::dynamic_mcp::Attachment>,
     pub targets: Vec<Arc<Target>>,
 }
 
@@ -139,6 +140,7 @@ impl Routes {
         if !self.targets.is_empty() {
             tools.extend(super::catalog::build_tools(profile, self));
         }
+        self.add_mcp_tools(&mut tools);
         tools
     }
 
@@ -199,6 +201,7 @@ impl Routes {
                 true
             }
         });
+        self.mcps.retain(|_, mcp| !removed.contains(&mcp.executor));
         removed
     }
 }
@@ -286,6 +289,48 @@ impl Connections {
 }
 
 impl ToolRouter {
+    pub(super) async fn approve_connection(
+        &self,
+        ctx: &ToolCallContext,
+        title: String,
+        args: Value,
+    ) -> Result<()> {
+        let id = ctx
+            .tool_call_request_id
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("connection requires an interactive approval"))?;
+        let update = ToolCallUpdate::new(
+            ToolCallId::new(id),
+            ToolCallUpdateFields::new().title(title).raw_input(args),
+        );
+        let options = vec![
+            PermissionOption::new(
+                "allow_once",
+                "Connect once",
+                PermissionOptionKind::AllowOnce,
+            ),
+            PermissionOption::new("reject_once", "Deny", PermissionOptionKind::RejectOnce),
+        ];
+        let response = self
+            .cx
+            .send_request(RequestPermissionRequest::new(
+                self.session_id.clone(),
+                update,
+                options,
+            ))
+            .block_task()
+            .await?;
+        ensure!(
+            matches!(
+                response.outcome,
+                RequestPermissionOutcome::Selected(choice)
+                    if choice.option_id.0.as_ref() == "allow_once"
+            ),
+            "connection denied"
+        );
+        Ok(())
+    }
+
     pub(super) async fn connection_call(
         &self,
         ctx: &ToolCallContext,
@@ -303,38 +348,7 @@ impl ToolRouter {
                     "Connect {:?} via {} to {:?} (root {:?})",
                     req.name, req.via, req.uri, req.root
                 );
-                let id = ctx.tool_call_request_id.clone().ok_or_else(|| {
-                    anyhow::anyhow!("connection requires an interactive approval")
-                })?;
-                let update = ToolCallUpdate::new(
-                    ToolCallId::new(id),
-                    ToolCallUpdateFields::new().title(title).raw_input(args),
-                );
-                let options = vec![
-                    PermissionOption::new(
-                        "allow_once",
-                        "Connect once",
-                        PermissionOptionKind::AllowOnce,
-                    ),
-                    PermissionOption::new("reject_once", "Deny", PermissionOptionKind::RejectOnce),
-                ];
-                let response = self
-                    .cx
-                    .send_request(RequestPermissionRequest::new(
-                        self.session_id.clone(),
-                        update,
-                        options,
-                    ))
-                    .block_task()
-                    .await?;
-                ensure!(
-                    matches!(
-                        response.outcome,
-                        RequestPermissionOutcome::Selected(choice)
-                            if choice.option_id.0.as_ref() == "allow_once"
-                    ),
-                    "executor connection denied"
-                );
+                self.approve_connection(ctx, title, args).await?;
                 self.connections.attach(req).await
             }
             "disconnect_executor" => {
@@ -368,7 +382,7 @@ mod tests {
         let empty = Routes::default().tools(Profile::Compact);
         assert_eq!(
             empty.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(),
-            vec!["list_executors", "connect_executor"]
+            vec!["list_executors", "connect_executor", "list_mcp"]
         );
         let connect = empty
             .into_iter()

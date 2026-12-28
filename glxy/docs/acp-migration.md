@@ -28,6 +28,7 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Stream | `session/update` | Render message chunks, tool calls, output and plans |
 | Ask for permission | `session/request_permission` | Forward the decision from the TUI to the pending request |
 | Interrupt | `session/cancel` | Send a notification and await the prompt result |
+| Manage dynamic MCPs | `_glxy/mcp` | List, connect or disconnect session-scoped MCPs on live executors |
 | Manage executors | `_glxy/executor/connect`, `_glxy/executor/disconnect`, `_glxy/executor/list` | Update or inspect the server registry |
 
 The server checks the client’s read and write capabilities independently

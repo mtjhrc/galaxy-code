@@ -1,3 +1,5 @@
+mod mcp;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,11 +9,11 @@ use galaxy_code_executor_protocol::relay::CHUNK_SIZE;
 use galaxy_code_executor_protocol::relay::MAX_STREAMS;
 use galaxy_code_executor_protocol::relay::Relay;
 use galaxy_code_executor_protocol::relay::Reply;
+use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWrite;
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
-use tokio::net::unix::OwnedReadHalf;
-use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::Mutex;
 use tokio::sync::watch;
 use tokio::time::timeout;
@@ -26,11 +28,27 @@ pub(super) struct Relays {
 }
 
 struct Socket {
-    reader: Mutex<OwnedReadHalf>,
-    writer: Mutex<OwnedWriteHalf>,
+    reader: Mutex<Box<dyn AsyncRead + Unpin + Send>>,
+    writer: Mutex<Box<dyn AsyncWrite + Unpin + Send>>,
+    _owner: Option<mcp::Owner>,
 }
 
 impl Relays {
+    fn insert(
+        &mut self,
+        open: impl FnOnce() -> Result<Socket, JSONRPCErrorError>,
+    ) -> Result<Reply, JSONRPCErrorError> {
+        if self.sockets.len() >= MAX_STREAMS {
+            return Err(invalid_params("relay limit reached".into()));
+        }
+        let socket = open()?;
+        self.next_id += 1;
+        let id = self.next_id;
+        self.sockets
+            .insert(id, (Arc::new(socket), watch::channel(()).0));
+        Ok(Reply::Opened(id))
+    }
+
     pub(super) async fn request(
         registry: &Mutex<Self>,
         op: Relay,
@@ -51,19 +69,16 @@ impl Relays {
                     .map_err(|_| internal_error("relay connect timed out".into()))?
                     .map_err(|err| internal_error(format!("connect {}: {err}", path.display())))?;
                 let (reader, writer) = stream.into_split();
-                let mut reg = registry.lock().await;
-                if reg.sockets.len() >= MAX_STREAMS {
-                    return Err(invalid_params("relay limit reached".into()));
-                }
-                reg.next_id += 1;
-                let id = reg.next_id;
-                let socket = Socket {
-                    reader: Mutex::new(reader),
-                    writer: Mutex::new(writer),
-                };
-                reg.sockets
-                    .insert(id, (Arc::new(socket), watch::channel(()).0));
-                return Ok(Reply::Opened(id));
+                return registry.lock().await.insert(|| {
+                    Ok(Socket {
+                        reader: Mutex::new(Box::new(reader)),
+                        writer: Mutex::new(Box::new(writer)),
+                        _owner: None,
+                    })
+                });
+            }
+            Relay::OpenMcp { endpoint } => {
+                return registry.lock().await.insert(|| mcp::open(endpoint));
             }
             Relay::Close { id } => {
                 registry

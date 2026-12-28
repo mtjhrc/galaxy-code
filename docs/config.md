@@ -43,9 +43,32 @@ databases retain the stored `goose_mode` field. No database rename is needed.
 
 ### Connecting to MCP servers
 
-Manage enabled extensions through `glxy setup`. The session server loads
-extensions from its own configuration during agent setup. The TUI sends
-an empty MCP server list when it creates a session.
+**Static MCPs** run on the session server. Configure them with `glxy setup`.
+The server loads enabled extensions during agent setup. The TUI sends
+an empty MCP server list when creating a session. Use `/mcp` to see the
+existing inventory.
+
+**Dynamic MCPs** belong to one live session and require one of its executors.
+Run `/mcp list` to get the executor ID. Substitute that ID for `e2` below.
+
+```text
+/mcp list
+/mcp connect e2 code stdio python3 "/work/tools/code server.py"
+/mcp connect e2 browser http http://127.0.0.1:8931/mcp
+/mcp disconnect browser
+/mcp disconnect code
+```
+
+The executor runs stdio commands in its workspace root using its own
+environment. The TUI splits quoted arguments without shell expansion.
+Streamable HTTP connections originate on the executor, so loopback addresses
+refer to that host. Use a short unique name of up to 32 ASCII letters,
+digits or hyphens. Keep secrets out of command arguments and URLs.
+
+The [model tools](../glxy/docs/model-tools.md#dynamic-mcp-servers) and slash
+commands share the dynamic inventory. Detaching an executor from the session
+also removes MCPs attached to it or its descendants. Dynamic attachments
+are discarded when the session unloads.
 
 ## Executors
 

@@ -331,6 +331,11 @@ impl ExtensionConfig {
         }
     }
 
+    /// External MCP transports are configured at startup on the session host.
+    pub fn is_static_mcp(&self) -> bool {
+        matches!(self, Self::Stdio { .. } | Self::StreamableHttp { .. })
+    }
+
     pub fn key(&self) -> String {
         name_to_key(&self.name())
     }

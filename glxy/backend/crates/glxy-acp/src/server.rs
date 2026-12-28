@@ -165,6 +165,7 @@ struct TrackedToolCall {
 }
 
 struct GlxyAcpSession {
+    router: std::sync::Weak<crate::tool_router::ToolRouter>,
     agent: AgentHandle,
     internal_session_id: String,
     /// In-flight tool calls, keyed by tool request ID.
@@ -778,7 +779,7 @@ impl GlxyAcpAgent {
 
                 // Wire the ToolRouter so tool calls are dispatched to connected
                 // Executor(s) via JSON-RPC.
-                {
+                let router = {
                     use crate::tool_router::ToolRouter;
                     use glxy::agents::ExtensionConfig;
 
@@ -797,6 +798,7 @@ impl GlxyAcpAgent {
                         bundled: Some(true),
                         available_tools: Vec::new(),
                     };
+                    let router = Arc::downgrade(&tool_router);
                     let tool_router_mcp: Arc<dyn glxy::agents::mcp_client::McpClientTrait> =
                         tool_router;
                     agent
@@ -809,7 +811,8 @@ impl GlxyAcpAgent {
                             None,
                         )
                         .await;
-                }
+                    router
+                };
 
                 // Inject available skills from the executor into the system prompt.
                 // The executor reads SKILL.md files from the correct machine (itself),
@@ -853,6 +856,7 @@ impl GlxyAcpAgent {
                         if let Some(dir) = session.pending_working_dir.take() {
                             agent.extension_manager.update_working_dir(&dir).await;
                         }
+                        session.router = router;
                         session.agent = AgentHandle::Ready(agent.clone());
                     }
                 }
@@ -1396,6 +1400,7 @@ impl GlxyAcpAgent {
 
         let session = GlxyAcpSession {
             agent: AgentHandle::Loading(agent_rx),
+            router: Default::default(),
             internal_session_id: internal_session_id.clone(),
             tool_calls: HashMap::new(),
             cancel_token: None,
@@ -1731,6 +1736,7 @@ impl GlxyAcpAgent {
 
         let session = GlxyAcpSession {
             agent: AgentHandle::Loading(agent_rx),
+            router: Default::default(),
             internal_session_id: internal_session_id.clone(),
             tool_calls: replay_tool_calls,
             cancel_token: None,
@@ -2280,6 +2286,7 @@ impl GlxyAcpAgent {
 
         let session = GlxyAcpSession {
             agent: AgentHandle::Loading(agent_rx),
+            router: Default::default(),
             internal_session_id: internal_session_id.clone(),
             tool_calls: HashMap::new(),
             cancel_token: None,
@@ -2355,6 +2362,10 @@ impl GlxyAcpAgent {
             agent_client_protocol::Error::invalid_params().data(format!("bad config: {e}"))
         })?;
         let agent = self.get_session_agent(&req.session_id, None).await?;
+        if config.is_static_mcp() || agent.extension_manager.is_static_mcp(&config.name()).await {
+            return Err(agent_client_protocol::Error::invalid_params()
+                .data("Session server MCPs are static. Use _glxy/mcp with an executor."));
+        }
         agent
             .add_extension(config, &internal_id)
             .await
@@ -2369,6 +2380,10 @@ impl GlxyAcpAgent {
     ) -> Result<EmptyResponse, agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(&req.session_id).await?;
         let agent = self.get_session_agent(&req.session_id, None).await?;
+        if agent.extension_manager.is_static_mcp(&req.name).await {
+            return Err(agent_client_protocol::Error::invalid_params()
+                .data("Session server MCPs are static."));
+        }
         agent
             .remove_extension(&req.name, &internal_id)
             .await
@@ -2712,6 +2727,28 @@ impl GlxyAcpAgent {
             .await
             .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
+    }
+
+    #[custom_method(DynamicMcpRequest)]
+    async fn on_dynamic_mcp(
+        &self,
+        req: DynamicMcpRequest,
+    ) -> Result<DynamicMcpResponse, agent_client_protocol::Error> {
+        self.get_session_agent(&req.session_id, None).await?;
+        let router = self
+            .sessions
+            .lock()
+            .await
+            .get(&req.session_id)
+            .and_then(|session| session.router.upgrade())
+            .ok_or_else(|| {
+                agent_client_protocol::Error::internal_error()
+                    .data("Session executor router unavailable")
+            })?;
+        router
+            .user_mcp(req.action)
+            .await
+            .map_err(|err| agent_client_protocol::Error::invalid_params().data(format!("{err:#}")))
     }
 
     #[custom_method(ExecutorConnectRequest)]

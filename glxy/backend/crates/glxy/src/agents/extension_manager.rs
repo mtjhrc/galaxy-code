@@ -765,6 +765,14 @@ impl ExtensionManager {
         Ok(self.extensions.lock().await.keys().cloned().collect())
     }
 
+    pub async fn is_static_mcp(&self, name: &str) -> bool {
+        self.extensions
+            .lock()
+            .await
+            .get(&name_to_key(name))
+            .is_some_and(|ext| ext.config.is_static_mcp())
+    }
+
     pub async fn is_extension_enabled(&self, name: &str) -> bool {
         let normalized = name_to_key(name);
         self.extensions.lock().await.contains_key(&normalized)
@@ -1445,7 +1453,10 @@ impl ExtensionManager {
         // First get disabled extensions from current config (skip hidden ones)
         let mut disabled_extensions: Vec<String> = vec![];
         for extension in get_all_extensions() {
-            if !extension.enabled && !is_hidden_extension(&extension.config.name()) {
+            if !extension.enabled
+                && !extension.config.is_static_mcp()
+                && !is_hidden_extension(&extension.config.name())
+            {
                 let config = extension.config.clone();
                 let description = match &config {
                     ExtensionConfig::Builtin {
@@ -1473,9 +1484,9 @@ impl ExtensionManager {
             .extensions
             .lock()
             .await
-            .keys()
-            .filter(|name| !is_hidden_extension(name))
-            .cloned()
+            .iter()
+            .filter(|(name, ext)| !ext.config.is_static_mcp() && !is_hidden_extension(name))
+            .map(|(name, _)| name.clone())
             .collect();
 
         // Build output string

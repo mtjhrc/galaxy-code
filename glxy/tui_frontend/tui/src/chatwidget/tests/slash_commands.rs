@@ -383,6 +383,50 @@ async fn slash_mcp_requests_inventory_via_app_server() {
 }
 
 #[tokio::test]
+async fn slash_mcp_list_targets_the_displayed_session() {
+    let (mut chat, mut rx, mut op_rx) = make_chatwidget_manual(None).await;
+    let active = ThreadId::new();
+    chat.thread_id = Some(active);
+    chat.bottom_pane
+        .set_composer_text("/mcp list".into(), Vec::new(), Vec::new());
+    chat.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(chat.bottom_pane.composer_text(), "");
+    let AppEvent::DynamicMcp {
+        thread_id,
+        action: glxy_sdk::custom_requests::DynamicMcpAction::List,
+    } = rx.try_recv().unwrap()
+    else {
+        panic!("expected session MCP inventory request");
+    };
+    assert_eq!(thread_id, active);
+    assert_matches!(op_rx.try_recv(), Err(TryRecvError::Empty));
+}
+
+#[tokio::test]
+async fn slash_mcp_usage_and_multiline_results() {
+    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(None).await;
+    chat.bottom_pane
+        .set_composer_text("/mcp connect".into(), Vec::new(), Vec::new());
+    chat.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(chat.bottom_pane.composer_text(), "");
+    chat.show_dynamic_mcp_message(
+        "Session executors (1)\nlocal (e1)\nDynamic MCPs (1)\ntools on e1 (2 tools)",
+    );
+    let rendered = lines_to_single_string(&drain_insert_history(&mut rx).concat());
+    insta::assert_snapshot!(rendered.trim_end(), @r"
+    • /mcp list
+      /mcp connect <executor-id> <name> stdio <command> [args...]
+      /mcp connect <executor-id> <name> http <url>
+      /mcp disconnect <name>
+
+    • Session executors (1)
+      local (e1)
+      Dynamic MCPs (1)
+      tools on e1 (2 tools)
+    ");
+}
+
+#[tokio::test]
 async fn slash_resume_opens_picker() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
 

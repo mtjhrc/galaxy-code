@@ -83,6 +83,7 @@ use galaxy_code_protocol::protocol::SandboxPolicy;
 
 use galaxy_code_protocol::protocol::TokenUsage;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
+use glxy_sdk::custom_requests::DynamicMcpRequest;
 use glxy_sdk::custom_requests::ExecutorConnectRequest;
 use glxy_sdk::custom_requests::ExecutorDisconnectRequest;
 use glxy_sdk::custom_requests::ExecutorInfo;
@@ -2952,6 +2953,30 @@ impl App {
             }
             AppEvent::McpInventoryLoaded { result } => {
                 self.handle_mcp_inventory_result(result);
+            }
+            AppEvent::DynamicMcp { thread_id, action } => {
+                self.send_executor_request(
+                    app_server,
+                    DynamicMcpRequest {
+                        session_id: thread_id.to_string(),
+                        action,
+                    },
+                    move |result| AppEvent::DynamicMcpResult { thread_id, result },
+                );
+            }
+            AppEvent::DynamicMcpResult { thread_id, result } => {
+                if self.current_displayed_thread_id() == Some(thread_id) {
+                    match result {
+                        Ok(response) => {
+                            self.chat_widget.show_dynamic_mcp_message(&response.message)
+                        }
+                        Err(err) => self
+                            .chat_widget
+                            .add_error_message(format!("/mcp failed: {err}")),
+                    }
+                } else if let Err(err) = result {
+                    tracing::warn!(%thread_id, %err, "MCP request failed in an inactive session");
+                }
             }
             AppEvent::ExecutorConnect { name, uri } => {
                 self.send_executor_request(

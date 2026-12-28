@@ -3367,6 +3367,8 @@ dependencies = [
  "libc",
  "pretty_assertions",
  "rayon",
+ "reqwest 0.13.2",
+ "rmcp 1.2.0",
  "serde",
  "serde_json",
  "serde_yaml",

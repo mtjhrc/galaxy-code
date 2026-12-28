@@ -357,3 +357,7 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
 #[cfg(unix)]
 #[path = "custom_requests_test/editor.rs"]
 mod editor;
+
+#[cfg(unix)]
+#[path = "custom_requests_test/dynamic_mcp.rs"]
+mod dynamic_mcp;
