@@ -528,6 +528,7 @@ pub fn create_responses_request(
         json!(model_config.max_output_tokens()),
     );
 
+    super::openai::apply_request_params(model_config, &mut payload)?;
     Ok(payload)
 }
 

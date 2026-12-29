@@ -7,15 +7,6 @@ use utoipa::ToSchema;
 
 pub const DEFAULT_CONTEXT_LIMIT: usize = 128_000;
 
-#[derive(Debug, Clone, Deserialize)]
-struct PredefinedModel {
-    name: String,
-    #[serde(default)]
-    context_limit: Option<usize>,
-    #[serde(default)]
-    request_params: Option<HashMap<String, Value>>,
-}
-
 #[derive(Error, Debug)]
 pub enum ConfigError {
     #[error("Invalid model settings: {0}")]
@@ -58,19 +49,12 @@ impl ModelConfig {
             temperature: Option<f32>,
             toolshim: bool,
             toolshim_ollama_model: Option<String>,
-            predefined_models: Vec<PredefinedModel>,
         }
         let settings: Settings = config
             .load()?
             .try_into()
             .map_err(crate::config::ConfigError::from)?;
-        let predefined = settings
-            .predefined_models
-            .into_iter()
-            .find(|m| m.name == model_name);
-        let context_limit = settings
-            .context_limit
-            .or_else(|| predefined.as_ref().and_then(|m| m.context_limit));
+        let context_limit = settings.context_limit;
         if context_limit == Some(0) {
             return Err(ConfigError::InvalidRange(
                 "context_limit".into(),
@@ -109,7 +93,6 @@ impl ModelConfig {
             max_tokens: settings.max_tokens,
             toolshim: settings.toolshim,
             toolshim_model: settings.toolshim_ollama_model,
-            request_params: predefined.and_then(|m| m.request_params),
             ..Default::default()
         })
     }
@@ -165,7 +148,10 @@ impl ModelConfig {
         provider_name: &str,
     ) -> Result<Self, ConfigError> {
         // Create a full ModelConfig for the fast model with proper canonical lookup
-        let fast_config = ModelConfig::new(fast_model_name)?.with_canonical_limits(provider_name);
+        let mut fast_config =
+            ModelConfig::new(fast_model_name)?.with_canonical_limits(provider_name);
+        crate::providers::discovery::apply_overrides(provider_name, &mut fast_config)
+            .map_err(|e| crate::config::ConfigError::DeserializeError(e.to_string()))?;
         self.fast_model_config = Some(Box::new(fast_config));
         Ok(self)
     }
@@ -251,7 +237,11 @@ mod tests {
             std::fs::write(&path, bad).unwrap();
             assert!(ModelConfig::from_settings("test", &config).is_err());
         }
-        std::fs::write(&path, "max_tokens = 8192\ntemperature = 0.5\ntoolshim = true\n[[predefined_models]]\nname = 'test'\ncontext_limit = 4096").unwrap();
+        std::fs::write(
+            &path,
+            "max_tokens = 8192\ntemperature = 0.5\ntoolshim = true\ncontext_limit = 4096",
+        )
+        .unwrap();
         let model = ModelConfig::from_settings("test", &config).unwrap();
         assert_eq!(
             (

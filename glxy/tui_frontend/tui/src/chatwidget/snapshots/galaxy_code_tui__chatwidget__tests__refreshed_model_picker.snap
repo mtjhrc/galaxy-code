@@ -1,0 +1,11 @@
+---
+source: tui_frontend/tui/src/chatwidget/tests/popups_and_settings.rs
+expression: "render_bottom_popup(&chat,80)"
+---
+  Select Model and Effort
+  Run /model to refresh. Use glxy -m <id> for an unlisted model.
+
+› 1. two/team/shared (Medium) (current)
+  2. two/other (Medium)
+
+  Press enter to select reasoning effort, or esc to dismiss.

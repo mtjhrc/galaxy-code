@@ -166,7 +166,45 @@ and other non-chat models. Use **Scan again** after installing a model.
 Confirmation saves one OpenAI-compatible provider, its ID and the selected
 model in the backend file. Rerunning for the same port and API path reuses
 the provider. The session server fetches the live model list for the
-picker. Leave the TUI startup selection unset to follow the server default.
+picker. Use **Enter a model ID manually** if the list omits a working
+model. Leave the TUI startup selection unset to follow the server default.
+
+### Model discovery and overrides
+
+Opening `/model` requests a fresh list from the active provider. Galaxy
+keeps configured IDs even when the proxy omits them. It combines custom
+provider model entries, matching `predefined_models`, the backend default
+for that provider and the live list. Exact duplicates appear once. You
+can omit `models` on a custom provider to rely on discovery alone. Set
+`dynamic_models = false` inside a custom provider table to skip the list
+request entirely. This is useful for proxies with a broken listing API.
+
+Use one `[[predefined_models]]` entry per provider and raw model ID. An
+entry with just `provider` and `name` adds a missing choice. Optional
+settings override the defaults for that pair. For example, two providers
+can offer the same ID with different limits.
+
+```toml
+[[predefined_models]]
+provider = "office"
+name = "team/shared"
+context_limit = 32768
+max_tokens = 4096
+temperature = 0.3
+request_params = { top_p = 0.9 }
+
+[[predefined_models]]
+provider = "home"
+name = "team/shared"
+context_limit = 8192
+```
+
+Use the provider ID from the backend config. Add a `provider` to any
+previously unscoped entries. The TUI saves `model_provider` and `model`
+separately, preserving slashes and case in the raw ID. OpenAI Chat and
+Responses requests accept extra JSON fields through `request_params`.
+Galaxy reserves the model, conversation, tool list, storage and streaming
+controls. Other protocols support their own provider-specific parameters.
 
 ### Custom providers
 

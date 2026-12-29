@@ -3,7 +3,7 @@ source: tui_frontend/tui/src/chatwidget/tests/popups_and_settings.rs
 expression: popup
 ---
   Select Model and Effort
-  Use glxy -m <model_name> or tui_config.toml to select a legacy model
+  Run /model to refresh. Use glxy -m <id> for an unlisted model.
 
 › 1. openai/test-visible-model (Medium) (current)  test-visible-model
                                                    description

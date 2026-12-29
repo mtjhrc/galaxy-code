@@ -23,6 +23,7 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Browse | `session/list` | Filter by working directory when supplied and populate the resume picker |
 | Resume | `session/load` | Replay history through `session/update` notifications |
 | Select provider or model | `session/set_config_option` | Read choices from session config options and apply overrides |
+| Refresh model choices | `_glxy/session/models` | Send `sessionId` to read `provider`, `current` and the merged list of raw `models` without changing the selection |
 | Prompt | `session/prompt` | Send text and use the response to finish the turn |
 | Stream | `session/update` | Render message chunks, tool calls, output and plans |
 | Ask for permission | `session/request_permission` | Forward the decision from the TUI to the pending request |

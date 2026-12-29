@@ -45,7 +45,7 @@ impl Provider for MockProvider {
         self.model_config.clone()
     }
 
-    async fn fetch_recommended_models(&self) -> Result<Vec<String>, ProviderError> {
+    async fn fetch_supported_models(&self) -> Result<Vec<String>, ProviderError> {
         Ok(self.recommended_models.clone())
     }
 }
@@ -192,6 +192,45 @@ fn test_custom_config_crud() {
         .await
         .expect("config read after remove should succeed");
         assert_eq!(response.get("value"), Some(&serde_json::Value::Null));
+    });
+}
+
+#[test]
+fn refresh_models_respects_provider_identity_and_reloads_aliases() {
+    use pretty_assertions::assert_eq;
+    use serde_json::json;
+    run_test(async {
+        let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(glxy::config::base::BACKEND_CONFIG_FILE);
+        let write = |alias: &str| {
+            std::fs::write(&path,format!(
+            "provider = 'openai'\nmodel = 'team/shared'\n[[predefined_models]]\nprovider = 'openai'\nname = '{alias}'\n[[predefined_models]]\nprovider = 'other'\nname = 'private'\n"
+        )).unwrap()
+        };
+        write("first");
+        let config = TestConnectionConfig {
+            provider_factory: Some(mock_provider_factory()),
+            data_root: root.path().to_owned(),
+            current_model: "team/shared".into(),
+            ..Default::default()
+        };
+        let mut conn = AcpServerConnection::new(config, openai).await;
+        let SessionData { session, .. } = conn.new_session().await.unwrap();
+        for alias in ["first", "second"] {
+            write(alias);
+            let result = send_custom(
+                conn.cx(),
+                "_glxy/session/models",
+                json!({"sessionId":session.session_id().0}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                result,
+                json!({"provider":"openai","current":"team/shared","models":[alias,"team/shared","gpt-4o","o4-mini"]})
+            );
+        }
     });
 }
 

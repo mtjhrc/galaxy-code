@@ -700,7 +700,7 @@ pub(crate) struct ChatWidget {
     current_collaboration_mode: CollaborationMode,
     /// The currently active collaboration mask, if any.
     active_collaboration_mask: Option<CollaborationModeMask>,
-    session_model_provider_id: String,
+    pub(crate) session_model_provider_id: String,
     has_chatgpt_account: bool,
     available_models: Vec<ModelPreset>,
     session_header: SessionHeader,
@@ -4484,7 +4484,11 @@ impl ChatWidget {
                 self.show_rename_prompt();
             }
             SlashCommand::Model => {
-                self.open_model_popup();
+                if let Some(thread_id) = self.thread_id {
+                    self.app_event_tx.send(AppEvent::RefreshModels(thread_id));
+                } else {
+                    self.open_model_popup();
+                }
             }
             SlashCommand::Fast => {
                 let next_tier = if matches!(self.config.service_tier, Some(ServiceTier::Fast)) {
@@ -6679,6 +6683,26 @@ impl ChatWidget {
         });
     }
 
+    pub(crate) fn show_live_models(
+        &mut self,
+        response: glxy_sdk::custom_requests::ListModelsResponse,
+    ) {
+        self.session_model_provider_id = response.provider;
+        self.available_models = response
+            .models
+            .into_iter()
+            .map(|id| {
+                crate::acp_session::model_preset(
+                    &self.session_model_provider_id,
+                    &response.current,
+                    id,
+                    String::new(),
+                )
+            })
+            .collect();
+        self.open_model_popup();
+    }
+
     /// Open a popup to choose a quick auto model. Selecting "All models"
     /// opens the full picker with every available preset.
     pub(crate) fn open_model_popup(&mut self) {
@@ -6920,7 +6944,7 @@ impl ChatWidget {
 
         let header = self.model_menu_header(
             "Select Model and Effort",
-            "Use glxy -m <model_name> or tui_config.toml to select a legacy model",
+            "Run /model to refresh. Use glxy -m <id> for an unlisted model.",
         );
         self.bottom_pane.show_selection_view(SelectionViewParams {
             footer_hint: Some("Press enter to select reasoning effort, or esc to dismiss.".into()),

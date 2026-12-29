@@ -50,6 +50,7 @@ impl ProviderEntry {
             }
         }
 
+        super::discovery::apply_overrides(&self.metadata.name, &mut model)?;
         match Config::global().get_fast_model() {
             Ok(fast_model) => model = model.with_fast(&fast_model, &self.metadata.name)?,
             Err(ConfigError::NotFound(_)) => {}

@@ -545,35 +545,47 @@ fn models_from_config_options(
     model_options
         .into_iter()
         .map(|model| {
-            let model_id = model.value.to_string();
-            let display_name = if provider_id.is_empty() {
-                model_id.clone()
-            } else {
-                format!("{provider_id}/{model_id}")
-            };
-            ModelPreset {
-                id: display_name.clone(),
-                model: model_id.clone(),
-                display_name,
-                description: model.description.unwrap_or_default(),
-                default_reasoning_effort:
-                    galaxy_code_protocol::openai_models::ReasoningEffort::Medium,
-                supported_reasoning_efforts: vec![ReasoningEffortPreset {
-                    effort: galaxy_code_protocol::openai_models::ReasoningEffort::Medium,
-                    description: "Default".to_string(),
-                }],
-                supports_personality: false,
-                is_default: model_id == current_model_id,
-                upgrade: None,
-                show_in_picker: true,
-                availability_nux: None,
-                supported_in_api: true,
-                input_modalities: galaxy_code_protocol::openai_models::default_input_modalities(),
-                shows_fast_status: false,
-                is_rate_limit_nudge: false,
-            }
+            model_preset(
+                provider_id,
+                &current_model_id,
+                model.value.to_string(),
+                model.description.unwrap_or_default(),
+            )
         })
         .collect()
+}
+
+pub(crate) fn model_preset(
+    provider_id: &str,
+    current_model_id: &str,
+    model_id: String,
+    description: String,
+) -> ModelPreset {
+    let display_name = if provider_id.is_empty() {
+        model_id.clone()
+    } else {
+        format!("{provider_id}/{model_id}")
+    };
+    ModelPreset {
+        id: display_name.clone(),
+        model: model_id.clone(),
+        display_name,
+        description,
+        default_reasoning_effort: galaxy_code_protocol::openai_models::ReasoningEffort::Medium,
+        supported_reasoning_efforts: vec![ReasoningEffortPreset {
+            effort: galaxy_code_protocol::openai_models::ReasoningEffort::Medium,
+            description: "Default".to_string(),
+        }],
+        supports_personality: false,
+        is_default: model_id == current_model_id,
+        upgrade: None,
+        show_in_picker: true,
+        availability_nux: None,
+        supported_in_api: true,
+        input_modalities: galaxy_code_protocol::openai_models::default_input_modalities(),
+        shows_fast_status: false,
+        is_rate_limit_nudge: false,
+    }
 }
 
 fn turn_from_inputs(items: &[galaxy_code_protocol::user_input::UserInput]) -> Turn {

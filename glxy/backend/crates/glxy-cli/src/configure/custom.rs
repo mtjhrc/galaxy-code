@@ -99,15 +99,9 @@ fn add_provider() -> anyhow::Result<()> {
         String::new()
     };
 
-    let models_input: String = cliclack::input("Available models (separate with commas):")
-        .placeholder("model-a, model-b, model-c")
-        .validate(|input: &String| {
-            if input.trim().is_empty() {
-                Err("Please enter at least one model name")
-            } else {
-                Ok(())
-            }
-        })
+    let models_input: String = cliclack::input("Extra model IDs, separated by commas")
+        .placeholder("Leave empty to discover models from the provider")
+        .required(false)
         .interact()?;
 
     let models: Vec<String> = models_input

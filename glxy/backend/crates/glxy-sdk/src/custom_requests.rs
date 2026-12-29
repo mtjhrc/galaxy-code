@@ -98,6 +98,22 @@ pub struct GetExtensionsResponse {
     pub warnings: Vec<String>,
 }
 
+/// Refresh the active provider's model list without changing the session.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/session/models", response = ListModelsResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ListModelsRequest {
+    pub session_id: String,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ListModelsResponse {
+    pub provider: String,
+    pub current: String,
+    pub models: Vec<String>,
+}
+
 /// Atomically update the provider for a live session.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
 #[request(method = "_goose/session/provider/update", response = UpdateProviderResponse)]

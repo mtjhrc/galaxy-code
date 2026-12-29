@@ -237,6 +237,11 @@ pub(crate) enum AppEvent {
 
     /// Update the current model slug in the running app and widget.
     UpdateModel(String),
+    RefreshModels(ThreadId),
+    ModelsLoaded(
+        ThreadId,
+        Result<glxy_sdk::custom_requests::ListModelsResponse, AcpError>,
+    ),
 
     /// Update the active collaboration mask in the running app and widget.
     UpdateCollaborationMode(CollaborationModeMask),

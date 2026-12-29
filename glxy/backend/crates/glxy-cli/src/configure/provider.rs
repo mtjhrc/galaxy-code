@@ -212,7 +212,7 @@ pub async fn configure_provider_dialog() -> anyhow::Result<()> {
             ModelConfig::new(&provider_meta.default_model)?.with_canonical_limits(provider_name);
         let temp_provider = create(provider_name, temp_model_config, Vec::new()).await?;
         retry_operation(&RetryConfig::default(), || async {
-            temp_provider.fetch_recommended_models().await
+            glxy::providers::discovery::list_models(config, temp_provider.as_ref()).await
         })
         .await
     };

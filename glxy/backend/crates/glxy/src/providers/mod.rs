@@ -17,6 +17,7 @@ pub(crate) mod cli_common;
 pub mod copilot_acp;
 pub mod cursor_agent;
 pub mod databricks;
+pub mod discovery;
 pub mod embedding;
 pub mod errors;
 pub mod formats;

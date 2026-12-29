@@ -1041,7 +1041,33 @@ pub fn create_request(
         payload["stream_options"] = json!({"include_usage": true});
     }
 
+    apply_request_params(model_config, &mut payload)?;
     Ok(payload)
+}
+
+/// Apply provider-specific sampling and template options without replacing the conversation.
+pub(super) fn apply_request_params(model: &ModelConfig, payload: &mut Value) -> anyhow::Result<()> {
+    if let Some(params) = &model.request_params {
+        for (key, value) in params {
+            anyhow::ensure!(
+                !matches!(
+                    key.as_str(),
+                    "model"
+                        | "messages"
+                        | "input"
+                        | "instructions"
+                        | "tools"
+                        | "stream"
+                        | "store"
+                        | "previous_response_id"
+                        | "conversation"
+                ),
+                "Reserved OpenAI request field {key}"
+            );
+            payload[key] = value.clone();
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1055,6 +1081,30 @@ mod tests {
     use tokio::pin;
     use tokio_stream::StreamExt;
     use tokio_stream::{self};
+
+    #[test]
+    fn chat_and_responses_apply_sampling_overrides_but_protect_model_identity() -> anyhow::Result<()>
+    {
+        let mut model = ModelConfig {
+            model_name: "test-alias".into(),
+            request_params: Some([("top_k".to_owned(), json!(37))].into()),
+            ..Default::default()
+        };
+        let chat = create_request(&model, "", &[], &[], &ImageFormat::OpenAi, true)?;
+        let responses = crate::providers::formats::openai_responses::create_responses_request(
+            &model,
+            "",
+            &[],
+            &[],
+        )?;
+        pretty_assertions::assert_eq!(
+            (&chat["top_k"], &responses["top_k"]),
+            (&json!(37), &json!(37))
+        );
+        model.request_params = Some([("model".to_owned(), json!("other"))].into());
+        assert!(create_request(&model, "", &[], &[], &ImageFormat::OpenAi, true).is_err());
+        Ok(())
+    }
 
     #[test]
     fn test_validate_tool_schemas() {

@@ -342,10 +342,10 @@ fn summarize_tool_call(tool_name: &str, arguments: Option<&serde_json::Value>) -
 }
 
 async fn build_model_state(
+    config: &Config,
     provider: &dyn Provider,
 ) -> Result<SessionConfigSelect, agent_client_protocol::Error> {
-    let models = provider
-        .fetch_recommended_models()
+    let models = glxy::providers::discovery::list_models(config, provider)
         .await
         .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
     let current_model = provider.get_model_config().model_name;
@@ -484,13 +484,17 @@ async fn build_live_config(
     };
 
     let config_path = glxy::config::paths::Paths::backend_file(config_dir);
-    let extensions = Config::new(&config_path, "glxy")
-        .ok()
-        .map(|config| get_enabled_extensions_with_config(&config))
-        .unwrap_or_default();
+    let config = match Config::new(&config_path, "glxy") {
+        Ok(config) => config,
+        Err(error) => {
+            warn!(%error, "Cannot load session settings for discovery");
+            return None;
+        }
+    };
+    let extensions = get_enabled_extensions_with_config(&config);
 
     match provider_factory(provider_name.clone(), model_config.clone(), extensions).await {
-        Ok(provider) => match build_model_state(&*provider).await {
+        Ok(provider) => match build_model_state(&config, &*provider).await {
             Ok(model_state) => {
                 let provider_options = build_provider_options(Some(provider_name.as_str())).await;
                 let config_options =
@@ -1902,7 +1906,10 @@ impl GlxyAcpAgent {
             agent_client_protocol::Error::internal_error()
                 .data(format!("Failed to get provider: {}", e))
         })?;
-        let model_state = build_model_state(&*provider).await?;
+        let config = self
+            .load_config()
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+        let model_state = build_model_state(&config, &*provider).await?;
         let provider_options = build_provider_options(Some(provider.get_name())).await;
         let config_options =
             build_config_options(model_state, provider.get_name(), provider_options);
@@ -2306,6 +2313,29 @@ impl GlxyAcpAgent {
         Ok(GetExtensionsResponse {
             extensions: extensions_json,
             warnings,
+        })
+    }
+
+    #[custom_method(ListModelsRequest)]
+    async fn on_list_models(
+        &self,
+        req: ListModelsRequest,
+    ) -> Result<ListModelsResponse, agent_client_protocol::Error> {
+        let agent = self.get_session_agent(&req.session_id, None).await?;
+        let provider = agent
+            .provider()
+            .await
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+        let config = self
+            .load_config()
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+        let models = glxy::providers::discovery::list_models(&config, provider.as_ref())
+            .await
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+        Ok(ListModelsResponse {
+            provider: provider.get_name().to_owned(),
+            current: provider.get_model_config().model_name,
+            models,
         })
     }
 
@@ -3075,7 +3105,7 @@ print(\"hello, world\")
             glxy::model::ModelConfig::new_or_fail("unused")
         }
 
-        async fn fetch_recommended_models(&self) -> Result<Vec<String>, ProviderError> {
+        async fn fetch_supported_models(&self) -> Result<Vec<String>, ProviderError> {
             self.models.clone()
         }
     }
@@ -3104,7 +3134,7 @@ print(\"hello, world\")
         models: Result<Vec<String>, ProviderError>,
     ) -> Result<SessionConfigSelect, agent_client_protocol::Error> {
         let provider = MockModelProvider { models };
-        build_model_state(&provider).await
+        build_model_state(Config::global(), &provider).await
     }
 
     #[test_case(

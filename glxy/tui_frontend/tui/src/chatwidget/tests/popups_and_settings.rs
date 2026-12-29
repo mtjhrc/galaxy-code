@@ -351,3 +351,22 @@ async fn reasoning_popup_escape_returns_to_model_popup() {
     assert!(after_escape.contains("Select Model"));
     assert!(!after_escape.contains("Select Reasoning Level"));
 }
+
+#[tokio::test]
+async fn refreshed_model_picker_keeps_provider_and_raw_id() {
+    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("team/shared")).await;
+    chat.thread_id = Some(ThreadId::new());
+    for provider in ["one", "two"] {
+        chat.show_live_models(glxy_sdk::custom_requests::ListModelsResponse {
+            provider: provider.into(),
+            current: "team/shared".into(),
+            models: vec!["team/shared".into(), "other".into()],
+        });
+        assert_eq!(chat.available_models[0].model, "team/shared");
+        assert_eq!(
+            chat.available_models[0].id,
+            format!("{provider}/team/shared")
+        );
+    }
+    assert_chatwidget_snapshot!("refreshed_model_picker", render_bottom_popup(&chat, 80));
+}

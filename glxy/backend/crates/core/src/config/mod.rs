@@ -223,6 +223,7 @@ impl Config {
     /// Persist the model (and optionally effort) selection to tui_config.toml.
     pub fn persist_model(
         &mut self,
+        provider: &str,
         model: &str,
         effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
     ) -> std::io::Result<()> {
@@ -237,13 +238,12 @@ impl Config {
             .parse::<toml_edit::DocumentMut>()
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
 
-        // Split "provider/model-name" into provider + model.
-        if let Some((provider, model_name)) = model.split_once('/') {
-            doc["model_provider"] = toml_edit::value(provider);
-            doc["model"] = toml_edit::value(model_name);
+        if provider.is_empty() {
+            doc.remove("model_provider");
         } else {
-            doc["model"] = toml_edit::value(model);
+            doc["model_provider"] = toml_edit::value(provider);
         }
+        doc["model"] = toml_edit::value(model);
 
         if let Some(effort) = effort {
             doc["model_reasoning_effort"] = toml_edit::value(format!("{effort:?}").to_lowercase());
@@ -253,6 +253,7 @@ impl Config {
         std::fs::write(&config_path, doc.to_string())?;
 
         // Update in-memory state.
+        self.model_provider_id = provider.to_owned();
         self.model = Some(model.to_string());
         self.model_reasoning_effort = effort;
         Ok(())
@@ -355,9 +356,9 @@ mod tests {
         let load = || Config::load_from_dirs(home.to_owned(), home.join("data"), home.to_owned());
         let mut config = load()?;
         assert_eq!(config.model, None);
-        config.persist_model("provider/selected", None)?;
+        config.persist_model("provider", "team/selected", None)?;
         let saved = load()?;
-        assert_eq!(saved.model.as_deref(), Some("selected"));
+        assert_eq!(saved.model.as_deref(), Some("team/selected"));
         assert_eq!(saved.model_provider_id, "provider");
         assert!(!saved.animations);
         assert_eq!(fs::read_to_string(server_file)?, server_settings);

@@ -57,6 +57,7 @@ pub struct DeclarativeProviderConfig {
     #[serde(default)]
     pub api_key_env: String,
     pub base_url: String,
+    #[serde(default)]
     pub models: Vec<ModelInfo>,
     pub headers: Option<HashMap<String, String>>,
     pub timeout_seconds: Option<u64>,

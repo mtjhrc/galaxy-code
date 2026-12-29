@@ -1030,7 +1030,7 @@ impl App {
         });
     }
 
-    fn send_executor_request<R: agent_client_protocol::JsonRpcRequest>(
+    fn send_session_request<R: agent_client_protocol::JsonRpcRequest>(
         &self,
         session: &AcpSession,
         request: R,
@@ -2903,7 +2903,7 @@ impl App {
                 self.handle_mcp_inventory_result(result);
             }
             AppEvent::ExecutorPermissions { thread_id, change } => {
-                self.send_executor_request(
+                self.send_session_request(
                     app_server,
                     glxy_sdk::custom_requests::ExecutorPermissionsRequest {
                         session_id: thread_id.to_string(),
@@ -2933,7 +2933,7 @@ impl App {
                 }
             }
             AppEvent::DynamicMcp { thread_id, action } => {
-                self.send_executor_request(
+                self.send_session_request(
                     app_server,
                     DynamicMcpRequest {
                         session_id: thread_id.to_string(),
@@ -2980,7 +2980,7 @@ impl App {
                 name,
                 path,
             } => {
-                self.send_executor_request(
+                self.send_session_request(
                     app_server,
                     glxy_sdk::custom_requests::ExecutorChangeDirRequest {
                         session_id: thread_id.to_string(),
@@ -3025,7 +3025,7 @@ impl App {
                 name,
                 uri,
             } => {
-                self.send_executor_request(
+                self.send_session_request(
                     app_server,
                     ExecutorConnectRequest {
                         session_id: thread_id.to_string(),
@@ -3050,7 +3050,7 @@ impl App {
                 }
             }
             AppEvent::ExecutorDisconnect { thread_id, name } => {
-                self.send_executor_request(
+                self.send_session_request(
                     app_server,
                     ExecutorDisconnectRequest {
                         session_id: thread_id.to_string(),
@@ -3073,7 +3073,7 @@ impl App {
                 }
             }
             AppEvent::ExecutorList { thread_id } => {
-                self.send_executor_request(
+                self.send_session_request(
                     app_server,
                     ExecutorListRequest {
                         session_id: thread_id.to_string(),
@@ -3115,6 +3115,28 @@ impl App {
             AppEvent::UpdateReasoningEffort(effort) => {
                 self.on_update_reasoning_effort(effort);
             }
+            AppEvent::RefreshModels(thread_id) => {
+                self.send_session_request(
+                    app_server,
+                    glxy_sdk::custom_requests::ListModelsRequest {
+                        session_id: thread_id.to_string(),
+                    },
+                    move |result| AppEvent::ModelsLoaded(thread_id, result),
+                );
+            }
+            AppEvent::ModelsLoaded(thread_id, result) => {
+                if self.current_displayed_thread_id() == Some(thread_id) {
+                    match result {
+                        Ok(response) => self.chat_widget.show_live_models(response),
+                        Err(error) => {
+                            self.chat_widget.add_error_message(format!(
+                                "Model refresh failed. Showing the previous list. {error}"
+                            ));
+                            self.chat_widget.open_model_popup();
+                        }
+                    }
+                }
+            }
             AppEvent::UpdateModel(model) => {
                 self.chat_widget.set_model(&model);
             }
@@ -3140,7 +3162,11 @@ impl App {
                 }
             }
             AppEvent::PersistModelSelection { model, effort } => {
-                if let Err(err) = self.config.persist_model(&model, effort) {
+                if let Err(err) = self.config.persist_model(
+                    &self.chat_widget.session_model_provider_id,
+                    &model,
+                    effort,
+                ) {
                     tracing::warn!(%err, "failed to persist model selection to tui_config.toml");
                 }
             }

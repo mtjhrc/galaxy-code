@@ -182,10 +182,6 @@ pub(super) async fn discover(config: &Config) -> Result<bool> {
         }
         for (index, (endpoint, result)) in ENDPOINTS.iter().zip(&results).enumerate() {
             let status = match result {
-                Ok(Catalog::Models(models)) if models.is_empty() => {
-                    cliclack::log::warning(format!("{} lists no models", endpoint.url()))?;
-                    continue;
-                }
                 Ok(Catalog::Models(models)) => format!("{} models", models.len()),
                 Ok(Catalog::Locked) => "API key required".to_owned(),
                 Err(error) => {
@@ -272,16 +268,33 @@ pub(super) async fn discover(config: &Config) -> Result<bool> {
                 (models, Some(format!("env({name})")))
             }
         };
-        if models.is_empty() {
-            cliclack::log::warning("No models available. Install a chat model and rescan.")?;
-            continue;
-        }
         let mut select = cliclack::select("Choose a chat model");
-        for model in &models {
-            select = select.item(Some(model), model, "");
+        for (index, model) in models.iter().enumerate() {
+            select = select.item(Some(index), model, "");
         }
-        let Some(model) = select.item(None, "Back", "").filter_mode().interact()? else {
+        let Some(index) = select
+            .item(
+                Some(models.len()),
+                "Enter a model ID manually",
+                "For models missing from the list",
+            )
+            .item(None, "Back", "")
+            .filter_mode()
+            .interact()?
+        else {
             continue;
+        };
+        let model = match models.get(index) {
+            Some(id) => id.clone(),
+            None => cliclack::input("Exact model ID")
+                .validate(|id: &String| {
+                    if id.trim().is_empty() || id.contains(char::is_control) {
+                        Err("Enter a model ID")
+                    } else {
+                        Ok(())
+                    }
+                })
+                .interact::<String>()?,
         };
         if cliclack::confirm(format!(
             "Use {model} at {} as the backend default?",
@@ -289,7 +302,7 @@ pub(super) async fn discover(config: &Config) -> Result<bool> {
         ))
         .interact()?
         {
-            endpoint.save(config, model, reference)?;
+            endpoint.save(config, &model, reference)?;
             return Ok(true);
         }
     }
