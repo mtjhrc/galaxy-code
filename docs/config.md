@@ -7,7 +7,7 @@ own machine. The TUI sends session choices over ACP.
 | File | Owner | Contents |
 | --- | --- | --- |
 | `tui_config.toml` | TUI | Display settings and optional startup selection |
-| `backend_config.toml` | Session server and setup | Providers, models, permissions, tool profiles, static MCPs and hook definitions |
+| `backend_config.toml` | Session server and setup | Providers, models, permissions, tool selection, static MCPs and hook definitions |
 
 For isolated installations, `GALAXY_PATH_ROOT` takes precedence and puts
 both files in `$GALAXY_PATH_ROOT/config`. The backend stores runtime data
@@ -277,31 +277,38 @@ never_allow = []
 These rules apply across sessions. Allowing a static MCP action does
 not grant access to any executor.
 
-### Executor tool profiles
+### Executor tool selection
 
-Set `GLXY_TOOL_PROFILES` in the session server's `backend_config.toml`. The server
-uses the exact provider name and raw model ID. A model entry takes priority
-over its provider default, followed by the top-level default. The built-in
-default is `compact`. Replace the placeholders below with the names used
-by your provider.
+All executor tools are enabled by default when their resources are available.
+To change what the model can call, set individual booleans in the session
+server's `backend_config.toml`. Remove any old `GLXY_TOOL_PROFILES` table.
+Use exact provider names and raw model IDs, quoting them to preserve dots.
 
 ```toml
-[GLXY_TOOL_PROFILES]
-default = "compact"
+[GLXY_TOOLS.default]
+write = false
+connect_mcp = false
 
-[GLXY_TOOL_PROFILES.providers."<provider-name>"]
-default = "terminal"
+[GLXY_TOOLS.providers."<provider-name>".default]
+write = true
 
-[GLXY_TOOL_PROFILES.providers."<provider-name>".models]
-"<raw-model-id>" = "compact"
+[GLXY_TOOLS.providers."<provider-name>".models."<raw-model-id>"]
+edit = false
+apply_patch = true
 ```
 
-Choose `compact` for literal search and text replacement, or `terminal`
-for interactive commands and single-file patches. Both support
-[editor drafts](../glxy/docs/editor-files.md). See the
-[tool list and examples](../glxy/docs/model-tools.md#choose-the-tool-set).
-These profiles control which executor tools the model can call. A shell
-can modify files in either profile, subject to the executor's permissions.
+Each key is resolved independently. A model setting overrides its provider,
+which overrides the global setting. In this example the selected model
+inherits `write = true` and `connect_mcp = false`. Use the names from the
+[tool list](../glxy/docs/model-tools.md#choose-the-tool-set) without the
+`executor-tools__` prefix. For a dynamic MCP tool, use its exact name
+such as `"mcp_lab__lookup"`. Static server MCPs have separate settings.
+
+Tool selection applies to discovery and dispatch. User slash commands and
+executor permissions remain independent. A model with shell access can still
+modify files even when file editing tools are disabled. Keep `process_read`
+and `process_stop` enabled to manage background jobs and `close_editor` to
+resolve [editor drafts](../glxy/docs/editor-files.md).
 
 ### Session attachments
 

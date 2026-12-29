@@ -108,7 +108,7 @@ pub(super) struct Routes {
 }
 
 impl Routes {
-    pub fn tools(&self, profile: super::profiles::Profile) -> Vec<Tool> {
+    pub fn tools(&self) -> Vec<Tool> {
         let mut tools = vec![
             Tool::new(
                 "list_executors",
@@ -129,7 +129,7 @@ impl Routes {
             ));
         }
         if !self.targets.is_empty() {
-            tools.extend(super::catalog::build_tools(profile, self));
+            tools.extend(super::catalog::build_tools(self));
         }
         if self.targets.len() >= 2 {
             tools.push(super::transfer::tool());
@@ -541,7 +541,6 @@ fn connection_options(default: ExecutorPermission) -> Vec<PermissionOption> {
 mod tests {
     use super::*;
     use crate::tool_router::params::ShellParams;
-    use crate::tool_router::profiles::Profile;
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -571,7 +570,7 @@ mod tests {
     fn via_and_explicit_targets_are_required() {
         let missing = json!({"uri":"unix:///tmp/sock","root":"/","name":"guest"});
         assert!(serde_json::from_value::<Connect>(missing).is_err());
-        let empty = Routes::default().tools(Profile::Compact);
+        let empty = Routes::default().tools();
         assert_eq!(
             empty.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(),
             vec!["list_executors", "connect_executor", "list_mcp"]
@@ -584,7 +583,7 @@ mod tests {
             connect.input_schema["required"],
             json!(["via", "name", "uri", "root"])
         );
-        for tool in super::super::catalog::build_tools(Profile::Compact, &Routes::default()) {
+        for tool in super::super::catalog::build_tools(&Routes::default()) {
             assert!(tool.input_schema["required"]
                 .as_array()
                 .unwrap()

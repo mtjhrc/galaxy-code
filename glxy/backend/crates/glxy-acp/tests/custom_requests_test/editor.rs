@@ -139,7 +139,7 @@ fn patch_and_save_editor_via_model_tools() {
         std::fs::write(
             root.join(glxy::config::base::BACKEND_CONFIG_FILE),
             format!(
-                "GLXY_MODEL = '{}'\nGLXY_PROVIDER = 'openai'\n[GLXY_TOOL_PROFILES]\ndefault = 'terminal'\n",
+                "GLXY_MODEL = '{}'\nGLXY_PROVIDER = 'openai'\n",
                 config.current_model
             ),
         )

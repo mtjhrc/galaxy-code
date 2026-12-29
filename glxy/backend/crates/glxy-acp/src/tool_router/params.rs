@@ -16,7 +16,7 @@ pub(crate) struct ShellParams {
     pub workdir: Option<String>,
     /// Maximum seconds before the command is killed.
     pub timeout_secs: Option<u64>,
-    /// Return a process handle after this many milliseconds. Zero yields immediately.
+    /// Return a process handle after this many milliseconds. Defaults to 10000. Zero yields immediately.
     pub yield_ms: Option<u64>,
     /// Allocate an interactive terminal for process_write.
     pub tty: Option<bool>,

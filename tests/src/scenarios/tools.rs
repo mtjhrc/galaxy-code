@@ -227,31 +227,58 @@ pub async fn shell_workdir(ctx: Ctx, provider: Provider) -> Result<()> {
     glxy.shutdown().await
 }
 
-/// A terminal profile in the server TOML changes the model's tool inventory.
-pub async fn terminal_profile(ctx: Ctx, provider: Provider) -> Result<()> {
+/// Individual tool switches preserve unrelated editing and background capabilities.
+pub async fn tool_selection(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start_with_backend_config(
         ctx,
         provider,
         Executor::Local,
-        "[GLXY_TOOL_PROFILES]\ndefault = 'terminal'\n",
+        "[GLXY_TOOLS.default]\nwrite = false\nconnect_executor = false\nconnect_mcp = false\n",
     )
     .await?;
-    glxy.script(Script::new().on_user("check profile", Reply::text("terminal selected")))
-        .await?;
-    glxy.tui.submit("check profile").await?;
-    glxy.tui.wait_for("terminal selected").await?;
+    let executor = local_executor(&glxy).await?;
+    // Simulate a model replaying a tool call that is absent from the current catalog.
+    glxy.script(
+        Script::new()
+            .on_user(
+                "check tools",
+                Reply::tool_call(
+                    WRITE,
+                    json!({"executor":executor,"path":"disabled.txt","content":"unexpected"}),
+                ),
+            )
+            .on_tool_result(WRITE, Reply::text("tools checked")),
+    )
+    .await?;
+    glxy.tui.submit("check tools").await?;
+    glxy.tui.wait_for("tools checked").await?;
+    assert!(!tokio::fs::try_exists(glxy.workspace.join("disabled.txt")).await?);
     let requests = glxy.model_requests().await?;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].tool_results().len(), 1);
     let tools = requests.first().context("no model requests")?.tool_names();
-    assert!(
-        tools
-            .iter()
-            .any(|name| name == "executor-tools__apply_patch")
-    );
-    assert!(
-        !tools
-            .iter()
-            .any(|name| name == WRITE || name == "executor-tools__cwd")
-    );
+    for name in [
+        "apply_patch",
+        "edit",
+        "search",
+        "shell",
+        "process_read",
+        "process_write",
+        "process_stop",
+        "cd",
+    ] {
+        assert!(
+            tools.contains(&format!("executor-tools__{name}")),
+            "missing {name}"
+        );
+    }
+    for name in [
+        WRITE,
+        "executor-tools__connect_executor",
+        "executor-tools__connect_mcp",
+    ] {
+        assert!(!tools.iter().any(|tool| tool == name), "unexpected {name}");
+    }
     glxy.shutdown().await
 }
 

@@ -162,10 +162,6 @@ impl Jobs {
         }
     }
 
-    pub(crate) fn has_processes(&self) -> bool {
-        !self.entries.lock().unwrap().is_empty()
-    }
-
     pub(crate) fn has_editor(&self) -> bool {
         self.entries
             .lock()
@@ -267,11 +263,7 @@ impl Jobs {
         let launched = started
             .await
             .context("Shell worker exited during startup")?;
-        let wait_ms = match (launched, params.yield_ms, params.timeout_secs) {
-            (false, _, _) => None,
-            (true, None, None) => Some(30_000),
-            (true, yield_ms, _) => yield_ms,
-        };
+        let wait_ms = launched.then_some(params.yield_ms.unwrap_or(10_000));
         let result = self.wait(&job, wait_ms, ctx, cancel).await?;
         guard.disarm();
         Ok(result)

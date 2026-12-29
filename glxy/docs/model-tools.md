@@ -34,7 +34,7 @@ printf 'container=%s uri=unix://%s/exec.sock\n' "$cid" "$dir"
 The agent keeps the returned container ID for cleanup. Detached startup
 can finish before the listener is ready. Wait for the socket on `e1` with
 a bounded timeout, then let Galaxy verify the handshake. Illustrative calls
-using the returned values follow. This example uses the compact profile.
+using the returned values follow.
 
 ```text
 connect_executor(via="e1", name="linux", uri="unix:///run/user/1000/glxy.Ab12Cd34/exec.sock", root="/work")
@@ -148,35 +148,35 @@ session-server extensions remain separate.
 
 ## Choose the tool set
 
-[Configure tool profiles](../../docs/config.md#executor-tool-profiles) by
-provider and raw model ID in the session server. The
-[router](../backend/crates/glxy-acp/src/tool_router/mod.rs) checks the active
-profile when listing tools and again when dispatching a call. A tool from an
-earlier turn can become unavailable after a model switch. The default profile
-is **compact**.
+[Configure individual tools](../../docs/config.md#executor-tool-selection)
+by provider and raw model ID. The [router](../backend/crates/glxy-acp/src/tool_router/mod.rs)
+checks the active model when listing tools and again before dispatch.
+By default the model can use every tool available on the live connections.
 
-| Operation | Compact | Terminal |
-| --- | --- | --- |
-| Inspect | `read`, `list_files`, `search`, `analyze` | `read`, `analyze` |
-| Modify | `edit` for one exact replacement, `write` for a whole file | `apply_patch` for one existing file |
-| Run | `shell` yields after 30 seconds by default | `shell` also supports `yield_ms` and `tty` |
-| Manage processes | `process_read`, `process_stop` while jobs exist | `process_read`, `process_write`, `process_stop` |
-| [Editor drafts](editor-files.md) | `close_editor` while a draft is open | Same |
-| Discover | `list_skills`, `list_agents` | Same |
-| Change directory | `cd` | Same |
-| Copy or pipe | `transfer` with two or more executors | Same |
+| Operation | Tools |
+| --- | --- |
+| Inspect | `read`, `list_files`, `search`, `analyze` |
+| Modify | `edit` for one exact replacement, `write` for a whole file, `apply_patch` for one existing file |
+| Run | `shell` with optional `yield_ms` and `tty` |
+| Manage processes | `process_read`, `process_write`, `process_stop` |
+| [Editor drafts](editor-files.md) | `close_editor` while a draft is open |
+| Discover | `list_skills`, `list_agents` |
+| Change directory | `cd` |
+| Copy or pipe | `transfer` with two or more executors |
+| Manage executors | `list_executors`, `connect_executor`, `disconnect_executor` |
+| Manage dynamic MCPs | `list_mcp`, `connect_mcp`, `disconnect_mcp` |
 
-Both profiles offer `list_executors` and `connect_executor` even with no
+Galaxy offers `list_executors` and `connect_executor` even with no
 executor connected. A detachable target enables `disconnect_executor`.
 Pass a live ID as `executor` for each single-executor call. Use
 `cd(executor="e1", path="src")` to change one executor's working directory.
 `list_executors` reports its initial `root` and current `cwd`. Relative paths
-use `cwd`. The shell's `workdir` applies to one call. Both profiles can modify
-files through the shell. Enforce permissions in the executor environment.
+use `cwd`. The shell's `workdir` applies to one call. Shell commands can modify
+files directly. Enforce permissions in the executor environment.
 
 ### Transfer between executors
 
-Both profiles offer `transfer` with at least two live executors. Each endpoint
+Galaxy offers `transfer` with at least two live executors. Each endpoint
 takes either a regular file path or a Bash command. Use distinct live IDs.
 Each endpoint uses its own working directory.
 
@@ -204,7 +204,7 @@ one prompt covers both endpoints before dispatch.
 
 ### Inspect and edit
 
-In compact mode, inspect the executor filesystem with calls such as
+Inspect the executor filesystem with calls such as
 
 ```text
 list_files(executor="e2", path="src")
@@ -221,7 +221,7 @@ visits at most 20,000 entries and returns up to 500 lines and 64 KiB of
 line data. Search reads at most 64 MiB total. Check `truncated` before
 assuming the results are complete. Narrow `path` to inspect a smaller tree.
 
-In terminal mode, use `apply_patch(executor="e2", patch=…)` with a
+Use `apply_patch(executor="e2", patch=…)` with a
 [`*** Update File` patch](editor-files.md#example). Each `@@` hunk must
 match uniquely in order. Include exact context and prefix unchanged lines
 with a space. The router validates the entire update before writing.
@@ -236,13 +236,10 @@ process_read(executor="e2", process="p7", wait_ms=5000)
   state=exited  exit_code=0  truncated=false
 ```
 
-The example shows one possible terminal run with abbreviated results.
-Terminal commands yield after 10,000 ms by default. Set `yield_ms=0`
-to return immediately or `tty=true` to request a terminal. A yield leaves
-the command running. In compact mode, a command without a timeout yields
-after 30 seconds. With `timeout_secs` set, compact waits for exit, an
-editor or the deadline. In either profile, this deadline includes time
-spent waiting for an editor.
+Shell commands yield after 10,000 ms by default. Set `yield_ms=0` to
+return immediately or `tty=true` to request a terminal. A yield leaves
+the command running. The optional `timeout_secs` deadline continues after
+the command yields and includes time spent waiting for an editor.
 
 A job can be `running`, `waiting_for_editor`, `exited` or `failed`. Each
 read consumes pending output. The [job manager](../backend/crates/glxy-acp/src/tool_router/jobs.rs)
@@ -259,7 +256,7 @@ handles. Each executor tracks up to 32 jobs per session.
 | `disconnect_executor(executor)` | Revoke the attachment and its descendants. Return affected IDs. Only model-created attachments can be detached this way. |
 | `cd(executor, path)` | Validate a directory on the executor and return the new absolute working directory. The change lasts until disconnection. |
 | `transfer(from_executor, to_executor, source, destination, overwrite?)` | Stream between [file or command endpoints](#transfer-between-executors) on distinct executors. |
-| `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Start a command. Only terminal accepts the last two parameters. |
+| `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Start a command. |
 | `process_read(executor, process, wait_ms?)` | Wait up to 1,000 ms by default for completion or a pending editor. Return output and state. |
 | `process_write(executor, process, input)` | Send exact input to stdin. Include a newline to submit a line. |
 | `process_stop(executor, process)` | Request termination and collect state. Read again if still running. |
@@ -317,8 +314,8 @@ executor that owns their attachment. The model can see the policy in
 3. The [relay test](../backend/crates/executor/tests/relay.rs) exercises
    two hops with real Unix sockets. Repeat with the Podman bind mount
    and a forwarded VM socket for environment-specific validation.
-4. **Evaluate profile choices.** Run the same tasks per model with each
-   supported profile. Record completion, malformed calls, edit retries,
+4. **Evaluate tool choices.** Run the same tasks per model with each
+   tool set. Record completion, malformed calls, edit retries,
    tool tokens and latency. Treat wrong-target execution, permission bypass
    and cross-session access as release blockers regardless of completion rate.
 
@@ -334,7 +331,7 @@ executor that owns their attachment. The model can see the policy in
 - Run commands on two machines with identical paths and different contents.
   Disconnect one during approval and reuse its label. No old call reaches
   the replacement. No guest read reaches the client filesystem.
-- Switch profiles while a process is running. Keep server-side cancellation
+- Switch models while a process is running. Keep server-side cancellation
   and cleanup available even when the new model cannot interact with it.
   A denied file remains denied through both patch and replacement tools.
 - Race two connections with one name. Try another session's attachment
@@ -348,7 +345,7 @@ executor that owns their attachment. The model can see the policy in
 - [OpenCode](https://opencode.ai/docs/tools/#patch) selects patch or
   edit/write by model while sharing edit permissions.
   [Codex model metadata](https://github.com/openai/codex/blob/main/codex-rs/models-manager/src/model_info.rs)
-  separates shell and patch formats. Both inform the profile design.
+  separates shell and patch formats. Both inform tool selection.
 - [Claude Code](https://code.claude.com/docs/en/tools-reference) separates
   delegation and worktree management. Its [MCP tool search](https://code.claude.com/docs/en/mcp#scale-with-mcp-tool-search)
   is worth considering if optional extensions dominate the prompt.

@@ -10,7 +10,7 @@ required.
 ## Example
 
 Assume a user has asked the agent to reword a commit in a checkout on
-executor `e2`. This example uses the compact profile. IDs and results
+executor `e2`. IDs and results
 are abbreviated. Use the exact paths returned by the tools.
 
 ```text
@@ -35,7 +35,7 @@ close_editor(executor="e2", path="editor://a2/COMMIT_EDITMSG", action="save")
   state=exited  process=p7  exit_code=0
 ```
 
-A model using the terminal profile can make the first edit through its normal
+The model can also make the first edit using an
 `apply_patch(executor="e2", patch=…)` call with this payload.
 
 ```diff
@@ -47,7 +47,6 @@ A model using the terminal profile can make the first edit through its normal
 *** End Patch
 ```
 
-Use `apply_patch` for the second draft in the terminal profile too.
 If `shell` or `close_editor` returns `state=running`, call
 `process_read(executor="e2", process="p7", wait_ms=1000)` until the next
 editor opens or the command finishes. Use `list_executors()` to recover

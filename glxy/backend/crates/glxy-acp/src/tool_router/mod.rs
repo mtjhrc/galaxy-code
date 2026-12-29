@@ -9,8 +9,8 @@ pub(crate) mod fs_router;
 mod jobs;
 pub(crate) mod params;
 mod permissions;
-pub(crate) mod profiles;
 mod registry;
+pub(crate) mod selection;
 mod transfer;
 pub(crate) mod working_dir;
 
@@ -61,7 +61,7 @@ pub(crate) struct ToolRouter {
     connections: Arc<Connections>,
     root: std::path::PathBuf,
     acp_backend: Option<Arc<backend::AcpFsBackend>>,
-    profiles: profiles::Profiles,
+    selection: selection::ToolSelection,
     cx: ConnectionTo<Client>,
     session_id: SessionId,
     info: InitializeResult,
@@ -72,7 +72,7 @@ impl ToolRouter {
         acp_backend: Option<Arc<backend::AcpFsBackend>>,
         root: std::path::PathBuf,
         manager: std::sync::Weak<glxy::agents::ExtensionManager>,
-        profiles: profiles::Profiles,
+        selection: selection::ToolSelection,
         cx: ConnectionTo<Client>,
         session_id: SessionId,
     ) -> Self {
@@ -87,7 +87,7 @@ impl ToolRouter {
             root,
             acp_backend,
             connections,
-            profiles,
+            selection,
             cx,
             session_id,
             info,
@@ -158,8 +158,7 @@ impl McpClientTrait for ToolRouter {
         _next_cursor: Option<String>,
         _cancellation_token: CancellationToken,
     ) -> Result<ListToolsResult, McpError> {
-        let profile = self.profile().await?;
-        let tools = self.connections.routes.read().await.tools(profile);
+        let tools = self.available_tools().await?;
         Ok(ListToolsResult {
             tools,
             next_cursor: None,
@@ -174,6 +173,16 @@ impl McpClientTrait for ToolRouter {
         arguments: Option<JsonObject>,
         cancel_token: CancellationToken,
     ) -> Result<CallToolResult, McpError> {
+        if !self
+            .available_tools()
+            .await?
+            .iter()
+            .any(|tool| tool.name.as_ref() == name)
+        {
+            return Ok(error_result(format!(
+                "Tool {name} is unavailable for this model or session"
+            )));
+        }
         if matches!(name, "list_mcp" | "connect_mcp" | "disconnect_mcp") || name.starts_with("mcp_")
         {
             return Ok(self
@@ -199,18 +208,8 @@ impl McpClientTrait for ToolRouter {
                 Err(err) => error_result(format!("{err:#}")),
             });
         }
-        let profile = self.profile().await?;
         let target = {
             let routes = self.connections.routes.read().await;
-            if !routes
-                .tools(profile)
-                .iter()
-                .any(|tool| tool.name.as_ref() == name)
-            {
-                return Ok(error_result(format!(
-                    "Tool {name} is unavailable for this model or session"
-                )));
-            }
             let target = match arguments
                 .as_ref()
                 .and_then(|a| a.get("executor"))
@@ -246,8 +245,7 @@ impl McpClientTrait for ToolRouter {
             Err(err) => return Ok(error_result(err)),
         };
         let handle = &target.handle;
-        let availability = || (target.jobs.has_processes(), target.jobs.has_editor());
-        let before = availability();
+        let had_editor = target.jobs.has_editor();
         let result = match name {
             "cd" => {
                 let args: working_dir::Change = match parse_args(arguments) {
@@ -267,23 +265,10 @@ impl McpClientTrait for ToolRouter {
                 }
             }
             "shell" => {
-                let mut params: ShellParams = match parse_args(arguments) {
+                let params: ShellParams = match parse_args(arguments) {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(e)),
                 };
-                match profile {
-                    profiles::Profile::Compact
-                        if params.tty.is_some() || params.yield_ms.is_some() =>
-                    {
-                        return Ok(error_result(
-                            "tty and yield_ms require the terminal profile",
-                        ))
-                    }
-                    profiles::Profile::Compact => {}
-                    profiles::Profile::Terminal => {
-                        params.yield_ms.get_or_insert(10_000);
-                    }
-                }
                 let cwd = match self.resolve_path(&cwd, params.workdir.as_deref().unwrap_or(".")) {
                     Ok(path) => path,
                     Err(err) => return Ok(error_result(err)),
@@ -445,7 +430,7 @@ impl McpClientTrait for ToolRouter {
             _ => error_result(format!("Unknown tool: {name}")),
         };
 
-        if before != availability() {
+        if had_editor != target.jobs.has_editor() {
             self.connections.refresh().await;
         }
         Ok(result)
