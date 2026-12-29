@@ -1,0 +1,8 @@
+---
+source: backend/crates/glxy-cli/src/configure.rs
+expression: options
+---
+Find local models   Ollama, Lemonade, oMLX, Gufo or another local server
+Choose a provider and model   Configure credentials and test a connection
+Custom providers   Add or remove an API endpoint
+Advanced settings   Static MCP servers, permissions and backend settings

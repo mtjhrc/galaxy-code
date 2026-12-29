@@ -137,6 +137,37 @@ Other settings include `temperature`, `max_turns`, `auto_compact_threshold`,
 `subagent_provider`, `subagent_model` and `subagent_max_turns`. If enabling
 `toolshim`, configure `toolshim_ollama_model` for the interpreter.
 
+### Find local models
+
+Start your inference server on the session host. Run `glxy setup` there and
+choose **Find local models**. Select the API address, filter the returned
+model IDs by typing, then confirm a chat model as the backend default.
+The wizard checks these loopback addresses in parallel.
+
+| Typical server | Model list on `127.0.0.1` |
+|---|---|
+| [Ollama](https://docs.ollama.com/api/openai-models) | `11434/v1/models` |
+| [Lemonade](https://lemonade-server.ai/docs/integrations/wut/) | `13305/api/v1/models` |
+| [oMLX](https://github.com/jundot/omlx) or vLLM | `8000/v1/models` |
+| [Gufo](https://github.com/gufo-org/gufo/blob/main/docs/server/clients.md) or llama.cpp | `8080/v1/models` |
+| LM Studio | `1234/v1/models` |
+
+These are port hints. Check the address before selecting it. Scans send
+no credentials, bypass proxies and refuse redirects. For a protected
+server, select the address and enter the name of an API key environment
+variable. If only chat requests require a key, choose **Enter a local
+port** and enable authentication. This also supports nonstandard ports
+with either `/v1` or `/api/v1`.
+
+Discovery only requests model lists. It does not start engines, download
+models, or test chat or tool support. Some servers also list embedding
+and other non-chat models. Use **Scan again** after installing a model.
+
+Confirmation saves one OpenAI-compatible provider, its ID and the selected
+model in the backend file. Rerunning for the same port and API path reuses
+the provider. The session server fetches the live model list for the
+picker. Leave the TUI startup selection unset to follow the server default.
+
 ### Custom providers
 
 Define each provider under `[providers.<id>]` in `backend_config.toml`.

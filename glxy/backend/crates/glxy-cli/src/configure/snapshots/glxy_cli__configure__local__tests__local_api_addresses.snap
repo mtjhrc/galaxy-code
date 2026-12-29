@@ -1,0 +1,9 @@
+---
+source: backend/crates/glxy-cli/src/configure/local.rs
+expression: urls
+---
+Ollama   http://127.0.0.1:11434/v1/models
+Lemonade   http://127.0.0.1:13305/api/v1/models
+oMLX / vLLM   http://127.0.0.1:8000/v1/models
+Gufo / llama.cpp   http://127.0.0.1:8080/v1/models
+LM Studio   http://127.0.0.1:1234/v1/models

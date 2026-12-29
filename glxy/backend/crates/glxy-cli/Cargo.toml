@@ -8,6 +8,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+futures.workspace = true
+reqwest.workspace = true
+toml.workspace = true
 glxy = { path = "../glxy", default-features = false }
 cliclack = "0.3.5"
 console = "0.16.1"
@@ -26,4 +29,7 @@ rustls-tls = ["glxy/rustls-tls"]
 native-tls = ["glxy/native-tls"]
 
 [dev-dependencies]
+insta.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 pretty_assertions.workspace = true

@@ -5,7 +5,10 @@ Use separate terminals in the same workspace. Each server runs in the foreground
 
 ## Configure the provider
 
-Run `./target/debug/glxy setup` once to select a provider and model. Keep the
+Run `./target/debug/glxy setup` on the session host. For a running local
+inference server, choose [Find local models](config.md#find-local-models)
+and confirm a chat model. For a hosted service, choose **Choose a provider
+and model** and configure credentials. Keep the
 same [backend configuration](config.md#session-server) when starting the
 session server. Create a private directory for the sockets.
 

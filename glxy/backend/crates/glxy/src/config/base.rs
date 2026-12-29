@@ -300,24 +300,35 @@ impl Config {
         Ok(values)
     }
 
+    /// Edit related settings under one write lock without persisting CLI overrides.
+    pub fn edit<T>(
+        &self,
+        change: impl FnOnce(&mut Table) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let _guard = CONFIG_WRITE.lock().unwrap();
+        let mut values = self.load_raw()?;
+        let result = change(&mut values)?;
+        self.save_values(&values)?;
+        Ok(result)
+    }
+
     pub(super) fn update_table<T>(
         &self,
         key: &str,
         change: impl FnOnce(&mut Table) -> anyhow::Result<T>,
     ) -> anyhow::Result<T> {
-        let _guard = CONFIG_WRITE.lock().unwrap();
-        let mut values = self.load_raw()?;
-        let section = values
-            .entry(key)
-            .or_insert_with(|| toml::Value::Table(Table::new()))
-            .as_table_mut()
-            .ok_or_else(|| anyhow::anyhow!("{key} must be a table"))?;
-        let result = change(section)?;
-        if section.is_empty() {
-            values.remove(key);
-        }
-        self.save_values(&values)?;
-        Ok(result)
+        self.edit(|values| {
+            let section = values
+                .entry(key)
+                .or_insert_with(|| toml::Value::Table(Table::new()))
+                .as_table_mut()
+                .ok_or_else(|| anyhow::anyhow!("{key} must be a table"))?;
+            let result = change(section)?;
+            if section.is_empty() {
+                values.remove(key);
+            }
+            Ok(result)
+        })
     }
 
     /// Read the backend settings file without environment overrides.
