@@ -33,7 +33,7 @@ impl ProviderDef for ClaudeAcpProvider {
         .with_setup_steps(vec![
             "Install the ACP adapter: `npm install -g @zed-industries/claude-agent-acp`",
             "Ensure your Claude CLI is authenticated (run `claude` to verify)",
-            "Set in your glxy config file (`~/.config/galaxy/backend_config.toml` on macOS/Linux):\n  GLXY_PROVIDER = 'claude-acp'\n  GLXY_MODEL = 'current'",
+            "Set in your glxy config file (`~/.config/galaxy/backend_config.toml` on macOS/Linux):\n  provider = 'claude-acp'\n  model = 'current'",
             "Restart glxy for changes to take effect",
         ])
     }

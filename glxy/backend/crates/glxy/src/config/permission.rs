@@ -1,3 +1,4 @@
+#[cfg(test)]
 use super::base::BACKEND_CONFIG_FILE;
 use super::Config;
 use crate::config::paths::Paths;
@@ -46,7 +47,7 @@ const USER_PERMISSION: &str = "user";
 
 impl PermissionManager {
     pub fn new(config_dir: PathBuf) -> Self {
-        let permission_path = config_dir.join(BACKEND_CONFIG_FILE);
+        let permission_path = Paths::backend_file(&config_dir);
         let config =
             Config::new(&permission_path, "glxy").expect("Failed to open backend settings");
         let permission_map = config
@@ -210,7 +211,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         fs::write(
             dir.path().join(BACKEND_CONFIG_FILE),
-            "GLXY_PROVIDER = 'example'\n[permissions.user]\nnever_allow = ['web__post']\n",
+            "provider = 'example'\n[permissions.user]\nnever_allow = ['web__post']\n",
         )
         .unwrap();
         let stale = PermissionManager::new(dir.path().to_owned());
@@ -222,7 +223,7 @@ mod tests {
             .unwrap()
             .parse::<toml::Table>()
             .unwrap();
-        assert_eq!(saved["GLXY_PROVIDER"].as_str(), Some("example"));
+        assert_eq!(saved["provider"].as_str(), Some("example"));
         assert_eq!(
             ["web__post", "web__search", "web__fetch"]
                 .map(|tool| manager.get_user_permission(tool)),

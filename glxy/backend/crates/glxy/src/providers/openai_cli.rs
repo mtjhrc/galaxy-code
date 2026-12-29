@@ -93,7 +93,10 @@ impl CodexProvider {
         std::fs::create_dir_all(&image_dir).ok();
         let (prompt, temp_files) = prepare_input(system, messages, &image_dir)?;
 
-        if std::env::var("GLXY_CODEX_DEBUG").is_ok() {
+        if crate::config::Config::global()
+            .get_param::<bool>("codex_debug")
+            .unwrap_or(false)
+        {
             println!("=== CODEX PROVIDER DEBUG ===");
             println!("Command: {:?}", self.command);
             println!("Model: {}", self.model.model_name);
@@ -119,7 +122,7 @@ impl CodexProvider {
         cmd.arg("exec");
 
         // Only pass model parameter if it's in the known models list
-        // This allows users to set GLXY_PROVIDER=codex without needing to specify a model
+        // This allows users to set provider=codex without needing to specify a model
         if CODEX_KNOWN_MODELS.contains(&self.model.model_name.as_str()) {
             cmd.arg("-m").arg(&self.model.model_name);
         }

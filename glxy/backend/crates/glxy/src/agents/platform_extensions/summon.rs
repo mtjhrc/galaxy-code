@@ -164,7 +164,7 @@ fn current_epoch_millis() -> u64 {
 /// Get maximum number of concurrent background tasks
 fn max_background_tasks() -> usize {
     Config::global()
-        .get_param::<usize>("GLXY_MAX_BACKGROUND_TASKS")
+        .get_param::<usize>("max_background_tasks")
         .unwrap_or(5)
 }
 
@@ -291,7 +291,7 @@ impl SummonClient {
                 "max_turns": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "Maximum turns for this delegate. Overrides GLXY_SUBAGENT_MAX_TURNS."
+                    "description": "Maximum turns for this delegate. Overrides subagent_max_turns."
                 },
                 "async": {
                     "type": "boolean",
@@ -845,7 +845,7 @@ impl SummonClient {
             .clone()
             .or_else(|| {
                 Config::global()
-                    .get_param::<String>("GLXY_SUBAGENT_PROVIDER")
+                    .get_param::<String>("subagent_provider")
                     .ok()
             })
             .or_else(|| session.provider_name.clone())
@@ -858,7 +858,7 @@ impl SummonClient {
 
         if let Some(model) = &params.model {
             model_config.model_name = model.clone();
-        } else if let Ok(model) = Config::global().get_param::<String>("GLXY_SUBAGENT_MODEL") {
+        } else if let Ok(model) = Config::global().get_param::<String>("subagent_model") {
             model_config.model_name = model;
         }
 
@@ -870,14 +870,8 @@ impl SummonClient {
     }
 
     fn resolve_max_turns(&self, _session: &crate::session::Session) -> usize {
-        std::env::var("GLXY_SUBAGENT_MAX_TURNS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .or_else(|| {
-                Config::global()
-                    .get_param::<usize>("GLXY_SUBAGENT_MAX_TURNS")
-                    .ok()
-            })
+        Config::global()
+            .get_param::<usize>("subagent_max_turns")
             .unwrap_or(DEFAULT_SUBAGENT_MAX_TURNS)
     }
 
@@ -1329,31 +1323,12 @@ mod tests {
 
     #[test]
     #[serial]
-    fn test_resolve_max_turns_falls_back_to_env_var() {
-        let context = create_test_context();
-        let client = SummonClient::new(context).unwrap();
-
-        let session = crate::session::Session::default();
-
-        std::env::set_var("GLXY_SUBAGENT_MAX_TURNS", "7");
-        let result = client.resolve_max_turns(&session);
-        std::env::remove_var("GLXY_SUBAGENT_MAX_TURNS");
-
-        assert_eq!(
-            result, 7,
-            "should fall back to GLXY_SUBAGENT_MAX_TURNS env var"
-        );
-    }
-
-    #[test]
-    #[serial]
     fn test_resolve_max_turns_falls_back_to_default() {
         let context = create_test_context();
         let client = SummonClient::new(context).unwrap();
 
         let session = crate::session::Session::default();
 
-        std::env::remove_var("GLXY_SUBAGENT_MAX_TURNS");
         let result = client.resolve_max_turns(&session);
 
         assert_eq!(

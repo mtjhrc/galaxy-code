@@ -64,14 +64,16 @@ pub struct OllamaProvider {
     name: String,
     skip_canonical_filtering: bool,
 }
-fn resolve_ollama_num_ctx(model_config: &ModelConfig) -> Option<usize> {
-    let config = crate::config::Config::global();
-    let input_limit = match config.get_param::<usize>("GLXY_INPUT_LIMIT") {
+fn resolve_ollama_num_ctx(
+    config: &crate::config::Config,
+    model_config: &ModelConfig,
+) -> Option<usize> {
+    let input_limit = match config.get_param::<usize>("input_limit") {
         Ok(limit) if limit > 0 => Some(limit),
         Ok(_) => None,
         Err(crate::config::ConfigError::NotFound(_)) => None,
         Err(e) => {
-            tracing::warn!("Invalid GLXY_INPUT_LIMIT value: {}", e);
+            tracing::warn!("Invalid input_limit value: {}", e);
             None
         }
     };
@@ -97,7 +99,7 @@ fn apply_ollama_options(payload: &mut Value, model_config: &ModelConfig) {
         }
 
         // Apply num_ctx from context limit settings.
-        if let Some(limit) = resolve_ollama_num_ctx(model_config) {
+        if let Some(limit) = resolve_ollama_num_ctx(crate::config::Config::global(), model_config) {
             let options = obj.entry("options").or_insert_with(|| json!({}));
             if let Some(options_obj) = options.as_object_mut() {
                 options_obj.insert("num_ctx".to_string(), json!(limit));
@@ -409,18 +411,19 @@ mod tests {
 
     #[test]
     fn test_apply_ollama_options_uses_input_limit() {
-        let _guard = env_lock::lock_env([("GLXY_INPUT_LIMIT", Some("8192"))]);
-        let model_config = ModelConfig::new("qwen3")
-            .unwrap()
-            .with_context_limit(Some(16_000));
-        let mut payload = json!({});
-        apply_ollama_options(&mut payload, &model_config);
-        assert_eq!(payload["options"]["num_ctx"], 8192);
+        let dir = tempfile::tempdir().unwrap();
+        let config = crate::config::Config::new_with_file_secrets(
+            dir.path().join("backend.toml"),
+            dir.path().join("secrets.toml"),
+        )
+        .unwrap();
+        config.set_param("input_limit", 8192).unwrap();
+        let model_config = ModelConfig::default().with_context_limit(Some(16000));
+        assert_eq!(resolve_ollama_num_ctx(&config, &model_config), Some(8192));
     }
 
     #[test]
     fn test_apply_ollama_options_falls_back_to_context_limit() {
-        let _guard = env_lock::lock_env([("GLXY_INPUT_LIMIT", None::<&str>)]);
         let model_config = ModelConfig::new("qwen3")
             .unwrap()
             .with_context_limit(Some(12_000));
@@ -431,7 +434,6 @@ mod tests {
 
     #[test]
     fn test_apply_ollama_options_skips_when_no_limit() {
-        let _guard = env_lock::lock_env([("GLXY_INPUT_LIMIT", None::<&str>)]);
         let mut model_config = ModelConfig::new("qwen3").unwrap();
         model_config.context_limit = None;
         let mut payload = json!({});
@@ -474,7 +476,6 @@ mod tests {
         use crate::providers::formats::ollama::create_request;
         use crate::providers::utils::ImageFormat;
 
-        let _guard = env_lock::lock_env([("GLXY_INPUT_LIMIT", None::<&str>)]);
         let model_config = ModelConfig::new("llama3.1")
             .unwrap()
             .with_max_tokens(Some(4096));

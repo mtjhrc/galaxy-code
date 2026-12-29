@@ -45,7 +45,7 @@ impl TaskConfig {
             extensions,
             max_turns: Some(
                 Config::global()
-                    .get_param::<usize>("GLXY_SUBAGENT_MAX_TURNS")
+                    .get_param::<usize>("subagent_max_turns")
                     .unwrap_or(DEFAULT_SUBAGENT_MAX_TURNS),
             ),
         }

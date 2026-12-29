@@ -16,6 +16,12 @@ Arguments:
           Optional user prompt to start the session
 
 Options:
+      --config <PATH>
+          Use this role's TOML file instead of the default settings file
+
+  -c, --set <KEY=VALUE>
+          Override a setting for this run. Repeat for multiple keys
+
   -i, --image <FILE>...
           Optional image(s) to attach to the initial prompt
 

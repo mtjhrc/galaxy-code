@@ -233,7 +233,7 @@ pub async fn tool_selection(ctx: Ctx, provider: Provider) -> Result<()> {
         ctx,
         provider,
         Executor::Local,
-        "[GLXY_TOOLS.default]\nwrite = false\nconnect_executor = false\nconnect_mcp = false\n",
+        "[tools.default]\nwrite = false\nconnect_executor = false\nconnect_mcp = true\n",
     )
     .await?;
     let executor = local_executor(&glxy).await?;
@@ -252,6 +252,15 @@ pub async fn tool_selection(ctx: Ctx, provider: Provider) -> Result<()> {
     .await?;
     glxy.tui.submit("check tools").await?;
     glxy.tui.wait_for("tools checked").await?;
+    let settings = tokio::fs::read_to_string(
+        glxy.workspace
+            .parent()
+            .context("missing test directory")?
+            .join("custom-backend.toml"),
+    )
+    .await?;
+    assert!(settings.contains("connect_mcp = true"));
+    assert!(!settings.contains("e2e-fake-key"));
     assert!(!tokio::fs::try_exists(glxy.workspace.join("disabled.txt")).await?);
     let requests = glxy.model_requests().await?;
     assert_eq!(requests.len(), 2);

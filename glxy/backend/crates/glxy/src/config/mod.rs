@@ -1,3 +1,4 @@
+mod api_key;
 pub mod base;
 pub mod declarative_providers;
 mod experiments;

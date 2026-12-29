@@ -212,7 +212,7 @@ impl Agent {
             Arc::new(SessionManager::instance()),
             PermissionManager::instance(),
             None,
-            config.get_glxy_disable_session_naming().unwrap_or(false),
+            config.get_disable_session_naming().unwrap_or(false),
         ))
     }
 
@@ -307,7 +307,7 @@ impl Agent {
             .prepare_tools_and_prompt(session_id, working_dir)
             .await?;
 
-        let tool_call_cut_off = match Config::global().get_param::<usize>("GLXY_TOOL_CALL_CUTOFF") {
+        let tool_call_cut_off = match Config::global().get_param::<usize>("tool_call_cutoff") {
             Ok(v) => v,
             Err(_) => {
                 let context_limit = self
@@ -316,7 +316,7 @@ impl Agent {
                     .map(|p| p.get_model_config().context_limit())
                     .unwrap_or(crate::model::DEFAULT_CONTEXT_LIMIT);
                 let compaction_threshold = Config::global()
-                    .get_param::<f64>("GLXY_AUTO_COMPACT_THRESHOLD")
+                    .get_param::<f64>("auto_compact_threshold")
                     .unwrap_or(crate::context_mgmt::DEFAULT_COMPACTION_THRESHOLD);
                 crate::context_mgmt::compute_tool_call_cutoff(context_limit, compaction_threshold)
             }
@@ -992,7 +992,7 @@ impl Agent {
             } else {
                 let config = Config::global();
                 let threshold = config
-                    .get_param::<f64>("GLXY_AUTO_COMPACT_THRESHOLD")
+                    .get_param::<f64>("auto_compact_threshold")
                     .unwrap_or(DEFAULT_COMPACTION_THRESHOLD);
                 let threshold_percentage = (threshold * 100.0) as u32;
 
@@ -1105,7 +1105,7 @@ impl Agent {
             let mut turns_taken = 0u32;
             let max_turns = session_config.max_turns.unwrap_or_else(|| {
                 Config::global()
-                    .get_param::<u32>("GLXY_MAX_TURNS")
+                    .get_param::<u32>("max_turns")
                     .unwrap_or(DEFAULT_MAX_TURNS)
             });
             let mut compaction_attempts = 0;
@@ -1671,14 +1671,14 @@ impl Agent {
         let provider_name = session
             .provider_name
             .clone()
-            .or_else(|| config.get_glxy_provider().ok())
+            .or_else(|| config.get_provider().ok())
             .ok_or_else(|| anyhow!("Could not configure agent: missing provider"))?;
 
         let model_config = match session.model_config.clone() {
             Some(saved_config) => saved_config,
             None => {
                 let model_name = config
-                    .get_glxy_model()
+                    .get_model()
                     .ok()
                     .ok_or_else(|| anyhow!("Could not configure agent: missing model"))?;
                 crate::model::ModelConfig::new(&model_name)
@@ -1700,7 +1700,7 @@ impl Agent {
             (p, false)
         } else {
             let fallback_provider_name = config
-                .get_glxy_provider()
+                .get_provider()
                 .ok()
                 .filter(|name| name != &provider_name)
                 .ok_or_else(|| {
@@ -1717,7 +1717,7 @@ impl Agent {
             );
 
             let fallback_model_name = config
-                .get_glxy_model()
+                .get_model()
                 .ok()
                 .ok_or_else(|| anyhow!("Could not configure fallback provider: missing model"))?;
             let fallback_model_config = crate::model::ModelConfig::new(&fallback_model_name)

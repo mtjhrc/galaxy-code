@@ -149,10 +149,10 @@ impl GatewayHandler {
         // Store the current provider and model config on the session so the agent
         // can be restored after LRU eviction, matching the start_agent flow.
         let mut update = manager.update(&session.id);
-        if let Ok(provider) = config.get_glxy_provider() {
+        if let Ok(provider) = config.get_provider() {
             update = update.provider_name(provider);
         }
-        if let Ok(model_name) = config.get_glxy_model() {
+        if let Ok(model_name) = config.get_model() {
             if let Ok(model_config) = ModelConfig::new(&model_name) {
                 update = update.model_config(model_config);
             }
@@ -203,8 +203,8 @@ impl GatewayHandler {
         let manager = self.agent_manager.session_manager();
 
         // --- current global config ---
-        let current_provider = config.get_glxy_provider().ok();
-        let current_model_name = config.get_glxy_model().ok();
+        let current_provider = config.get_provider().ok();
+        let current_model_name = config.get_model().ok();
         let current_extensions = get_enabled_extensions();
 
         // --- what the session has ---

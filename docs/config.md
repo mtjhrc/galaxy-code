@@ -9,14 +9,70 @@ own machine. The TUI sends session choices over ACP.
 | `tui_config.toml` | TUI | Display settings and optional startup selection |
 | `backend_config.toml` | Session server and setup | Providers, models, permissions, tool selection, static MCPs and hook definitions |
 
-For isolated installations, `GALAXY_PATH_ROOT` takes precedence and puts
-both files in `$GALAXY_PATH_ROOT/config`. The backend stores runtime data
-and state under the same root in `data/` and `state/`. Credentials use the
-system keyring or environment variables. When file storage is enabled,
-keep `secrets.toml` private (mode `0600` on Unix) in the Galaxy data directory,
-normally `~/.local/share/galaxy` on Linux.
+Use lowercase setting names. Keep the original case of provider and model
+IDs, MCP tool names, HTTP headers and environment variable names.
+
+## Command-line overrides
+
+Use `--config PATH` to choose a TOML file for the process being launched.
+The file must exist, except when creating it with `glxy setup`. A custom
+file does not relocate runtime state or credentials.
+
+```sh
+glxy setup --config ./lab.toml
+glxy session --socket /tmp/galaxy.sock --config ./lab.toml -c tools.default.write=false
+glxy --glxy-socket /tmp/galaxy.sock -c animations=false -c show_tooltips=false
+```
+
+Each `-c` (or `--set`) takes one `key=value`. Dotted keys merge into
+existing tables. Later assignments take priority. Values use TOML syntax,
+and simple strings such as `-c provider=local` can be unquoted. Quote the
+whole assignment in the shell to preserve TOML quotes, for example
+`-c 'tools.providers.local.models."team/model.v1".edit=false'`.
+Overrides apply in memory for that run. Setup and the TUI model picker
+still save explicit edits to the selected file. The TUI's `-m` flag takes
+priority over its configured startup model. Executor and debug commands
+have no settings file.
+
+## Credentials and environment
+
+Galaxy reads application settings from TOML and command-line arguments.
+A matching environment variable never overrides a setting. To obtain an
+API key from the session server's environment, explicitly reference it
+at the top level of the backend file.
+
+```toml
+openai_api_key = "env(MY_OPENAI_KEY)"
+anthropic_api_key = "env(WORK_API_KEY)"
+```
+
+Use a case-sensitive variable name consisting of letters, digits and
+underscores, starting with a letter or underscore. Galaxy resolves the
+reference when reading that credential and keeps the value as text.
+A missing, invalid or empty reference fails the lookup even if the
+keyring has an entry. Other strings have no environment interpolation.
+Keep raw credentials out of TOML and command lines.
+
+Omit the reference to use stored credentials. The system keyring is the
+default. With `disable_keyring = true`, keep `secrets.toml` private
+(mode `0600` on Unix) in the Galaxy data directory, normally
+`~/.local/share/galaxy` on Linux.
+
+Standard system variables still control home and XDG directories, executable
+search, terminal behavior and network proxies. External programs and cloud
+SDKs can have their own authentication and environment conventions.
+To select a Google credentials file in Galaxy, set
+`google_application_credentials` to its path in the backend file.
+For isolation, use separate `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`
+and `XDG_STATE_HOME` directories.
 
 ## Upgrading
+
+Remove the `GLXY_` prefix from backend settings and lowercase the names.
+For example, replace `GLXY_MODEL` with `model`, `OPENAI_HOST` with
+`openai_host` and `[GLXY_TOOLS.default]` with `[tools.default]`.
+Move values previously supplied by environment into TOML or use `-c`.
+`GLXY_HOME`, `CODEX_HOME` and `GALAXY_PATH_ROOT` no longer select paths.
 
 Galaxy does not import old files automatically. Keep a backup and review
 permissions before starting a session.
@@ -37,8 +93,7 @@ manually only after checking its MCP rules.
 
 ## Terminal interface
 
-`GLXY_HOME` selects the TUI data directory for logs and other local state.
-It does not change the settings directory.
+The TUI stores logs and other local state under `~/.glxy`.
 
 The [TUI config loader](../glxy/backend/crates/core/src/config/mod.rs) reads
 `model_provider`, `model`, `tui_theme`, `tui_terminal_title`, `tui_status_line`,
@@ -54,15 +109,14 @@ currently uses automatic detection even when `tui_alternate_screen` is set.
 ## Session server
 
 Run `glxy setup` to configure a provider, its credentials and a model.
-`GLXY_PROVIDER` and `GLXY_MODEL` override the server defaults. Use the same
-settings directory for `setup` and `session`.
+Use the same backend file for `setup` and `session`.
 
 For example, replace the placeholders in this server configuration with
 the IDs from your provider. Keep top-level settings above any table headers.
 
 ```toml
-GLXY_PROVIDER = "<provider-name>"
-GLXY_MODEL = "<raw-model-id>"
+provider = "<provider-name>"
+model = "<raw-model-id>"
 
 [extensions.web]
 enabled = true
@@ -73,14 +127,15 @@ uri = "https://example.invalid/mcp"
 ```
 
 Background requests, such as session titles and tool-call summaries, use the
-session's model. Set `GLXY_FAST_MODEL` in the backend config to send them to
+session's model. Set `fast_model` in the backend config to send them to
 another model of the same provider instead. Fast requests that fail are retried
 with the session's model. A declarative provider's own `fast_model` setting
 takes precedence.
 
-If upgrading a Goose-based checkout, replace `GOOSE_PROVIDER` and `GOOSE_MODEL`
-with `GLXY_PROVIDER` and `GLXY_MODEL` in your launch environment. Run
-`glxy setup` again if the backend config still uses old keys.
+For model limits use positive integer `context_limit` and `max_tokens`.
+Other settings include `temperature`, `max_turns`, `auto_compact_threshold`,
+`subagent_provider`, `subagent_model` and `subagent_max_turns`. If enabling
+`toolshim`, configure `toolshim_ollama_model` for the interpreter.
 
 ### Custom providers
 
@@ -91,8 +146,8 @@ omit its top-level `name` and prefix child tables such as `[[models]]` with
 built-in providers. `glxy setup` edits the same tables.
 
 ```toml
-GLXY_PROVIDER = "local"
-GLXY_MODEL = "<raw-model-id>"
+provider = "local"
+model = "<raw-model-id>"
 
 [providers.local]
 display_name = "Local inference"
@@ -106,8 +161,10 @@ context_limit = 32768
 ```
 
 Supported engines are `openai`, `anthropic` and `ollama`. For authenticated
-providers, set `requires_auth = true` and supply the variable name in
-`api_key_env`. Keep the actual key out of the settings file.
+OpenAI-compatible or Anthropic-compatible providers, set `requires_auth = true`.
+Use a top-level `<provider-id>_api_key` reference or store credentials with
+`glxy setup`. For example, put `local_api_key = "env(LAB_KEY)"` above
+`[providers.local]`. Remove the old `api_key_env` field.
 
 ### Connecting to MCP servers
 
@@ -281,18 +338,18 @@ not grant access to any executor.
 
 All executor tools are enabled by default when their resources are available.
 To change what the model can call, set individual booleans in the session
-server's `backend_config.toml`. Remove any old `GLXY_TOOL_PROFILES` table.
+server's `backend_config.toml`. Remove any old `tool_profiles` table.
 Use exact provider names and raw model IDs, quoting them to preserve dots.
 
 ```toml
-[GLXY_TOOLS.default]
+[tools.default]
 write = false
 connect_mcp = false
 
-[GLXY_TOOLS.providers."<provider-name>".default]
+[tools.providers."<provider-name>".default]
 write = true
 
-[GLXY_TOOLS.providers."<provider-name>".models."<raw-model-id>"]
+[tools.providers."<provider-name>".models."<raw-model-id>"]
 edit = false
 apply_patch = true
 ```

@@ -166,11 +166,19 @@ impl AdcCredentials {
     /// https://cloud.google.com/docs/authentication/application-default-credentials#personal
     ///
     /// Attempts to load credentials in the following order:
-    /// 1. GOOGLE_APPLICATION_CREDENTIALS environment variable
+    /// 1. `google_application_credentials` backend setting
     /// 2. Default gcloud credentials path (~/.config/gcloud/application_default_credentials.json)
     /// 3. Metadata server if running in GCP
     async fn load() -> Result<Self, AuthError> {
+        let path = match crate::config::Config::global()
+            .get_param::<String>("google_application_credentials")
+        {
+            Ok(path) => Some(path),
+            Err(crate::config::ConfigError::NotFound(_)) => None,
+            Err(err) => return Err(AuthError::Credentials(err.to_string())),
+        };
         Self::load_impl(
+            path.as_deref(),
             &RealFilesystemOps,
             &RealEnvOps,
             "http://metadata.google.internal",
@@ -179,15 +187,13 @@ impl AdcCredentials {
     }
 
     async fn load_impl(
+        configured_path: Option<&str>,
         fs_ops: &impl FilesystemOps,
         env_ops: &impl EnvOps,
         metadata_base_url: &str,
     ) -> Result<Self, AuthError> {
-        // Try GOOGLE_APPLICATION_CREDENTIALS first
-        if let Ok(cred_path) = Self::get_env_credentials_path(env_ops) {
-            if let Ok(creds) = Self::load_from_file(fs_ops, &cred_path).await {
-                return Ok(creds);
-            }
+        if let Some(path) = configured_path {
+            return Self::load_from_file(fs_ops, path).await;
         }
 
         // Try default gcloud credentials path
@@ -214,14 +220,6 @@ impl AdcCredentials {
 
         serde_json::from_str(&content)
             .map_err(|e| AuthError::Credentials(format!("Invalid credentials format: {}", e)))
-    }
-
-    fn get_env_credentials_path(env_ops: &impl EnvOps) -> Result<String, AuthError> {
-        env_ops
-            .get_var("GOOGLE_APPLICATION_CREDENTIALS")
-            .map_err(|_| {
-                AuthError::Credentials("GOOGLE_APPLICATION_CREDENTIALS not set".to_string())
-            })
     }
 
     fn get_default_credentials_path(env_ops: &impl EnvOps) -> Result<String, AuthError> {
@@ -355,7 +353,7 @@ impl GcpAuth {
     /// 3. Initializing the token cache
     ///
     /// The credentials are loaded in the following order:
-    /// 1. GOOGLE_APPLICATION_CREDENTIALS environment variable
+    /// 1. `google_application_credentials` backend setting
     /// 2. Default gcloud credentials path
     /// 3. GCP metadata server (when running on GCP)
     ///
@@ -873,16 +871,8 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
     }
 
     #[tokio::test]
-    async fn test_load_from_env_credentials() {
+    async fn test_load_from_configured_credentials() {
         let mut context = TestContext::new();
-
-        // Mock environment variable
-        context
-            .env_mock
-            .expect_get_var()
-            .with(eq("GOOGLE_APPLICATION_CREDENTIALS"))
-            .times(1)
-            .return_once(|_| Ok("/path/to/credentials.json".to_string()));
 
         // Mock file content - convert &str to String for comparison
         let creds_content = r#"{
@@ -900,6 +890,7 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
             .return_once(move |_| Ok(creds_content.to_string()));
 
         let result = AdcCredentials::load_impl(
+            Some("/path/to/credentials.json"),
             &context.fs_mock,
             &context.env_mock,
             "http://metadata.example.com",
@@ -918,14 +909,6 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
     #[tokio::test]
     async fn test_load_from_default_path() {
         let mut context = TestContext::new();
-
-        // Mock environment variables
-        context
-            .env_mock
-            .expect_get_var()
-            .with(eq("GOOGLE_APPLICATION_CREDENTIALS"))
-            .times(1)
-            .return_once(|_| Err(env::VarError::NotPresent));
 
         let home_var = if cfg!(windows) { "APPDATA" } else { "HOME" };
         context
@@ -957,6 +940,7 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
             .return_once(move |_| Ok(creds_content.to_string()));
 
         let result = AdcCredentials::load_impl(
+            None,
             &context.fs_mock,
             &context.env_mock,
             "http://metadata.example.com",
@@ -976,14 +960,6 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
     #[tokio::test]
     async fn test_load_from_metadata_server() {
         let mut context = TestContext::new();
-
-        // Mock environment variable lookups to fail
-        context
-            .env_mock
-            .expect_get_var()
-            .with(eq("GOOGLE_APPLICATION_CREDENTIALS"))
-            .times(1)
-            .return_once(|_| Err(env::VarError::NotPresent));
 
         let home_var = if cfg!(windows) { "APPDATA" } else { "HOME" };
         context
@@ -1020,9 +996,13 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
             .await;
 
         // Execute the code under test
-        let result =
-            AdcCredentials::load_impl(&context.fs_mock, &context.env_mock, &mock_server.uri())
-                .await;
+        let result = AdcCredentials::load_impl(
+            None,
+            &context.fs_mock,
+            &context.env_mock,
+            &mock_server.uri(),
+        )
+        .await;
 
         // Assertions
         assert!(
@@ -1044,14 +1024,6 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
     async fn test_invalid_credentials_file() {
         let mut context = TestContext::new();
 
-        // Mock GOOGLE_APPLICATION_CREDENTIALS environment variable
-        context
-            .env_mock
-            .expect_get_var()
-            .with(eq("GOOGLE_APPLICATION_CREDENTIALS"))
-            .times(1)
-            .return_once(|_| Ok("/path/to/credentials.json".to_string()));
-
         // Mock filesystem read for the invalid credentials file
         context
             .fs_mock
@@ -1060,34 +1032,8 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
             .times(1)
             .return_once(|_| Ok("invalid json".to_string()));
 
-        // Mock HOME/APPDATA environment variable
-        let home_var = if cfg!(windows) { "APPDATA" } else { "HOME" };
-        context
-            .env_mock
-            .expect_get_var()
-            .with(eq(home_var))
-            .times(1)
-            .return_once(|_| Ok("/home/user".to_string()));
-
-        // Mock filesystem read for the default credentials path
-        let default_creds_path = if cfg!(windows) {
-            "/home/user/gcloud/application_default_credentials.json"
-        } else {
-            "/home/user/.config/gcloud/application_default_credentials.json"
-        };
-        context
-            .fs_mock
-            .expect_read_to_string()
-            .with(eq(default_creds_path.to_string()))
-            .times(1)
-            .return_once(|_| {
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    "File not found",
-                ))
-            });
-
         let result = AdcCredentials::load_impl(
+            Some("/path/to/credentials.json"),
             &context.fs_mock,
             &context.env_mock,
             "http://metadata.example.com",
@@ -1101,14 +1047,6 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
     async fn test_no_credentials_found() {
         let mut context = TestContext::new();
 
-        // Mock all credential sources to fail
-        context
-            .env_mock
-            .expect_get_var()
-            .with(eq("GOOGLE_APPLICATION_CREDENTIALS"))
-            .times(1)
-            .return_once(|_| Err(env::VarError::NotPresent));
-
         context
             .env_mock
             .expect_get_var()
@@ -1117,6 +1055,7 @@ iXVBc2YmAuU8hiOFUPxtyQfNzG5fQ0rhJSewdtyWxIadJSLj6fsK+AEsNQ==
             .return_once(|_| Err(env::VarError::NotPresent));
 
         let result = AdcCredentials::load_impl(
+            None,
             &context.fs_mock,
             &context.env_mock,
             "http://metadata.example.com",

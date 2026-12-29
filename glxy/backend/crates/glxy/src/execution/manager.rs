@@ -56,7 +56,7 @@ impl AgentManager {
             .get_or_try_init(|| async {
                 let config = Config::global();
                 let max_sessions = config
-                    .get_glxy_max_active_agents()
+                    .get_max_active_agents()
                     .unwrap_or(DEFAULT_MAX_SESSION);
                 let schedule_file_path = Paths::data_dir().join("schedule.json");
                 let session_manager = Arc::new(SessionManager::instance());
@@ -97,7 +97,7 @@ impl AgentManager {
             permission_manager,
             Some(Arc::clone(&self.scheduler)),
             Config::global()
-                .get_glxy_disable_session_naming()
+                .get_disable_session_naming()
                 .unwrap_or(false),
         );
         let agent = Arc::new(Agent::with_config(config));

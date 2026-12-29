@@ -145,7 +145,7 @@ pub struct Notices {
 #[derive(Debug, Clone)]
 pub struct Config {
     // ── Paths ──────────────────────────────────────────────────────
-    /// Root data directory (`$GLXY_HOME` or `~/.glxy`).
+    /// Root data directory (`~/.glxy`).
     pub galaxy_code_home: PathBuf,
     /// Directory containing the TUI settings, separate from runtime data.
     pub config_dir: PathBuf,
@@ -226,7 +226,8 @@ impl Config {
         model: &str,
         effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
     ) -> std::io::Result<()> {
-        let config_path = self.config_dir.join(galaxy_code_config::CONFIG_TOML_FILE);
+        let config_path = galaxy_code_utils_home_dir::settings::Role::Tui
+            .file(&self.config_dir, galaxy_code_config::CONFIG_TOML_FILE);
         let text = if config_path.exists() {
             std::fs::read_to_string(&config_path)?
         } else {
@@ -273,18 +274,25 @@ impl Config {
         galaxy_code_home: PathBuf,
         config_dir: PathBuf,
     ) -> std::io::Result<Self> {
-        let config_path = config_dir.join(galaxy_code_config::CONFIG_TOML_FILE);
-        let toml: ConfigToml = if config_path.exists() {
-            let text = std::fs::read_to_string(&config_path)?;
-            toml::from_str(&text).map_err(|e| {
+        let config_path = galaxy_code_utils_home_dir::settings::Role::Tui
+            .file(&config_dir, galaxy_code_config::CONFIG_TOML_FILE);
+        let mut settings = match std::fs::read_to_string(&config_path) {
+            Ok(text) => toml::from_str::<toml::Table>(&text).map_err(|e| {
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     format!("failed to parse {}: {e}", config_path.display()),
                 )
-            })?
-        } else {
-            ConfigToml::default()
+            })?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+            Err(err) => return Err(err),
         };
+        galaxy_code_utils_home_dir::settings::Role::Tui.apply(&mut settings);
+        let toml: ConfigToml = settings.try_into().map_err(|e| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("invalid {}: {e}", config_path.display()),
+            )
+        })?;
 
         Ok(Self {
             galaxy_code_home,
@@ -341,7 +349,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let home = dir.path();
         let server_file = home.join("backend_config.toml");
-        let server_settings = "GLXY_MODEL = 'server-default'\n";
+        let server_settings = "model = 'server-default'\n";
         fs::write(&server_file, server_settings)?;
         fs::write(home.join("tui_config.toml"), "animations = false\n")?;
         let load = || Config::load_from_dirs(home.to_owned(), home.join("data"), home.to_owned());

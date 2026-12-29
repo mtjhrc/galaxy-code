@@ -16,8 +16,8 @@ async fn session_exits_when_client_disconnects_and_releases_socket() -> Result<(
     let dir = tempfile::tempdir()?;
     let socket = dir.path().join("session.sock");
     let mut child = Command::new(env!("CARGO_BIN_EXE_glxy"))
-        .env("GLXY_HOME", dir.path())
-        .env("GALAXY_PATH_ROOT", dir.path())
+        .env("HOME", dir.path())
+        .env("XDG_CONFIG_HOME", dir.path())
         .args(["session", "--socket"])
         .arg(&socket)
         .kill_on_drop(true)
@@ -52,8 +52,8 @@ async fn session_preserves_existing_file_at_socket_path() -> Result<()> {
     let output = timeout(
         Duration::from_secs(10),
         Command::new(env!("CARGO_BIN_EXE_glxy"))
-            .env("GLXY_HOME", dir.path())
-            .env("GALAXY_PATH_ROOT", dir.path())
+            .env("HOME", dir.path())
+            .env("XDG_CONFIG_HOME", dir.path())
             .args(["session", "--socket"])
             .arg(&socket)
             .kill_on_drop(true)

@@ -87,9 +87,11 @@ impl OpenAiProvider {
             .get_param("OPENAI_HOST")
             .unwrap_or_else(|_| "https://api.openai.com".to_string());
 
-        let secrets = config
-            .get_secrets("OPENAI_API_KEY", &["OPENAI_CUSTOM_HEADERS"])
-            .unwrap_or_default();
+        let secrets = match config.get_secrets("OPENAI_API_KEY", &["OPENAI_CUSTOM_HEADERS"]) {
+            Ok(values) => values,
+            Err(crate::config::ConfigError::NotFound(_)) => HashMap::new(),
+            Err(err) => return Err(err.into()),
+        };
         let api_key: Option<String> = secrets.get("OPENAI_API_KEY").cloned();
         let custom_headers: Option<HashMap<String, String>> = secrets
             .get("OPENAI_CUSTOM_HEADERS")
@@ -164,21 +166,10 @@ impl OpenAiProvider {
     ) -> Result<Self> {
         let global_config = crate::config::Config::global();
 
-        let api_key: Option<String> = if config.requires_auth && !config.api_key_env.is_empty() {
-            Some(global_config.get_secret::<String>(&config.api_key_env).map_err(|e| {
-                use crate::config::ConfigError;
-                match e {
-                    ConfigError::NotFound(_) => anyhow::anyhow!(
-                        "Required API key {} is not set. Configure it via `glxy configure` or set the {} environment variable.",
-                        config.api_key_env,
-                        config.api_key_env
-                    ),
-                    other => anyhow::anyhow!("Failed to read {}: {}", config.api_key_env, other),
-                }
-            })?)
-        } else {
-            None
-        };
+        let api_key = config
+            .requires_auth
+            .then(|| global_config.get_secret::<String>(&config.api_key_env))
+            .transpose()?;
 
         let url = url::Url::parse(&config.base_url)
             .map_err(|e| anyhow::anyhow!("Invalid base URL '{}': {}", config.base_url, e))?;
@@ -624,7 +615,8 @@ impl EmbeddingCapable for OpenAiProvider {
             return Ok(vec![]);
         }
 
-        let embedding_model = std::env::var("GLXY_EMBEDDING_MODEL")
+        let embedding_model = crate::config::Config::global()
+            .get_param::<String>("embedding_model")
             .unwrap_or_else(|_| "text-embedding-3-small".to_string());
 
         let request = EmbeddingRequest {

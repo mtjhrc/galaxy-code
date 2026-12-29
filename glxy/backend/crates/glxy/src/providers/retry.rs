@@ -222,13 +222,12 @@ impl<P: Provider> ProviderRetry for P {
                             _ => config.delay_for_attempt(attempts),
                         };
 
-                        let skip_backoff = std::env::var("GLXY_PROVIDER_SKIP_BACKOFF")
-                            .unwrap_or_default()
-                            .parse::<bool>()
+                        let skip_backoff = crate::config::Config::global()
+                            .get_param::<bool>("provider_skip_backoff")
                             .unwrap_or(false);
 
                         if skip_backoff {
-                            tracing::info!("Skipping backoff due to GLXY_PROVIDER_SKIP_BACKOFF");
+                            tracing::info!("Skipping backoff due to provider_skip_backoff");
                         } else {
                             tracing::info!("Backing off for {:?} before retry", delay);
                             sleep(delay).await;

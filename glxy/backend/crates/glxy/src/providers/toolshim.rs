@@ -50,12 +50,6 @@ use std::ops::Deref;
 use std::time::Duration;
 use uuid::Uuid;
 
-/// Default model to use for tool interpretation
-pub const DEFAULT_INTERPRETER_MODEL_OLLAMA: &str = "mistral-nemo";
-
-/// Environment variables that affect behavior:
-/// - GLXY_TOOLSHIM: When set to "true" or "1", enables using the tool shim in the standard OllamaProvider (default: false)
-/// - GLXY_TOOLSHIM_OLLAMA_MODEL: Ollama model to use as the tool interpreter (default: DEFAULT_INTERPRETER_MODEL)
 /// A trait for models that can interpret text into structured tool call JSON format
 #[async_trait::async_trait]
 pub trait ToolInterpreter {
@@ -288,9 +282,11 @@ Otherwise, if no JSON tool requests are provided, use the no-op tool:
         // Define the JSON schema for tool call format
         let format_schema = OllamaInterpreter::tool_structured_output_format_schema();
 
-        // Determine which model to use for interpretation (from env var or default)
-        let interpreter_model = std::env::var("GLXY_TOOLSHIM_OLLAMA_MODEL")
-            .unwrap_or_else(|_| DEFAULT_INTERPRETER_MODEL_OLLAMA.to_string());
+        let interpreter_model = crate::config::Config::global()
+            .get_param::<String>("toolshim_ollama_model")
+            .map_err(|err| {
+                ProviderError::RequestFailed(format!("Configure toolshim_ollama_model: {err}"))
+            })?;
 
         // Make a call to ollama with structured output
         let interpreter_response = self

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use super::base::ConfigKey;
 use super::base::MessageStream;
 use super::base::Provider;
@@ -21,7 +19,6 @@ use aws_sdk_bedrockruntime::Client;
 use futures::future::BoxFuture;
 use reqwest::header::HeaderValue;
 use rmcp::model::Tool;
-use serde_json::Value;
 
 use super::formats::bedrock::from_bedrock_message;
 use super::formats::bedrock::from_bedrock_usage;
@@ -62,26 +59,6 @@ impl BedrockProvider {
     pub async fn from_env(model: ModelConfig) -> Result<Self> {
         let config = crate::config::Config::global();
 
-        // Attempt to load config and secrets to get AWS_ prefixed keys
-        // to re-export them into the environment for aws_config to use as fallback
-        let set_aws_env_vars = |res: Result<HashMap<String, Value>, _>| {
-            if let Ok(map) = res {
-                map.into_iter()
-                    .filter(|(key, _)| key.starts_with("AWS_"))
-                    .filter_map(|(key, value)| value.as_str().map(|s| (key, s.to_string())))
-                    .for_each(|(key, s)| std::env::set_var(key, s));
-            }
-        };
-
-        let filtered_secrets = config.all_secrets().map(|map| {
-            map.into_iter()
-                .filter(|(key, _)| key != "AWS_BEARER_TOKEN_BEDROCK")
-                .collect()
-        });
-
-        set_aws_env_vars(config.all_values());
-        set_aws_env_vars(filtered_secrets);
-
         // Check for bearer token first to determine if region is required
         let bearer_token = match config.get_secret::<String>("AWS_BEARER_TOKEN_BEDROCK") {
             Ok(token) => {
@@ -95,28 +72,7 @@ impl BedrockProvider {
             Err(_) => None,
         };
 
-        // Get AWS_REGION from config if explicitly set (optional - SDK can resolve from other sources)
-        let region = match config.get_param::<String>("AWS_REGION") {
-            Ok(r) if !r.is_empty() => Some(r),
-            Ok(_) => None,
-            Err(_) => None,
-        };
-
-        // Use load_defaults() which supports AWS SSO, profiles, and environment variables
-        let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest());
-
-        if let Ok(profile_name) = config.get_param::<String>("AWS_PROFILE") {
-            if !profile_name.is_empty() {
-                loader = loader.profile_name(&profile_name);
-            }
-        }
-
-        // Apply region to loader if explicitly configured
-        if let Some(ref region) = region {
-            loader = loader.region(aws_config::Region::new(region.clone()));
-        }
-
-        let sdk_config = loader.load().await;
+        let sdk_config = super::aws_settings(config).await?;
 
         // Validate region requirement for bearer token auth after SDK config is loaded
         // This allows region to be resolved from ~/.aws/config, AWS_DEFAULT_REGION, etc.
@@ -194,9 +150,7 @@ impl BedrockProvider {
         )
     }
 
-    fn should_enable_caching(&self) -> bool {
-        let config = crate::config::Config::global();
-
+    fn should_enable_caching(&self, config: &crate::config::Config) -> bool {
         let enabled = config
             .get_param::<bool>("BEDROCK_ENABLE_CACHING")
             .unwrap_or(false);
@@ -212,7 +166,7 @@ impl BedrockProvider {
     ) -> Result<(bedrock::Message, Option<bedrock::TokenUsage>), ProviderError> {
         let model_name = &self.model.model_name;
 
-        let enable_caching = self.should_enable_caching();
+        let enable_caching = self.should_enable_caching(crate::config::Config::global());
 
         let system_blocks = if enable_caching {
             vec![
@@ -503,11 +457,10 @@ mod tests {
     #[serial]
     fn test_caching_disabled_by_default() {
         // Ensure clean environment
-        std::env::remove_var("BEDROCK_ENABLE_CACHING");
 
         let provider = create_mock_provider("us.anthropic.claude-sonnet-4-5-20250929-v1:0");
         assert!(
-            !provider.should_enable_caching(),
+            !provider.should_enable_caching(crate::config::Config::global()),
             "Caching should be disabled by default"
         );
     }
@@ -516,7 +469,7 @@ mod tests {
     fn test_caching_disabled_for_non_claude_models() {
         let provider = create_mock_provider("amazon.titan-text-express-v1");
         assert!(
-            !provider.should_enable_caching(),
+            !provider.should_enable_caching(crate::config::Config::global()),
             "Caching should be disabled for non-Claude models"
         );
     }
@@ -524,14 +477,18 @@ mod tests {
     #[test]
     #[serial]
     fn test_caching_enabled_for_claude_model() {
-        std::env::set_var("BEDROCK_ENABLE_CACHING", "true");
+        let dir = tempfile::tempdir().unwrap();
+        let config = crate::config::Config::new_with_file_secrets(
+            dir.path().join("backend.toml"),
+            dir.path().join("secrets.toml"),
+        )
+        .unwrap();
+        config.set_param("bedrock_enable_caching", true).unwrap();
 
         let provider = create_mock_provider("us.anthropic.claude-sonnet-4-5-20250929-v1:0");
         assert!(
-            provider.should_enable_caching(),
+            provider.should_enable_caching(&config),
             "Caching should be enabled for Claude models when BEDROCK_ENABLE_CACHING=true"
         );
-
-        std::env::remove_var("BEDROCK_ENABLE_CACHING");
     }
 }

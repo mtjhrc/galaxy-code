@@ -20,14 +20,11 @@ impl AcpServer {
     }
 
     pub async fn create_agent(&self) -> Result<Arc<GlxyAcpAgent>> {
-        let config_path = self
-            .config
-            .config_dir
-            .join(glxy::config::base::BACKEND_CONFIG_FILE);
+        let config_path = glxy::config::paths::Paths::backend_file(&self.config.config_dir);
         let config = glxy::config::Config::new(&config_path, "glxy")?;
 
         config.load()?;
-        let disable_session_naming = config.get_glxy_disable_session_naming().unwrap_or(false);
+        let disable_session_naming = config.get_disable_session_naming().unwrap_or(false);
 
         let provider_factory: AcpProviderFactory =
             Arc::new(move |provider_name, model_config, extensions| {

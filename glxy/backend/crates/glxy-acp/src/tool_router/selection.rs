@@ -27,15 +27,20 @@ struct ProviderSelection {
 
 impl ToolSelection {
     pub(crate) fn load(config: &Config) -> Result<Self, String> {
-        match config.get_param::<serde_json::Value>("GLXY_TOOL_PROFILES") {
-            Ok(_) => return Err("GLXY_TOOL_PROFILES was removed. Configure individual tools under GLXY_TOOLS.default.".into()),
+        match config.get_param::<serde_json::Value>("tool_profiles") {
+            Ok(_) => {
+                return Err(
+                    "tool_profiles was removed. Configure individual tools under tools.default."
+                        .into(),
+                )
+            }
             Err(ConfigError::NotFound(_)) => {}
             Err(err) => return Err(err.to_string()),
         }
-        let selection = match config.get_param::<Self>("GLXY_TOOLS") {
+        let selection = match config.get_param::<Self>("tools") {
             Ok(selection) => selection,
             Err(ConfigError::NotFound(_)) => return Ok(Self::default()),
-            Err(err) => return Err(format!("invalid GLXY_TOOLS: {err}")),
+            Err(err) => return Err(format!("invalid tools: {err}")),
         };
         selection.validate()?;
         Ok(selection)
@@ -67,7 +72,7 @@ impl ToolSelection {
             {
                 continue;
             }
-            return Err(format!("unknown executor tool {key:?} in GLXY_TOOLS"));
+            return Err(format!("unknown executor tool {key:?} in tools"));
         }
         Ok(())
     }

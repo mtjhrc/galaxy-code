@@ -167,7 +167,7 @@ use crate::config::Config;
 
 pub fn configure_tetrate(config: &Config, api_key: String) -> Result<()> {
     config.set_secret("TETRATE_API_KEY", &api_key)?;
-    config.set_glxy_provider("tetrate")?;
-    config.set_glxy_model(TETRATE_DEFAULT_MODEL)?;
+    config.set_provider("tetrate")?;
+    config.set_model(TETRATE_DEFAULT_MODEL)?;
     Ok(())
 }

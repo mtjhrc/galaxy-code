@@ -29,8 +29,8 @@ pub struct SystemInfo {
 impl SystemInfo {
     pub fn collect() -> Self {
         let config = Config::global();
-        let provider = config.get_glxy_provider().ok();
-        let model = config.get_glxy_model().ok();
+        let provider = config.get_provider().ok();
+        let model = config.get_model().ok();
         let enabled_extensions = get_enabled_extensions()
             .into_iter()
             .map(|ext| ext.name().to_string())
@@ -74,7 +74,7 @@ pub fn get_system_info() -> SystemInfo {
 }
 
 pub fn config_path() -> PathBuf {
-    Paths::config_dir().join(BACKEND_CONFIG_FILE)
+    Paths::backend_file(&Paths::config_dir())
 }
 
 pub fn latest_server_log_path() -> Option<PathBuf> {

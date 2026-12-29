@@ -6,7 +6,6 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::env;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
@@ -80,52 +79,8 @@ impl From<keyring::Error> for ConfigError {
     }
 }
 
-/// Configuration management for goose.
-///
-/// This module provides a flexible configuration system that supports:
-/// - Dynamic configuration keys
-/// - Multiple value types through serde deserialization
-/// - Environment variable overrides
-/// - TOML-based configuration file storage
-/// - Hot reloading of configuration changes
-/// - Secure secret storage in system keyring
-///
-/// Configuration values are loaded with the following precedence:
-/// 1. Environment variables (exact key match)
-/// 2. Configuration file (~/.config/galaxy/backend_config.toml by default)
-///
-/// Secrets are loaded with the following precedence:
-/// 1. Environment variables (exact key match)
-/// 2. System keyring (which can be disabled with GLXY_DISABLE_KEYRING)
-/// 3. If the keyring is disabled, secrets are stored in a secrets file
-///    (~/.local/share/galaxy/secrets.toml on Linux)
-///
-/// # Examples
-///
-/// ```no_run
-/// use glxy::config::Config;
-/// use serde::Deserialize;
-///
-/// // Get a string value
-/// let config = Config::global();
-/// let api_key: String = config.get_param("OPENAI_API_KEY").unwrap();
-///
-/// // Get a complex type
-/// #[derive(Deserialize)]
-/// struct ServerConfig {
-///     host: String,
-///     port: u16,
-/// }
-///
-/// let server_config: ServerConfig = config.get_param("server").unwrap();
-/// ```
-///
-/// # Naming Convention
-/// we recommend snake_case for keys, and will convert to UPPERCASE when
-/// checking for environment overrides. e.g. openai_api_key will check for an
-/// environment variable OPENAI_API_KEY
-///
-/// For goose-specific configuration, consider prefixing with "goose_" to avoid conflicts.
+/// Backend TOML settings and separately stored credentials. Only explicit
+/// API key references can read the process environment.
 pub struct Config {
     config_path: PathBuf,
     secrets: SecretStorage,
@@ -145,7 +100,7 @@ impl Default for Config {
     fn default() -> Self {
         let config_dir = Paths::config_dir();
 
-        let config_path = config_dir.join(BACKEND_CONFIG_FILE);
+        let config_path = Paths::backend_file(&config_dir);
 
         Config {
             secrets: Self::secret_storage(&config_path, KEYRING_SERVICE),
@@ -232,22 +187,36 @@ macro_rules! config_value {
 }
 
 fn parse_toml_content(content: &str) -> Result<Table, ConfigError> {
-    toml::from_str(content).map_err(|e| e.into())
+    let table: Table = toml::from_str(content)?;
+    if let Some(key) = table
+        .keys()
+        .find(|k| k.bytes().any(|b| b.is_ascii_uppercase()))
+    {
+        let lower = key
+            .strip_prefix("GLXY_")
+            .unwrap_or(key)
+            .to_ascii_lowercase();
+        return Err(ConfigError::DeserializeError(format!(
+            "use lowercase backend setting {lower:?} instead of {key:?}"
+        )));
+    }
+    Ok(table)
 }
 
-/// Read the GLXY_DISABLE_KEYRING flag from the config file.
+/// Read the disable_keyring flag from the config file.
 ///
 /// Called before Config is fully initialised, so we do a minimal raw read
 /// rather than going through `get_param`.  All errors are treated as `false`
 /// (keyring stays enabled) so a missing/malformed file is never fatal here.
 fn keyring_disabled_in_config(config_path: &Path) -> bool {
-    std::fs::read_to_string(config_path)
+    let mut settings = std::fs::read_to_string(config_path)
         .ok()
         .and_then(|s| parse_toml_content(&s).ok())
-        .and_then(|m| {
-            m.get("GLXY_DISABLE_KEYRING")
-                .map(|v| v.as_bool().unwrap_or(false) || v.as_str().is_some_and(|s| s == "true"))
-        })
+        .unwrap_or_default();
+    galaxy_code_utils_home_dir::settings::Role::Backend.apply(&mut settings);
+    settings
+        .get("disable_keyring")
+        .and_then(toml::Value::as_bool)
         .unwrap_or(false)
 }
 
@@ -261,7 +230,7 @@ impl Config {
     }
 
     fn secret_storage(config_path: &Path, service: &str) -> SecretStorage {
-        if env::var("GLXY_DISABLE_KEYRING").is_ok() || keyring_disabled_in_config(config_path) {
+        if keyring_disabled_in_config(config_path) {
             SecretStorage::File {
                 path: Self::secrets_file_path(),
             }
@@ -354,7 +323,9 @@ impl Config {
     /// Read the backend settings file without environment overrides.
     pub fn load(&self) -> Result<Table, ConfigError> {
         let _guard = CONFIG_WRITE.lock().unwrap();
-        self.load_raw()
+        let mut settings = self.load_raw()?;
+        galaxy_code_utils_home_dir::settings::Role::Backend.apply(&mut settings);
+        Ok(settings)
     }
 
     pub fn all_values(&self) -> Result<HashMap<String, Value>, ConfigError> {
@@ -517,40 +488,6 @@ impl Config {
         Ok(values)
     }
 
-    /// Parse an environment variable value into a JSON Value.
-    ///
-    /// This function tries to intelligently parse environment variable values:
-    /// 1. First attempts JSON parsing (for structured data)
-    /// 2. If that fails, tries primitive type parsing for common cases
-    /// 3. Falls back to string if nothing else works
-    fn parse_env_value(val: &str) -> Result<Value, ConfigError> {
-        // First try JSON parsing - this handles quoted strings, objects, arrays, etc.
-        if let Ok(json_value) = serde_json::from_str(val) {
-            return Ok(json_value);
-        }
-
-        let trimmed = val.trim();
-
-        match trimmed.to_lowercase().as_str() {
-            "true" => return Ok(Value::Bool(true)),
-            "false" => return Ok(Value::Bool(false)),
-            _ => {}
-        }
-
-        if let Ok(int_val) = trimmed.parse::<i64>() {
-            return Ok(Value::Number(int_val.into()));
-        }
-
-        if let Ok(float_val) = trimmed.parse::<f64>() {
-            if let Some(num) = serde_json::Number::from_f64(float_val) {
-                return Ok(Value::Number(num));
-            }
-        }
-
-        Ok(Value::String(val.to_string()))
-    }
-
-    // check all possible places for a parameter
     pub fn get(&self, key: &str, is_secret: bool) -> Result<Value, ConfigError> {
         if is_secret {
             self.get_secret(key)
@@ -571,32 +508,13 @@ impl Config {
         }
     }
 
-    /// Get a configuration value (non-secret).
-    ///
-    /// This will attempt to get the value from (in order):
-    /// 1. Environment variable with the uppercase key name
-    /// 2. Configuration file (~/.config/galaxy/backend_config.toml)
-    ///
-    /// The value will be deserialized into the requested type. This works with
-    /// both simple types (String, i32, etc.) and complex types that implement
-    /// serde::Deserialize.
-    ///
-    /// # Errors
-    ///
-    /// Returns a ConfigError if:
-    /// - The key doesn't exist in any of the above sources
-    /// - The value cannot be deserialized into the requested type
-    /// - There is an error reading the config file
+    /// Read a top-level setting from backend_config.toml. Provider metadata
+    /// uses uppercase identifiers internally. Nested IDs remain case-sensitive.
     pub fn get_param<T: for<'de> Deserialize<'de>>(&self, key: &str) -> Result<T, ConfigError> {
-        let env_key = key.to_uppercase();
-        if let Ok(val) = env::var(&env_key) {
-            let value = Self::parse_env_value(&val)?;
-            return Ok(serde_json::from_value(value)?);
-        }
-
+        let key = key.to_ascii_lowercase();
         let values = self.load()?;
         values
-            .get(key)
+            .get(&key)
             .ok_or_else(|| ConfigError::NotFound(key.to_string()))
             .and_then(|v| Ok(v.clone().try_into()?))
     }
@@ -606,9 +524,6 @@ impl Config {
     /// This will immediately write the value to the config file. The value
     /// can be any type that can be serialized to TOML.
     ///
-    /// Note that this does not affect environment variables - those can only
-    /// be set through the system environment.
-    ///
     /// # Errors
     ///
     /// Returns a ConfigError if:
@@ -617,7 +532,7 @@ impl Config {
     pub fn set_param<V: Serialize>(&self, key: &str, value: V) -> Result<(), ConfigError> {
         let _guard = CONFIG_WRITE.lock().unwrap();
         let mut values = self.load_raw()?;
-        values.insert(key.to_owned(), toml::Value::try_from(value)?);
+        values.insert(key.to_ascii_lowercase(), toml::Value::try_from(value)?);
         self.save_values(&values)
     }
 
@@ -625,9 +540,6 @@ impl Config {
     ///
     /// This will immediately write the value to the config file. The value
     /// can be any type that can be serialized to TOML.
-    ///
-    /// Note that this does not affect environment variables - those can only
-    /// be set through the system environment.
     ///
     /// # Errors
     ///
@@ -639,36 +551,24 @@ impl Config {
         let _guard = CONFIG_WRITE.lock().unwrap();
 
         let mut values = self.load_raw()?;
-        values.remove(key);
+        values.remove(&key.to_ascii_lowercase());
 
         self.save_values(&values)
     }
 
-    /// Get a secret value.
-    ///
-    /// This will attempt to get the value from:
-    /// 1. Environment variable with the exact key name
-    /// 2. System keyring
-    ///
-    /// The value will be deserialized into the requested type. This works with
-    /// both simple types (String, i32, etc.) and complex types that implement
-    /// serde::Deserialize.
-    ///
-    /// # Errors
-    ///
-    /// Returns a ConfigError if:
-    /// - The key doesn't exist in either environment or keyring
-    /// - The value cannot be deserialized into the requested type
-    /// - There is an error accessing the keyring
+    /// Read stored credentials, resolving explicit API key references only
+    /// here so generic settings, serialization and backups never see the value.
     pub fn get_secret<T: for<'de> Deserialize<'de>>(&self, key: &str) -> Result<T, ConfigError> {
-        // First check environment variables (convert to uppercase)
-        let env_key = key.to_uppercase();
-        if let Ok(val) = env::var(&env_key) {
-            let value = Self::parse_env_value(&val)?;
-            return Ok(serde_json::from_value(value)?);
+        let setting = key.to_ascii_lowercase();
+        let reference = if setting.ends_with("_api_key") {
+            self.load()?.remove(&setting)
+        } else {
+            None
+        };
+        if let Some(reference) = reference {
+            let value = super::api_key::resolve(&setting, &reference)?;
+            return Ok(serde_json::from_value(Value::String(value))?);
         }
-
-        // Then check keyring
         let values = self.all_secrets()?;
         values
             .get(key)
@@ -676,26 +576,21 @@ impl Config {
             .and_then(|v| Ok(serde_json::from_value(v.clone())?))
     }
 
-    /// Get secrets. If primary is in env, use env for all keys. Otherwise, use secret storage.
+    /// Read each credential independently.
     pub fn get_secrets(
         &self,
         primary: &str,
         maybe_secret: &[&str],
     ) -> Result<HashMap<String, String>, ConfigError> {
-        let use_env = env::var(primary.to_uppercase()).is_ok();
-        let get_value = |key: &str| -> Result<String, ConfigError> {
-            if use_env {
-                env::var(key.to_uppercase()).map_err(|_| ConfigError::NotFound(key.to_string()))
-            } else {
-                self.get_secret(key)
-            }
-        };
-
         let mut result = HashMap::new();
-        result.insert(primary.to_string(), get_value(primary)?);
+        result.insert(primary.to_string(), self.get_secret(primary)?);
         for &key in maybe_secret {
-            if let Ok(v) = get_value(key) {
-                result.insert(key.to_string(), v);
+            match self.get_secret(key) {
+                Ok(value) => {
+                    result.insert(key.to_string(), value);
+                }
+                Err(ConfigError::NotFound(_)) => {}
+                Err(err) => return Err(err),
             }
         }
         Ok(result)
@@ -706,9 +601,6 @@ impl Config {
     /// This will store the value in a single JSON object in the system keyring,
     /// alongside any other secrets. The value can be any type that can be
     /// serialized to JSON.
-    ///
-    /// Note that this does not affect environment variables - those can only
-    /// be set through the system environment.
     ///
     /// # Errors
     ///
@@ -846,7 +738,6 @@ impl Config {
         fallback_values: Option<&HashMap<String, Value>>,
     ) -> Result<T, ConfigError> {
         if self.is_keyring_availability_error(&keyring_err.to_string()) {
-            std::env::set_var("GLXY_DISABLE_KEYRING", "1");
             tracing::warn!("Keyring unavailable. Using file storage for secrets.");
 
             if let Some(values) = fallback_values {
@@ -892,18 +783,18 @@ config_value!(CODEX_ENABLE_SKILLS, String, "true");
 config_value!(CODEX_SKIP_GIT_CHECK, String, "false");
 config_value!(CHATGPT_CODEX_REASONING_EFFORT, String, "medium");
 
-config_value!(GLXY_SEARCH_PATHS, Vec<String>);
-config_value!(GLXY_PROVIDER, String);
-config_value!(GLXY_MODEL, String);
-config_value!(GLXY_FAST_MODEL, String);
-config_value!(GLXY_PROMPT_EDITOR, Option<String>);
-config_value!(GLXY_MAX_ACTIVE_AGENTS, usize);
-config_value!(GLXY_DISABLE_SESSION_NAMING, bool);
+config_value!(search_paths, Vec<String>);
+config_value!(provider, String);
+config_value!(model, String);
+config_value!(fast_model, String);
+config_value!(prompt_editor, Option<String>);
+config_value!(max_active_agents, usize);
+config_value!(disable_session_naming, bool);
 config_value!(GEMINI3_THINKING_LEVEL, String);
 config_value!(CLAUDE_THINKING_TYPE, String);
 config_value!(CLAUDE_THINKING_EFFORT, String);
 config_value!(CLAUDE_THINKING_BUDGET, i32);
-config_value!(GLXY_DEFAULT_EXTENSION_TIMEOUT, u64);
+config_value!(default_extension_timeout, u64);
 
 #[cfg(test)]
 mod tests {
@@ -921,11 +812,6 @@ mod tests {
         // Test simple string retrieval
         let value: String = config.get_param("test_key")?;
         assert_eq!(value, "test_value");
-
-        // Test with environment variable override
-        std::env::set_var("TEST_KEY", "env_value");
-        let value: String = config.get_param("test_key")?;
-        assert_eq!(value, "env_value");
 
         Ok(())
     }
@@ -1023,12 +909,6 @@ mod tests {
         config.set_secret("api_key", &Value::String("secret123".to_string()))?;
         let value: String = config.get_secret("api_key")?;
         assert_eq!(value, "secret123");
-
-        // Test environment variable override
-        std::env::set_var("API_KEY", "env_secret");
-        let value: String = config.get_secret("api_key")?;
-        assert_eq!(value, "env_secret");
-        std::env::remove_var("API_KEY");
 
         // Test deleting a secret
         config.delete_secret("api_key")?;
@@ -1292,260 +1172,39 @@ mod tests {
     }
 
     #[test]
-    fn test_env_var_parsing_strings() -> Result<(), ConfigError> {
-        // Test unquoted strings
-        let value = Config::parse_env_value("ANTHROPIC")?;
-        assert_eq!(value, Value::String("ANTHROPIC".to_string()));
-
-        // Test strings with spaces
-        let value = Config::parse_env_value("hello world")?;
-        assert_eq!(value, Value::String("hello world".to_string()));
-
-        // Test JSON quoted strings
-        let value = Config::parse_env_value("\"ANTHROPIC\"")?;
-        assert_eq!(value, Value::String("ANTHROPIC".to_string()));
-
-        // Test empty string
-        let value = Config::parse_env_value("")?;
-        assert_eq!(value, Value::String("".to_string()));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_env_var_parsing_numbers() -> Result<(), ConfigError> {
-        // Test integers
-        let value = Config::parse_env_value("42")?;
-        assert_eq!(value, Value::Number(42.into()));
-
-        let value = Config::parse_env_value("-123")?;
-        assert_eq!(value, Value::Number((-123).into()));
-
-        // Test floats
-        let value = Config::parse_env_value("3.41")?;
-        assert!(matches!(value, Value::Number(_)));
-        if let Value::Number(n) = value {
-            assert_eq!(n.as_f64().unwrap(), 3.41);
-        }
-
-        let value = Config::parse_env_value("0.01")?;
-        assert!(matches!(value, Value::Number(_)));
-        if let Value::Number(n) = value {
-            assert_eq!(n.as_f64().unwrap(), 0.01);
-        }
-
-        // Test zero
-        let value = Config::parse_env_value("0")?;
-        assert_eq!(value, Value::Number(0.into()));
-
-        let value = Config::parse_env_value("0.0")?;
-        assert!(matches!(value, Value::Number(_)));
-        if let Value::Number(n) = value {
-            assert_eq!(n.as_f64().unwrap(), 0.0);
-        }
-
-        // Test numbers starting with decimal point
-        let value = Config::parse_env_value(".5")?;
-        assert!(matches!(value, Value::Number(_)));
-        if let Value::Number(n) = value {
-            assert_eq!(n.as_f64().unwrap(), 0.5);
-        }
-
-        let value = Config::parse_env_value(".00001")?;
-        assert!(matches!(value, Value::Number(_)));
-        if let Value::Number(n) = value {
-            assert_eq!(n.as_f64().unwrap(), 0.00001);
-        }
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_env_var_parsing_booleans() -> Result<(), ConfigError> {
-        // Test true variants
-        let value = Config::parse_env_value("true")?;
-        assert_eq!(value, Value::Bool(true));
-
-        let value = Config::parse_env_value("True")?;
-        assert_eq!(value, Value::Bool(true));
-
-        let value = Config::parse_env_value("TRUE")?;
-        assert_eq!(value, Value::Bool(true));
-
-        // Test false variants
-        let value = Config::parse_env_value("false")?;
-        assert_eq!(value, Value::Bool(false));
-
-        let value = Config::parse_env_value("False")?;
-        assert_eq!(value, Value::Bool(false));
-
-        let value = Config::parse_env_value("FALSE")?;
-        assert_eq!(value, Value::Bool(false));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_env_var_parsing_json() -> Result<(), ConfigError> {
-        // Test JSON objects
-        let value = Config::parse_env_value("{\"host\": \"localhost\", \"port\": 8080}")?;
-        assert!(matches!(value, Value::Object(_)));
-        if let Value::Object(obj) = value {
-            assert_eq!(
-                obj.get("host"),
-                Some(&Value::String("localhost".to_string()))
-            );
-            assert_eq!(obj.get("port"), Some(&Value::Number(8080.into())));
-        }
-
-        // Test JSON arrays
-        let value = Config::parse_env_value("[1, 2, 3]")?;
-        assert!(matches!(value, Value::Array(_)));
-        if let Value::Array(arr) = value {
-            assert_eq!(arr.len(), 3);
-            assert_eq!(arr[0], Value::Number(1.into()));
-            assert_eq!(arr[1], Value::Number(2.into()));
-            assert_eq!(arr[2], Value::Number(3.into()));
-        }
-
-        // Test JSON null
-        let value = Config::parse_env_value("null")?;
-        assert_eq!(value, Value::Null);
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_env_var_parsing_edge_cases() -> Result<(), ConfigError> {
-        // Test whitespace handling
-        let value = Config::parse_env_value(" 42 ")?;
-        assert_eq!(value, Value::Number(42.into()));
-
-        let value = Config::parse_env_value(" true ")?;
-        assert_eq!(value, Value::Bool(true));
-
-        // Test strings that look like numbers but aren't
-        let value = Config::parse_env_value("123abc")?;
-        assert_eq!(value, Value::String("123abc".to_string()));
-
-        let value = Config::parse_env_value("abc123")?;
-        assert_eq!(value, Value::String("abc123".to_string()));
-
-        // Test strings that look like booleans but aren't
-        let value = Config::parse_env_value("truthy")?;
-        assert_eq!(value, Value::String("truthy".to_string()));
-
-        let value = Config::parse_env_value("falsy")?;
-        assert_eq!(value, Value::String("falsy".to_string()));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_env_var_parsing_numeric_edge_cases() -> Result<(), ConfigError> {
-        // Test leading zeros (should be treated as integers, not octal)
-        let value = Config::parse_env_value("007")?;
-        assert_eq!(value, Value::Number(7.into()));
-
-        // Test large numbers
-        let value = Config::parse_env_value("9223372036854775807")?; // i64::MAX
-        assert_eq!(value, Value::Number(9223372036854775807i64.into()));
-
-        // Test scientific notation (JSON parsing should handle this correctly)
-        let value = Config::parse_env_value("1e10")?;
-        assert!(matches!(value, Value::Number(_)));
-        if let Value::Number(n) = value {
-            assert_eq!(n.as_f64().unwrap(), 1e10);
-        }
-
-        // Test infinity (should be treated as string)
-        let value = Config::parse_env_value("inf")?;
-        assert_eq!(value, Value::String("inf".to_string()));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_env_var_with_config_integration() -> Result<(), ConfigError> {
+    fn only_explicit_api_keys_read_environment() -> Result<(), ConfigError> {
         let config = new_test_config();
-
-        // Test string environment variable (the original issue case)
-        std::env::set_var("PROVIDER", "ANTHROPIC");
-        let value: String = config.get_param("provider")?;
-        assert_eq!(value, "ANTHROPIC");
-
-        // Test number environment variable
-        std::env::set_var("PORT", "8080");
-        let value: i32 = config.get_param("port")?;
-        assert_eq!(value, 8080);
-
-        // Test boolean environment variable
-        std::env::set_var("ENABLED", "true");
-        let value: bool = config.get_param("enabled")?;
-        assert!(value);
-
-        // Test JSON object environment variable
-        std::env::set_var("CONFIG", "{\"debug\": true, \"level\": 5}");
-        #[derive(Deserialize, Debug, PartialEq)]
-        struct TestConfig {
-            debug: bool,
-            level: i32,
+        config.set_param("home", "configured")?;
+        assert_eq!(config.get_param::<String>("HOME")?, "configured");
+        assert!(matches!(
+            config.get_secret::<String>("HOME"),
+            Err(ConfigError::NotFound(_))
+        ));
+        config.set_param("example_api_key", "env(CARGO_PKG_NAME)")?;
+        assert_eq!(
+            config.get_secret::<String>("EXAMPLE_API_KEY")?,
+            env!("CARGO_PKG_NAME")
+        );
+        assert_eq!(
+            config.load()?["example_api_key"].as_str(),
+            Some("env(CARGO_PKG_NAME)")
+        );
+        config.set_secret("EXAMPLE_API_KEY", &"stored")?;
+        for invalid in [
+            "env()",
+            "env(1BAD)",
+            "env(NOT-A-NAME)",
+            "env(GALAXY_MISSING_TEST_KEY)",
+            "literal",
+        ] {
+            config.set_param("example_api_key", invalid)?;
+            assert!(config.get_secret::<String>("EXAMPLE_API_KEY").is_err());
         }
-        let value: TestConfig = config.get_param("config")?;
-        assert!(value.debug);
-        assert_eq!(value.level, 5);
-
-        // Clean up
-        std::env::remove_var("PROVIDER");
-        std::env::remove_var("PORT");
-        std::env::remove_var("ENABLED");
-        std::env::remove_var("CONFIG");
-
         Ok(())
-    }
-
-    #[test]
-    fn test_env_var_precedence_over_config_file() -> Result<(), ConfigError> {
-        let config = new_test_config();
-
-        // Set value in config file
-        config.set_param("test_precedence", "file_value")?;
-
-        // Verify file value is returned when no env var
-        let value: String = config.get_param("test_precedence")?;
-        assert_eq!(value, "file_value");
-
-        // Set environment variable
-        std::env::set_var("TEST_PRECEDENCE", "env_value");
-
-        // Environment variable should take precedence
-        let value: String = config.get_param("test_precedence")?;
-        assert_eq!(value, "env_value");
-
-        // Clean up
-        std::env::remove_var("TEST_PRECEDENCE");
-
-        Ok(())
-    }
-
-    #[test]
-    fn get_secrets_primary_from_env_uses_env_for_secondary() {
-        let _guard = env_lock::lock_env([
-            ("TEST_PRIMARY", Some("primary_env")),
-            ("TEST_SECONDARY", Some("secondary_env")),
-        ]);
-        let config = new_test_config();
-        let secrets = config
-            .get_secrets("TEST_PRIMARY", &["TEST_SECONDARY"])
-            .unwrap();
-
-        assert_eq!(secrets["TEST_PRIMARY"], "primary_env");
-        assert_eq!(secrets["TEST_SECONDARY"], "secondary_env");
     }
 
     #[test]
     fn get_secrets_primary_from_secret_uses_secret_for_secondary() {
-        let _guard = env_lock::lock_env([("TEST_PRIMARY", None::<&str>), ("TEST_SECONDARY", None)]);
         let config = new_test_config();
         config
             .set_secret("TEST_PRIMARY", &"primary_secret")
@@ -1564,7 +1223,6 @@ mod tests {
 
     #[test]
     fn get_secrets_primary_missing_returns_error() {
-        let _guard = env_lock::lock_env([("TEST_PRIMARY", None::<&str>)]);
         let config = new_test_config();
 
         let result = config.get_secrets("TEST_PRIMARY", &[]);

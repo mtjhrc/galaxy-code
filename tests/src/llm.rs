@@ -87,30 +87,16 @@ impl Provider {
         }
     }
 
-    /// Session server environment selecting this provider at `host` with a
-    /// fake credential.
-    pub fn env(self, host: &str) -> Vec<(&'static str, String)> {
-        let fake_key = "e2e-fake-key".to_string();
-        let mut env = vec![
-            ("GLXY_PROVIDER", self.id().to_string()),
-            ("GLXY_MODEL", MODEL.to_string()),
-        ];
-        match self {
-            Provider::OpenAi => env.extend([
-                ("OPENAI_HOST", host.to_string()),
-                ("OPENAI_API_KEY", fake_key),
-            ]),
-            Provider::Anthropic => env.extend([
-                ("ANTHROPIC_HOST", host.to_string()),
-                ("ANTHROPIC_API_KEY", fake_key),
-            ]),
-            Provider::Google => env.extend([
-                ("GOOGLE_HOST", host.to_string()),
-                ("GOOGLE_API_KEY", fake_key),
-            ]),
-            Provider::Ollama => env.push(("OLLAMA_HOST", host.to_string())),
+    /// Point only the session process at mock inference.
+    pub fn settings(self, host: &str) -> String {
+        let id = self.id();
+        let mut settings = format!(
+            "provider = '{id}'\nmodel = '{MODEL}'\n{id}_host = '{host}'\ndisable_keyring = true\n"
+        );
+        if !matches!(self, Provider::Ollama) {
+            settings.push_str(&format!("{id}_api_key = 'env(E2E_MOCK_KEY)'\n"));
         }
-        env
+        settings
     }
 }
 

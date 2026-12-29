@@ -3486,6 +3486,7 @@ dependencies = [
  "futures",
  "galaxy-code-config",
  "galaxy-code-protocol",
+ "galaxy-code-utils-home-dir",
  "pretty_assertions",
  "regex",
  "schemars 0.8.22",
@@ -3790,6 +3791,7 @@ dependencies = [
  "dirs",
  "pretty_assertions",
  "tempfile",
+ "toml",
 ]
 
 [[package]]

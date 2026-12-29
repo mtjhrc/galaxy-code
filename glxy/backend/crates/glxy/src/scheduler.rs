@@ -707,8 +707,8 @@ async fn execute_job(
     let agent = Agent::new();
 
     let config = Config::global();
-    let provider_name = config.get_glxy_provider()?;
-    let model_name = config.get_glxy_model()?;
+    let provider_name = config.get_provider()?;
+    let model_name = config.get_model()?;
     let model_config =
         crate::model::ModelConfig::new(&model_name)?.with_canonical_limits(&provider_name);
 
@@ -891,12 +891,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_job_runs_on_schedule() {
-        let _guard = env_lock::lock_env([
-            ("GLXY_PROVIDER", Some("openai")),
-            ("GLXY_MODEL", Some("gpt-4o")),
-            ("OPENAI_API_KEY", Some("fake-openai-no-keyring")),
-            ("OPENAI_CUSTOM_HEADERS", Some("")),
-        ]);
         let temp_dir = tempdir().unwrap();
         let storage_path = temp_dir.path().join("schedule.json");
         let source_path = create_test_job_file(temp_dir.path(), "scheduled_job");
@@ -923,12 +917,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_paused_job_does_not_run() {
-        let _guard = env_lock::lock_env([
-            ("GLXY_PROVIDER", Some("openai")),
-            ("GLXY_MODEL", Some("gpt-4o")),
-            ("OPENAI_API_KEY", Some("fake-openai-no-keyring")),
-            ("OPENAI_CUSTOM_HEADERS", Some("")),
-        ]);
         let temp_dir = tempdir().unwrap();
         let storage_path = temp_dir.path().join("schedule.json");
         let source_path = create_test_job_file(temp_dir.path(), "paused_job");
@@ -956,12 +944,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_job_with_empty_source_does_not_panic() {
-        let _guard = env_lock::lock_env([
-            ("GLXY_PROVIDER", Some("openai")),
-            ("GLXY_MODEL", Some("gpt-4o")),
-            ("OPENAI_API_KEY", Some("fake-openai-no-keyring")),
-            ("OPENAI_CUSTOM_HEADERS", Some("")),
-        ]);
         let temp_dir = tempdir().unwrap();
         let source_path = temp_dir.path().join("empty.txt");
         fs::write(&source_path, "   \n").unwrap();

@@ -14,7 +14,7 @@ pub struct SearchPaths {
 
 impl SearchPaths {
     pub fn builder() -> Self {
-        let mut paths = Config::global().get_glxy_search_paths().unwrap_or_default();
+        let mut paths = Config::global().get_search_paths().unwrap_or_default();
 
         paths.push("~/.local/bin".into());
 

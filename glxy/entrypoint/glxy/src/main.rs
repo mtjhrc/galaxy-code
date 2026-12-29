@@ -6,6 +6,7 @@ use galaxy_code_state::StateRuntime;
 use galaxy_code_tui::Cli;
 use galaxy_code_tui::run_main;
 use galaxy_code_utils_home_dir::find_galaxy_code_home;
+use galaxy_code_utils_home_dir::settings::Role;
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
@@ -13,6 +14,14 @@ use std::path::PathBuf;
 struct TopCli {
     #[command(subcommand)]
     command: Option<Command>,
+
+    /// Use this role's TOML file instead of the default settings file.
+    #[arg(long, global = true, value_name = "PATH")]
+    config: Option<PathBuf>,
+
+    /// Override a setting for this run. Repeat for multiple keys.
+    #[arg(short = 'c', long = "set", global = true, value_name = "KEY=VALUE")]
+    settings: Vec<String>,
 
     #[clap(flatten)]
     frontend: Cli,
@@ -65,7 +74,7 @@ enum DebugCommand {
 
 async fn clear_memories() -> anyhow::Result<()> {
     let galaxy_code_home = find_galaxy_code_home()
-        .map_err(|err| anyhow::anyhow!("failed to resolve GLXY_HOME: {err}"))?;
+        .map_err(|err| anyhow::anyhow!("failed to resolve TUI data directory: {err}"))?;
     let runtime = StateRuntime::init(galaxy_code_home.clone(), "glxy".to_string()).await?;
     runtime.reset_memory_data_for_fresh_start().await?;
 
@@ -84,6 +93,27 @@ fn main() -> anyhow::Result<()> {
     }
     arg0_dispatch_or_else(|_| async move {
         let top_cli = TopCli::parse();
+
+        let role = match top_cli.command {
+            Some(Command::Session(_) | Command::Setup) => Some(Role::Backend),
+            None => Some(Role::Tui),
+            Some(Command::Executor(_) | Command::Debug(_)) => None,
+        };
+        if let Some(path) = &top_cli.config
+            && !matches!(top_cli.command, Some(Command::Setup))
+            && !path.is_file()
+        {
+            anyhow::bail!("configuration file does not exist: {}", path.display());
+        }
+        if let Some(role) = role {
+            galaxy_code_utils_home_dir::settings::configure(
+                role,
+                top_cli.config,
+                &top_cli.settings,
+            )?;
+        } else if top_cli.config.is_some() || !top_cli.settings.is_empty() {
+            anyhow::bail!("--config and -c apply to the TUI, session and setup");
+        }
 
         match top_cli.command {
             Some(Command::Session(session)) => {
@@ -145,7 +175,7 @@ mod tests {
 
     #[test]
     fn ignored_options_are_rejected() {
-        for option in ["--sandbox", "--full-auto", "--config", "--search", "--oss"] {
+        for option in ["--sandbox", "--full-auto", "--search", "--oss"] {
             let error = TopCli::try_parse_from(["glxy", option]).unwrap_err();
             pretty_assertions::assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
         }

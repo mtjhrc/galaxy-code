@@ -284,9 +284,7 @@ mod tests {
         async fn test_batch_summarization_preserves_all_summaries() -> Result<()> {
             // Set a low cutoff so we don't need hundreds of tool pairs.
             // cutoff=2 means we need >2+10=12 visible tool pairs to trigger.
-            Config::global()
-                .set_param("GLXY_TOOL_CALL_CUTOFF", 2)
-                .unwrap();
+            Config::global().set_param("tool_call_cutoff", 2).unwrap();
 
             let agent = Agent::new();
             let session_manager = agent.config.session_manager.clone();
@@ -400,7 +398,7 @@ mod tests {
             );
 
             // Clean up the config override
-            Config::global().delete("GLXY_TOOL_CALL_CUTOFF").unwrap();
+            Config::global().delete("tool_call_cutoff").unwrap();
 
             Ok(())
         }

@@ -9,16 +9,18 @@ use tempfile::TempDir;
 
 #[tokio::test]
 async fn debug_clear_memories_resets_state_and_removes_memory_dir() -> Result<()> {
-    let galaxy_code_home = TempDir::new()?;
+    let home = TempDir::new()?;
+    let galaxy_code_home = home.path().join(".glxy");
+    std::fs::create_dir_all(&galaxy_code_home)?;
     let runtime = StateRuntime::init(
-        galaxy_code_home.path().to_path_buf(),
+        galaxy_code_home.as_path().to_path_buf(),
         "test-provider".to_string(),
     )
     .await?;
     drop(runtime);
 
     let thread_id = "00000000-0000-0000-0000-000000000123";
-    let db_path = state_db_path(galaxy_code_home.path());
+    let db_path = state_db_path(galaxy_code_home.as_path());
     let pool = SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await?;
 
     sqlx::query(
@@ -49,8 +51,8 @@ INSERT INTO threads (
         "#,
     )
     .bind(thread_id)
-    .bind(galaxy_code_home.path().join("session.jsonl").display().to_string())
-    .bind(galaxy_code_home.path().display().to_string())
+    .bind(galaxy_code_home.as_path().join("session.jsonl").display().to_string())
+    .bind(galaxy_code_home.as_path().display().to_string())
     .execute(&pool)
     .await?;
 
@@ -99,13 +101,13 @@ INSERT INTO jobs (
     .execute(&pool)
     .await?;
 
-    let memory_root = galaxy_code_home.path().join("memories");
+    let memory_root = galaxy_code_home.as_path().join("memories");
     std::fs::create_dir_all(&memory_root)?;
     std::fs::write(memory_root.join("memory_summary.md"), "stale memory")?;
     drop(pool);
 
     let output = Command::new(env!("CARGO_BIN_EXE_glxy"))
-        .env("GLXY_HOME", galaxy_code_home.path())
+        .env("HOME", home.path())
         .args(["debug", "clear-memories"])
         .output()?;
     assert!(output.status.success(), "{output:?}");

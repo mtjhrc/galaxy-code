@@ -32,7 +32,7 @@ impl ProviderDef for CodexAcpProvider {
         .with_setup_steps(vec![
             "Install the ACP adapter: `npm install -g @zed-industries/codex-acp`",
             "Run `codex` once to authenticate with your OpenAI account",
-            "Set in your glxy config file (`~/.config/galaxy/backend_config.toml` on macOS/Linux):\n  GLXY_PROVIDER = 'codex-acp'\n  GLXY_MODEL = 'current'",
+            "Set in your glxy config file (`~/.config/galaxy/backend_config.toml` on macOS/Linux):\n  provider = 'codex-acp'\n  model = 'current'",
             "Restart glxy for changes to take effect",
         ])
     }

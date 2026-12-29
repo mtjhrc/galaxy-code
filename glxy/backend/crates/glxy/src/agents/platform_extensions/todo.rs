@@ -77,9 +77,8 @@ impl TodoClient {
             .to_string();
 
         let char_count = content.chars().count();
-        let max_chars = std::env::var("GLXY_TODO_MAX_CHARS")
-            .ok()
-            .and_then(|s| s.parse().ok())
+        let max_chars = crate::config::Config::global()
+            .get_param::<usize>("todo_max_chars")
             .unwrap_or(50_000);
 
         if max_chars > 0 && char_count > max_chars {

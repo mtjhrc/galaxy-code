@@ -96,9 +96,7 @@ impl AnthropicProvider {
         config: DeclarativeProviderConfig,
     ) -> Result<Self> {
         let global_config = crate::config::Config::global();
-        let api_key: String = global_config
-            .get_secret(&config.api_key_env)
-            .map_err(|_| anyhow::anyhow!("Missing API key: {}", config.api_key_env))?;
+        let api_key: String = global_config.get_secret(&config.api_key_env)?;
 
         let auth = AuthMethod::ApiKey {
             header_name: "x-api-key".to_string(),

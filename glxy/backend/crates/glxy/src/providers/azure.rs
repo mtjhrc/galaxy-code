@@ -86,10 +86,11 @@ impl ProviderDef for AzureProvider {
                 .get_param("AZURE_OPENAI_API_VERSION")
                 .unwrap_or_else(|_| AZURE_DEFAULT_API_VERSION.to_string());
 
-            let api_key = config
-                .get_secret("AZURE_OPENAI_API_KEY")
-                .ok()
-                .filter(|key: &String| !key.is_empty());
+            let api_key = match config.get_secret::<String>("AZURE_OPENAI_API_KEY") {
+                Ok(key) => Some(key).filter(|k| !k.is_empty()),
+                Err(crate::config::ConfigError::NotFound(_)) => None,
+                Err(err) => return Err(err.into()),
+            };
             let auth = AzureAuth::new(api_key).map_err(|e| match e {
                 AuthError::Credentials(msg) => anyhow::anyhow!("Credentials error: {}", msg),
                 AuthError::TokenExchange(msg) => anyhow::anyhow!("Token exchange error: {}", msg),

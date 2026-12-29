@@ -1,4 +1,3 @@
-use once_cell::sync::Lazy;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -17,30 +16,10 @@ struct PredefinedModel {
     request_params: Option<HashMap<String, Value>>,
 }
 
-fn get_predefined_models() -> Vec<PredefinedModel> {
-    static PREDEFINED_MODELS: Lazy<Vec<PredefinedModel>> =
-        Lazy::new(|| match std::env::var("GLXY_PREDEFINED_MODELS") {
-            Ok(json_str) => serde_json::from_str(&json_str).unwrap_or_else(|e| {
-                tracing::warn!("Failed to parse GLXY_PREDEFINED_MODELS: {}", e);
-                Vec::new()
-            }),
-            Err(_) => Vec::new(),
-        });
-    PREDEFINED_MODELS.clone()
-}
-
-fn find_predefined_model(model_name: &str) -> Option<PredefinedModel> {
-    get_predefined_models()
-        .into_iter()
-        .find(|m| m.name == model_name)
-}
-
 #[derive(Error, Debug)]
 pub enum ConfigError {
-    #[error("Environment variable '{0}' not found")]
-    EnvVarMissing(String),
-    #[error("Invalid value for '{0}': '{1}' - {2}")]
-    InvalidValue(String, String, String),
+    #[error("Invalid model settings: {0}")]
+    Settings(#[from] crate::config::ConfigError),
     #[error("Value for '{0}' is out of valid range: {1}")]
     InvalidRange(String, String),
 }
@@ -64,81 +43,78 @@ pub struct ModelConfig {
 
 impl ModelConfig {
     pub fn new(model_name: &str) -> Result<Self, ConfigError> {
-        Self::new_base(model_name.to_string(), None)
+        Self::from_settings(model_name, crate::config::Config::global())
     }
 
-    pub fn new_with_context_env(
-        model_name: String,
-        provider_name: &str,
-        context_env_var: Option<&str>,
+    fn from_settings(
+        model_name: &str,
+        config: &crate::config::Config,
     ) -> Result<Self, ConfigError> {
-        let config = Self::new_base(model_name, context_env_var)?;
-        Ok(config.with_canonical_limits(provider_name))
-    }
-
-    fn new_base(model_name: String, context_env_var: Option<&str>) -> Result<Self, ConfigError> {
-        // Check a provider-specific env var first (e.g. DATABRICKS_CONTEXT_LIMIT),
-        // then fall back to GLXY_CONTEXT_LIMIT.  Using Config::global().get_param()
-        // reads from both environment variables and backend_config.toml, so users can set
-        // `GLXY_CONTEXT_LIMIT = 1000000` in backend_config.toml instead of exporting an
-        // env var.  See #7839.
-        let context_limit = if let Some(env_var) = context_env_var {
-            if let Ok(val) = std::env::var(env_var) {
-                Some(Self::validate_context_limit(&val, env_var)?)
-            } else {
-                None
-            }
-        } else {
-            match crate::config::Config::global().get_param::<usize>("GLXY_CONTEXT_LIMIT") {
-                Ok(limit) => {
-                    if limit == 0 {
-                        return Err(ConfigError::InvalidRange(
-                            "GLXY_CONTEXT_LIMIT".to_string(),
-                            "must be greater than 0".to_string(),
-                        ));
-                    }
-                    Some(limit)
-                }
-                Err(crate::config::ConfigError::NotFound(_)) => None,
-                Err(e) => {
-                    return Err(ConfigError::InvalidValue(
-                        "GLXY_CONTEXT_LIMIT".to_string(),
-                        String::new(),
-                        e.to_string(),
-                    ))
-                }
-            }
-        };
-
-        let max_tokens = Self::parse_max_tokens()?;
-        let temperature = Self::parse_temperature()?;
-        let toolshim = Self::parse_toolshim()?;
-        let toolshim_model = Self::parse_toolshim_model()?;
-
-        // Pick up request_params from predefined models (always applies)
-        let predefined = find_predefined_model(&model_name);
-        let request_params = predefined.and_then(|pm| pm.request_params);
-
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Settings {
+            context_limit: Option<usize>,
+            max_tokens: Option<i32>,
+            temperature: Option<f32>,
+            toolshim: bool,
+            toolshim_ollama_model: Option<String>,
+            predefined_models: Vec<PredefinedModel>,
+        }
+        let settings: Settings = config
+            .load()?
+            .try_into()
+            .map_err(crate::config::ConfigError::from)?;
+        let predefined = settings
+            .predefined_models
+            .into_iter()
+            .find(|m| m.name == model_name);
+        let context_limit = settings
+            .context_limit
+            .or_else(|| predefined.as_ref().and_then(|m| m.context_limit));
+        if context_limit == Some(0) {
+            return Err(ConfigError::InvalidRange(
+                "context_limit".into(),
+                "must be greater than 0".into(),
+            ));
+        }
+        if settings.max_tokens.is_some_and(|tokens| tokens <= 0) {
+            return Err(ConfigError::InvalidRange(
+                "max_tokens".into(),
+                "must be greater than 0".into(),
+            ));
+        }
+        if settings
+            .temperature
+            .is_some_and(|temp| !temp.is_finite() || temp < 0.0)
+        {
+            return Err(ConfigError::InvalidRange(
+                "temperature".into(),
+                "must be finite and nonnegative".into(),
+            ));
+        }
+        if settings
+            .toolshim_ollama_model
+            .as_ref()
+            .is_some_and(|m| m.trim().is_empty())
+        {
+            return Err(ConfigError::InvalidRange(
+                "toolshim_ollama_model".into(),
+                "cannot be empty".into(),
+            ));
+        }
         Ok(Self {
-            model_name,
+            model_name: model_name.to_owned(),
             context_limit,
-            temperature,
-            max_tokens,
-            toolshim,
-            toolshim_model,
-            fast_model_config: None,
-            request_params,
-            reasoning: None,
+            temperature: settings.temperature,
+            max_tokens: settings.max_tokens,
+            toolshim: settings.toolshim,
+            toolshim_model: settings.toolshim_ollama_model,
+            request_params: predefined.and_then(|m| m.request_params),
+            ..Default::default()
         })
     }
 
     pub fn with_canonical_limits(mut self, provider_name: &str) -> Self {
-        if let Some(pm) = find_predefined_model(&self.model_name) {
-            if self.context_limit.is_none() {
-                self.context_limit = pm.context_limit;
-            }
-        }
-
         if let Some(canonical) =
             crate::providers::canonical::maybe_get_canonical_model(provider_name, &self.model_name)
         {
@@ -154,94 +130,6 @@ impl ModelConfig {
         }
 
         self
-    }
-
-    fn validate_context_limit(val: &str, env_var: &str) -> Result<usize, ConfigError> {
-        let limit = val.parse::<usize>().map_err(|_| {
-            ConfigError::InvalidValue(
-                env_var.to_string(),
-                val.to_string(),
-                "must be a positive integer".to_string(),
-            )
-        })?;
-
-        if limit < 4 * 1024 {
-            return Err(ConfigError::InvalidRange(
-                env_var.to_string(),
-                "must be greater than 4K".to_string(),
-            ));
-        }
-
-        Ok(limit)
-    }
-
-    fn parse_temperature() -> Result<Option<f32>, ConfigError> {
-        if let Ok(val) = std::env::var("GLXY_TEMPERATURE") {
-            let temp = val.parse::<f32>().map_err(|_| {
-                ConfigError::InvalidValue(
-                    "GLXY_TEMPERATURE".to_string(),
-                    val.clone(),
-                    "must be a valid number".to_string(),
-                )
-            })?;
-            if temp < 0.0 {
-                return Err(ConfigError::InvalidRange(
-                    "GLXY_TEMPERATURE".to_string(),
-                    val,
-                ));
-            }
-            Ok(Some(temp))
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn parse_max_tokens() -> Result<Option<i32>, ConfigError> {
-        match crate::config::Config::global().get_param::<i32>("GLXY_MAX_TOKENS") {
-            Ok(tokens) => {
-                if tokens <= 0 {
-                    return Err(ConfigError::InvalidRange(
-                        "goose_max_tokens".to_string(),
-                        "must be greater than 0".to_string(),
-                    ));
-                }
-                Ok(Some(tokens))
-            }
-            Err(crate::config::ConfigError::NotFound(_)) => Ok(None),
-            Err(e) => Err(ConfigError::InvalidValue(
-                "goose_max_tokens".to_string(),
-                String::new(),
-                e.to_string(),
-            )),
-        }
-    }
-
-    fn parse_toolshim() -> Result<bool, ConfigError> {
-        if let Ok(val) = std::env::var("GLXY_TOOLSHIM") {
-            match val.to_lowercase().as_str() {
-                "1" | "true" | "yes" | "on" => Ok(true),
-                "0" | "false" | "no" | "off" => Ok(false),
-                _ => Err(ConfigError::InvalidValue(
-                    "GLXY_TOOLSHIM".to_string(),
-                    val,
-                    "must be one of: 1, true, yes, on, 0, false, no, off".to_string(),
-                )),
-            }
-        } else {
-            Ok(false)
-        }
-    }
-
-    fn parse_toolshim_model() -> Result<Option<String>, ConfigError> {
-        match std::env::var("GLXY_TOOLSHIM_OLLAMA_MODEL") {
-            Ok(val) if val.trim().is_empty() => Err(ConfigError::InvalidValue(
-                "GLXY_TOOLSHIM_OLLAMA_MODEL".to_string(),
-                val,
-                "cannot be empty if set".to_string(),
-            )),
-            Ok(val) => Ok(Some(val)),
-            Err(_) => Ok(None),
-        }
     }
 
     pub fn with_context_limit(mut self, limit: Option<usize>) -> Self {
@@ -346,76 +234,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_max_tokens_valid() {
-        let _guard = env_lock::lock_env([("GLXY_MAX_TOKENS", Some("4096"))]);
-        let result = ModelConfig::parse_max_tokens().unwrap();
-        assert_eq!(result, Some(4096));
-    }
-
-    #[test]
-    fn test_parse_max_tokens_not_set() {
-        let _guard = env_lock::lock_env([("GLXY_MAX_TOKENS", None::<&str>)]);
-        let result = ModelConfig::parse_max_tokens().unwrap();
-        assert_eq!(result, None);
-    }
-
-    #[test]
-    fn test_parse_max_tokens_invalid_string() {
-        let _guard = env_lock::lock_env([("GLXY_MAX_TOKENS", Some("not_a_number"))]);
-        let result = ModelConfig::parse_max_tokens();
-        assert!(result.is_err());
-        assert!(matches!(result.unwrap_err(), ConfigError::InvalidValue(..)));
-    }
-
-    #[test]
-    fn test_parse_max_tokens_zero() {
-        let _guard = env_lock::lock_env([("GLXY_MAX_TOKENS", Some("0"))]);
-        let result = ModelConfig::parse_max_tokens();
-        assert!(result.is_err());
-        assert!(matches!(result.unwrap_err(), ConfigError::InvalidRange(..)));
-    }
-
-    #[test]
-    fn test_parse_max_tokens_negative() {
-        let _guard = env_lock::lock_env([("GLXY_MAX_TOKENS", Some("-100"))]);
-        let result = ModelConfig::parse_max_tokens();
-        assert!(result.is_err());
-        assert!(matches!(result.unwrap_err(), ConfigError::InvalidRange(..)));
-    }
-
-    #[test]
-    fn test_model_config_with_max_tokens_env() {
-        let _guard = env_lock::lock_env([
-            ("GLXY_MAX_TOKENS", Some("8192")),
-            ("GLXY_TEMPERATURE", None::<&str>),
-            ("GLXY_CONTEXT_LIMIT", None::<&str>),
-            ("GLXY_TOOLSHIM", None::<&str>),
-            ("GLXY_TOOLSHIM_OLLAMA_MODEL", None::<&str>),
-        ]);
-        let config = ModelConfig::new("test-model").unwrap();
-        assert_eq!(config.max_tokens, Some(8192));
-    }
-
-    #[test]
-    fn test_model_config_without_max_tokens_env() {
-        let _guard = env_lock::lock_env([
-            ("GLXY_MAX_TOKENS", None::<&str>),
-            ("GLXY_TEMPERATURE", None::<&str>),
-            ("GLXY_CONTEXT_LIMIT", None::<&str>),
-            ("GLXY_TOOLSHIM", None::<&str>),
-            ("GLXY_TOOLSHIM_OLLAMA_MODEL", None::<&str>),
-        ]);
-        let config = ModelConfig::new("test-model").unwrap();
-        assert_eq!(config.max_tokens, None);
+    fn model_settings_use_toml_and_validate_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("backend_config.toml");
+        let config =
+            crate::config::Config::new_with_file_secrets(&path, dir.path().join("secrets.toml"))
+                .unwrap();
+        for bad in [
+            "max_tokens = -1",
+            "max_tokens = 0",
+            "max_tokens = 'bad'",
+            "context_limit = 0",
+            "temperature = -1.0",
+            "toolshim_ollama_model = ''",
+        ] {
+            std::fs::write(&path, bad).unwrap();
+            assert!(ModelConfig::from_settings("test", &config).is_err());
+        }
+        std::fs::write(&path, "max_tokens = 8192\ntemperature = 0.5\ntoolshim = true\n[[predefined_models]]\nname = 'test'\ncontext_limit = 4096").unwrap();
+        let model = ModelConfig::from_settings("test", &config).unwrap();
+        assert_eq!(
+            (
+                model.max_tokens,
+                model.temperature,
+                model.toolshim,
+                model.context_limit
+            ),
+            (Some(8192), Some(0.5), true, Some(4096))
+        );
     }
 
     #[test]
     fn test_get_config_param() {
-        let _guard = env_lock::lock_env([
-            ("CLAUDE_THINKING_EFFORT", Some("high")),
-            ("CLAUDE_THINKING_TYPE", None::<&str>),
-        ]);
-
         let mut params = HashMap::new();
         params.insert("effort".to_string(), serde_json::json!("low"));
 
@@ -436,7 +286,7 @@ mod tests {
         );
         assert_eq!(
             config_without_params.get_config_param::<String>("effort", "CLAUDE_THINKING_EFFORT"),
-            Some("high".to_string())
+            None
         );
         assert_eq!(
             config_without_params
@@ -450,10 +300,6 @@ mod tests {
 
         #[test]
         fn sets_limits_from_canonical_model() {
-            let _guard = env_lock::lock_env([
-                ("GLXY_MAX_TOKENS", None::<&str>),
-                ("GLXY_CONTEXT_LIMIT", None::<&str>),
-            ]);
             let config = ModelConfig::new_or_fail("gpt-4o").with_canonical_limits("openai");
 
             assert_eq!(config.context_limit, Some(128_000));
@@ -463,10 +309,6 @@ mod tests {
 
         #[test]
         fn does_not_override_existing_context_limit() {
-            let _guard = env_lock::lock_env([
-                ("GLXY_MAX_TOKENS", None::<&str>),
-                ("GLXY_CONTEXT_LIMIT", None::<&str>),
-            ]);
             let mut config = ModelConfig::new_or_fail("gpt-4o");
             config.context_limit = Some(64_000);
             let config = config.with_canonical_limits("openai");
@@ -476,10 +318,6 @@ mod tests {
 
         #[test]
         fn does_not_override_existing_max_tokens() {
-            let _guard = env_lock::lock_env([
-                ("GLXY_MAX_TOKENS", None::<&str>),
-                ("GLXY_CONTEXT_LIMIT", None::<&str>),
-            ]);
             let mut config = ModelConfig::new_or_fail("gpt-4o");
             config.max_tokens = Some(1_000);
             let config = config.with_canonical_limits("openai");
@@ -489,10 +327,6 @@ mod tests {
 
         #[test]
         fn unknown_model_leaves_fields_none() {
-            let _guard = env_lock::lock_env([
-                ("GLXY_MAX_TOKENS", None::<&str>),
-                ("GLXY_CONTEXT_LIMIT", None::<&str>),
-            ]);
             let config =
                 ModelConfig::new_or_fail("totally-unknown-model").with_canonical_limits("openai");
 
@@ -505,17 +339,8 @@ mod tests {
     mod is_openai_reasoning_model {
         use super::*;
 
-        const ENV_LOCK_KEYS: [(&str, Option<&str>); 5] = [
-            ("GLXY_MAX_TOKENS", None),
-            ("GLXY_TEMPERATURE", None),
-            ("GLXY_CONTEXT_LIMIT", None),
-            ("GLXY_TOOLSHIM", None),
-            ("GLXY_TOOLSHIM_OLLAMA_MODEL", None),
-        ];
-
         #[test]
         fn bare_reasoning_models() {
-            let _guard = env_lock::lock_env(ENV_LOCK_KEYS);
             assert!(ModelConfig::new_or_fail("o1").is_openai_reasoning_model());
             assert!(ModelConfig::new_or_fail("o1-preview").is_openai_reasoning_model());
             assert!(ModelConfig::new_or_fail("o3").is_openai_reasoning_model());
@@ -527,7 +352,6 @@ mod tests {
 
         #[test]
         fn goose_prefixed_reasoning_models() {
-            let _guard = env_lock::lock_env(ENV_LOCK_KEYS);
             assert!(ModelConfig::new_or_fail("goose-o3-mini").is_openai_reasoning_model());
             assert!(ModelConfig::new_or_fail("goose-o4-mini").is_openai_reasoning_model());
             assert!(ModelConfig::new_or_fail("goose-gpt-5").is_openai_reasoning_model());
@@ -535,7 +359,6 @@ mod tests {
 
         #[test]
         fn databricks_prefixed_reasoning_models() {
-            let _guard = env_lock::lock_env(ENV_LOCK_KEYS);
             assert!(ModelConfig::new_or_fail("databricks-o3-mini").is_openai_reasoning_model());
             assert!(ModelConfig::new_or_fail("databricks-o4-mini").is_openai_reasoning_model());
             assert!(ModelConfig::new_or_fail("databricks-gpt-5").is_openai_reasoning_model());
@@ -543,7 +366,6 @@ mod tests {
 
         #[test]
         fn non_reasoning_models() {
-            let _guard = env_lock::lock_env(ENV_LOCK_KEYS);
             assert!(!ModelConfig::new_or_fail("claude-sonnet-4").is_openai_reasoning_model());
             assert!(!ModelConfig::new_or_fail("gpt-4o").is_openai_reasoning_model());
             assert!(

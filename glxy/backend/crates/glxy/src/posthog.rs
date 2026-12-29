@@ -21,24 +21,13 @@ const POSTHOG_API_KEY: &str = "phc_RyX5CaY01VtZJCQyhSR5KFh6qimUy81YwxsEpotAftT";
 const POSTHOG_CAPTURE_URL: &str = "https://us.i.posthog.com/capture/";
 
 /// Config key for telemetry opt-out preference
-pub const TELEMETRY_ENABLED_KEY: &str = "GLXY_TELEMETRY_ENABLED";
-
-static TELEMETRY_DISABLED_BY_ENV: Lazy<AtomicBool> = Lazy::new(|| {
-    std::env::var("GLXY_TELEMETRY_OFF")
-        .map(|v| v == "1" || v.to_lowercase() == "true")
-        .unwrap_or(false)
-        .into()
-});
+pub const TELEMETRY_ENABLED_KEY: &str = "telemetry_enabled";
 
 /// Check if the user has made a telemetry choice.
 ///
 /// Returns Some(true) if telemetry is enabled, Some(false) if disabled,
 /// or None if the user hasn't made a choice yet.
 pub fn get_telemetry_choice() -> Option<bool> {
-    if TELEMETRY_DISABLED_BY_ENV.load(Ordering::Relaxed) {
-        return Some(false);
-    }
-
     let config = Config::global();
     config.get_param::<bool>(TELEMETRY_ENABLED_KEY).ok()
 }
@@ -46,8 +35,7 @@ pub fn get_telemetry_choice() -> Option<bool> {
 /// Check if telemetry is enabled.
 ///
 /// Returns false if:
-/// - GLXY_TELEMETRY_OFF environment variable is set to "1" or "true"
-/// - GLXY_TELEMETRY_ENABLED config value is set to false
+/// - telemetry_enabled config value is set to false
 /// - User has not made a telemetry choice yet (opt-in required)
 ///
 /// Returns true only if the user has explicitly opted in.
@@ -213,10 +201,6 @@ fn detect_install_method() -> String {
         }
     }
 
-    if std::env::var("GLXY_DESKTOP").is_ok() {
-        return "desktop".to_string();
-    }
-
     "binary".to_string()
 }
 
@@ -359,10 +343,10 @@ async fn send_error_event(
     }
 
     let config = Config::global();
-    if let Ok(provider) = config.get_param::<String>("GLXY_PROVIDER") {
+    if let Ok(provider) = config.get_param::<String>("provider") {
         insert(&mut props, "provider", provider);
     }
-    if let Ok(model) = config.get_param::<String>("GLXY_MODEL") {
+    if let Ok(model) = config.get_param::<String>("model") {
         insert(&mut props, "model", model);
     }
 
@@ -411,14 +395,14 @@ async fn send_session_event(installation: &InstallationData) -> Result<(), Strin
     insert(&mut props, "days_since_install", days_since_install);
 
     let config = Config::global();
-    if let Ok(provider) = config.get_param::<String>("GLXY_PROVIDER") {
+    if let Ok(provider) = config.get_param::<String>("provider") {
         insert(&mut props, "provider", provider);
     }
-    if let Ok(model) = config.get_param::<String>("GLXY_MODEL") {
+    if let Ok(model) = config.get_param::<String>("model") {
         insert(&mut props, "model", model);
     }
 
-    if let Ok(max_turns) = config.get_param::<i64>("GLXY_MAX_TURNS") {
+    if let Ok(max_turns) = config.get_param::<i64>("max_turns") {
         insert(&mut props, "setting_max_turns", max_turns);
     }
 

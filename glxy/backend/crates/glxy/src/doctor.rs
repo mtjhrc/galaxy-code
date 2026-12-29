@@ -63,8 +63,8 @@ async fn ensure_working_provider(
     let config = Config::global();
     let mut log: Vec<String> = Vec::new();
 
-    let provider_name = config.get_glxy_provider().ok();
-    let model_name = config.get_glxy_model().ok();
+    let provider_name = config.get_provider().ok();
+    let model_name = config.get_model().ok();
 
     if let (Some(ref pname), Some(ref mname)) = (&provider_name, &model_name) {
         log.push(format!("Checking {} / {} ...", pname, mname));
@@ -121,9 +121,9 @@ async fn save_and_set(
     provider: Arc<dyn Provider>,
 ) -> anyhow::Result<()> {
     let config = Config::global();
-    config.set_glxy_provider(provider.get_name()).ok();
+    config.set_provider(provider.get_name()).ok();
     config
-        .set_glxy_model(&provider.get_model_config().model_name)
+        .set_model(&provider.get_model_config().model_name)
         .ok();
     agent.update_provider(provider, session_id).await
 }

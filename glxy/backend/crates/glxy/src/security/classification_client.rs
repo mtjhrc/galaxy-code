@@ -67,14 +67,10 @@ impl ClassificationClient {
     }
 
     pub fn from_model_name(model_name: &str, timeout_ms: Option<u64>) -> Result<Self> {
-        let mapping_json = std::env::var("SECURITY_ML_MODEL_MAPPING")
-            .context("SECURITY_ML_MODEL_MAPPING environment variable not set")?;
-
-        let mapping = serde_json::from_str::<ModelMappingConfig>(&mapping_json)
-            .context("Failed to parse SECURITY_ML_MODEL_MAPPING JSON")?;
-
+        let mapping = crate::config::Config::global()
+            .get_param::<ModelMappingConfig>("security_ml_model_mapping")?;
         let model_info = mapping.models.get(model_name).context(format!(
-            "Model '{}' not found in SECURITY_ML_MODEL_MAPPING",
+            "Model '{}' not found in security_ml_model_mapping",
             model_name
         ))?;
 
@@ -94,18 +90,14 @@ impl ClassificationClient {
     }
 
     pub fn from_model_type(model_type: &str, timeout_ms: Option<u64>) -> Result<Self> {
-        let mapping = serde_json::from_str::<ModelMappingConfig>(
-            &std::env::var("SECURITY_ML_MODEL_MAPPING")
-                .context("SECURITY_ML_MODEL_MAPPING environment variable not set")?,
-        )
-        .context("Failed to parse SECURITY_ML_MODEL_MAPPING JSON")?;
-
+        let mapping = crate::config::Config::global()
+            .get_param::<ModelMappingConfig>("security_ml_model_mapping")?;
         let (_, model_info) = mapping
             .models
             .iter()
             .find(|(_, info)| info.model_type.as_deref() == Some(model_type))
             .context(format!(
-                "No model with type '{}' found in SECURITY_ML_MODEL_MAPPING",
+                "No model with type '{}' found in security_ml_model_mapping",
                 model_type
             ))?;
 

@@ -170,7 +170,7 @@ use crate::config::Config;
 
 pub fn configure_openrouter(config: &Config, api_key: String) -> Result<()> {
     config.set_secret("OPENROUTER_API_KEY", &api_key)?;
-    config.set_glxy_provider("openrouter")?;
-    config.set_glxy_model(OPENROUTER_DEFAULT_MODEL)?;
+    config.set_provider("openrouter")?;
+    config.set_model(OPENROUTER_DEFAULT_MODEL)?;
     Ok(())
 }

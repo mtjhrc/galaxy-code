@@ -193,7 +193,10 @@ impl CursorAgentProvider {
     ) -> Result<Vec<String>, ProviderError> {
         let prompt = self.messages_to_cursor_agent_format(system, messages);
 
-        if std::env::var("GLXY_CURSOR_AGENT_DEBUG").is_ok() {
+        if crate::config::Config::global()
+            .get_param::<bool>("cursor_agent_debug")
+            .unwrap_or(false)
+        {
             println!("=== CURSOR AGENT PROVIDER DEBUG ===");
             println!("Command: {:?}", self.command);
             println!("Original system prompt length: {} chars", system.len());

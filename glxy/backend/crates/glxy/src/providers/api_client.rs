@@ -62,8 +62,8 @@ impl TlsConfig {
         let mut tls_config = TlsConfig::new();
         let mut has_tls_config = false;
 
-        let client_cert_path = config.get_param::<String>("GLXY_CLIENT_CERT_PATH").ok();
-        let client_key_path = config.get_param::<String>("GLXY_CLIENT_KEY_PATH").ok();
+        let client_cert_path = config.get_param::<String>("client_cert_path").ok();
+        let client_key_path = config.get_param::<String>("client_key_path").ok();
 
         // Validate that both cert and key are provided if either is provided
         match (client_cert_path, client_key_path) {
@@ -76,18 +76,18 @@ impl TlsConfig {
             }
             (Some(_), None) => {
                 return Err(anyhow::anyhow!(
-                    "Client certificate provided (GLXY_CLIENT_CERT_PATH) but no private key (GLXY_CLIENT_KEY_PATH)"
+                    "Client certificate provided (client_cert_path) but no private key (client_key_path)"
                 ));
             }
             (None, Some(_)) => {
                 return Err(anyhow::anyhow!(
-                    "Client private key provided (GLXY_CLIENT_KEY_PATH) but no certificate (GLXY_CLIENT_CERT_PATH)"
+                    "Client private key provided (client_key_path) but no certificate (client_cert_path)"
                 ));
             }
             (None, None) => {}
         }
 
-        if let Ok(ca_cert_path) = config.get_param::<String>("GLXY_CA_CERT_PATH") {
+        if let Ok(ca_cert_path) = config.get_param::<String>("ca_cert_path") {
             tls_config = tls_config.with_ca_cert(std::path::PathBuf::from(ca_cert_path));
             has_tls_config = true;
         }

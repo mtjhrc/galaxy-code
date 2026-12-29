@@ -83,7 +83,7 @@ use glxy::agents::AgentConfig;
 use glxy::agents::ExtensionConfig;
 use glxy::agents::SessionConfig;
 use glxy::builtin_extension::register_builtin_extensions;
-use glxy::config::base::BACKEND_CONFIG_FILE;
+
 use glxy::config::extensions::get_enabled_extensions_with_config;
 use glxy::config::paths::Paths;
 use glxy::config::permission::PermissionManager;
@@ -407,7 +407,7 @@ async fn resolve_provider_and_model_from_config(
     config: &Config,
     goose_session: &Session,
 ) -> Result<(String, glxy::model::ModelConfig), String> {
-    let global_provider = config.get_glxy_provider().ok();
+    let global_provider = config.get_provider().ok();
     let provider_override = goose_session
         .provider_name
         .as_deref()
@@ -430,7 +430,7 @@ async fn resolve_provider_and_model_from_config(
                 .with_canonical_limits(&provider_name)
         }
         None => {
-            let model_id = config.get_glxy_model().map_err(|e| e.to_string())?;
+            let model_id = config.get_model().map_err(|e| e.to_string())?;
             glxy::model::ModelConfig::new(&model_id)
                 .map_err(|e| e.to_string())?
                 .with_canonical_limits(&provider_name)
@@ -445,8 +445,8 @@ async fn resolve_provider_and_model(
     config_dir: &std::path::Path,
     goose_session: &Session,
 ) -> Result<(String, glxy::model::ModelConfig), String> {
-    let config =
-        Config::new(config_dir.join(BACKEND_CONFIG_FILE), "glxy").map_err(|e| e.to_string())?;
+    let config = Config::new(glxy::config::paths::Paths::backend_file(config_dir), "glxy")
+        .map_err(|e| e.to_string())?;
     resolve_provider_and_model_from_config(&config, goose_session).await
 }
 
@@ -483,7 +483,7 @@ async fn build_live_config(
         return None;
     };
 
-    let config_path = config_dir.join(BACKEND_CONFIG_FILE);
+    let config_path = glxy::config::paths::Paths::backend_file(config_dir);
     let extensions = Config::new(&config_path, "glxy")
         .ok()
         .map(|config| get_enabled_extensions_with_config(&config))
@@ -570,7 +570,11 @@ impl GlxyAcpAgent {
     }
 
     fn load_config(&self) -> Result<Config> {
-        Config::new(self.config_dir.join(BACKEND_CONFIG_FILE), "glxy").map_err(Into::into)
+        Config::new(
+            glxy::config::paths::Paths::backend_file(&self.config_dir),
+            "glxy",
+        )
+        .map_err(Into::into)
     }
 
     async fn create_provider(
@@ -620,7 +624,7 @@ impl GlxyAcpAgent {
                     disable_session_naming,
                 )));
 
-                let config_path = config_dir.join(BACKEND_CONFIG_FILE);
+                let config_path = glxy::config::paths::Paths::backend_file(config_dir.as_ref());
                 let extensions = Config::new(&config_path, "glxy")
                     .ok()
                     .map(|c| get_enabled_extensions_with_config(&c))
@@ -650,8 +654,11 @@ impl GlxyAcpAgent {
                 // Init provider — reuse the pre-resolved name + model when
                 // available (already computed in on_new_session), otherwise
                 // fall back to reading config (e.g. load_session path).
-                let config = Config::new(config_dir.join(BACKEND_CONFIG_FILE), "glxy")
-                    .map_err(|e| e.to_string())?;
+                let config = Config::new(
+                    glxy::config::paths::Paths::backend_file(config_dir.as_ref()),
+                    "glxy",
+                )
+                .map_err(|e| e.to_string())?;
                 let (provider_name, model_config) = match resolved_provider {
                     Some(resolved) => resolved,
                     None => resolve_provider_and_model_from_config(&config, &goose_session).await?,
@@ -1930,7 +1937,7 @@ impl GlxyAcpAgent {
             model_name.is_some() || context_limit.is_some() || request_params.is_some();
         let use_default_provider = provider_name == DEFAULT_PROVIDER_ID;
         let resolved_provider_name = if use_default_provider {
-            config.get_glxy_provider().map_err(|e| {
+            config.get_provider().map_err(|e| {
                 agent_client_protocol::Error::internal_error().data(format!(
                     "Failed to resolve default provider from config: {}",
                     e
@@ -1943,7 +1950,7 @@ impl GlxyAcpAgent {
         let default_model = if let Some(model_name) = model_name {
             model_name.to_string()
         } else if use_default_provider {
-            config.get_glxy_model().map_err(|e| {
+            config.get_model().map_err(|e| {
                 agent_client_protocol::Error::internal_error().data(format!(
                     "Failed to resolve default model from config: {}",
                     e

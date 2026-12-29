@@ -424,7 +424,8 @@ impl ClientHandler for GlxyClient {
                 .build(),
             Implementation::new(
                 MCP_CLIENT_NAME,
-                std::env::var("GLXY_MCP_CLIENT_VERSION")
+                crate::config::Config::global()
+                    .get_param::<String>("mcp_client_version")
                     .unwrap_or(env!("CARGO_PKG_VERSION").to_owned()),
             ),
         )

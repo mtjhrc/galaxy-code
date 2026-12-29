@@ -78,12 +78,19 @@ impl Galaxy {
     ) -> Result<Self> {
         let root = tempfile::Builder::new().prefix("glxy-e2e-").tempdir()?;
         let dir = root.path();
-        for sub in ["home", "glxy-home", "config/galaxy", "workspace", "run"] {
+        for sub in ["home", "config/galaxy", "workspace", "run"] {
             tokio::fs::create_dir_all(dir.join(sub)).await?;
         }
-        if let Some(settings) = backend_config {
-            tokio::fs::write(dir.join("config/galaxy/backend_config.toml"), settings).await?;
+        let mut settings = provider.settings(ctx.mock.base_url());
+        if let Some(extra) = backend_config {
+            settings.push_str(extra);
         }
+        let backend_path = if backend_config.is_some() {
+            dir.join("custom-backend.toml")
+        } else {
+            dir.join("config/galaxy/backend_config.toml")
+        };
+        tokio::fs::write(&backend_path, settings).await?;
         tokio::fs::write(
             dir.join("config/galaxy/tui_config.toml"),
             "animations = false\nshow_tooltips = false\ndisable_paste_burst = true\n",
@@ -93,11 +100,19 @@ impl Galaxy {
         let run = dir.join("run");
 
         let mut executor_child = None;
-        let session_args = vec![
+        let mut session_args = vec![
             "session".to_string(),
             "--socket".to_string(),
             run.join("session.sock").display().to_string(),
         ];
+        if backend_config.is_some() {
+            session_args.extend([
+                "--config".into(),
+                backend_path.display().to_string(),
+                "-c".into(),
+                "tools.default.connect_mcp=false".into(),
+            ]);
+        }
         if executor == Executor::Local {
             let socket = run.join("executor.sock");
             let mut child = spawn(
@@ -124,12 +139,10 @@ impl Galaxy {
             .await?;
 
         let mut session_env = base_env(dir);
-        session_env.extend(
-            provider
-                .env(ctx.mock.base_url())
-                .into_iter()
-                .map(|(k, v)| (k.to_string(), v)),
-        );
+        // Old implicit overrides must not change the provider, model or endpoint.
+        session_env.push(("GLXY_PROVIDER".into(), "missing-provider".into()));
+        session_env.push(("OPENAI_HOST".into(), "http://127.0.0.1:9".into()));
+        session_env.push(("E2E_MOCK_KEY".into(), "e2e-fake-key".into()));
         let socket = run.join("session.sock");
         let mut session = spawn(
             &ctx.bin,
@@ -280,9 +293,7 @@ fn base_env(dir: &Path) -> Vec<(String, String)> {
     let blackhole = "http://127.0.0.1:9".to_string();
     let mut env = vec![
         ("HOME", dir.join("home").display().to_string()),
-        ("GLXY_HOME", dir.join("glxy-home").display().to_string()),
         ("XDG_CONFIG_HOME", dir.join("config").display().to_string()),
-        ("GLXY_DISABLE_KEYRING", "1".to_string()),
         ("LANG", "C.UTF-8".to_string()),
         ("HTTP_PROXY", blackhole.clone()),
         ("HTTPS_PROXY", blackhole.clone()),

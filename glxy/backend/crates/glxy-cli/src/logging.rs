@@ -10,7 +10,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 const DEFAULT_FILTER: &str = "warn,mcp_client=info,glxy=info,glxy_cli=info";
 
-/// Install the file logger at process startup. `RUST_LOG` overrides the default filter.
+/// Install the file logger at process startup.
 pub fn setup_logging(name: Option<&str>) -> Result<()> {
     let log_dir = glxy::logging::prepare_log_directory("cli", true)?;
     let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
@@ -22,11 +22,7 @@ pub fn setup_logging(name: Option<&str>) -> Result<()> {
         .rotation(Rotation::NEVER)
         .filename_prefix(log_filename)
         .build(log_dir)?;
-    let env_filter = match std::env::var(EnvFilter::DEFAULT_ENV) {
-        Ok(filter) => EnvFilter::try_new(filter)?,
-        Err(std::env::VarError::NotPresent) => EnvFilter::try_new(DEFAULT_FILTER)?,
-        Err(err) => return Err(err.into()),
-    };
+    let env_filter = EnvFilter::try_new(DEFAULT_FILTER)?;
     let file_layer = fmt::layer()
         .with_writer(file_appender)
         .with_ansi(false)

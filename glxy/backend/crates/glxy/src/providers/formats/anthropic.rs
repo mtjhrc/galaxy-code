@@ -81,11 +81,6 @@ pub fn thinking_type(model_config: &ModelConfig) -> ThinkingType {
 
     if is_adaptive_model {
         ThinkingType::Adaptive
-    } else if std::env::var("CLAUDE_THINKING_ENABLED").is_ok() {
-        tracing::warn!(
-            "CLAUDE_THINKING_ENABLED is deprecated, use CLAUDE_THINKING_TYPE=enabled instead"
-        );
-        ThinkingType::Enabled
     } else {
         ThinkingType::Disabled
     }
@@ -1031,12 +1026,6 @@ mod tests {
 
     #[test]
     fn test_create_request_adaptive_thinking_for_46_models() -> Result<()> {
-        let _guard = env_lock::lock_env([
-            ("CLAUDE_THINKING_TYPE", Some("adaptive")),
-            ("CLAUDE_THINKING_EFFORT", Some("high")),
-            ("CLAUDE_THINKING_ENABLED", None::<&str>),
-        ]);
-
         let mut config = cfg("claude-opus-4-6");
         config.max_tokens = Some(4096);
         let messages = vec![Message::user().with_text("Hello")];
@@ -1051,13 +1040,6 @@ mod tests {
 
     #[test]
     fn test_create_request_enabled_thinking_with_budget() -> Result<()> {
-        let _guard = env_lock::lock_env([
-            ("CLAUDE_THINKING_TYPE", None::<&str>),
-            ("CLAUDE_THINKING_EFFORT", None::<&str>),
-            ("CLAUDE_THINKING_ENABLED", None::<&str>),
-            ("CLAUDE_THINKING_BUDGET", None::<&str>),
-        ]);
-
         let mut params = std::collections::HashMap::new();
         params.insert("thinking_type".to_string(), json!("enabled"));
         params.insert("budget_tokens".to_string(), json!(10000));
@@ -1078,11 +1060,6 @@ mod tests {
 
     #[test]
     fn test_create_request_disabled_thinking_no_thinking_field() -> Result<()> {
-        let _guard = env_lock::lock_env([
-            ("CLAUDE_THINKING_TYPE", None::<&str>),
-            ("CLAUDE_THINKING_ENABLED", None::<&str>),
-        ]);
-
         let config = cfg("claude-sonnet-4-20250514");
         let messages = vec![Message::user().with_text("Hello")];
         let payload = create_request(&config, "system", &messages, &[])?;
@@ -1272,11 +1249,7 @@ mod tests {
     }
 
     #[test]
-    fn test_thinking_type_env_var_override() {
-        let _guard = env_lock::lock_env([
-            ("CLAUDE_THINKING_TYPE", Some("adaptive")),
-            ("CLAUDE_THINKING_ENABLED", None::<&str>),
-        ]);
+    fn test_adaptive_thinking_default_by_model() {
         assert_eq!(
             thinking_type(&cfg("claude-opus-4-6")),
             ThinkingType::Adaptive

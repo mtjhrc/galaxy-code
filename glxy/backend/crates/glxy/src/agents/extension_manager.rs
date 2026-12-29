@@ -80,7 +80,7 @@ static RE_ENV_SIMPLE: Lazy<regex::Regex> =
 fn resolve_timeout(timeout: Option<u64>) -> u64 {
     timeout.unwrap_or_else(|| {
         Config::global()
-            .get_glxy_default_extension_timeout()
+            .get_default_extension_timeout()
             .unwrap_or(crate::config::DEFAULT_EXTENSION_TIMEOUT)
     })
 }
@@ -568,7 +568,12 @@ impl ExtensionManager {
 
         let effective_working_dir = working_dir
             .clone()
-            .or_else(|| std::env::var("GLXY_WORKING_DIR").ok().map(PathBuf::from))
+            .or_else(|| {
+                crate::config::Config::global()
+                    .get_param::<String>("working_dir")
+                    .ok()
+                    .map(PathBuf::from)
+            })
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
 
         let client: Box<dyn McpClientTrait> = match &config {

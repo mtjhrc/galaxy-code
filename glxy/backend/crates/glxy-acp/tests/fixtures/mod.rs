@@ -183,7 +183,7 @@ pub async fn spawn_acp_server_in_process(
     if !config_path.exists() {
         fs::write(
             &config_path,
-            format!("GLXY_MODEL = '{current_model}'\nGLXY_PROVIDER = 'openai'\n"),
+            format!("model = '{current_model}'\nprovider = 'openai'\n"),
         )
         .unwrap();
     }

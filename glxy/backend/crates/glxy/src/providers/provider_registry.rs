@@ -34,7 +34,7 @@ impl ProviderEntry {
         &self.metadata
     }
 
-    /// Fills in limits for `model`, and the fast model if `GLXY_FAST_MODEL`
+    /// Fills in limits for `model`, and the fast model if `fast_model`
     /// names one. Without it, fast requests use `model` itself.
     fn normalize_model_config(&self, mut model: ModelConfig) -> Result<ModelConfig> {
         model = model.with_canonical_limits(&self.metadata.name);
@@ -50,7 +50,7 @@ impl ProviderEntry {
             }
         }
 
-        match Config::global().get_glxy_fast_model() {
+        match Config::global().get_fast_model() {
             Ok(fast_model) => model = model.with_fast(&fast_model, &self.metadata.name)?,
             Err(ConfigError::NotFound(_)) => {}
             Err(err) => return Err(err.into()),

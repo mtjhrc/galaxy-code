@@ -79,10 +79,11 @@ fn get_extensions_map() -> IndexMap<String, ExtensionEntry> {
     get_extensions_map_with_config(Config::global())
 }
 
-fn save_extensions_map(extensions: IndexMap<String, ExtensionEntry>) {
-    let config = Config::global();
-    if let Err(e) = config.set_param(EXTENSIONS_CONFIG_KEY, &extensions) {
-        tracing::warn!("Failed to save extensions config: {}", e);
+// Edit the stored table directly. Saving the effective configuration here
+// would persist unrelated command-line overrides.
+fn edit_extensions(change: impl FnOnce(&mut Table) -> anyhow::Result<()>) {
+    if let Err(e) = Config::global().update_table(EXTENSIONS_CONFIG_KEY, change) {
+        tracing::warn!("Failed to save extensions config: {e}");
     }
 }
 
@@ -95,24 +96,26 @@ pub fn get_extension_by_name(name: &str) -> Option<ExtensionConfig> {
 }
 
 pub fn set_extension(entry: ExtensionEntry) {
-    let mut extensions = get_extensions_map();
-    let key = entry.config.key();
-    extensions.insert(key, entry);
-    save_extensions_map(extensions);
+    edit_extensions(|stored| {
+        stored.insert(entry.config.key(), toml::Value::try_from(entry)?);
+        Ok(())
+    });
 }
 
 pub fn remove_extension(key: &str) {
-    let mut extensions = get_extensions_map();
-    extensions.shift_remove(key);
-    save_extensions_map(extensions);
+    edit_extensions(|stored| {
+        stored.remove(key);
+        Ok(())
+    });
 }
 
 pub fn set_extension_enabled(key: &str, enabled: bool) {
-    let mut extensions = get_extensions_map();
-    if let Some(entry) = extensions.get_mut(key) {
-        entry.enabled = enabled;
-        save_extensions_map(extensions);
-    }
+    edit_extensions(|stored| {
+        if let Some(entry) = stored.get_mut(key).and_then(toml::Value::as_table_mut) {
+            entry.insert("enabled".into(), toml::Value::Boolean(enabled));
+        }
+        Ok(())
+    });
 }
 
 pub fn get_all_extensions() -> Vec<ExtensionEntry> {

@@ -154,7 +154,7 @@ fn test_custom_config_crud() {
             conn.cx(),
             "_goose/config/upsert",
             serde_json::json!({
-                "key": "GLXY_PROVIDER",
+                "key": "provider",
                 "value": "anthropic",
             }),
         )
@@ -165,7 +165,7 @@ fn test_custom_config_crud() {
             conn.cx(),
             "_goose/config/read",
             serde_json::json!({
-                "key": "GLXY_PROVIDER",
+                "key": "provider",
             }),
         )
         .await
@@ -176,7 +176,7 @@ fn test_custom_config_crud() {
             conn.cx(),
             "_goose/config/remove",
             serde_json::json!({
-                "key": "GLXY_PROVIDER",
+                "key": "provider",
             }),
         )
         .await
@@ -186,7 +186,7 @@ fn test_custom_config_crud() {
             conn.cx(),
             "_goose/config/read",
             serde_json::json!({
-                "key": "GLXY_PROVIDER",
+                "key": "provider",
             }),
         )
         .await
@@ -313,7 +313,7 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
         std::fs::create_dir(&data_root).unwrap();
         let model = glxy_test_support::TEST_MODEL;
         std::fs::write(data_root.join(glxy::config::base::BACKEND_CONFIG_FILE),
-            format!("GLXY_MODEL = '{model}'\nGLXY_PROVIDER = 'openai'\n[GLXY_TOOLS.providers.openai.default]\napply_patch = false\n[GLXY_TOOLS.providers.openai.models.'{model}']\nedit = false\napply_patch = true\n")).unwrap();
+            format!("model = '{model}'\nprovider = 'openai'\n[tools.providers.openai.default]\napply_patch = false\n[tools.providers.openai.models.'{model}']\nedit = false\napply_patch = true\n")).unwrap();
         let config = TestConnectionConfig {
             data_root,
             ..Default::default()

@@ -164,7 +164,7 @@ pub async fn run_config_mcp<C: Connection>() {
     let mcp = McpFixture::new(expected_session_id.clone()).await;
 
     let config_toml = format!(
-        "GLXY_MODEL = '{TEST_MODEL}'\nGLXY_PROVIDER = 'openai'\n[extensions.mcp-fixture]\nenabled = true\ntype = 'streamable_http'\nname = 'mcp-fixture'\ndescription = 'MCP fixture'\nuri = \"{}\"\n",
+        "model = '{TEST_MODEL}'\nprovider = 'openai'\n[extensions.mcp-fixture]\nenabled = true\ntype = 'streamable_http'\nname = 'mcp-fixture'\ndescription = 'MCP fixture'\nuri = \"{}\"\n",
         mcp.url
     );
     fs::write(temp_dir.path().join(BACKEND_CONFIG_FILE), config_toml).unwrap();
@@ -361,7 +361,7 @@ pub async fn run_load_permission_denied<C: Connection>() {
     let mcp = McpFixture::new(expected_session_id.clone()).await;
 
     let config_toml = format!(
-        "GLXY_MODEL = '{TEST_MODEL}'\nGLXY_PROVIDER = 'openai'\n[extensions.mcp-fixture]\nenabled = true\ntype = 'streamable_http'\nname = 'mcp-fixture'\ndescription = 'MCP fixture'\nuri = \"{}\"\n",
+        "model = '{TEST_MODEL}'\nprovider = 'openai'\n[extensions.mcp-fixture]\nenabled = true\ntype = 'streamable_http'\nname = 'mcp-fixture'\ndescription = 'MCP fixture'\nuri = \"{}\"\n",
         mcp.url
     );
     fs::write(temp_dir.path().join(BACKEND_CONFIG_FILE), config_toml).unwrap();

@@ -99,7 +99,10 @@ impl DeclarativeProviderConfig {
 /// Resolves values via Config (secret if `secret`, param otherwise), falls back to `default`.
 /// Returns an error if a `required` var is missing.
 pub fn expand_env_vars(template: &str, env_vars: &[EnvVarConfig]) -> Result<String> {
-    let config = Config::global();
+    expand_settings(Config::global(), template, env_vars)
+}
+
+fn expand_settings(config: &Config, template: &str, env_vars: &[EnvVarConfig]) -> Result<String> {
     let mut result = template.to_string();
     for var in env_vars {
         let placeholder = format!("${{{}}}", var.name);
@@ -117,7 +120,7 @@ pub fn expand_env_vars(template: &str, env_vars: &[EnvVarConfig]) -> Result<Stri
                 Some(d) => d.clone(),
                 None if var.required => {
                     return Err(anyhow::anyhow!(
-                        "Required environment variable {} is not set",
+                        "Required provider setting {} is missing",
                         var.name
                     ));
                 }
@@ -150,6 +153,7 @@ fn generate_id(display_name: &str, providers: &toml::Table) -> String {
 fn store_provider(providers: &mut toml::Table, provider: &DeclarativeProviderConfig) -> Result<()> {
     let mut fields = toml::Table::try_from(provider)?;
     fields.remove("name");
+    fields.remove("api_key_env");
     providers.insert(provider.name.clone(), toml::Value::Table(fields));
     Ok(())
 }
@@ -313,7 +317,7 @@ pub fn remove_custom_provider(config: &Config, id: &str) -> Result<()> {
             .ok_or_else(|| anyhow::anyhow!("Unknown custom provider: {id}"))
     })?;
     let key = generate_api_key_name(id);
-    if removed.get("api_key_env").and_then(toml::Value::as_str) == Some(key.as_str()) {
+    if removed.get("requires_auth").and_then(toml::Value::as_bool) == Some(true) {
         config.delete_secret(&key)?;
     }
     Ok(())
@@ -368,6 +372,17 @@ pub fn load_custom_providers(config: &Config) -> Result<Vec<DeclarativeProviderC
                 !fields.contains_key("name"),
                 "Use the table key as the ID for providers.{id}, omit name"
             );
+            anyhow::ensure!(
+                !fields.contains_key("api_key_env"),
+                "Use a top-level {} = 'env(NAME)' reference for providers.{id}",
+                generate_api_key_name(&id).to_ascii_lowercase()
+            );
+            if fields.get("requires_auth").and_then(toml::Value::as_bool) != Some(false) {
+                fields.insert(
+                    "api_key_env".to_owned(),
+                    toml::Value::String(generate_api_key_name(&id)),
+                );
+            }
             fields.insert("name".to_owned(), toml::Value::String(id.clone()));
             fields
                 .try_into()
@@ -603,7 +618,15 @@ mod tests {
 
     #[test]
     fn test_expand_env_vars_replaces_placeholder() {
-        let _guard = env_lock::lock_env([("TEST_EXPAND_HOST", Some("https://example.com/api"))]);
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new_with_file_secrets(
+            dir.path().join("settings.toml"),
+            dir.path().join("secrets.toml"),
+        )
+        .unwrap();
+        config
+            .set_param("test_expand_host", "https://example.com/api")
+            .unwrap();
 
         let env_vars = vec![EnvVarConfig {
             name: "TEST_EXPAND_HOST".to_string(),
@@ -614,14 +637,17 @@ mod tests {
             default: None,
         }];
 
-        let result = expand_env_vars("${TEST_EXPAND_HOST}/v1/chat/completions", &env_vars).unwrap();
+        let result = expand_settings(
+            &config,
+            "${TEST_EXPAND_HOST}/v1/chat/completions",
+            &env_vars,
+        )
+        .unwrap();
         assert_eq!(result, "https://example.com/api/v1/chat/completions");
     }
 
     #[test]
     fn test_expand_env_vars_required_missing_errors() {
-        let _guard = env_lock::lock_env([("TEST_EXPAND_MISSING", None::<&str>)]);
-
         let env_vars = vec![EnvVarConfig {
             name: "TEST_EXPAND_MISSING".to_string(),
             required: true,
@@ -641,8 +667,6 @@ mod tests {
 
     #[test]
     fn test_expand_env_vars_uses_default_when_missing() {
-        let _guard = env_lock::lock_env([("TEST_EXPAND_DEFAULT", None::<&str>)]);
-
         let env_vars = vec![EnvVarConfig {
             name: "TEST_EXPAND_DEFAULT".to_string(),
             required: false,
@@ -680,8 +704,16 @@ mod tests {
     }
 
     #[test]
-    fn test_expand_env_vars_env_value_overrides_default() {
-        let _guard = env_lock::lock_env([("TEST_EXPAND_OVERRIDE", Some("https://from-env.com"))]);
+    fn configured_value_overrides_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new_with_file_secrets(
+            dir.path().join("settings.toml"),
+            dir.path().join("secrets.toml"),
+        )
+        .unwrap();
+        config
+            .set_param("test_expand_override", "https://from-config.com")
+            .unwrap();
 
         let env_vars = vec![EnvVarConfig {
             name: "TEST_EXPAND_OVERRIDE".to_string(),
@@ -692,7 +724,7 @@ mod tests {
             default: Some("https://from-default.com".to_string()),
         }];
 
-        let result = expand_env_vars("${TEST_EXPAND_OVERRIDE}/path", &env_vars).unwrap();
-        assert_eq!(result, "https://from-env.com/path");
+        let result = expand_settings(&config, "${TEST_EXPAND_OVERRIDE}/path", &env_vars).unwrap();
+        assert_eq!(result, "https://from-config.com/path");
     }
 }

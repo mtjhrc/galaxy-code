@@ -60,7 +60,7 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
 });
 
 // Google OAuth credentials for installed-app flow.
-// Users can override via environment variables. The defaults match the
+// Users can configure the client ID and store a client secret. The defaults match the
 // well-known public credentials published by the Gemini CLI.
 // Per Google's docs, client secrets for installed apps are not truly secret.
 //
@@ -68,25 +68,29 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
 // GitHub push protection (which flags any string that looks like a
 // Google OAuth credential, even public ones).
 fn google_oauth_client_id() -> String {
-    std::env::var("GEMINI_OAUTH_CLIENT_ID").unwrap_or_else(|_| {
-        // Public installed-app client ID from the Gemini CLI
-        // Assembled from parts to satisfy secret scanners
-        let parts: &[&str] = &[
-            "681255809395-oo8ft2oprd",
-            "rnp9e3aqf6av3hmdib135j",
-            ".apps.googleusercontent.com",
-        ];
-        parts.concat()
-    })
+    crate::config::Config::global()
+        .get_param::<String>("gemini_oauth_client_id")
+        .unwrap_or_else(|_| {
+            // Public installed-app client ID from the Gemini CLI
+            // Assembled from parts to satisfy secret scanners
+            let parts: &[&str] = &[
+                "681255809395-oo8ft2oprd",
+                "rnp9e3aqf6av3hmdib135j",
+                ".apps.googleusercontent.com",
+            ];
+            parts.concat()
+        })
 }
 
 fn google_oauth_client_secret() -> String {
-    std::env::var("GEMINI_OAUTH_CLIENT_SECRET").unwrap_or_else(|_| {
-        // Public installed-app client secret from the Gemini CLI
-        // Assembled from parts to satisfy secret scanners
-        let parts: &[&str] = &["GOCSPX-", "4uHgMPm-1o7", "Sk-geV6Cu5clXFsxl"];
-        parts.concat()
-    })
+    crate::config::Config::global()
+        .get_secret::<String>("GEMINI_OAUTH_CLIENT_SECRET")
+        .unwrap_or_else(|_| {
+            // Public installed-app client secret from the Gemini CLI
+            // Assembled from parts to satisfy secret scanners
+            let parts: &[&str] = &["GOCSPX-", "4uHgMPm-1o7", "Sk-geV6Cu5clXFsxl"];
+            parts.concat()
+        })
 }
 
 const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";

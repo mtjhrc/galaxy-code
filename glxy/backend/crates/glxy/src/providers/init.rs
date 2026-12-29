@@ -284,7 +284,6 @@ mod tests {
 engine = "openai"
 display_name = "Custom Inf"
 description = "test provider"
-api_key_env = ""
 base_url = "https://example.invalid/v1/chat/completions"
 requires_auth = false
 [[providers.local.models]]
@@ -295,7 +294,6 @@ context_limit = 256000
 engine = "openai"
 display_name = "Custom Zero"
 description = "test provider"
-api_key_env = ""
 base_url = "https://example.invalid/v1/chat/completions"
 requires_auth = false
 [[providers.custom_zero.models]]

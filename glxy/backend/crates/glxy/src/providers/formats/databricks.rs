@@ -1089,14 +1089,10 @@ mod tests {
 
     #[test]
     fn test_create_request_adaptive_thinking_for_46_models() -> anyhow::Result<()> {
-        let _guard = env_lock::lock_env([
-            ("CLAUDE_THINKING_TYPE", Some("adaptive")),
-            ("CLAUDE_THINKING_EFFORT", Some("low")),
-            ("CLAUDE_THINKING_ENABLED", None::<&str>),
-            ("CLAUDE_THINKING_BUDGET", None::<&str>),
-        ]);
-
         let mut model_config = ModelConfig::new_or_fail("databricks-claude-opus-4-6");
+        model_config.request_params = Some(serde_json::from_value(
+            json!({"thinking_type":"adaptive","effort":"low"}),
+        )?);
         model_config.max_tokens = Some(4096);
 
         let request = create_request(&model_config, "system", &[], &[], &ImageFormat::OpenAi)?;
@@ -1112,13 +1108,10 @@ mod tests {
 
     #[test]
     fn test_create_request_enabled_thinking_with_budget() -> anyhow::Result<()> {
-        let _guard = env_lock::lock_env([
-            ("CLAUDE_THINKING_TYPE", None::<&str>),
-            ("CLAUDE_THINKING_ENABLED", Some("1")),
-            ("CLAUDE_THINKING_BUDGET", Some("10000")),
-        ]);
-
         let mut model_config = ModelConfig::new_or_fail("databricks-claude-3-7-sonnet");
+        model_config.request_params = Some(serde_json::from_value(
+            json!({"thinking_type":"enabled","budget_tokens":10000}),
+        )?);
         model_config.max_tokens = Some(4096);
 
         let request = create_request(&model_config, "system", &[], &[], &ImageFormat::OpenAi)?;

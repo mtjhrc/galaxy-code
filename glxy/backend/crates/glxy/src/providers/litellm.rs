@@ -42,9 +42,11 @@ pub struct LiteLLMProvider {
 impl LiteLLMProvider {
     pub async fn from_env(model: ModelConfig) -> Result<Self> {
         let config = crate::config::Config::global();
-        let secrets = config
-            .get_secrets("LITELLM_API_KEY", &["LITELLM_CUSTOM_HEADERS"])
-            .unwrap_or_default();
+        let secrets = match config.get_secrets("LITELLM_API_KEY", &["LITELLM_CUSTOM_HEADERS"]) {
+            Ok(values) => values,
+            Err(crate::config::ConfigError::NotFound(_)) => HashMap::new(),
+            Err(err) => return Err(err.into()),
+        };
         let api_key = secrets.get("LITELLM_API_KEY").cloned().unwrap_or_default();
         let host: String = config
             .get_param("LITELLM_HOST")
@@ -266,7 +268,8 @@ impl EmbeddingCapable for LiteLLMProvider {
         session_id: &str,
         texts: Vec<String>,
     ) -> Result<Vec<Vec<f32>>, anyhow::Error> {
-        let embedding_model = std::env::var("GLXY_EMBEDDING_MODEL")
+        let embedding_model = crate::config::Config::global()
+            .get_param::<String>("embedding_model")
             .unwrap_or_else(|_| "text-embedding-3-small".to_string());
 
         let payload = json!({

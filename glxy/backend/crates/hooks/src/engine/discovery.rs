@@ -1,3 +1,4 @@
+use galaxy_code_utils_home_dir::settings::Role;
 use std::fs;
 use std::path::Path;
 
@@ -35,15 +36,13 @@ pub(crate) fn discover_handlers(config_layer_stack: Option<&ConfigLayerStack>) -
         let Some(folder) = layer.config_folder() else {
             continue;
         };
-        let source_path = match folder.join("backend_config.toml") {
-            Ok(source_path) => source_path,
-            Err(err) => {
-                warnings.push(format!(
-                    "failed to resolve hooks config path from {}: {err}",
-                    folder.display()
-                ));
-                continue;
-            }
+        let user_layer = config_layer_stack
+            .get_user_layer()
+            .is_some_and(|user| std::ptr::eq(layer, user));
+        let source_path = if user_layer {
+            Role::Backend.file(folder.as_path(), "backend_config.toml")
+        } else {
+            folder.as_path().join("backend_config.toml")
         };
         if !source_path.as_path().is_file() {
             continue;
@@ -60,7 +59,12 @@ pub(crate) fn discover_handlers(config_layer_stack: Option<&ConfigLayerStack>) -
             }
         };
 
-        let parsed: HooksFile = match toml::from_str(&contents) {
+        let parsed: HooksFile = match contents.parse::<toml::Table>().and_then(|mut table| {
+            if user_layer {
+                Role::Backend.apply(&mut table);
+            }
+            table.try_into()
+        }) {
             Ok(parsed) => parsed,
             Err(err) => {
                 warnings.push(format!(

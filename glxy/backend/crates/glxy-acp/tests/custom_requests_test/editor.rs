@@ -138,10 +138,7 @@ fn patch_and_save_editor_via_model_tools() {
         };
         std::fs::write(
             root.join(glxy::config::base::BACKEND_CONFIG_FILE),
-            format!(
-                "GLXY_MODEL = '{}'\nGLXY_PROVIDER = 'openai'\n",
-                config.current_model
-            ),
+            format!("model = '{}'\nprovider = 'openai'\n", config.current_model),
         )
         .unwrap();
         let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
