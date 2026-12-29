@@ -32,7 +32,6 @@ use crate::multi_agents::previous_agent_shortcut_matches;
 use crate::pager_overlay::Overlay;
 
 use crate::render::highlight::highlight_bash_to_lines;
-use crate::render::renderable::Renderable;
 use crate::resume_picker::SessionSelection;
 #[cfg(test)]
 use crate::test_support::PathBufExt;
@@ -115,6 +114,7 @@ pub(crate) mod acp_requests;
 mod agent_navigation;
 mod local_executor;
 mod pending_interactive_replay;
+mod splash;
 mod ssh;
 
 use self::acp_requests::PendingAcpRequests;
@@ -490,6 +490,7 @@ async fn prepare_startup_tooltip_override(
 }
 
 pub(crate) struct App {
+    splash: Option<splash::Splash>,
     pub(crate) app_event_tx: AppEventSender,
     pub(crate) chat_widget: ChatWidget,
     /// Config is stored here so we can recreate ChatWidgets as needed.
@@ -2221,6 +2222,10 @@ impl App {
         let enhanced_keys_supported = tui.enhanced_keys_supported();
         let wait_for_initial_session_configured =
             Self::should_wait_for_initial_session(&session_selection);
+        let animate_start = config.animations
+            && matches!(session_selection, SessionSelection::StartFresh)
+            && initial_prompt.is_none()
+            && initial_images.is_empty();
         let (mut chat_widget, initial_started_thread) = match session_selection {
             SessionSelection::StartFresh | SessionSelection::Exit => {
                 let started = app_server.start_session(&config).await?;
@@ -2323,6 +2328,7 @@ impl App {
         let upgrade_version = crate::updates::get_upgrade_version(&config);
 
         let mut app = Self {
+            splash: animate_start.then(splash::Splash::new),
             app_event_tx,
             chat_widget,
             config,
@@ -2473,6 +2479,9 @@ impl App {
         app_server: &mut AcpSession,
         event: TuiEvent,
     ) -> Result<AppRunControl> {
+        if !matches!(event, TuiEvent::Draw) && self.splash.take().is_some() {
+            tui.frame_requester().schedule_frame();
+        }
         if matches!(event, TuiEvent::Draw) {
             let size = tui.terminal.size()?;
             if size != tui.terminal.last_known_screen_size {
@@ -2509,15 +2518,7 @@ impl App {
                     }
                     // Allow widgets to process any pending timers before rendering.
                     self.chat_widget.pre_draw_tick();
-                    tui.draw(
-                        self.chat_widget.desired_height(tui.terminal.size()?.width),
-                        |frame| {
-                            self.chat_widget.render(frame.area(), frame.buffer);
-                            if let Some((x, y)) = self.chat_widget.cursor_pos(frame.area()) {
-                                frame.set_cursor_position((x, y));
-                            }
-                        },
-                    )?;
+                    self.draw_chat(tui)?;
                     if self.chat_widget.external_editor_state() == ExternalEditorState::Requested {
                         self.chat_widget
                             .set_external_editor_state(ExternalEditorState::Active);
@@ -5485,6 +5486,7 @@ mod tests {
         let config = chat_widget.config_ref().clone();
 
         App {
+            splash: None,
             app_event_tx,
             chat_widget,
             config,
@@ -5522,6 +5524,7 @@ mod tests {
 
         (
             App {
+                splash: None,
                 app_event_tx,
                 chat_widget,
                 config,

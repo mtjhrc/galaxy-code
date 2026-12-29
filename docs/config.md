@@ -103,6 +103,12 @@ over ACP. Leave both unset to use the server's selection. Choosing a model
 in the picker can write that choice back to the TUI config. The command-line
 `-m` or `--model` option overrides the startup model for that invocation.
 
+A fresh interactive session shows a spiral galaxy above the composer for
+up to five seconds. Typing or pasting dismisses it immediately. It skips
+small terminals, resumed sessions and launches with an initial prompt or
+image. Set `animations = false` in `tui_config.toml` to disable animations,
+or pass `-c animations=false` for one run.
+
 For inline mode, use [`--no-alt-screen`](tui-alternate-screen.md). The TUI
 currently uses automatic detection even when `tui_alternate_screen` is set.
 
