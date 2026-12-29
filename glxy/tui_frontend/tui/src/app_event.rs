@@ -380,6 +380,15 @@ pub(crate) enum AppEvent {
         id: String,
         option: agent_client_protocol::v1::schema::PermissionOptionId,
     },
+    ExecutorCd {
+        thread_id: ThreadId,
+        name: String,
+        path: String,
+    },
+    ExecutorCdResult(
+        ThreadId,
+        Result<glxy_sdk::custom_requests::ExecutorChangeDirResponse, AcpError>,
+    ),
     LocalExecutorConnect {
         thread_id: ThreadId,
         name: String,

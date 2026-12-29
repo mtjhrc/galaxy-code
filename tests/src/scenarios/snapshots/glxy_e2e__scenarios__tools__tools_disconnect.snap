@@ -10,6 +10,7 @@ expression: "glxy.transcript().await?\n.replace(&executor,\n\"[EXECUTOR]\").repl
 
 • Executors:
   local ([EXECUTOR])  unix://[TEST]/run/executor.sock via server
+    cwd: [WORKSPACE]
 
 • Disconnected executor 'local'.
 

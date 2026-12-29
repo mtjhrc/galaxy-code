@@ -173,6 +173,25 @@ The executor discovers skills in `~/.agents/skills` and `glxy/skills` under
 its platform config directory. Agent definitions use `~/.agents/agents` and
 `glxy/agents` respectively. These paths belong to the executor's environment.
 
+### Working directories and transfers
+
+Use `/cd lab /workspace/project` to change the directory on the executor named
+`lab`. Use `/executors` to check each current directory. Paths can be relative
+and may contain spaces. Galaxy checks the directory on the executor. A failed
+change leaves the previous directory intact.
+
+The model can use `cd(executor, path)`. The current directory starts at the
+attachment root and lasts for that connection. It applies to subsequent
+relative file paths, shell commands, new stdio MCP servers and transfers.
+Existing processes, other executors and the session directory stay unchanged.
+A shell's `workdir` override only applies to that command. The directory
+does not restrict which files the executor can access.
+
+With two or more live executors, the model can [copy files or pipe commands](../glxy/docs/model-tools.md#transfer-between-executors).
+If either end requires approval, a single prompt shows both endpoints and
+working directories. Check the source, destination and commands before
+approving. Both ends can have side effects when commands are involved.
+
 ### SSH executors
 
 In the TUI, enter `/ssh alice@lab.example` or `/ssh lab` using an existing
@@ -291,7 +310,7 @@ The provider sees the extension prefix, for example
 `executor-tools__connect_executor`.
 
 - `list_executors()` returns session-local executor IDs, names, routes,
-  roots, permission settings, process inventory and whether the model may detach each target.
+  roots, current directories, permission settings, process inventory and whether the model may detach each target.
 - `connect_executor(via, name, uri, root)` requests one-time ACP approval
   and attaches a running executor. `via` is required. Use `"server"` for
   a socket on the session host or an executor ID for a socket on that
@@ -305,7 +324,7 @@ The provider sees the extension prefix, for example
 For example, after starting a container through a workstation's shell, use
 the workstation ID as `via` and the socket path visible on that workstation.
 Pass the returned child ID as `executor` on each targeted call, including
-process and editor calls. Relative paths resolve from that executor's root.
+process and editor calls. Relative paths resolve from that executor's current directory.
 Set `workdir` on individual shell commands. A parent relays the child's
 traffic, so only approve routes and sockets you trust. No host files are
 automatically mounted or copied. See the [Podman example](../glxy/docs/model-tools.md#example-with-rootless-podman).

@@ -81,7 +81,7 @@ impl ExecServerClient {
         Ok(stream)
     }
 
-    async fn relay(&self, op: Relay) -> Result<Reply, ExecServerError> {
+    pub async fn relay(&self, op: Relay) -> Result<Reply, ExecServerError> {
         Ok(self.inner.client.call(METHOD, &op).await?)
     }
 

@@ -447,3 +447,114 @@ pub async fn forwarded(ctx: Ctx, provider: Provider) -> Result<()> {
     assert_eq!(shell_outputs(&requests[1])?, vec!["forwarded"]);
     glxy.shutdown().await
 }
+
+const TRANSFER: &str = "executor-tools__transfer";
+
+async fn transfer_pair(ctx: Ctx, provider: Provider) -> Result<(Galaxy, String, String)> {
+    let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let dir = glxy.workspace.parent().context("missing test directory")?;
+    let socket = dir.join("run/executor.sock");
+    glxy.tui
+        .submit(&format!(
+            "/connect --local other unix://{}",
+            socket.display()
+        ))
+        .await?;
+    glxy.tui.wait_for("Connected executor 'other'.").await?;
+    let first = local_executor(&glxy).await?;
+    let screen = glxy.tui.screen().await?;
+    let (other, _) = screen
+        .split_once("other (")
+        .and_then(|(_, tail)| tail.split_once(')'))
+        .context("missing second executor")?;
+    Ok((glxy, first, other.into()))
+}
+
+pub async fn transfer(ctx: Ctx, provider: Provider) -> Result<()> {
+    const CD: &str = "executor-tools__cd";
+    let (glxy, first, other) = transfer_pair(ctx, provider).await?;
+    let src = glxy.workspace.join("source");
+    let dst = glxy.workspace.join("other folder");
+    tokio::fs::create_dir(&src).await?;
+    tokio::fs::create_dir(&dst).await?;
+    let data = (0..=255u8).cycle().take(105123).collect::<Vec<_>>();
+    tokio::fs::write(src.join("payload"), &data).await?;
+    glxy.tui.submit("/cd other other folder").await?;
+    glxy.tui.wait_for("Working directory for 'other'").await?;
+    insta::assert_snapshot!(
+        "executor_cd",
+        glxy.transcript()
+            .await?
+            .replace(&first, "[FIRST]")
+            .replace(&other, "[OTHER]")
+    );
+    glxy.script(Script::new().on_user("move bytes",Reply::tool_call(CD,json!({"executor":first,"path":"source"})))
+        .on_tool_result(CD,Reply::tool_call(TRANSFER,json!({"from_executor":first,"to_executor":other,"source":{"path":"payload"},"destination":{"path":"received"}})))
+        .on_tool_result(TRANSFER,Reply::text("transfer complete"))).await?;
+    glxy.tui.submit("move bytes").await?;
+    glxy.tui.wait_for("Tool: cd on").await?;
+    glxy.tui.press("y").await?;
+    glxy.tui.wait_for("Transfer from").await?;
+    glxy.approve().await?;
+    glxy.tui.wait_for("transfer complete").await?;
+    assert_eq!(tokio::fs::read(dst.join("received")).await?, data);
+    let requests = glxy.model_requests().await?;
+    let result: serde_json::Value = serde_json::from_str(
+        &requests
+            .last()
+            .context("no request")?
+            .tool_results()
+            .last()
+            .context("no result")?,
+    )?;
+    assert_eq!(
+        result,
+        json!({"bytes":105123,"output":"","truncated":false})
+    );
+    glxy.shutdown().await
+}
+
+pub async fn pipe(ctx: Ctx, provider: Provider) -> Result<()> {
+    let (glxy, first, other) = transfer_pair(ctx, provider).await?;
+    glxy.script(Script::new().on_user("pipe bytes", Reply::tool_call(TRANSFER,json!({"from_executor":other,"to_executor":first,"source":{"command":"head -c 100000 /dev/zero"},"destination":{"command":"wc -c"}})))
+        .on_tool_result(TRANSFER,Reply::text("pipe complete"))).await?;
+    glxy.tui.submit("pipe bytes").await?;
+    glxy.approve().await?;
+    glxy.tui.wait_for("pipe complete").await?;
+    let requests = glxy.model_requests().await?;
+    let result: serde_json::Value = serde_json::from_str(&requests[1].tool_results()[0])?;
+    assert_eq!(
+        result,
+        json!({"bytes":100000,"output":"100000\n","truncated":false})
+    );
+    glxy.shutdown().await
+}
+
+pub async fn deny_transfer(ctx: Ctx, provider: Provider) -> Result<()> {
+    let (glxy, first, other) = transfer_pair(ctx, provider).await?;
+    glxy.script(Script::new().on_user("decline this", Reply::tool_call(TRANSFER,json!({"from_executor":first,"to_executor":other,"source":{"command":"touch producer"},"destination":{"command":"touch consumer"}})))
+        .on_tool_result(TRANSFER,Reply::text("transfer denied"))).await?;
+    glxy.tui.submit("decline this").await?;
+    glxy.tui.wait_for("Transfer from").await?;
+    glxy.tui.press("Escape").await?;
+    glxy.tui.wait_for("transfer denied").await?;
+    for name in ["producer", "consumer"] {
+        assert!(!tokio::fs::try_exists(glxy.workspace.join(name)).await?);
+    }
+    glxy.shutdown().await
+}
+
+pub async fn failed_transfer(ctx: Ctx, provider: Provider) -> Result<()> {
+    let (glxy, first, other) = transfer_pair(ctx, provider).await?;
+    let target = glxy.workspace.join("original");
+    tokio::fs::write(&target, b"keep me").await?;
+    glxy.script(Script::new().on_user("failed producer", Reply::tool_call(TRANSFER,json!({"from_executor":first,"to_executor":other,"source":{"command":"printf partial; exit 7"},"destination":{"path":"original"},"overwrite":true})))
+        .on_tool_result(TRANSFER,Reply::text("failure noted"))).await?;
+    glxy.tui.submit("failed producer").await?;
+    glxy.approve().await?;
+    glxy.tui.wait_for("failure noted").await?;
+    let requests = glxy.model_requests().await?;
+    assert!(requests[1].tool_results()[0].contains("exit status: 7"));
+    assert_eq!(tokio::fs::read(&target).await?, b"keep me");
+    glxy.shutdown().await
+}

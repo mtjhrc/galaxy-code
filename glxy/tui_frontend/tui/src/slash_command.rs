@@ -52,6 +52,7 @@ pub enum SlashCommand {
     /// Connect a new executor: /connect [--local] <name> <uri>
     Connect,
     Ssh,
+    Cd,
     /// Disconnect a named executor: /disconnect <name>
     Disconnect,
     /// List connected executors.
@@ -96,6 +97,7 @@ impl SlashCommand {
             SlashCommand::Plugins => "browse plugins",
             SlashCommand::Rollout => "print the rollout file path",
             SlashCommand::TestApproval => "test approval request",
+            SlashCommand::Cd => "change an executor's directory: /cd <name> <path>",
             SlashCommand::Ssh => "deploy and connect an executor: /ssh [user@]host",
             SlashCommand::Connect => "connect an executor: /connect [--local] <name> <uri>",
             SlashCommand::Disconnect => "disconnect an executor: /disconnect <name>",
@@ -120,6 +122,7 @@ impl SlashCommand {
                 | SlashCommand::Mcp
                 | SlashCommand::Connect
                 | SlashCommand::Ssh
+                | SlashCommand::Cd
                 | SlashCommand::Disconnect
         )
     }
@@ -159,7 +162,7 @@ impl SlashCommand {
             SlashCommand::Collab => true,
             SlashCommand::Agent | SlashCommand::MultiAgents => true,
             SlashCommand::Statusline => false,
-            SlashCommand::Theme | SlashCommand::Ssh => false,
+            SlashCommand::Theme | SlashCommand::Ssh | SlashCommand::Cd => false,
             SlashCommand::Title => false,
             SlashCommand::Connect | SlashCommand::Disconnect | SlashCommand::Executors => true,
         }

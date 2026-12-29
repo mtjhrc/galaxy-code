@@ -178,7 +178,7 @@ impl ToolRouter {
                     command.first().is_some_and(|s| !s.trim().is_empty()),
                     "Expected a nonempty command"
                 );
-                let cwd = self.resolve_path(&target, workdir.as_deref().unwrap_or("."))?;
+                let cwd = self.resolve_path(&target.cwd(), workdir.as_deref().unwrap_or("."))?;
                 McpEndpoint::Stdio {
                     command: command.clone(),
                     cwd,

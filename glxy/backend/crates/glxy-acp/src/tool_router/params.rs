@@ -24,7 +24,7 @@ pub(crate) struct ShellParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(super) struct InspectParams {
-    /// File or directory to inspect. Defaults to the executor root.
+    /// File or directory to inspect. Defaults to the executor working directory.
     pub path: Option<String>,
     /// Literal text to find, case sensitive.
     pub query: Option<String>,

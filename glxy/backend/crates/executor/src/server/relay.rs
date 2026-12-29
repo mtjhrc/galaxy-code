@@ -1,4 +1,5 @@
 mod mcp;
+mod transfer;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,7 +25,12 @@ use crate::rpc::invalid_params;
 #[derive(Default)]
 pub(super) struct Relays {
     next_id: u64,
-    sockets: HashMap<u64, (Arc<Socket>, watch::Sender<()>)>,
+    sockets: HashMap<u64, (Arc<Channel>, watch::Sender<()>)>,
+}
+
+enum Channel {
+    Socket(Socket),
+    Transfer(Mutex<transfer::Endpoint>),
 }
 
 struct Socket {
@@ -36,7 +42,7 @@ struct Socket {
 impl Relays {
     fn insert(
         &mut self,
-        open: impl FnOnce() -> Result<Socket, JSONRPCErrorError>,
+        open: impl FnOnce() -> Result<Channel, JSONRPCErrorError>,
     ) -> Result<Reply, JSONRPCErrorError> {
         if self.sockets.len() >= MAX_STREAMS {
             return Err(invalid_params("relay limit reached".into()));
@@ -70,15 +76,27 @@ impl Relays {
                     .map_err(|err| internal_error(format!("connect {}: {err}", path.display())))?;
                 let (reader, writer) = stream.into_split();
                 return registry.lock().await.insert(|| {
-                    Ok(Socket {
+                    Ok(Channel::Socket(Socket {
                         reader: Mutex::new(Box::new(reader)),
                         writer: Mutex::new(Box::new(writer)),
                         _owner: None,
-                    })
+                    }))
                 });
             }
             Relay::OpenMcp { endpoint } => {
-                return registry.lock().await.insert(|| mcp::open(endpoint));
+                return registry
+                    .lock()
+                    .await
+                    .insert(|| mcp::open(endpoint).map(Channel::Socket));
+            }
+            Relay::OpenTransfer { endpoint } => {
+                let stream = transfer::Endpoint::open(endpoint)
+                    .await
+                    .map_err(|e| internal_error(format!("opening transfer: {e}")))?;
+                return registry
+                    .lock()
+                    .await
+                    .insert(|| Ok(Channel::Transfer(Mutex::new(stream))));
             }
             Relay::Close { id } => {
                 registry
@@ -89,7 +107,7 @@ impl Relays {
                     .ok_or_else(|| invalid_params(format!("unknown relay {id}")))?;
                 return Ok(Reply::Done);
             }
-            Relay::Read { id } | Relay::Write { id, .. } => id,
+            Relay::Read { id } | Relay::Write { id, .. } | Relay::Finish { id } => id,
         };
         let (socket, mut closed) = {
             let reg = registry.lock().await;
@@ -100,6 +118,21 @@ impl Relays {
             (Arc::clone(socket), tx.subscribe())
         };
         let io = async {
+            let socket = match socket.as_ref() {
+                Channel::Transfer(endpoint) => {
+                    let mut stream = endpoint
+                        .try_lock()
+                        .map_err(|_| invalid_params("concurrent transfer operation".into()))?;
+                    return stream
+                        .request(op)
+                        .await
+                        .map_err(|e| internal_error(e.to_string()));
+                }
+                Channel::Socket(socket) => socket,
+            };
+            if matches!(op, Relay::Finish { .. }) {
+                return Err(invalid_params("not a transfer".into()));
+            }
             if let Relay::Write { data, .. } = op {
                 if data.0.len() > CHUNK_SIZE {
                     return Err(invalid_params("oversized relay write".into()));

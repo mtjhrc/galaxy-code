@@ -25,7 +25,10 @@ selects the live executor by ID. The
 the shell request to the [executor](../backend/crates/executor/src/server/process_handler.rs).
 The session server streams tool updates back through ACP.
 
-- Each connection has its own root directory. The TUI uses the session working directory.
+- Each connection starts in its attachment root. The model's `cd` tool and
+  the user's `/cd NAME PATH` change the working directory for later calls.
+- A transfer requests one approval covering both sides if either side uses
+  Ask. No endpoint opens until the user approves.
 - Shell commands run in that directory unless the call passes `workdir`.
   Relative paths in the other executor tools resolve against it. Paths
   name the executor's filesystem, and `~` is not expanded.

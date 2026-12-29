@@ -2555,6 +2555,22 @@ impl GlxyAcpAgent {
             .map_err(|err| agent_client_protocol::Error::invalid_params().data(format!("{err:#}")))
     }
 
+    #[custom_method(ExecutorChangeDirRequest)]
+    async fn on_executor_cd(
+        &self,
+        req: ExecutorChangeDirRequest,
+    ) -> Result<ExecutorChangeDirResponse, agent_client_protocol::Error> {
+        let router = self.session_router(&req.session_id).await?;
+        let cwd = router
+            .user_cd(&req.name, &req.path)
+            .await
+            .map_err(|e| agent_client_protocol::Error::invalid_params().data(format!("{e:#}")))?;
+        Ok(ExecutorChangeDirResponse {
+            name: req.name,
+            cwd,
+        })
+    }
+
     #[custom_method(ExecutorForwardRequest)]
     async fn on_executor_forward(
         &self,
@@ -2758,7 +2774,7 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                                 use agent_client_protocol::JsonRpcMessage;
                                 // These operations can issue reverse stream requests. Keep
                                 // dispatch available to route their replies during the handshake.
-                                if ExecutorForwardRequest::matches_method(&req.method) || DynamicMcpRequest::matches_method(&req.method) {
+                                if ExecutorChangeDirRequest::matches_method(&req.method) || ExecutorForwardRequest::matches_method(&req.method) || DynamicMcpRequest::matches_method(&req.method) {
                                     cx.spawn(async move {
                                         responder.respond_with_result(agent.handle_custom_request(&req.method, req.params).await)
                                     })?;

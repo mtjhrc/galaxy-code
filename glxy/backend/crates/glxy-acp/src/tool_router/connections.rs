@@ -87,6 +87,7 @@ pub(super) struct Target {
     pub id: String,
     pub handle: ExecutorHandle,
     pub root: PathBuf,
+    pub(super) cwd: std::sync::RwLock<PathBuf>,
     pub jobs: super::jobs::Jobs,
     pub file_lock: tokio::sync::Mutex<()>,
     pub via: String,
@@ -96,7 +97,7 @@ pub(super) struct Target {
 
 impl Target {
     fn info(&self) -> Value {
-        json!({"executor":self.id,"name":self.handle.name,"via":self.via,"root":self.root,"detachable":self.model_attached,"permission":*self.permission.read().unwrap(),"processes":self.jobs.inventory()})
+        json!({"executor":self.id,"name":self.handle.name,"via":self.via,"root":self.root,"cwd":self.cwd(),"detachable":self.model_attached,"permission":*self.permission.read().unwrap(),"processes":self.jobs.inventory()})
     }
 }
 
@@ -111,7 +112,7 @@ impl Routes {
         let mut tools = vec![
             Tool::new(
                 "list_executors",
-                "List executor IDs, routes and roots for this session.",
+                "List executor IDs, routes, roots and current directories for this session.",
                 JsonObject::from_iter([("type".into(), json!("object"))]),
             ),
             Tool::new(
@@ -129,6 +130,9 @@ impl Routes {
         }
         if !self.targets.is_empty() {
             tools.extend(super::catalog::build_tools(profile, self));
+        }
+        if self.targets.len() >= 2 {
+            tools.push(super::transfer::tool());
         }
         self.add_mcp_tools(&mut tools);
         tools
@@ -282,6 +286,7 @@ impl Connections {
             jobs: super::jobs::Jobs::new(self.manager.clone()),
             file_lock: Default::default(),
             via: req.via,
+            cwd: std::sync::RwLock::new(req.root.clone()),
             root: req.root,
             model_attached: matches!(source, Attachment::Model(_)),
             permission: std::sync::RwLock::new(match &source {
@@ -388,6 +393,7 @@ impl ToolRouter {
             .targets
             .iter()
             .map(|t| glxy_sdk::custom_requests::ExecutorInfo {
+                cwd: t.cwd(),
                 executor: t.id.clone(),
                 name: t.handle.name.clone(),
                 uri: t.handle.uri.clone(),

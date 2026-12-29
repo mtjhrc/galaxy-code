@@ -23,6 +23,8 @@ pub enum McpEndpoint {
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Relay {
     Open { path: PathBuf },
+    OpenTransfer { endpoint: TransferEndpoint },
+    Finish { id: u64 },
     OpenMcp { endpoint: McpEndpoint },
     Read { id: u64 },
     Write { id: u64, data: ByteChunk },
@@ -36,4 +38,19 @@ pub enum Reply {
     /// An empty chunk signals EOF.
     Data(ByteChunk),
     Done,
+    Finished {
+        output: String,
+        truncated: bool,
+    },
+}
+
+/// One side of a binary stream on a single executor. Files are staged
+/// until Finish so cancelling a transfer never publishes a partial file.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TransferEndpoint {
+    ReadFile { path: PathBuf },
+    WriteFile { path: PathBuf, overwrite: bool },
+    Produce { cwd: PathBuf, command: String },
+    Consume { cwd: PathBuf, command: String },
 }

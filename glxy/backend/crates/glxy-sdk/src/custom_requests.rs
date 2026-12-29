@@ -309,6 +309,7 @@ pub struct ExecutorListResponse {
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutorInfo {
+    pub cwd: std::path::PathBuf,
     pub name: String,
     pub uri: String,
     /// Immutable connection ID, valid until detachment.
@@ -438,4 +439,20 @@ pub enum ExecutorStreamOp {
 pub struct ExecutorStreamResponse {
     /// Base64 bytes for a read (empty at EOF). Absent for write and close.
     pub data: Option<String>,
+}
+
+/// Resolve and validate a directory on the selected executor.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/executor/cd", response = ExecutorChangeDirResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutorChangeDirRequest {
+    pub session_id: String,
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+pub struct ExecutorChangeDirResponse {
+    pub name: String,
+    pub cwd: std::path::PathBuf,
 }

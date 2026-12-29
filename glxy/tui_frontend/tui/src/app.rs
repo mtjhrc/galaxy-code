@@ -1061,8 +1061,12 @@ impl App {
                              uri,
                              executor,
                              via,
+                             cwd,
                          }| {
-                            format!("  {name} ({executor})  {uri} via {via}")
+                            format!(
+                                "  {name} ({executor})  {uri} via {via}\n    cwd: {}",
+                                cwd.display()
+                            )
                         },
                     )
                     .collect();
@@ -2971,6 +2975,38 @@ impl App {
                         .add_error_message(format!("Failed to answer connection request: {err}"));
                 }
             }
+            AppEvent::ExecutorCd {
+                thread_id,
+                name,
+                path,
+            } => {
+                self.send_executor_request(
+                    app_server,
+                    glxy_sdk::custom_requests::ExecutorChangeDirRequest {
+                        session_id: thread_id.to_string(),
+                        name,
+                        path,
+                    },
+                    move |result| AppEvent::ExecutorCdResult(thread_id, result),
+                );
+            }
+            AppEvent::ExecutorCdResult(thread_id, result)
+                if self.current_displayed_thread_id() == Some(thread_id) =>
+            {
+                match result {
+                    Ok(response) => self.chat_widget.add_info_message(
+                        format!(
+                            "Working directory for '{}': {}",
+                            response.name,
+                            response.cwd.display()
+                        ),
+                        None,
+                    ),
+                    Err(err) => self
+                        .chat_widget
+                        .add_error_message(format!("/cd failed: {err}")),
+                }
+            }
             AppEvent::LocalExecutorConnect {
                 thread_id,
                 name,
@@ -3051,6 +3087,7 @@ impl App {
                 self.handle_executor_list_result(result);
             }
             AppEvent::ExecutorConnectResult(..)
+            | AppEvent::ExecutorCdResult(..)
             | AppEvent::ExecutorDisconnectResult(..)
             | AppEvent::ExecutorListResult(..) => {
                 tracing::debug!("Executor response for inactive session");

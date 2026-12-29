@@ -11,6 +11,7 @@ pub(crate) mod params;
 mod permissions;
 pub(crate) mod profiles;
 mod registry;
+mod transfer;
 pub(crate) mod working_dir;
 
 use std::sync::Arc;
@@ -94,11 +95,15 @@ impl ToolRouter {
     }
 
     /// Resolves a tool path against `executor`'s working directory.
-    fn resolve_path(&self, target: &Target, path: &str) -> anyhow::Result<std::path::PathBuf> {
+    fn resolve_path(
+        &self,
+        cwd: &std::path::Path,
+        path: &str,
+    ) -> anyhow::Result<std::path::PathBuf> {
         if path.starts_with("editor:") {
             anyhow::bail!("editor paths are restricted to file tools");
         }
-        Ok(working_dir::resolve(&target.root, path))
+        Ok(working_dir::resolve(cwd, path))
     }
 
     fn update_tool_call(&self, ctx: &ToolCallContext, fields: ToolCallUpdateFields) {
@@ -188,6 +193,12 @@ impl McpClientTrait for ToolRouter {
                 }
             });
         }
+        if name == "transfer" {
+            return Ok(match self.transfer(ctx, arguments, cancel_token).await {
+                Ok(value) => CallToolResult::success(vec![Content::text(value.to_string())]),
+                Err(err) => error_result(format!("{err:#}")),
+            });
+        }
         let profile = self.profile().await?;
         let target = {
             let routes = self.connections.routes.read().await;
@@ -221,7 +232,7 @@ impl McpClientTrait for ToolRouter {
             };
             target
         };
-        if let Err(err) = self
+        let cwd = match self
             .authorize(
                 ctx,
                 &target,
@@ -231,12 +242,30 @@ impl McpClientTrait for ToolRouter {
             )
             .await
         {
-            return Ok(error_result(err));
-        }
+            Ok(cwd) => cwd,
+            Err(err) => return Ok(error_result(err)),
+        };
         let handle = &target.handle;
         let availability = || (target.jobs.has_processes(), target.jobs.has_editor());
         let before = availability();
         let result = match name {
+            "cd" => {
+                let args: working_dir::Change = match parse_args(arguments) {
+                    Ok(args) => args,
+                    Err(err) => return Ok(error_result(err)),
+                };
+                let changed = tokio::select! {
+                    biased;
+                    _ = cancel_token.cancelled() => return Ok(error_result("cd cancelled")),
+                    result = self.change_dir(&target, &cwd, &args.path) => result,
+                };
+                match changed {
+                    Ok(path) => CallToolResult::success(vec![Content::text(
+                        serde_json::json!({"executor":target.id,"cwd":path}).to_string(),
+                    )]),
+                    Err(err) => error_result(err),
+                }
+            }
             "shell" => {
                 let mut params: ShellParams = match parse_args(arguments) {
                     Ok(p) => p,
@@ -255,8 +284,7 @@ impl McpClientTrait for ToolRouter {
                         params.yield_ms.get_or_insert(10_000);
                     }
                 }
-                let cwd = match self.resolve_path(&target, params.workdir.as_deref().unwrap_or("."))
-                {
+                let cwd = match self.resolve_path(&cwd, params.workdir.as_deref().unwrap_or(".")) {
                     Ok(path) => path,
                     Err(err) => return Ok(error_result(err)),
                 };
@@ -281,7 +309,7 @@ impl McpClientTrait for ToolRouter {
                     .unwrap_or_else(error_result)
             }
             "read" | "write" | "edit" | "apply_patch" => self
-                .file_call(&target, name, arguments, ctx)
+                .file_call(&target, &cwd, name, arguments, ctx)
                 .await
                 .unwrap_or_else(error_result),
             "list_files" | "search" => {
@@ -290,7 +318,7 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(e)),
                 };
-                let path = match self.resolve_path(&target, params.path.as_deref().unwrap_or(".")) {
+                let path = match self.resolve_path(&cwd, params.path.as_deref().unwrap_or(".")) {
                     Ok(path) => path,
                     Err(err) => return Ok(error_result(err)),
                 };
@@ -333,7 +361,7 @@ impl McpClientTrait for ToolRouter {
                     Ok(p) => p,
                     Err(e) => return Ok(error_result(format!("Error: {e}"))),
                 };
-                let path = match self.resolve_path(&target, &params.path) {
+                let path = match self.resolve_path(&cwd, &params.path) {
                     Ok(path) => path,
                     Err(err) => return Ok(error_result(err)),
                 };

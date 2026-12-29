@@ -1,0 +1,14 @@
+---
+source: src/scenarios/tools.rs
+expression: "glxy.transcript().await?.replace(&first,\"[FIRST]\").replace(&other,\"[OTHER]\")"
+---
+• Connected executor 'local'.
+
+• Connected executor 'other'.
+
+• Session executors (2)
+  local ([FIRST])
+  other ([OTHER])
+  Dynamic MCPs (0)
+
+• Working directory for 'other': [WORKSPACE]/other folder

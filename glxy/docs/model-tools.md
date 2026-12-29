@@ -163,14 +163,44 @@ is **compact**.
 | Manage processes | `process_read`, `process_stop` while jobs exist | `process_read`, `process_write`, `process_stop` |
 | [Editor drafts](editor-files.md) | `close_editor` while a draft is open | Same |
 | Discover | `list_skills`, `list_agents` | Same |
+| Change directory | `cd` | Same |
+| Copy or pipe | `transfer` with two or more executors | Same |
 
 Both profiles offer `list_executors` and `connect_executor` even with no
 executor connected. A detachable target enables `disconnect_executor`.
-The other tools require a connected executor. Pass its ID as `executor`
-on **every** targeted call, including process and editor operations. Resolve
-relative paths from the executor's reported root. Use `workdir` per command.
-There is no mutable `cwd` tool. Both profiles can modify files through the
-shell. Enforce filesystem permissions in the executor environment.
+Pass a live ID as `executor` for each single-executor call. Use
+`cd(executor="e1", path="src")` to change one executor's working directory.
+`list_executors` reports its initial `root` and current `cwd`. Relative paths
+use `cwd`. The shell's `workdir` applies to one call. Both profiles can modify
+files through the shell. Enforce permissions in the executor environment.
+
+### Transfer between executors
+
+Both profiles offer `transfer` with at least two live executors. Each endpoint
+takes either a regular file path or a Bash command. Use distinct live IDs.
+Each endpoint uses its own working directory.
+
+```text
+transfer(from_executor="e1", to_executor="e2",
+         source={"path":"build/app.bin"}, destination={"path":"app.bin"})
+
+transfer(from_executor="e1", to_executor="e2",
+         source={"command":"tar -cf - src"}, destination={"command":"tar -xf -"})
+```
+
+File and command endpoints can be mixed. For example, stream a log file
+into a command that counts matching lines. The session server relays up to
+32 KiB at a time. The tool result contains the byte count, up to 8 KiB of
+destination command stdout as text and a truncation flag. Command failures
+can include stderr. The transfer times out after five minutes.
+
+File destinations require an existing parent directory. Galaxy stages the
+bytes in that directory and publishes only after the producer succeeds.
+Existing files are protected unless `overwrite=true`. Copies transfer
+contents only. Use an archive command when permissions or a directory tree
+matter. Check archive provenance before extracting. Shell commands may have
+partial effects even if a transfer fails. If either executor uses Ask,
+one prompt covers both endpoints before dispatch.
 
 ### Inspect and edit
 
@@ -183,7 +213,7 @@ read(executor="e2", path="src/main.rs", line=1, limit=40)
 edit(executor="e2", path="src/main.rs", before="fn run()", after="fn run_once()")
 ```
 
-`list_files` and `search` default to the executor root. Recursive walks
+`list_files` and `search` default to the current executor directory. Recursive walks
 skip hidden and ignored files. Search matches literal, case-sensitive text
 in UTF-8 files up to 1 MiB and returns paths with one-based line numbers.
 The [inspector](../backend/crates/executor/src/server/handler/inspect.rs)
@@ -224,9 +254,11 @@ handles. Each executor tracks up to 32 jobs per session.
 
 | Call | Contract |
 | --- | --- |
-| `list_executors()` | Return session-visible IDs, names, `via`, roots, approval policies, detach permissions and process inventory. An empty list is valid. |
+| `list_executors()` | Return session-visible IDs, names, `via`, roots, working directories, approval policies, detach permissions and process inventory. An empty list is valid. |
 | `connect_executor(via, name, uri, root)` | Connect to an authorized Unix socket, initialize the executor and validate the absolute root in its filesystem. Return a ready session-local ID and its route. Reject duplicate names. |
 | `disconnect_executor(executor)` | Revoke the attachment and its descendants. Return affected IDs. Only model-created attachments can be detached this way. |
+| `cd(executor, path)` | Validate a directory on the executor and return the new absolute working directory. The change lasts until disconnection. |
+| `transfer(from_executor, to_executor, source, destination, overwrite?)` | Stream between [file or command endpoints](#transfer-between-executors) on distinct executors. |
 | `shell(executor, command, workdir?, timeout_secs?, yield_ms?, tty?)` | Start a command. Only terminal accepts the last two parameters. |
 | `process_read(executor, process, wait_ms?)` | Wait up to 1,000 ms by default for completion or a pending editor. Return output and state. |
 | `process_write(executor, process, input)` | Send exact input to stdin. Include a newline to submit a line. |
@@ -265,7 +297,7 @@ executor that owns their attachment. The model can see the policy in
   a detached container or VM. The agent should arrange runtime-level expiry
   where available and report resources left running after failed cleanup.
 - Attachment transfers no files or credentials. If the task requires local
-  edits in the VM, use an explicitly authorized external sync operation
+  edits in the VM, use an authorized transfer
   and identify the revision tested. Matching paths imply no shared storage.
 
 ## Remaining work and verification

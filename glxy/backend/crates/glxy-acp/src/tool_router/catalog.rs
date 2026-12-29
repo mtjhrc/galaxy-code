@@ -23,6 +23,7 @@ pub(super) fn build_tools(profile: Profile, routes: &Routes) -> Vec<Tool> {
         properties.remove("tty");
     }
     let mut tools = vec![
+        Tool::new("cd","Change this live executor's working directory for subsequent relative paths and commands. Use list_executors to inspect cwd.",tool_schema::<super::working_dir::Change>()),
         Tool::new("read","Read a UTF-8 file or editor:// draft, optionally by line range.", tool_schema::<FileReadParams>()),
         Tool::new(
             "shell".to_string(),
@@ -189,6 +190,7 @@ mod tests {
                 Profile::Compact,
                 vec![
                     "analyze",
+                    "cd",
                     "edit",
                     "list_agents",
                     "list_files",
@@ -204,6 +206,7 @@ mod tests {
                 vec![
                     "analyze",
                     "apply_patch",
+                    "cd",
                     "list_agents",
                     "list_skills",
                     "process_read",

@@ -48,13 +48,14 @@ impl ToolRouter {
         operation: &str,
         args: Value,
         cancel: &CancellationToken,
-    ) -> Result<()> {
+    ) -> Result<std::path::PathBuf> {
+        let cwd = target.cwd();
         ensure!(!cancel.is_cancelled(), "Operation cancelled");
         let permission = *target.permission.read().unwrap();
         if permission == ExecutorPermission::Ask {
             let title = format!("{operation} on {:?} ({})", target.handle.name, target.id);
             // Keep the host and operation visible even for shell commands.
-            let input = json!({"executor":target.id,"root":target.root,"arguments":args});
+            let input = json!({"executor":target.id,"root":target.root,"cwd":cwd,"arguments":args});
             tokio::select! {
                 _=cancel.cancelled()=>anyhow::bail!("Operation cancelled"),
                 outcome=self.request_approval(ctx,title,input)=>outcome?,
@@ -78,6 +79,6 @@ impl ToolRouter {
                 || *target.permission.read().unwrap() == permission,
             "Executor permission changed. Retry the operation."
         );
-        Ok(())
+        Ok(cwd)
     }
 }

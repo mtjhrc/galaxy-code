@@ -7,7 +7,8 @@ Type `/` in the TUI to see available commands.
 | `/new` | Start a new conversation |
 | `/resume` | Choose a saved conversation |
 | `/model` | Browse the model choices supplied by the session server |
-| `/executors` | Show the session's connected executors and routes |
+| `/executors` | Show the session's connected executors, routes and working directories |
+| `/cd NAME PATH` | Change the working directory on that live executor |
 | `/ssh [user@]host` | [Deploy and attach an executor over OpenSSH](config.md#ssh-executors) |
 | `/connect NAME URI` | Open the executor socket on the session server |
 | `/connect --local NAME URI` | Open the socket on the TUI machine and forward the stream over ACP |

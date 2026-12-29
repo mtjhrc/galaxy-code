@@ -30,6 +30,7 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Manage dynamic MCPs | `_glxy/mcp` | List, connect or disconnect session-scoped MCPs on live executors |
 | Executor permissions | `_glxy/executor/permissions` | Read the session inventory or set `ask` or `allow` for one live ID |
 | Manage executors | `_glxy/executor/connect`, `_glxy/executor/disconnect`, `_glxy/executor/list` | Manage live connections for the required `sessionId` |
+| Change an executor directory | `_glxy/executor/cd` | Validate `path` for `name` within `sessionId` and return the new `cwd` |
 | Attach a client stream | `_glxy/executor/forward` | Attach an open stream to one session |
 | Transfer executor bytes | `_glxy/executor/stream` | Server-to-client read, write and close requests |
 

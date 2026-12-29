@@ -63,6 +63,7 @@ impl ToolRouter {
     pub(super) async fn file_call(
         &self,
         target: &Target,
+        cwd: &std::path::Path,
         name: &str,
         arguments: Option<JsonObject>,
         ctx: &ToolCallContext,
@@ -124,7 +125,7 @@ impl ToolRouter {
                 Some(draft.content),
             )
         } else {
-            let resolved = self.resolve_path(target, &path)?;
+            let resolved = self.resolve_path(cwd, &path)?;
             let absolute = to_absolute(&resolved).map_err(anyhow::Error::msg)?;
             let original = match operation {
                 Operation::Read { line, limit } => {
