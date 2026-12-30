@@ -16,9 +16,12 @@ const CODE: &str = "executor-tools__code";
 pub async fn compose(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
     let code = r#"import math
-executor = call("list_executors")[0]["executor"]
+import asyncio
+inventory, mcps = await asyncio.gather(call("list_executors"), call("list_mcp"))
+executor = inventory[0]["executor"]
+assert executor == mcps["executors"][0]["executor"]
 shell = [t for t in tools("shell") if t["name"] == "executor-tools__shell"][0]
-result = call(shell["name"], executor=executor, command="echo 49")
+result = await call(shell["name"], executor=executor, command="echo 49")
 print("sqrt", int(math.sqrt(int(result["output"]))))
 sum(range(10))"#;
     glxy.script(
@@ -62,7 +65,7 @@ args = ["{}", "lazy"]
 pub async fn denied(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy =
         Galaxy::start_with_backend_config(ctx, provider, Executor::None, &settings()).await?;
-    let code = r#"call("lazy__restricted", text="forbidden")"#;
+    let code = r#"await call("lazy__restricted", text="forbidden")"#;
     glxy.script(
         Script::new()
             .on_user("try denied", Reply::tool_call(CODE, json!({"code":code})))
@@ -84,7 +87,7 @@ pub async fn deferred(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy =
         Galaxy::start_with_backend_config(ctx, provider, Executor::None, &settings()).await?;
     let code = r#"echo = tools("lazy__echo")[0]
-print(call(echo["name"], {"text": "first"}))
+print(await call(echo["name"], {"text": "first"}))
 tools("lazy__repeat")[0]["name"]"#;
     glxy.script(
         Script::new()
@@ -102,11 +105,21 @@ tools("lazy__repeat")[0]["name"]"#;
 
 pub async fn declined(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
-    let code = r#"call("shell", executor=call("list_executors")[0]["executor"], command="touch declined")
+    let code = r#"executor = (await call("list_executors"))[0]["executor"]
+command = await yield_to_model("which command?")
+await call("shell", executor=executor, command=command)
 "should not continue""#;
+    let pause: serde_json::Value =
+        serde_json::from_str(&code_turn(&glxy, "request command", json!({"code":code})).await?)?;
     glxy.script(
         Script::new()
-            .on_user("try program", Reply::tool_call(CODE, json!({"code":code})))
+            .on_user(
+                "try program",
+                Reply::tool_call(
+                    CODE,
+                    json!({"resume":pause["resume"],"value":"touch declined"}),
+                ),
+            )
             .on_tool_result(CODE, Reply::text("program stopped")),
     )
     .await?;
@@ -115,10 +128,10 @@ pub async fn declined(ctx: Ctx, provider: Provider) -> Result<()> {
     glxy.tui.press("Escape").await?;
     glxy.tui.wait_for("program stopped").await?;
     let requests = glxy.model_requests().await?;
-    assert_eq!(requests.len(), 2);
-    let results = requests[1].tool_results();
-    assert_eq!(results.len(), 1);
-    assert!(!results[0].contains("should not continue"));
+    assert_eq!(requests.len(), 4);
+    let results = requests[3].tool_results();
+    assert_eq!(results.len(), 2);
+    assert!(!results[1].contains("should not continue"));
     assert!(!tokio::fs::try_exists(glxy.workspace.join("declined")).await?);
     glxy.shutdown().await
 }
@@ -136,7 +149,7 @@ pub async fn dynamic(ctx: Ctx, provider: Provider) -> Result<()> {
         .await?;
     glxy.tui.wait_for("Connected MCP demo").await?;
     let code = r#"echo = tools("mcp_demo__echo")[0]
-print(call(echo["name"], text="dynamic"))
+print(await call(echo["name"], text="dynamic"))
 tools("mcp_demo__repeat")[0]["name"]"#;
     glxy.script(
         Script::new()
@@ -174,5 +187,89 @@ pub async fn disabled(ctx: Ctx, provider: Provider) -> Result<()> {
     let results = requests[1].tool_results();
     assert_eq!(results.len(), 1);
     assert!(results[0].contains("unavailable"), "{results:?}");
+    glxy.shutdown().await
+}
+
+async fn code_turn(glxy: &Galaxy, prompt: &str, args: serde_json::Value) -> Result<String> {
+    use anyhow::Context;
+    let done = format!("finished {prompt}");
+    glxy.script(
+        Script::new()
+            .on_user(prompt, Reply::tool_call(CODE, args))
+            .on_tool_result(CODE, Reply::text(&done)),
+    )
+    .await?;
+    glxy.tui.submit(prompt).await?;
+    glxy.tui.wait_for(&done).await?;
+    glxy.model_requests()
+        .await?
+        .last()
+        .context("no requests")?
+        .tool_results()
+        .pop()
+        .context("no code result")
+}
+
+pub async fn coroutine(ctx: Ctx, provider: Provider) -> Result<()> {
+    let glxy = Galaxy::start(ctx, provider, Executor::None).await?;
+    let code = r#"async def choose():
+    print("first")
+    answer = await yield_to_model({"options": [6, 7]})
+    print("second")
+    multiplier = await yield_to_model(answer["number"])
+    assert await call("list_executors") == []
+    return multiplier * answer["number"]
+
+await choose()"#;
+    let first = code_turn(&glxy, "begin coroutine", json!({"code":code})).await?;
+    let first: serde_json::Value = serde_json::from_str(&first)?;
+    assert!(first["resume"].is_string());
+    assert_eq!(
+        first,
+        json!({"status":"yielded","resume":first["resume"],"data":{"options":[6,7]},"output":"first\n"})
+    );
+    let second = code_turn(
+        &glxy,
+        "choose number",
+        json!({"resume":first["resume"],"value":{"number":7}}),
+    )
+    .await?;
+    let second: serde_json::Value = serde_json::from_str(&second)?;
+    assert_ne!(first["resume"], second["resume"]);
+    assert_eq!(
+        second,
+        json!({"status":"yielded","resume":second["resume"],"data":7,"output":"second\n"})
+    );
+    let replay = code_turn(
+        &glxy,
+        "replay first",
+        json!({"resume":first["resume"],"value":2}),
+    )
+    .await?;
+    assert!(replay.contains("already used"), "{replay}");
+    let result = code_turn(
+        &glxy,
+        "multiply",
+        json!({"resume":second["resume"],"value":6}),
+    )
+    .await?;
+    assert_eq!(result, "42");
+    glxy.shutdown().await
+}
+
+pub async fn cancel(ctx: Ctx, provider: Provider) -> Result<()> {
+    let glxy = Galaxy::start(ctx, provider, Executor::None).await?;
+    let pause: serde_json::Value = serde_json::from_str(
+        &code_turn(
+            &glxy,
+            "pause here",
+            json!({"code":"await yield_to_model(None)"}),
+        )
+        .await?,
+    )?;
+    let cancelled = code_turn(&glxy, "cancel now", json!({"cancel":pause["resume"]})).await?;
+    assert_eq!(cancelled, "Cancelled paused script");
+    let replay = code_turn(&glxy, "resume cancelled", json!({"resume":pause["resume"]})).await?;
+    assert!(replay.contains("already used"), "{replay}");
     glxy.shutdown().await
 }

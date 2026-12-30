@@ -172,49 +172,98 @@ unchanged. Discovery results enter conversation history as tool responses.
 
 ## Python tool calls with Monty
 
-`code(code="...")` runs a fresh [Monty](https://github.com/pydantic/monty)
-Python snippet on the session server. The model receives printed output
-and the final expression. Arithmetic needs no executor.
+Start a fresh [Monty](https://github.com/pydantic/monty) Python script
+with `code(code="...")`. The session server runs it in a worker and
+returns printed output and the final expression. Top-level `await` works
+without an event loop setup. Arithmetic needs no executor.
 
 ```python
 import math
 sum(math.sqrt(x) for x in [9, 16, 25])
 ```
 
-A snippet can discover and call tools, including deferred MCP actions,
-without sending each intermediate result back to the model.
+### Yield to the model
+
+`await yield_to_model(data)` pauses the script and returns JSON to the
+model. It can decide what to send back immediately or use other tools
+first. The answer becomes the value of the suspended expression.
 
 ```python
-# Inspect live names, descriptions, inputSchema and MCP instructions.
+prices = {"small": 5, "large": 9}
+choice = await yield_to_model({"choose": list(prices)})
+quantity = await yield_to_model({"unit_price": prices[choice]})
+prices[choice] * quantity
+```
+
+The first tool result looks like this, with an opaque ID.
+
+```json
+{"status":"yielded","resume":"<id1>","data":{"choose":["small","large"]},"output":""}
+```
+
+1. The model calls `code(resume="<id1>", value="large")`. Python assigns
+   `"large"` to `choice` and runs to the next yield.
+2. The next tool result contains `{"unit_price":9}` in `data` and a new ID.
+   The model calls `code(resume="<id2>", value=3)`. The result is `27`.
+
+Both directions accept JSON values. Omitting `value` sends Python `None`.
+Each yield includes only new printed output. Locals, the Python call
+stack and resource limits survive the pause. Effects before a yield
+are never replayed.
+
+A resume ID belongs to one live session and works once. Use
+`code(cancel="<id>")` to discard a pause. A worker expires after ten
+minutes paused or when its agent is dropped. An agent holds up to four
+paused workers. Restarting the server loses paused scripts.
+
+### Discover and call tools
+
+`tools()` returns the live catalog, including deferred MCP actions.
+`tools("words")` uses the same case-insensitive name and description
+matching as `search_tools`. Each entry includes its name, description,
+input schema and any deferred MCP instructions.
+
+```python
 [t["name"] for t in tools("lookup")]
 ```
 
+Use `await call("docs__lookup", {"query": "setup"})` with an exact name
+from discovery. Executor tools also accept their short names. Arguments
+can be a JSON-compatible dictionary or keyword arguments.
+
 ```python
-# Use a specific connected executor and return just the computed answer.
-guest = [e for e in call("list_executors") if e["name"] == "guest"][0]
-result = call("shell", executor=guest["executor"], command="wc -l < notes.txt")
+executors = await call("list_executors")
+guest = [e for e in executors if e["name"] == "guest"][0]
+result = await call("shell", executor=guest["executor"], command="wc -l < notes.txt")
 int(result["output"])
 ```
 
-- `tools()` returns the live catalog. `tools("words")` uses the same
-  case-insensitive name and description matching as `search_tools`.
-- `call("docs__lookup", {"query": "setup"})` accepts a JSON-compatible
-  argument dictionary or keyword arguments. Use the exact name from
-  `tools()`. Executor tools also accept their short names.
+Use `asyncio.gather` for independent requests. Galaxy submits the ready
+calls together and returns results in argument order.
+
+```python
+import asyncio
+executors, mcps = await asyncio.gather(call("list_executors"), call("list_mcp"))
+print(len(executors), len(mcps["attachments"]))
+```
+
 - A call returns structured content when available. A single text block
   becomes a decoded JSON value when possible or a Python string otherwise.
   Other content is returned as a list of MCP content blocks.
-- Each call goes through normal inspection and permissions. A denied,
-  disabled or failed action stops the snippet. Earlier actions still count.
-  Call deferred actions directly. Recursive `code` and the `call_tool`
-  wrapper are excluded.
-- Each invocation starts an isolated worker from the Galaxy binary with
-  an empty environment. Direct host OS operations are unavailable. Monty
-  implements a subset of Python and has no access to installed packages.
-  Snippets have 3 seconds of interpreter time, 64 host calls (including
-  discovery), 64 KiB each for source, output and individual tool requests,
-  and 4 MiB per tool response. On Unix the worker also has a 512 MiB
-  address-space limit and a 5-second CPU limit.
+- Each action goes through normal inspection and permissions, including
+  after a resume. A denied, disabled or failed action stops the script.
+  Other calls in the same batch can still run. Call deferred actions
+  directly. Recursive `code` and the `call_tool` wrapper are excluded.
+- Workers start from the Galaxy binary with an empty environment. Direct
+  host OS operations are unavailable. Monty implements a subset of Python
+  and has no access to installed packages.
+- Scripts have 3 seconds of interpreter time across resumes and 64 host
+  calls, counting discovery, yields and each tool in a batch. Waiting for
+  the model does not consume interpreter time. Source, cumulative output
+  and individual requests each have a 64 KiB limit. Worker messages allow
+  up to 512 KiB per outgoing batch and 4 MiB for incoming results.
+  On Unix the worker also has a 512 MiB address-space limit and a
+  5-second CPU limit.
 
 ## Choose the tool set
 

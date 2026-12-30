@@ -133,6 +133,7 @@ impl AgentConfig {
 
 /// The main goose Agent
 pub struct Agent {
+    pub(super) coroutines: super::code::Coroutines,
     pub(super) provider: SharedProvider,
     pub config: AgentConfig,
 
@@ -224,6 +225,7 @@ impl Agent {
         let permission_manager = Arc::clone(&config.permission_manager);
         let extension_manager = Arc::new(ExtensionManager::new(provider.clone(), session_manager));
         Self {
+            coroutines: Default::default(),
             provider: provider.clone(),
             config,
             extension_manager: extension_manager.clone(),

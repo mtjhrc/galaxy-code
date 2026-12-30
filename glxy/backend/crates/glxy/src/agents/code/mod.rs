@@ -1,6 +1,8 @@
 //! Monty pauses at each host call. Only the outer code request is recorded in
 //! provider history. Every inner action goes through the agent's inspection and
 //! approval loop under its real name and a fresh confirmation ID.
+mod coroutines;
+pub(super) use coroutines::Coroutines;
 pub mod worker;
 
 use super::extension_manager::deferred::DeferredTool;
@@ -41,20 +43,28 @@ const MAX_CALLS: usize = 64;
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Script {
-    /// Python source code, up to 64 KiB.
-    code: String,
+    /// Start a fresh async Python script (up to 64 KiB).
+    code: Option<String>,
+    /// Continue a paused script with this single-use ID and the supplied value.
+    resume: Option<String>,
+    /// JSON sent to the waiting yield_to_model expression. Omit for None.
+    value: Option<Value>,
+    /// Discard a paused script by ID.
+    cancel: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Request {
-    List(String),
-    Call { name: String, arguments: JsonObject },
+#[serde(deny_unknown_fields)]
+struct Invocation {
+    name: String,
+    arguments: JsonObject,
 }
 
 #[derive(Serialize, Deserialize)]
 enum Event {
-    Request(Request),
+    List(String),
+    Calls(Vec<Invocation>),
+    Yield { data: Value, output: String },
     Done(String),
     Error(String),
 }
@@ -66,15 +76,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn start(request: &ToolRequest) -> Result<(Self, Value)> {
-        let arguments = request
-            .tool_call
-            .as_ref()
-            .map_err(|e| anyhow::anyhow!("{e}"))?
-            .arguments
-            .clone()
-            .context("missing code")?;
-        let Script { code } = serde_json::from_value(Value::Object(arguments))?;
+    fn start(code: String) -> Result<(Self, Value)> {
         ensure!(code.len() <= MAX_BYTES, "code exceeds {MAX_BYTES} bytes");
         let mut child = Command::new(std::env::current_exe()?)
             .arg(worker::WORKER_ARG)
@@ -120,8 +122,16 @@ impl Worker {
             "Monty response too large or incomplete"
         );
         let event: Event = serde_json::from_slice(&line)?;
-        if matches!(event, Event::Request(_)) {
-            self.calls += 1;
+        let count = match &event {
+            Event::List(_) | Event::Yield { .. } => 1,
+            Event::Calls(batch) => {
+                ensure!(!batch.is_empty(), "Empty tool batch");
+                batch.len()
+            }
+            Event::Done(_) | Event::Error(_) => 0,
+        };
+        if count > 0 {
+            self.calls += count;
             ensure!(
                 self.calls <= MAX_CALLS,
                 "code exceeded {MAX_CALLS} host calls"
@@ -137,27 +147,20 @@ impl Worker {
             let event = timeout(Duration::from_secs(8), self.exchange(input))
                 .await
                 .context("Monty timed out")??;
-            let request = match event {
+            match event {
                 Event::Done(text) => return Ok(Step::Complete(text)),
                 Event::Error(error) => bail!("{error}"),
-                Event::Request(request) => request,
-            };
-            let mut catalog: Vec<_> = agent
-                .list_tools(session, None)
-                .await
-                .into_iter()
-                .filter(is_tool_visible_to_model)
-                .map(|tool| DeferredTool {
-                    tool,
-                    instructions: None,
-                })
-                .collect();
-            catalog.extend(agent.extension_manager.deferred_tools(session).await?);
-            catalog.retain(|entry| {
-                !matches!(entry.tool.name.as_ref(), CODE | "executor-tools__call_tool")
-            });
-            match request {
-                Request::List(query) => {
+                Event::Yield { data, output } => {
+                    let resume = agent.coroutines.park(session, self).await?;
+                    return Ok(Step::Complete(
+                        serde_json::json!({
+                            "status":"yielded", "resume":resume, "data":data, "output":output
+                        })
+                        .to_string(),
+                    ));
+                }
+                Event::List(query) => {
+                    let mut catalog = catalog(agent, session).await?;
                     let query = query.to_lowercase();
                     catalog.sort_by(|a, b| a.tool.name.cmp(&b.tool.name));
                     let entries = catalog
@@ -167,42 +170,103 @@ impl Worker {
                         .collect();
                     input = Value::Array(entries);
                 }
-                Request::Call { name, arguments } => {
-                    let short = format!("executor-tools__{name}");
-                    let entry = catalog
-                        .iter()
-                        .find(|e| e.tool.name == name)
-                        .or_else(|| catalog.iter().find(|e| e.tool.name == short))
-                        .with_context(|| {
-                            format!("Unavailable tool {name}. Check tools() for live names.")
-                        })?;
-                    let id = Uuid::new_v4().to_string();
-                    let action = ToolRequest {
-                        id,
-                        tool_call: Ok(CallToolRequestParams::new(entry.tool.name.to_string())
-                            .with_arguments(arguments)),
-                        metadata: None,
-                        tool_meta: entry.tool.meta.clone().map(|m| Value::Object(m.0)),
-                    };
-                    return Ok(Step::Action(Box::new((self, action))));
+                Event::Calls(batch) => {
+                    let catalog = catalog(agent, session).await?;
+                    let mut actions = Vec::with_capacity(batch.len());
+                    for Invocation { name, arguments } in batch {
+                        let short = format!("executor-tools__{name}");
+                        let entry = catalog
+                            .iter()
+                            .find(|e| e.tool.name == name)
+                            .or_else(|| catalog.iter().find(|e| e.tool.name == short))
+                            .with_context(|| {
+                                format!("Unavailable tool {name}. Check tools() for live names.")
+                            })?;
+                        let id = Uuid::new_v4().to_string();
+                        let action = ToolRequest {
+                            id,
+                            tool_call: Ok(CallToolRequestParams::new(entry.tool.name.to_string())
+                                .with_arguments(arguments)),
+                            metadata: None,
+                            tool_meta: entry.tool.meta.clone().map(|m| Value::Object(m.0)),
+                        };
+                        actions.push(action);
+                    }
+                    return Ok(Step::Action(Box::new((self, actions))));
                 }
             }
         }
     }
 }
 
+async fn catalog(agent: &Agent, session: &str) -> Result<Vec<DeferredTool>> {
+    let mut catalog: Vec<_> = agent
+        .list_tools(session, None)
+        .await
+        .into_iter()
+        .filter(is_tool_visible_to_model)
+        .map(|tool| DeferredTool {
+            tool,
+            instructions: None,
+        })
+        .collect();
+    catalog.extend(agent.extension_manager.deferred_tools(session).await?);
+    catalog.retain(|entry| !matches!(entry.tool.name.as_ref(), CODE | "executor-tools__call_tool"));
+    Ok(catalog)
+}
+
 #[derive(Default)]
 pub(super) struct Programs {
     queued: VecDeque<ToolRequest>,
-    suspended: Option<(ToolRequest, Worker, String)>,
+    suspended: Option<(ToolRequest, Worker, Vec<String>)>,
 }
 
 enum Step {
-    Action(Box<(Worker, ToolRequest)>),
+    Action(Box<(Worker, Vec<ToolRequest>)>),
     Complete(String),
 }
 
 type Responses = HashMap<String, Message>;
+
+impl Script {
+    async fn run(request: &ToolRequest, agent: &Agent, session: &str) -> Result<Step> {
+        ensure!(
+            agent
+                .extension_manager
+                .get_prefixed_tools(session, None)
+                .await?
+                .iter()
+                .any(|tool| tool.name == CODE),
+            "code unavailable for this model"
+        );
+        let arguments = request
+            .tool_call
+            .as_ref()
+            .map_err(|e| anyhow::anyhow!("{e}"))?
+            .arguments
+            .clone()
+            .context("missing script arguments")?;
+        let Script {
+            code,
+            resume,
+            value,
+            cancel,
+        } = serde_json::from_value(Value::Object(arguments))?;
+        let (worker, input) = match (code, resume, cancel, value) {
+            (Some(source), None, None, None) => Worker::start(source)?,
+            (None, Some(id), None, value) => (
+                agent.coroutines.take(session, &id).await?,
+                value.unwrap_or(Value::Null),
+            ),
+            (None, None, Some(id), None) => {
+                drop(agent.coroutines.take(session, &id).await?);
+                return Ok(Step::Complete("Cancelled paused script".to_owned()));
+            }
+            _ => bail!("Use exactly one of code, resume with optional value, or cancel"),
+        };
+        worker.step(input, agent, session).await
+    }
+}
 
 impl Programs {
     pub fn enqueue(&mut self, approved: &mut Vec<ToolRequest>) {
@@ -227,37 +291,42 @@ impl Programs {
         responses: &mut Responses,
     ) -> Result<Vec<ToolRequest>> {
         loop {
-            let (outer, state) = if let Some((outer, worker, id)) = self.suspended.take() {
-                let response = responses
-                    .remove(&id)
-                    .context("missing nested tool response")?;
-                (outer, tool_value(response).map(|value| (worker, value)))
-            } else if let Some(outer) = self.queued.pop_front() {
-                let state = match agent
-                    .extension_manager
-                    .get_prefixed_tools(session, None)
-                    .await
-                {
-                    Ok(tools) if tools.iter().any(|tool| tool.name == CODE) => {
-                        Worker::start(&outer)
-                    }
-                    Ok(_) => Err(anyhow::anyhow!("code unavailable for this model")),
-                    Err(err) => Err(err.into()),
+            let (outer, result) = if let Some((outer, worker, ids)) = self.suspended.take() {
+                // Drain the entire batch even if one call failed, and preserve
+                // Monty's order regardless of completion order.
+                let results = ids
+                    .iter()
+                    .map(|id| {
+                        let message = responses
+                            .remove(id)
+                            .context("missing nested tool response")?;
+                        tool_value(message)
+                    })
+                    .collect::<Vec<_>>();
+                let step = match results.into_iter().collect::<Result<Vec<_>>>() {
+                    Ok(values) => worker.step(Value::Array(values), agent, session).await,
+                    Err(error) => Err(error),
                 };
-                (outer, state)
+                (outer, step)
+            } else if let Some(outer) = self.queued.pop_front() {
+                let result = Script::run(&outer, agent, session).await;
+                (outer, result)
             } else {
                 return Ok(Vec::new());
             };
-            let result = match state {
-                Ok((worker, input)) => worker.step(input, agent, session).await,
-                Err(error) => Err(error),
-            };
             let output = match result {
                 Ok(Step::Action(next)) => {
-                    let (worker, action) = *next;
-                    responses.insert(action.id.clone(), Message::user().with_generated_id());
-                    self.suspended = Some((outer, worker, action.id.clone()));
-                    return Ok(vec![action]);
+                    let (worker, actions) = *next;
+                    let ids = actions
+                        .iter()
+                        .map(|action| {
+                            responses
+                                .insert(action.id.clone(), Message::user().with_generated_id());
+                            action.id.clone()
+                        })
+                        .collect();
+                    self.suspended = Some((outer, worker, ids));
+                    return Ok(actions);
                 }
                 Ok(Step::Complete(text)) => CallToolResult::success(vec![Content::text(text)]),
                 Err(err) => CallToolResult::error(vec![Content::text(format!("{err:#}"))]),

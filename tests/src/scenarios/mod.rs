@@ -46,6 +46,8 @@ pub fn all() -> Vec<Test> {
         models::titles_use_configured_fast_model,
     );
     tests.add("monty::compose", all, monty::compose);
+    tests.add("monty::cancel", one, monty::cancel);
+    tests.add("monty::coroutine", all, monty::coroutine);
     tests.add("monty::deferred", one, monty::deferred);
     tests.add("monty::dynamic", one, monty::dynamic);
     tests.add("monty::disabled", one, monty::disabled);
