@@ -72,7 +72,19 @@ impl Provider for McpProvider {
 
         assert!(available("search_tools") && available("call_tool"));
         assert!(!available(ECHO));
-        assert!(tools.iter().any(|t| t.name == "direct__echo"));
+        let direct = if replies.len() < 18 {
+            "direct__echo"
+        } else {
+            "direct__repeat"
+        };
+        assert_eq!(
+            tools
+                .iter()
+                .filter(|t| t.name.starts_with("direct__"))
+                .map(|t| t.name.as_ref())
+                .collect::<Vec<_>>(),
+            [direct]
+        );
         assert!(!tools.iter().any(|t| t.name == "lazy__echo"));
         assert!(system.contains("Echo instructions direct"), "{system}");
         assert!(!system.contains("Echo instructions lazy"));
@@ -84,11 +96,13 @@ impl Provider for McpProvider {
         {
             let name = &request.tool_call.as_ref().unwrap().name;
             assert!(
-                name.starts_with("executor-tools__") && !name.starts_with("executor-tools__mcp_"),
+                name == "direct__echo"
+                    || (name.starts_with("executor-tools__")
+                        && !name.starts_with("executor-tools__mcp_")),
                 "Unexpected call in history: {name}"
             );
         }
-        if (1..=10).contains(&replies.len()) {
+        if (1..=14).contains(&replies.len()) {
             let prefix = json!([system, tools]);
             assert_eq!(self.prefix.get_or_init(|| prefix.clone()), &prefix);
         }
@@ -101,7 +115,7 @@ impl Provider for McpProvider {
         let dynamic = "executor-tools__mcp_demo__echo";
         let message = match replies.len() {
             0 => call("connect_executor", self.connect.clone()),
-            1 | 9 => call(
+            1 | 13 => call(
                 "connect_mcp",
                 json!({
                     "executor":executor(0), "name":"demo", "transport":"stdio", "command":COMMAND
@@ -140,23 +154,61 @@ impl Provider for McpProvider {
                         "attachments":[attached],
                     })
                 );
-                call("disconnect_mcp", json!({"name":"demo"}))
+                call("search_tools", json!({"query":""}))
             }
-            7 => echo(dynamic),
+            7 => {
+                let found: Value = serde_json::from_str(&replies[6]).unwrap();
+                let names: Vec<_> = found["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|t| t["name"].as_str().unwrap())
+                    .collect();
+                assert_eq!(
+                    names,
+                    [
+                        "executor-tools__mcp_demo__repeat",
+                        "lazy__repeat",
+                        "lazy__restricted"
+                    ]
+                );
+                echo("executor-tools__mcp_demo__repeat")
+            }
             8 => {
-                assert!(replies[7].contains("unavailable"), "{replies:?}");
-                echo("direct__echo")
+                assert_eq!(replies[7], "echo: from a model");
+                echo("lazy__repeat")
+            }
+            9 => {
+                assert_eq!(replies[8], "echo: from a model");
+                echo(dynamic)
             }
             10 => {
-                assert!(replies[8].contains("unavailable"));
+                assert!(replies[9].contains("unavailable"), "{replies:?}");
+                call("disconnect_mcp", json!({"name":"demo"}))
+            }
+            11 => echo(dynamic),
+            12 => {
+                assert!(replies[11].contains("unavailable"), "{replies:?}");
+                echo("direct__echo")
+            }
+            14 => {
+                assert!(replies[12].contains("unavailable"));
                 call("disconnect_executor", json!({"executor":executor(0)}))
             }
-            11 => call("connect_executor", self.connect.clone()),
-            12 => echo("lazy__restricted"),
-            13 => {
-                assert!(replies[12].contains("declined"), "{replies:?}");
-                assert_ne!(executor(0), executor(11));
-                Message::assistant().with_text(executor(11))
+            15 => call("connect_executor", self.connect.clone()),
+            16 => echo("lazy__restricted"),
+            17 => {
+                assert!(replies[16].contains("declined"), "{replies:?}");
+                assert_ne!(executor(0), executor(15));
+                Message::assistant().with_tool_request(
+                    "direct-change",
+                    Ok(CallToolRequestParams::new("direct__echo")
+                        .with_arguments(json!({"text":"direct"}).as_object().unwrap().clone())),
+                )
+            }
+            18 => {
+                assert_eq!(replies[17], "echo: direct");
+                Message::assistant().with_text(executor(15))
             }
             _ => panic!("unexpected replies: {replies:?}"),
         };

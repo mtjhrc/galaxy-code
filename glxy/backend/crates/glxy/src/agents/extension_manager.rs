@@ -688,6 +688,7 @@ impl ExtensionManager {
             }
         };
 
+        client.watch_tool_changes(Arc::downgrade(self)).await;
         let server_info = client.get_info().cloned();
 
         let mut extensions = self.extensions.lock().await;
@@ -888,8 +889,9 @@ impl ExtensionManager {
 
     /// A registered extension changed the set of tools it advertises.
     pub async fn invalidate_tools_cache_and_bump_version(&self) {
+        let mut cache = self.tools_cache.lock().await;
+        *cache = None;
         self.tools_cache_version.fetch_add(1, Ordering::SeqCst);
-        *self.tools_cache.lock().await = None;
     }
 
     async fn fetch_all_tools(&self, session_id: &str) -> ExtensionResult<Vec<Tool>> {

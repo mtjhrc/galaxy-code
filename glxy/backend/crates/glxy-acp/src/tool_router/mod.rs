@@ -153,13 +153,14 @@ impl McpClientTrait for ToolRouter {
         &self,
     ) -> Result<Vec<glxy::agents::extension_manager::deferred::DeferredTool>, McpError> {
         use glxy::agents::extension_manager::deferred::DeferredTool;
+        self.refresh_mcp_tools().await;
         let enabled = self.model_filter().await?;
         let routes = self.connections.routes.read().await;
         let mut tools = Vec::new();
         for mcp in routes
             .mcps
             .values()
-            .filter(|m| !m.peer.is_transport_closed())
+            .filter(|m| m.current() && !m.peer.is_transport_closed())
         {
             let instructions: Option<Arc<str>> = mcp
                 .peer

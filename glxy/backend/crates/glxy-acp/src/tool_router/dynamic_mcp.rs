@@ -30,6 +30,7 @@ use rmcp::ServiceExt;
 use serde::Deserialize;
 use serde_json::json;
 use serde_json::Value;
+use tokio::sync::watch;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -53,7 +54,16 @@ struct Disconnect {
     name: String,
 }
 
+struct McpNotifications(watch::Sender<()>);
+
+impl rmcp::ClientHandler for McpNotifications {
+    async fn on_tool_list_changed(&self, _: rmcp::service::NotificationContext<RoleClient>) {
+        self.0.send_replace(());
+    }
+}
+
 pub(super) struct Attachment {
+    changes: watch::Receiver<()>,
     pub executor: String,
     pub(super) peer: Peer<RoleClient>,
     pub(super) tools: BTreeMap<String, Tool>,
@@ -67,8 +77,12 @@ impl Drop for Attachment {
 }
 
 impl Attachment {
+    pub(super) fn current(&self) -> bool {
+        matches!(self.changes.has_changed(), Ok(false))
+    }
+
     fn info(&self, name: &str) -> Value {
-        json!({"executor":self.executor,"name":name,"tool_count":self.tools.len()})
+        json!({"executor":self.executor,"name":name,"tool_count":self.current().then_some(self.tools.len())})
     }
 }
 
@@ -166,6 +180,47 @@ async fn discover(peer: &Peer<RoleClient>, name: &str) -> Result<BTreeMap<String
 }
 
 impl ToolRouter {
+    // Snapshot dirty attachments without holding the route lock across MCP I/O.
+    // Only publish complete lists from the same live attachment and generation.
+    pub(super) async fn refresh_mcp_tools(&self) {
+        let pending: Vec<_> = self
+            .connections
+            .routes
+            .read()
+            .await
+            .mcps
+            .iter()
+            .filter(|(_, m)| matches!(m.changes.has_changed(), Ok(true)))
+            .map(|(name, m)| {
+                (
+                    name.clone(),
+                    m.peer.clone(),
+                    m.lifetime.clone(),
+                    m.changes.clone(),
+                )
+            })
+            .collect();
+        futures::future::join_all(pending.into_iter().map(|(name, peer, lifetime, mut changes)| async move {
+            changes.borrow_and_update();
+            let result = tokio::select! {
+                _ = lifetime.cancelled() => return,
+                result = timeout(Duration::from_secs(30), discover(&peer, &name)) =>
+                    result.context("MCP tool refresh timed out").flatten(),
+            };
+            let mut routes = self.connections.routes.write().await;
+            if lifetime.is_cancelled() || !matches!(changes.has_changed(), Ok(false)) { return; }
+            if let Some(mcp) = routes.mcps.get_mut(&name) {
+                match result {
+                    Ok(tools) => {
+                        mcp.tools = tools;
+                        mcp.changes = changes;
+                    }
+                    Err(error) => tracing::warn!(%name, %error, "MCP refresh failed, will retry on next lookup"),
+                }
+            }
+        })).await;
+    }
+
     async fn attach_mcp(
         &self,
         req: Connect,
@@ -207,10 +262,11 @@ impl ToolRouter {
             .await?;
             self.connections.routes.read().await.validate(&req)?;
         }
+        let (notifications, changes) = watch::channel(());
         let (service, tools) = timeout(Duration::from_secs(30), async {
             let stream = target.handle.client.open_mcp(endpoint).await?;
             // No host roots, credentials, sampling or filesystem callbacks.
-            let service = ().serve(stream).await?;
+            let service = McpNotifications(notifications).serve(stream).await?;
             let tools = discover(service.peer(), &req.name).await?;
             Ok::<_, anyhow::Error>((service, tools))
         })
@@ -224,6 +280,7 @@ impl ToolRouter {
         );
         let lifetime = CancellationToken::new();
         let mcp = Attachment {
+            changes,
             executor: req.executor,
             peer: service.peer().clone(),
             tools,
@@ -266,6 +323,8 @@ impl ToolRouter {
     pub(crate) async fn user_mcp(&self, action: DynamicMcpAction) -> Result<DynamicMcpResponse> {
         let message = match action {
             DynamicMcpAction::List => {
+                self.refresh_mcp_tools().await;
+
                 let routes = self.connections.routes.read().await;
                 let mut lines = vec![format!("Session executors ({})", routes.targets.len())];
                 for t in &routes.targets {
@@ -273,11 +332,12 @@ impl ToolRouter {
                 }
                 lines.push(format!("Dynamic MCPs ({})", routes.mcps.len()));
                 for (name, mcp) in &routes.mcps {
-                    lines.push(format!(
-                        "{name} on {} ({} tools)",
-                        mcp.executor,
-                        mcp.tools.len()
-                    ));
+                    let status = if mcp.current() {
+                        format!("{} tools", mcp.tools.len())
+                    } else {
+                        "tool list unavailable".into()
+                    };
+                    lines.push(format!("{name} on {} ({status})", mcp.executor));
                 }
                 lines.join("\n")
             }
@@ -316,12 +376,13 @@ impl ToolRouter {
         if let Some((alias, tool)) = name.strip_prefix("mcp_").and_then(|s| s.split_once("__")) {
             let enabled = self.model_filter().await?;
             ensure!(enabled(name), "Tool disabled for this model");
-            let (peer, target, lifetime) = {
+            let (peer, target, lifetime, changes) = {
                 let routes = self.connections.routes.read().await;
                 let mcp = routes
                     .mcps
                     .get(alias)
                     .context("Unknown dynamic MCP attachment")?;
+                ensure!(mcp.current(), "MCP tools changed, search again");
                 ensure!(mcp.tools.contains_key(tool), "Unknown dynamic MCP tool");
                 (
                     mcp.peer.clone(),
@@ -329,6 +390,7 @@ impl ToolRouter {
                         .get(&mcp.executor)
                         .context("MCP executor disconnected")?,
                     mcp.lifetime.clone(),
+                    mcp.changes.clone(),
                 )
             };
             self.authorize(ctx, &target, name, json!(&arguments), &cancel)
@@ -336,6 +398,10 @@ impl ToolRouter {
             ensure!(
                 !lifetime.is_cancelled() && !peer.is_transport_closed(),
                 "MCP disconnected"
+            );
+            ensure!(
+                matches!(changes.has_changed(), Ok(false)),
+                "MCP tools changed, search again"
             );
             let mut params = CallToolRequestParams::new(tool.to_owned());
             if let Some(args) = arguments {
@@ -364,6 +430,8 @@ impl ToolRouter {
         let args = Value::Object(arguments.unwrap_or_default());
         let value = match name {
             "list_mcp" => {
+                self.refresh_mcp_tools().await;
+
                 let routes = self.connections.routes.read().await;
                 json!({"executors":routes.targets.iter().map(|t|json!({"executor":t.id,"name":t.handle.name})).collect::<Vec<_>>(),
                 "attachments":routes.mcps.iter().map(|(name,mcp)|mcp.info(name)).collect::<Vec<_>>()})

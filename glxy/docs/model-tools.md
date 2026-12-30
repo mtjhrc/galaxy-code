@@ -138,8 +138,15 @@ connect_mcp(executor="e2", name="browser", transport="http",
 
 The executor starts the process or opens the HTTP(S) connection. The
 session server negotiates MCP over a relayed stream and indexes the tools
-on attachment. Reconnect to pick up a changed tool list. This interface
+on attachment. This interface
 does not forward session credentials or support interactive OAuth.
+
+When an MCP server sends `notifications/tools/list_changed`, Galaxy refreshes
+its tools without reconnecting. Changes to direct tools reach the next model
+request. Deferred tools refresh on lookup and stay out of the provider's
+tool definitions. If an executor MCP refresh fails, Galaxy hides that
+attachment's stale tools and retries on the next lookup. Servers that change
+their tools silently still require a reconnect.
 
 `connect_mcp` and `disconnect_mcp` are available while an executor is
 connected. A disconnect, transport failure or loss of the executor route

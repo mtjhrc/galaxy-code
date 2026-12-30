@@ -1,3 +1,4 @@
+use super::extension_manager::ExtensionManager;
 use crate::action_required_manager::ActionRequiredManager;
 use crate::agents::tool_execution::ToolCallContext;
 use crate::agents::types::SharedProvider;
@@ -99,6 +100,7 @@ use rmcp::ServiceExt;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Weak;
 use std::time::Duration;
 use tokio::sync::mpsc::Sender;
 use tokio::sync::mpsc::{self};
@@ -111,6 +113,9 @@ pub type Error = rmcp::ServiceError;
 
 #[async_trait::async_trait]
 pub trait McpClientTrait: Send + Sync {
+    /// Register the cache owner for MCP tools/list_changed notifications.
+    async fn watch_tool_changes(&self, _manager: Weak<ExtensionManager>) {}
+
     /// Live tools behind the session discovery interface, outside the provider cache.
     async fn deferred_tools(
         &self,
@@ -195,6 +200,7 @@ pub trait McpClientTrait: Send + Sync {
 pub const MCP_CLIENT_NAME: &str = "glxy";
 
 pub struct GlxyClient {
+    tool_manager: Mutex<Weak<ExtensionManager>>,
     notification_handlers: Arc<Mutex<Vec<Sender<ServerNotification>>>>,
     provider: SharedProvider,
     session_id: Mutex<Option<String>>,
@@ -209,6 +215,7 @@ impl GlxyClient {
     ) -> Self {
         GlxyClient {
             notification_handlers: handlers,
+            tool_manager: Mutex::new(Weak::new()),
             provider,
             session_id: Mutex::new(None),
             working_dir: Arc::new(tokio::sync::RwLock::new(working_dir)),
@@ -256,6 +263,13 @@ fn working_dir_roots(dir: &std::path::Path) -> ListRootsResult {
 }
 
 impl ClientHandler for GlxyClient {
+    async fn on_tool_list_changed(&self, _: rmcp::service::NotificationContext<RoleClient>) {
+        let manager = self.tool_manager.lock().await.upgrade();
+        if let Some(manager) = manager {
+            manager.invalidate_tools_cache_and_bump_version().await;
+        }
+    }
+
     async fn list_roots(
         &self,
         _context: RequestContext<RoleClient>,
@@ -541,6 +555,10 @@ async fn send_cancel_message(
 
 #[async_trait::async_trait]
 impl McpClientTrait for McpClient {
+    async fn watch_tool_changes(&self, manager: Weak<ExtensionManager>) {
+        *self.client.lock().await.service().tool_manager.lock().await = manager;
+    }
+
     fn get_info(&self) -> Option<&InitializeResult> {
         self.server_info.as_ref()
     }
