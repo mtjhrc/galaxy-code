@@ -192,19 +192,6 @@ pub async fn generate_diagnostics(
             zip.write_all(&fs::read(&schedule_json)?)?;
         }
 
-        let scheduled_recipes_dir = data_dir.join("scheduled_recipes");
-        if scheduled_recipes_dir.exists() && scheduled_recipes_dir.is_dir() {
-            for entry in fs::read_dir(&scheduled_recipes_dir)? {
-                let entry = entry?;
-                let path = entry.path();
-                if path.is_file() {
-                    let name = path.file_name().unwrap().to_str().unwrap();
-                    zip.start_file(format!("scheduled_recipes/{}", name), options)?;
-                    zip.write_all(&fs::read(&path)?)?;
-                }
-            }
-        }
-
         for template in list_templates() {
             let content = template.user_content.unwrap_or(template.default_content);
             zip.start_file(format!("prompts/{}.txt", template.name), options)?;

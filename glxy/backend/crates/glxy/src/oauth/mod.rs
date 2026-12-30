@@ -6,7 +6,6 @@ use axum::response::Html;
 use axum::routing::get;
 use axum::Router;
 use minijinja::render;
-use oauth2::TokenResponse;
 use rmcp::transport::auth::CredentialStore;
 use rmcp::transport::auth::OAuthState;
 use rmcp::transport::auth::StoredCredentials;
@@ -106,11 +105,7 @@ pub async fn oauth_flow(
         .into_authorization_manager()
         .ok_or_else(|| anyhow::anyhow!("Failed to get authorization manager"))?;
 
-    let granted_scopes: Vec<String> = token_response
-        .as_ref()
-        .and_then(|tr| tr.scopes())
-        .map(|scopes| scopes.iter().map(|s| s.to_string()).collect())
-        .unwrap_or_default();
+    let granted_scopes = auth_manager.get_current_scopes().await;
 
     credential_store
         .save(StoredCredentials {

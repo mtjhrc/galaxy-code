@@ -68,8 +68,6 @@ for session routing and socket attachment details.
   level without provider capability data.
 - [ ] Apply the configured [alternate screen setting](docs/tui-alternate-screen.md)
   when starting the TUI. Keep the explicit CLI override.
-- [ ] Restore generation for the [config schema](glxy/backend/crates/core/config.schema.json).
-  The former `write-config-schema` recipe referenced a removed executable.
 
 ## Test coverage
 

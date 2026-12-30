@@ -5,8 +5,6 @@ pub mod avian;
 pub mod azure;
 pub mod azureauth;
 pub mod base;
-#[cfg(feature = "aws-providers")]
-pub mod bedrock;
 pub mod canonical;
 pub mod catalog;
 pub mod chatgpt_acp;
@@ -40,8 +38,6 @@ pub mod pi_acp;
 pub mod provider_registry;
 pub mod provider_test;
 mod retry;
-#[cfg(feature = "aws-providers")]
-pub mod sagemaker_tgi;
 pub mod snowflake;
 pub mod testprovider;
 pub mod tetrate;
@@ -60,22 +56,3 @@ pub use init::providers;
 pub use init::refresh_custom_providers;
 pub use retry::retry_operation;
 pub use retry::RetryConfig;
-
-/// Pass Galaxy settings to the AWS SDK without exporting values to other processes.
-#[cfg(feature = "aws-providers")]
-async fn aws_settings(config: &crate::config::Config) -> anyhow::Result<aws_config::SdkConfig> {
-    #[derive(serde::Deserialize)]
-    struct Settings {
-        aws_profile: Option<String>,
-        aws_region: Option<String>,
-    }
-    let settings: Settings = config.load()?.try_into()?;
-    let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest());
-    if let Some(profile) = settings.aws_profile.filter(|s| !s.is_empty()) {
-        loader = loader.profile_name(profile);
-    }
-    if let Some(region) = settings.aws_region.filter(|s| !s.is_empty()) {
-        loader = loader.region(aws_config::Region::new(region));
-    }
-    Ok(loader.load().await)
-}

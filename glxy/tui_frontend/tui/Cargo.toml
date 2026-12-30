@@ -29,7 +29,6 @@ galaxy-code-config = { workspace = true }
 galaxy-code-core = { workspace = true }
 galaxy-code-features = { workspace = true }
 galaxy-code-git-utils = { workspace = true }
-galaxy-code-model-provider-info = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-shell-command = { workspace = true }
 galaxy-code-terminal-detection = { workspace = true }
@@ -38,7 +37,6 @@ galaxy-code-utils-elapsed = { workspace = true }
 galaxy-code-utils-fuzzy-match = { workspace = true }
 galaxy-code-utils-home-dir = { workspace = true }
 galaxy-code-utils-path = { workspace = true }
-galaxy-code-utils-plugins = { workspace = true }
 galaxy-code-utils-sleep-inhibitor = { workspace = true }
 galaxy-code-utils-string = { workspace = true }
 color-eyre = { workspace = true }
@@ -90,9 +88,6 @@ uuid = { workspace = true }
 agent-client-protocol = { workspace = true }
 tokio-util = { workspace = true, features = ["time"] }
 glxy-sdk.workspace = true
-
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-cpal = "0.15"
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

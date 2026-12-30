@@ -119,12 +119,12 @@ pub trait ConfigValue {
 macro_rules! config_value {
     ($key:ident, $type:ty) => {
         impl Config {
-            pastey::paste! {
+            paste::paste! {
                 pub fn [<get_ $key:lower>](&self) -> Result<$type, ConfigError> {
                     self.get_param(stringify!($key))
                 }
             }
-            pastey::paste! {
+            paste::paste! {
                 pub fn [<set_ $key:lower>](&self, v: impl Into<$type>) -> Result<(), ConfigError> {
                     self.set_param(stringify!($key), &v.into())
                 }
@@ -133,7 +133,7 @@ macro_rules! config_value {
     };
 
     ($key:ident, $inner:ty, $default:expr) => {
-        pastey::paste! {
+        paste::paste! {
             #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
             #[serde(transparent)]
             pub struct [<$key:camel>]($inner);

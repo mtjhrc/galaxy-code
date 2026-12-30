@@ -8,10 +8,7 @@ use toml::Table;
 use tracing::warn;
 use utoipa::ToSchema;
 
-pub const DEFAULT_EXTENSION: &str = "developer";
 pub const DEFAULT_EXTENSION_TIMEOUT: u64 = 300;
-pub const DEFAULT_EXTENSION_DESCRIPTION: &str = "";
-pub const DEFAULT_DISPLAY_NAME: &str = "Developer";
 const EXTENSIONS_CONFIG_KEY: &str = "extensions";
 
 #[derive(Debug, Deserialize, Serialize, Clone, ToSchema)]
@@ -38,7 +35,9 @@ pub(crate) fn is_extension_available(config: &ExtensionConfig) -> bool {
         ExtensionConfig::Platform { name, .. } => {
             PLATFORM_EXTENSIONS.contains_key(name_to_key(name).as_str())
         }
-        _ => true,
+        ExtensionConfig::Stdio { .. }
+        | ExtensionConfig::StreamableHttp { .. }
+        | ExtensionConfig::Frontend { .. } => true,
     }
 }
 
@@ -182,16 +181,14 @@ mod tests {
             available_tools: Vec::new(),
         };
 
-        let builtin = ExtensionConfig::Builtin {
-            name: "developer".to_string(),
-            description: "".to_string(),
-            display_name: Some("Developer".to_string()),
-            timeout: None,
-            bundled: None,
-            available_tools: Vec::new(),
-        };
+        let external = ExtensionConfig::stdio(
+            "external",
+            "external-cmd",
+            "external tools",
+            DEFAULT_EXTENSION_TIMEOUT,
+        );
 
         assert!(!is_extension_available(&unknown_platform));
-        assert!(is_extension_available(&builtin));
+        assert!(is_extension_available(&external));
     }
 }

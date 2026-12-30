@@ -50,11 +50,6 @@ use galaxy_code_acp_client::AcpRequestHandle;
 use galaxy_code_acp_client::TurnLifecycleEvent;
 
 use galaxy_code_acp_protocol::McpServerStatus;
-use galaxy_code_acp_protocol::PluginInstallResponse;
-use galaxy_code_acp_protocol::PluginListResponse;
-use galaxy_code_acp_protocol::PluginReadParams;
-use galaxy_code_acp_protocol::PluginReadResponse;
-use galaxy_code_acp_protocol::PluginUninstallResponse;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::ServerRequest;
 
@@ -79,7 +74,6 @@ use galaxy_code_protocol::protocol::Op;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
 
 use galaxy_code_protocol::protocol::TokenUsage;
-use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use glxy_sdk::custom_requests::DynamicMcpRequest;
 use glxy_sdk::custom_requests::ExecutorConnectRequest;
 use glxy_sdk::custom_requests::ExecutorDisconnectRequest;
@@ -572,7 +566,7 @@ impl App {
             .rebuild_config_for_cwd(self.chat_widget.config_ref().cwd.to_path_buf())
             .await?;
         self.config = config;
-        self.chat_widget.sync_plugin_mentions_config(&self.config);
+        self.chat_widget.sync_config(&self.config);
         Ok(())
     }
 
@@ -1085,84 +1079,6 @@ impl App {
                 .await
                 .map_err(|err| err.to_string());
             app_event_tx.send(AppEvent::RateLimitsLoaded { request_id, result });
-        });
-    }
-
-    fn fetch_plugins_list(&mut self, app_server: &AcpSession, cwd: PathBuf) {
-        let request_handle = app_server.request_handle();
-        let app_event_tx = self.app_event_tx.clone();
-        tokio::spawn(async move {
-            let result = fetch_plugins_list(request_handle, cwd.clone())
-                .await
-                .map_err(|err| err.to_string());
-            app_event_tx.send(AppEvent::PluginsLoaded { cwd, result });
-        });
-    }
-
-    fn fetch_plugin_detail(
-        &mut self,
-        app_server: &AcpSession,
-        cwd: PathBuf,
-        params: PluginReadParams,
-    ) {
-        let request_handle = app_server.request_handle();
-        let app_event_tx = self.app_event_tx.clone();
-        tokio::spawn(async move {
-            let result = fetch_plugin_detail(request_handle, params)
-                .await
-                .map_err(|err| err.to_string());
-            app_event_tx.send(AppEvent::PluginDetailLoaded { cwd, result });
-        });
-    }
-
-    fn fetch_plugin_install(
-        &mut self,
-        app_server: &AcpSession,
-        cwd: PathBuf,
-        marketplace_path: AbsolutePathBuf,
-        plugin_name: String,
-        plugin_display_name: String,
-    ) {
-        let request_handle = app_server.request_handle();
-        let app_event_tx = self.app_event_tx.clone();
-        tokio::spawn(async move {
-            let cwd_for_event = cwd.clone();
-            let marketplace_path_for_event = marketplace_path.clone();
-            let plugin_name_for_event = plugin_name.clone();
-            let result = fetch_plugin_install(request_handle, marketplace_path, plugin_name)
-                .await
-                .map_err(|err| format!("Failed to install plugin: {err}"));
-            app_event_tx.send(AppEvent::PluginInstallLoaded {
-                cwd: cwd_for_event,
-                marketplace_path: marketplace_path_for_event,
-                plugin_name: plugin_name_for_event,
-                plugin_display_name,
-                result,
-            });
-        });
-    }
-
-    fn fetch_plugin_uninstall(
-        &mut self,
-        app_server: &AcpSession,
-        cwd: PathBuf,
-        plugin_id: String,
-        plugin_display_name: String,
-    ) {
-        let request_handle = app_server.request_handle();
-        let app_event_tx = self.app_event_tx.clone();
-        tokio::spawn(async move {
-            let cwd_for_event = cwd.clone();
-            let plugin_id_for_event = plugin_id.clone();
-            let result = fetch_plugin_uninstall(request_handle, plugin_id)
-                .await
-                .map_err(|err| format!("Failed to uninstall plugin: {err}"));
-            app_event_tx.send(AppEvent::PluginUninstallLoaded {
-                cwd: cwd_for_event,
-                plugin_id: plugin_id_for_event,
-                plugin_display_name,
-                result,
-            });
         });
     }
 
@@ -2800,103 +2716,6 @@ impl App {
             AppEvent::RefreshConnectors { force_refetch } => {
                 self.chat_widget.refresh_connectors(force_refetch);
             }
-            AppEvent::PluginInstallAuthAdvance { refresh_connectors } => {
-                if refresh_connectors {
-                    self.chat_widget.refresh_connectors(/*force_refetch*/ true);
-                }
-                self.chat_widget.advance_plugin_install_auth_flow();
-            }
-            AppEvent::PluginInstallAuthAbandon => {
-                self.chat_widget.abandon_plugin_install_auth_flow();
-            }
-            AppEvent::FetchPluginsList { cwd } => {
-                self.fetch_plugins_list(app_server, cwd);
-            }
-            AppEvent::OpenPluginDetailLoading {
-                plugin_display_name,
-            } => {
-                self.chat_widget
-                    .open_plugin_detail_loading_popup(&plugin_display_name);
-            }
-            AppEvent::OpenPluginInstallLoading {
-                plugin_display_name,
-            } => {
-                self.chat_widget
-                    .open_plugin_install_loading_popup(&plugin_display_name);
-            }
-            AppEvent::OpenPluginUninstallLoading {
-                plugin_display_name,
-            } => {
-                self.chat_widget
-                    .open_plugin_uninstall_loading_popup(&plugin_display_name);
-            }
-            AppEvent::PluginsLoaded { cwd, result } => {
-                self.chat_widget.on_plugins_loaded(cwd, result);
-            }
-            AppEvent::FetchPluginDetail { cwd, params } => {
-                self.fetch_plugin_detail(app_server, cwd, params);
-            }
-            AppEvent::PluginDetailLoaded { cwd, result } => {
-                self.chat_widget.on_plugin_detail_loaded(cwd, result);
-            }
-            AppEvent::FetchPluginInstall {
-                cwd,
-                marketplace_path,
-                plugin_name,
-                plugin_display_name,
-            } => {
-                self.fetch_plugin_install(
-                    app_server,
-                    cwd,
-                    marketplace_path,
-                    plugin_name,
-                    plugin_display_name,
-                );
-            }
-            AppEvent::FetchPluginUninstall {
-                cwd,
-                plugin_id,
-                plugin_display_name,
-            } => {
-                self.fetch_plugin_uninstall(app_server, cwd, plugin_id, plugin_display_name);
-            }
-            AppEvent::PluginInstallLoaded {
-                cwd,
-                marketplace_path,
-                plugin_name,
-                plugin_display_name,
-                result,
-            } => {
-                let install_succeeded = result.is_ok();
-                if install_succeeded {
-                    if let Err(err) = self.refresh_in_memory_config_from_disk().await {
-                        tracing::warn!(error = %err, "failed to refresh config after plugin install");
-                    }
-                    self.chat_widget.refresh_plugin_mentions();
-                    self.chat_widget.submit_op(AppCommand::reload_user_config());
-                }
-                let should_refresh_plugin_detail = self.chat_widget.on_plugin_install_loaded(
-                    cwd.clone(),
-                    marketplace_path.clone(),
-                    plugin_name.clone(),
-                    plugin_display_name,
-                    result,
-                );
-                if install_succeeded && self.chat_widget.config_ref().cwd.as_path() == cwd.as_path()
-                {
-                    self.fetch_plugins_list(app_server, cwd.clone());
-                    if should_refresh_plugin_detail {
-                        self.fetch_plugin_detail(
-                            app_server,
-                            cwd,
-                            PluginReadParams {
-                                marketplace_path,
-                                plugin_name,
-                            },
-                        );
-                    }
-                }
-            }
             AppEvent::FetchMcpInventory => {
                 self.fetch_mcp_inventory(app_server);
             }
@@ -3169,34 +2988,6 @@ impl App {
                     effort,
                 ) {
                     tracing::warn!(%err, "failed to persist model selection to tui_config.toml");
-                }
-            }
-            AppEvent::PluginUninstallLoaded {
-                cwd,
-                plugin_id: _plugin_id,
-                plugin_display_name,
-                result,
-            } => {
-                let uninstall_succeeded = result.is_ok();
-                if uninstall_succeeded {
-                    if let Err(err) = self.refresh_in_memory_config_from_disk().await {
-                        tracing::warn!(
-                            error = %err,
-                            "failed to refresh config after plugin uninstall"
-                        );
-                    }
-                    self.chat_widget.refresh_plugin_mentions();
-                    self.chat_widget.submit_op(AppCommand::reload_user_config());
-                }
-                self.chat_widget.on_plugin_uninstall_loaded(
-                    cwd.clone(),
-                    plugin_display_name,
-                    result,
-                );
-                if uninstall_succeeded
-                    && self.chat_widget.config_ref().cwd.as_path() == cwd.as_path()
-                {
-                    self.fetch_plugins_list(app_server, cwd);
                 }
             }
             AppEvent::PersistPersonalitySelection { personality } => {
@@ -3700,39 +3491,6 @@ async fn fetch_account_rate_limits(
     _request_handle: AcpRequestHandle,
 ) -> Result<Vec<RateLimitSnapshot>> {
     Ok(Vec::new())
-}
-
-/// TODO: re-implement via ACP once plugin/list is available.
-async fn fetch_plugins_list(
-    _request_handle: AcpRequestHandle,
-    _cwd: PathBuf,
-) -> Result<PluginListResponse> {
-    color_eyre::eyre::bail!("plugin/list is not yet available via SACP")
-}
-
-/// TODO: re-implement via ACP once plugin/read is available.
-async fn fetch_plugin_detail(
-    _request_handle: AcpRequestHandle,
-    _params: PluginReadParams,
-) -> Result<PluginReadResponse> {
-    color_eyre::eyre::bail!("plugin/read is not yet available via SACP")
-}
-
-/// TODO: re-implement via ACP once plugin/install is available.
-async fn fetch_plugin_install(
-    _request_handle: AcpRequestHandle,
-    _marketplace_path: AbsolutePathBuf,
-    _plugin_name: String,
-) -> Result<PluginInstallResponse> {
-    color_eyre::eyre::bail!("plugin/install is not yet available via SACP")
-}
-
-/// TODO: re-implement via ACP once plugin/uninstall is available.
-async fn fetch_plugin_uninstall(
-    _request_handle: AcpRequestHandle,
-    _plugin_id: String,
-) -> Result<PluginUninstallResponse> {
-    color_eyre::eyre::bail!("plugin/uninstall is not yet available via SACP")
 }
 
 /// Convert flat `McpServerStatus` responses into the per-server maps used by the
@@ -5380,7 +5138,6 @@ mod tests {
                 history_log_id: 0,
                 history_entry_count: 0,
                 initial_messages: None,
-                network_proxy: None,
                 rollout_path: Some(PathBuf::new()),
             };
             Arc::new(new_session_info(
@@ -5570,7 +5327,6 @@ mod tests {
             reasoning_effort: None,
             history_log_id: 0,
             history_entry_count: 0,
-            network_proxy: None,
             rollout_path: Some(PathBuf::new()),
         }
     }
@@ -5747,7 +5503,6 @@ mod tests {
                 history_log_id: 0,
                 history_entry_count: 0,
                 initial_messages: None,
-                network_proxy: None,
                 rollout_path: Some(PathBuf::new()),
             }),
         });
@@ -5814,7 +5569,6 @@ mod tests {
                 history_log_id: 0,
                 history_entry_count: 0,
                 initial_messages: None,
-                network_proxy: None,
                 rollout_path: Some(PathBuf::new()),
             };
             Arc::new(new_session_info(
@@ -5876,7 +5630,6 @@ mod tests {
                 history_log_id: 0,
                 history_entry_count: 0,
                 initial_messages: None,
-                network_proxy: None,
                 rollout_path: Some(PathBuf::new()),
             }),
         });
@@ -5969,7 +5722,6 @@ mod tests {
                 history_log_id: 0,
                 history_entry_count: 0,
                 initial_messages: None,
-                network_proxy: None,
                 rollout_path: Some(PathBuf::new()),
             }),
         });
@@ -6248,7 +6000,6 @@ mod tests {
                 history_log_id: 0,
                 history_entry_count: 0,
                 initial_messages: None,
-                network_proxy: None,
                 rollout_path: Some(PathBuf::new()),
             }),
         });

@@ -21,11 +21,15 @@ ignore = "0.4.25"
 libc.workspace = true
 rayon = "1.10"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
-rmcp = { version = "=1.2.0", features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
+rmcp = { version = "=1.2.0", default-features = false, features = [
+    "client",
+    "server",
+    "transport-streamable-http-client-reqwest",
+    "reqwest",
+] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_yaml = "0.9"
-shellexpand = "3.1"
 tempfile.workspace = true
 tokio = { workspace = true, features = [
     "fs",

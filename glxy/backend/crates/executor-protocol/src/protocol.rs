@@ -252,11 +252,12 @@ pub struct ListAgentsParams {}
 pub struct AgentInfo {
     pub name: String,
     pub description: String,
-    /// Full file content of the agent/recipe definition.
+    /// Full file content of the agent definition.
     pub content: String,
     /// Source file path.
     pub path: String,
-    /// Kind: "recipe", "agent", "subrecipe"
+    /// Entry kind. The executor discovers only agents and always emits "agent";
+    /// the field is retained on the wire pending a separate protocol decision.
     pub kind: String,
     /// Optional model override specified in the agent definition.
     #[serde(default)]

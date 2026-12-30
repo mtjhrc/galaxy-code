@@ -16,18 +16,12 @@ workspace = true
 galaxy-code-acp-protocol = { workspace = true }
 galaxy-code-config = { workspace = true }
 galaxy-code-features = { workspace = true }
-galaxy-code-plugin = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-utils-home-dir = { workspace = true }
 galaxy-code-utils-path = { workspace = true }
-galaxy-code-utils-plugins = { workspace = true }
-notify = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 toml = { workspace = true }
 toml_edit = { workspace = true }
-tracing = { workspace = true, features = ["log"] }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

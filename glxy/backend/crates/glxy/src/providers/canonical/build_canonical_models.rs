@@ -643,7 +643,6 @@ async fn check_canonical_mappings() -> Result<()> {
         ("tetrate", "claude-3-5-sonnet-computer-use"),
         ("xai", "grok-code-fast-1"),
         ("azure_openai", "gpt-4o"),
-        ("aws_bedrock", "anthropic.claude-3-5-sonnet-20241022-v2:0"),
         ("venice", "llama-3.3-70b"),
         ("gcp_vertex_ai", "gemini-1.5-pro-002"),
     ];

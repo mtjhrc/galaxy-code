@@ -65,7 +65,6 @@ use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use crossterm::event::KeyModifiers;
 use galaxy_code_acp_protocol::AppInfo;
-use galaxy_code_acp_protocol::AppSummary;
 use galaxy_code_acp_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
 use galaxy_code_acp_protocol::CollabAgentState as AppServerCollabAgentState;
 use galaxy_code_acp_protocol::CollabAgentStatus as AppServerCollabAgentStatus;
@@ -310,8 +309,6 @@ use self::session_header::SessionHeader;
 mod skills;
 use self::skills::collect_tool_mentions;
 use self::skills::find_app_mentions;
-mod plugins;
-use self::plugins::PluginsCacheState;
 mod pending_steer;
 use self::pending_steer::RenderedUserMessageEvent;
 mod status_surfaces;
@@ -527,18 +524,6 @@ enum ConnectorsCacheState {
     Failed(String),
 }
 
-#[derive(Debug, Clone, Default)]
-struct PluginListFetchState {
-    cache_cwd: Option<PathBuf>,
-    in_flight_cwd: Option<PathBuf>,
-}
-
-#[derive(Debug, Clone)]
-struct PluginInstallAuthFlowState {
-    plugin_display_name: String,
-    next_app_index: usize,
-}
-
 #[derive(Debug)]
 enum RateLimitErrorKind {
     ServerOverloaded,
@@ -738,10 +723,6 @@ pub(crate) struct ChatWidget {
     connectors_partial_snapshot: Option<ConnectorsSnapshot>,
     connectors_prefetch_in_flight: bool,
     connectors_force_refetch_pending: bool,
-    plugins_cache: PluginsCacheState,
-    plugins_fetch_state: PluginListFetchState,
-    plugin_install_apps_needing_auth: Vec<AppSummary>,
-    plugin_install_auth_flow: Option<PluginInstallAuthFlowState>,
     // Queue of interruptive UI events deferred during an active write cycle
     interrupts: InterruptManager,
     // Accumulates the current reasoning block text to extract a header
@@ -841,8 +822,6 @@ pub(crate) struct ChatWidget {
     current_rollout_path: Option<PathBuf>,
     // Current working directory (if known)
     current_cwd: Option<PathBuf>,
-    // Runtime network proxy bind addresses from SessionConfigured.
-    session_network_proxy: Option<galaxy_code_protocol::protocol::SessionNetworkProxyRuntime>,
     // Shared latch so we only warn once about invalid status-line item IDs.
     status_line_invalid_items_warned: Arc<AtomicBool>,
     // Shared latch so we only warn once about invalid terminal-title item IDs.
@@ -1195,7 +1174,6 @@ fn thread_session_state_to_legacy_event(
         history_log_id: session.history_log_id,
         history_entry_count: usize::try_from(session.history_entry_count).unwrap_or(usize::MAX),
         initial_messages: None,
-        network_proxy: session.network_proxy,
         rollout_path: session.rollout_path,
     }
 }
@@ -1721,7 +1699,6 @@ impl ChatWidget {
     ) {
         self.bottom_pane
             .set_history_metadata(event.history_log_id, event.history_entry_count);
-        self.session_network_proxy = event.network_proxy.clone();
         self.thread_id = Some(event.session_id);
         self.thread_name = event.thread_name.clone();
         self.forked_from = event.forked_from_id;
@@ -1775,8 +1752,6 @@ impl ChatWidget {
         self.refresh_status_surfaces();
         self.sync_fast_command_enabled();
         self.sync_personality_command_enabled();
-        self.sync_plugins_command_enabled();
-        self.refresh_plugin_mentions();
         let startup_tooltip_override = self.startup_tooltip_override.take();
         let show_fast_status = self.should_show_fast_status(&model_for_header, event.service_tier);
         #[cfg(test)]
@@ -4130,10 +4105,6 @@ impl ChatWidget {
             connectors_partial_snapshot: None,
             connectors_prefetch_in_flight: false,
             connectors_force_refetch_pending: false,
-            plugins_cache: PluginsCacheState::default(),
-            plugins_fetch_state: PluginListFetchState::default(),
-            plugin_install_apps_needing_auth: Vec::new(),
-            plugin_install_auth_flow: None,
             interrupts: InterruptManager::new(),
             reasoning_buffer: String::new(),
             full_reasoning_buffer: String::new(),
@@ -4171,7 +4142,6 @@ impl ChatWidget {
             last_rendered_width: std::cell::Cell::new(None),
             current_rollout_path: None,
             current_cwd,
-            session_network_proxy: None,
             status_line_invalid_items_warned,
             terminal_title_invalid_items_warned,
             last_terminal_title: None,
@@ -4194,7 +4164,6 @@ impl ChatWidget {
             .set_collaboration_modes_enabled(/*enabled*/ true);
         widget.sync_fast_command_enabled();
         widget.sync_personality_command_enabled();
-        widget.sync_plugins_command_enabled();
         widget
             .bottom_pane
             .set_queued_message_edit_binding(widget.queued_message_edit_binding);
@@ -4645,9 +4614,6 @@ impl ChatWidget {
             SlashCommand::Apps => {
                 self.add_connectors_output();
             }
-            SlashCommand::Plugins => {
-                self.add_plugins_output();
-            }
             SlashCommand::Rollout => {
                 if let Some(path) = self.rollout_path() {
                     self.add_info_message(
@@ -5036,31 +5002,6 @@ impl ChatWidget {
             .iter()
             .map(|binding| binding.mention.clone())
             .collect();
-        let mut selected_plugin_ids: HashSet<String> = HashSet::new();
-
-        if let Some(plugins) = self.plugins_for_mentions() {
-            for binding in &mention_bindings {
-                let Some(plugin_config_name) = binding
-                    .path
-                    .strip_prefix("plugin://")
-                    .filter(|id| !id.is_empty())
-                else {
-                    continue;
-                };
-                if !selected_plugin_ids.insert(plugin_config_name.to_string()) {
-                    continue;
-                }
-                if let Some(plugin) = plugins
-                    .iter()
-                    .find(|plugin| plugin.config_name == plugin_config_name)
-                {
-                    items.push(UserInput::Mention {
-                        name: plugin.display_name.clone(),
-                        path: binding.path.clone(),
-                    });
-                }
-            }
-        }
 
         let mut selected_app_ids: HashSet<String> = HashSet::new();
         if let Some(apps) = self.connectors_for_mentions() {
@@ -7353,10 +7294,6 @@ impl ChatWidget {
         if feature == Feature::Personality {
             self.sync_personality_command_enabled();
         }
-        if feature == Feature::Plugins {
-            self.sync_plugins_command_enabled();
-            self.refresh_plugin_mentions();
-        }
         if feature == Feature::PreventIdleSleep {
             self.turn_sleep_inhibitor = SleepInhibitor::new(enabled);
             self.turn_sleep_inhibitor
@@ -7514,11 +7451,6 @@ impl ChatWidget {
     fn sync_personality_command_enabled(&mut self) {
         self.bottom_pane
             .set_personality_command_enabled(self.config.features.enabled(Feature::Personality));
-    }
-
-    fn sync_plugins_command_enabled(&mut self) {
-        self.bottom_pane
-            .set_plugins_command_enabled(self.config.features.enabled(Feature::Plugins));
     }
 
     fn current_model_supports_personality(&self) -> bool {
@@ -7793,16 +7725,6 @@ impl ChatWidget {
             ConnectorsCacheState::Ready(snapshot) => Some(snapshot.connectors.as_slice()),
             _ => None,
         }
-    }
-
-    fn plugins_for_mentions(
-        &self,
-    ) -> Option<&[galaxy_code_core::plugins::PluginCapabilitySummary]> {
-        if !self.config.features.enabled(Feature::Plugins) {
-            return None;
-        }
-
-        self.bottom_pane.plugins().map(Vec::as_slice)
     }
 
     /// Build a placeholder header cell while the session is configuring.
@@ -8433,17 +8355,7 @@ impl ChatWidget {
         }
     }
 
-    pub(crate) fn refresh_plugin_mentions(&mut self) {
-        if !self.config.features.enabled(Feature::Plugins) {
-            self.bottom_pane.set_plugin_mentions(/*plugins*/ None);
-            return;
-        }
-
-        let plugins: Vec<galaxy_code_core::plugins::PluginCapabilitySummary> = Vec::new();
-        self.bottom_pane.set_plugin_mentions(Some(plugins));
-    }
-
-    pub(crate) fn sync_plugin_mentions_config(&mut self, config: &Config) {
+    pub(crate) fn sync_config(&mut self, config: &Config) {
         self.config.features = config.features.clone();
         self.config.config_layer_stack = config.config_layer_stack.clone();
     }

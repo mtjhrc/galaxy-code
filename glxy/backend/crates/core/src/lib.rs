@@ -16,24 +16,6 @@ pub mod connectors;
 // These re-export enough for existing TUI code to compile.
 // TODO: update TUI import paths and remove these.
 
-/// Stub — plugins are managed by the backend.
-pub mod plugins {
-    #[derive(Debug, Clone, Default)]
-    pub struct PluginCapabilitySummary {
-        pub name: String,
-        pub config_name: String,
-        pub display_name: String,
-        pub description: Option<String>,
-        pub has_skills: bool,
-        pub mcp_server_names: Vec<String>,
-        pub app_connector_ids: Vec<String>,
-    }
-    #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-    pub struct AppConnectorId(pub String);
-    #[derive(Debug, Clone, Default)]
-    pub struct PluginsManager;
-}
-
 /// Stub — utility functions.
 pub mod util {
     use galaxy_code_protocol::ThreadId;
@@ -111,10 +93,6 @@ pub use galaxy_code_protocol::config_types::ModelProviderAuthInfo;
 
 pub mod path_utils {
     pub use galaxy_code_utils_path::*;
-}
-
-pub mod mention_syntax {
-    pub use galaxy_code_utils_plugins::mention_syntax::*;
 }
 
 pub mod message_history {

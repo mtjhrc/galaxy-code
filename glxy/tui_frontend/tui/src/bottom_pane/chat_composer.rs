@@ -3,7 +3,7 @@
 //! It is responsible for:
 //!
 //! - Editing the input buffer (a [`TextArea`]), including placeholder "elements" for attachments.
-//! - Routing keys to the active popup (slash commands, file search, skill/apps mentions).
+//! - Routing keys to the active popup (slash commands, skill/apps mentions).
 //! - Promoting typed slash commands into atomic elements when the command name is completed.
 //! - Handling submit vs newline on Enter.
 //! - Turning raw key streams into explicit paste operations on platforms where terminals
@@ -124,7 +124,6 @@ use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use crossterm::event::KeyModifiers;
-use galaxy_code_core::plugins::PluginCapabilitySummary;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
@@ -311,7 +310,6 @@ pub(crate) struct ChatComposer {
     #[cfg(not(target_os = "linux"))]
     next_element_id: u64,
     context_window_used_tokens: Option<i64>,
-    plugins: Option<Vec<PluginCapabilitySummary>>,
     connectors_snapshot: Option<ConnectorsSnapshot>,
     dismissed_mention_popup_token: Option<String>,
     mention_bindings: HashMap<u64, ComposerMentionBinding>,
@@ -320,7 +318,6 @@ pub(crate) struct ChatComposer {
     config: ChatComposerConfig,
     collaboration_mode_indicator: Option<CollaborationModeIndicator>,
     connectors_enabled: bool,
-    plugins_command_enabled: bool,
     fast_command_enabled: bool,
     personality_command_enabled: bool,
     is_zellij: bool,
@@ -356,7 +353,6 @@ impl ChatComposer {
         BuiltinCommandFlags {
             collaboration_modes_enabled: self.collaboration_modes_enabled,
             connectors_enabled: self.connectors_enabled,
-            plugins_command_enabled: self.plugins_command_enabled,
             fast_command_enabled: self.fast_command_enabled,
             personality_command_enabled: self.personality_command_enabled,
         }
@@ -423,7 +419,6 @@ impl ChatComposer {
             #[cfg(not(target_os = "linux"))]
             next_element_id: 0,
             context_window_used_tokens: None,
-            plugins: None,
             connectors_snapshot: None,
             dismissed_mention_popup_token: None,
             mention_bindings: HashMap::new(),
@@ -432,7 +427,6 @@ impl ChatComposer {
             config,
             collaboration_mode_indicator: None,
             connectors_enabled: false,
-            plugins_command_enabled: false,
             fast_command_enabled: false,
             personality_command_enabled: false,
             is_zellij: galaxy_code_terminal_detection::terminal_info().is_zellij(),
@@ -454,15 +448,6 @@ impl ChatComposer {
 
     pub(crate) fn set_frame_requester(&mut self, frame_requester: FrameRequester) {
         self.frame_requester = Some(frame_requester);
-    }
-
-    pub fn set_plugin_mentions(&mut self, plugins: Option<Vec<PluginCapabilitySummary>>) {
-        self.plugins = plugins;
-        self.sync_popups();
-    }
-
-    pub fn set_plugins_command_enabled(&mut self, enabled: bool) {
-        self.plugins_command_enabled = enabled;
     }
 
     /// Toggle composer-side image paste handling.
@@ -1159,7 +1144,7 @@ impl ChatComposer {
         result
     }
 
-    /// Return true if either the slash-command popup or the file-search popup is active.
+    /// Return true if either the slash-command popup or the skill/apps mention popup is active.
     pub(crate) fn popup_active(&self) -> bool {
         !matches!(self.active_popup, ActivePopup::None)
     }
@@ -1529,21 +1514,12 @@ impl ChatComposer {
         (rebuilt, rebuilt_elements)
     }
 
-    pub fn plugins(&self) -> Option<&Vec<PluginCapabilitySummary>> {
-        self.plugins.as_ref()
-    }
-
     fn mentions_enabled(&self) -> bool {
-        let plugins_ready = self
-            .plugins
-            .as_ref()
-            .is_some_and(|plugins| !plugins.is_empty());
-        let connectors_ready = self.connectors_enabled
+        self.connectors_enabled
             && self
                 .connectors_snapshot
                 .as_ref()
-                .is_some_and(|snapshot| !snapshot.connectors.is_empty());
-        plugins_ready || connectors_ready
+                .is_some_and(|snapshot| !snapshot.connectors.is_empty())
     }
 
     /// Extract a token prefixed with `prefix` under the cursor, if any.
@@ -2765,9 +2741,9 @@ impl ChatComposer {
             && Self::slash_command_under_cursor(first_line, cursor)
                 .is_some_and(|(name, rest)| self.looks_like_slash_prefix(name, rest));
 
-        // If the cursor is currently positioned within an `@token`, prefer the
-        // file-search popup over the slash popup so users can insert a file path
-        // as an argument to the command (e.g., "/review @docs/...").
+        // If the cursor is currently positioned within an `@token`, hide the
+        // slash popup so users can type a file path as an argument to the
+        // command (e.g., "/review @docs/...") without the popup interfering.
         if Self::current_at_token(&self.textarea).is_some() {
             if matches!(self.active_popup, ActivePopup::Command(_)) {
                 self.active_popup = ActivePopup::None;
@@ -2786,13 +2762,11 @@ impl ChatComposer {
                 if is_editing_slash_command_name {
                     let collaboration_modes_enabled = self.collaboration_modes_enabled;
                     let connectors_enabled = self.connectors_enabled;
-                    let plugins_command_enabled = self.plugins_command_enabled;
                     let fast_command_enabled = self.fast_command_enabled;
                     let personality_command_enabled = self.personality_command_enabled;
                     let mut command_popup = CommandPopup::new(CommandPopupFlags {
                         collaboration_modes_enabled,
                         connectors_enabled,
-                        plugins_command_enabled,
                         fast_command_enabled,
                         personality_command_enabled,
                     });
@@ -2829,58 +2803,6 @@ impl ChatComposer {
 
     fn mention_items(&self) -> Vec<MentionItem> {
         let mut mentions = Vec::new();
-
-        if let Some(plugins) = self.plugins.as_ref() {
-            for plugin in plugins {
-                let (plugin_name, marketplace_name) = plugin
-                    .config_name
-                    .split_once('@')
-                    .unwrap_or((plugin.config_name.as_str(), ""));
-                let mut capability_labels = Vec::new();
-                if plugin.has_skills {
-                    capability_labels.push("skills".to_string());
-                }
-                if !plugin.mcp_server_names.is_empty() {
-                    let mcp_server_count = plugin.mcp_server_names.len();
-                    capability_labels.push(if mcp_server_count == 1 {
-                        "1 MCP server".to_string()
-                    } else {
-                        format!("{mcp_server_count} MCP servers")
-                    });
-                }
-                if !plugin.app_connector_ids.is_empty() {
-                    let app_count = plugin.app_connector_ids.len();
-                    capability_labels.push(if app_count == 1 {
-                        "1 app".to_string()
-                    } else {
-                        format!("{app_count} apps")
-                    });
-                }
-                let description = plugin.description.clone().or_else(|| {
-                    Some(if capability_labels.is_empty() {
-                        "Plugin".to_string()
-                    } else {
-                        format!("Plugin · {}", capability_labels.join(" · "))
-                    })
-                });
-                let mut search_terms = vec![plugin_name.to_string(), plugin.config_name.clone()];
-                if plugin.display_name != plugin_name {
-                    search_terms.push(plugin.display_name.clone());
-                }
-                if !marketplace_name.is_empty() {
-                    search_terms.push(marketplace_name.to_string());
-                }
-                mentions.push(MentionItem {
-                    display_name: plugin.display_name.clone(),
-                    description,
-                    insert_text: format!("${plugin_name}"),
-                    search_terms,
-                    path: Some(format!("plugin://{}", plugin.config_name)),
-                    category_tag: Some("[Plugin]".to_string()),
-                    sort_rank: 0,
-                });
-            }
-        }
 
         if self.connectors_enabled
             && let Some(snapshot) = self.connectors_snapshot.as_ref()
@@ -4355,7 +4277,6 @@ mod tests {
             install_url: Some("https://example.test/notion".to_string()),
             is_accessible: true,
             is_enabled: true,
-            plugin_display_names: Vec::new(),
         }];
         composer.set_connector_mentions(Some(ConnectorsSnapshot { connectors }));
 
@@ -4397,124 +4318,12 @@ mod tests {
             install_url: Some("https://example.test/notion".to_string()),
             is_accessible: true,
             is_enabled: false,
-            plugin_display_names: Vec::new(),
         }];
         composer.set_connector_mentions(Some(ConnectorsSnapshot { connectors }));
 
         assert!(
             matches!(composer.active_popup, ActivePopup::None),
             "disabled connectors should not appear in the mention popup"
-        );
-    }
-
-    #[test]
-    fn set_plugin_mentions_refreshes_open_mention_popup() {
-        let (tx, _rx) = unbounded_channel::<AppEvent>();
-        let sender = AppEventSender::new(tx);
-        let mut composer = ChatComposer::new(
-            /*has_input_focus*/ true,
-            sender,
-            /*enhanced_keys_supported*/ false,
-            "Ask Galaxy Code to do anything".to_string(),
-            /*disable_paste_burst*/ false,
-        );
-        composer.set_text_content("$".to_string(), Vec::new(), Vec::new());
-        assert!(matches!(composer.active_popup, ActivePopup::None));
-
-        composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
-            name: "sample".into(),
-            config_name: "sample@test".to_string(),
-            display_name: "Sample Plugin".to_string(),
-            description: None,
-            has_skills: true,
-            mcp_server_names: vec!["sample".to_string()],
-            app_connector_ids: Vec::new(),
-        }]));
-
-        let ActivePopup::Skill(popup) = &composer.active_popup else {
-            panic!("expected mention popup to open after plugin update");
-        };
-        let mention = popup
-            .selected_mention()
-            .expect("expected plugin mention to be selected");
-        assert_eq!(mention.insert_text, "$sample".to_string());
-        assert_eq!(mention.path, Some("plugin://sample@test".to_string()));
-    }
-
-    #[test]
-    fn mention_items_show_plugin_owned_skill_and_app_duplicates() {
-        let (tx, _rx) = unbounded_channel::<AppEvent>();
-        let sender = AppEventSender::new(tx);
-        let mut composer = ChatComposer::new(
-            /*has_input_focus*/ true,
-            sender,
-            /*enhanced_keys_supported*/ false,
-            "Ask Galaxy Code to do anything".to_string(),
-            /*disable_paste_burst*/ false,
-        );
-        composer.set_connectors_enabled(/*enabled*/ true);
-        composer.set_text_content("$goog".to_string(), Vec::new(), Vec::new());
-        composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
-            name: "google-calendar".into(),
-            config_name: "google-calendar@debug".to_string(),
-            display_name: "Google Calendar".to_string(),
-            description: Some(
-                "Connect Google Calendar for scheduling, availability, and event management."
-                    .to_string(),
-            ),
-            has_skills: true,
-            mcp_server_names: vec!["google-calendar".to_string()],
-            app_connector_ids: vec!["google_calendar".to_string()],
-        }]));
-        composer.set_connector_mentions(Some(ConnectorsSnapshot {
-            connectors: vec![AppInfo {
-                id: "google_calendar".to_string(),
-                name: "Google Calendar".to_string(),
-                description: Some("Look up events and availability".to_string()),
-                logo_url: None,
-                logo_url_dark: None,
-                distribution_channel: None,
-                branding: None,
-                app_metadata: None,
-                labels: None,
-                install_url: Some("https://example.test/google-calendar".to_string()),
-                is_accessible: true,
-                is_enabled: true,
-                plugin_display_names: vec!["Google Calendar".to_string()],
-            }],
-        }));
-
-        let mentions = composer.mention_items();
-        assert_eq!(mentions.len(), 2);
-        assert_eq!(mentions[0].category_tag, Some("[Plugin]".to_string()));
-        assert_eq!(
-            mentions[0].path,
-            Some("plugin://google-calendar@debug".to_string())
-        );
-        assert_eq!(mentions[1].category_tag, Some("[App]".to_string()));
-        assert_eq!(mentions[1].path, Some("app://google_calendar".to_string()));
-    }
-
-    #[test]
-    fn plugin_mention_popup_snapshot() {
-        snapshot_composer_state(
-            "plugin_mention_popup",
-            /*enhanced_keys_supported*/ false,
-            |composer| {
-                composer.set_text_content("$sa".to_string(), Vec::new(), Vec::new());
-                composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
-                    name: "sample".into(),
-                    config_name: "sample@test".to_string(),
-                    display_name: "Sample Plugin".to_string(),
-                    description: Some(
-                        "Plugin that includes the Figma MCP server and Skills for common workflows"
-                            .to_string(),
-                    ),
-                    has_skills: true,
-                    mcp_server_names: vec!["sample".to_string()],
-                    app_connector_ids: vec!["calendar".to_string()],
-                }]));
-            },
         );
     }
 
@@ -4527,18 +4336,6 @@ mod tests {
             |composer| {
                 composer.set_connectors_enabled(/*enabled*/ true);
                 composer.set_text_content("$goog".to_string(), Vec::new(), Vec::new());
-                composer.set_plugin_mentions(Some(vec![PluginCapabilitySummary {
-                    name: "google-calendar".into(),
-            config_name: "google-calendar@debug".to_string(),
-                    display_name: "Google Calendar".to_string(),
-                    description: Some(
-                        "Connect Google Calendar for scheduling, availability, and event management."
-                            .to_string(),
-                    ),
-                    has_skills: false,
-                    mcp_server_names: vec!["google-calendar".to_string()],
-                    app_connector_ids: Vec::new(),
-                }]));
                 composer.set_connector_mentions(Some(ConnectorsSnapshot {
                     connectors: vec![AppInfo {
                         id: "google_calendar".to_string(),
@@ -4553,7 +4350,6 @@ mod tests {
                         install_url: Some("https://example.test/google-calendar".to_string()),
                         is_accessible: true,
                         is_enabled: true,
-                        plugin_display_names: Vec::new(),
                     }],
                 }));
             },
@@ -4587,7 +4383,6 @@ mod tests {
             install_url: Some("https://example.test/notion".to_string()),
             is_accessible: true,
             is_enabled: false,
-            plugin_display_names: Vec::new(),
         }];
         composer.set_connector_mentions(Some(ConnectorsSnapshot { connectors }));
 

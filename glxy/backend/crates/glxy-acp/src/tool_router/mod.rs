@@ -444,7 +444,7 @@ impl McpClientTrait for ToolRouter {
             "list_agents" => {
                 match handle.client.list_agents(ListAgentsParams {}).await {
                     Ok(resp) if resp.agents.is_empty() => CallToolResult::success(vec![
-                        Content::text("No agents or recipes found.").with_priority(0.0),
+                        Content::text("No agents found.").with_priority(0.0),
                     ]),
                     Ok(resp) => {
                         // The response is JSON-serialized for machine consumption by
@@ -454,7 +454,7 @@ impl McpClientTrait for ToolRouter {
                             Ok(data) => data,
                             Err(err) => return Ok(error_result(err)),
                         };
-                        let mut human_output = String::from("Available agents and recipes:\n");
+                        let mut human_output = String::from("Available agents:\n");
                         for agent in &resp.agents {
                             human_output.push_str(&format!(
                                 "\n## {} ({})\n{}\n",

@@ -33,7 +33,4 @@ pub use signup_nanogpt::configure_nanogpt;
 pub use signup_openrouter::configure_openrouter;
 pub use signup_tetrate::configure_tetrate;
 
-pub use extensions::DEFAULT_DISPLAY_NAME;
-pub use extensions::DEFAULT_EXTENSION;
-pub use extensions::DEFAULT_EXTENSION_DESCRIPTION;
 pub use extensions::DEFAULT_EXTENSION_TIMEOUT;

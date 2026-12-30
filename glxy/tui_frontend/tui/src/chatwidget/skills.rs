@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use crate::mention_codec::TOOL_MENTION_SIGIL;
 use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_core::connectors::connector_mention_slug;
-use galaxy_code_utils_plugins::mention_syntax::TOOL_MENTION_SIGIL;
 
 pub(crate) fn collect_tool_mentions(
     text: &str,

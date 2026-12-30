@@ -22,7 +22,8 @@ by the user or required by the repository instructions.
 ## Code quality
 
 - Implement providers using the [Provider trait](crates/glxy/src/providers/base.rs).
-  MCP extensions live in [glxy-mcp](crates/glxy-mcp/).
+  External MCP servers use static stdio/Streamable HTTP configuration or dynamic
+  executor attachments; the session server does not bundle built-in MCP servers.
 - Use `anyhow::Result` for application errors. Add context only when it
   conveys information missing from the original error.
 - Prefer clear names and Rust's type system. Keep required values required.

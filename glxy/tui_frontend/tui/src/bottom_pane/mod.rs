@@ -30,7 +30,6 @@ use bottom_pane_view::BottomPaneView;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
-use galaxy_code_core::plugins::PluginCapabilitySummary;
 use galaxy_code_features::Features;
 use galaxy_code_protocol::request_user_input::RequestUserInputEvent;
 use galaxy_code_protocol::user_input::TextElement;
@@ -241,16 +240,6 @@ impl BottomPane {
         self.request_redraw();
     }
 
-    pub fn set_plugin_mentions(&mut self, plugins: Option<Vec<PluginCapabilitySummary>>) {
-        self.composer.set_plugin_mentions(plugins);
-        self.request_redraw();
-    }
-
-    pub fn set_plugins_command_enabled(&mut self, enabled: bool) {
-        self.composer.set_plugins_command_enabled(enabled);
-        self.request_redraw();
-    }
-
     pub fn take_mention_bindings(&mut self) -> Vec<MentionBinding> {
         self.composer.take_mention_bindings()
     }
@@ -303,10 +292,6 @@ impl BottomPane {
 
     pub fn status_widget(&self) -> Option<&StatusIndicatorWidget> {
         self.status.as_ref()
-    }
-
-    pub fn plugins(&self) -> Option<&Vec<PluginCapabilitySummary>> {
-        self.composer.plugins()
     }
 
     #[cfg(test)]

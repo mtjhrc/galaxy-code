@@ -82,7 +82,6 @@ use glxy::agents::Agent;
 use glxy::agents::AgentConfig;
 use glxy::agents::ExtensionConfig;
 use glxy::agents::SessionConfig;
-use glxy::builtin_extension::register_builtin_extensions;
 
 use glxy::config::extensions::get_enabled_extensions_with_config;
 use glxy::config::paths::Paths;
@@ -2867,7 +2866,6 @@ where
 }
 
 pub async fn run() -> Result<()> {
-    register_builtin_extensions(glxy_mcp::BUILTIN_EXTENSIONS.clone());
     info!("listening on stdio");
 
     let outgoing = tokio::io::stdout().compat_write();

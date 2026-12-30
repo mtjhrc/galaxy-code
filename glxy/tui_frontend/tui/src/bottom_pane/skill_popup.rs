@@ -270,10 +270,6 @@ mod tests {
         ranked_mention_item(display_name, search_terms, "[Skill]", /*sort_rank*/ 1)
     }
 
-    fn plugin_mention_item(display_name: &str, search_terms: &[&str]) -> MentionItem {
-        ranked_mention_item(display_name, search_terms, "[Plugin]", /*sort_rank*/ 0)
-    }
-
     #[test]
     fn filtered_mentions_preserve_results_beyond_popup_height() {
         let popup = SkillPopup::new((0..(MAX_POPUP_ROWS + 2)).map(mention_item).collect());
@@ -342,48 +338,6 @@ mod tests {
                 "prd".to_string(),
                 "Plugin Creator".to_string(),
                 "Logging Best Practices".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn query_match_score_sorts_before_plugin_rank_bias() {
-        let mut popup = SkillPopup::new(vec![
-            plugin_mention_item("GitHub", &["github", "pull requests", "pr"]),
-            named_mention_item("pr-review-triage", &["pr-review-triage"]),
-            named_mention_item("prd", &["prd"]),
-            named_mention_item("Plugin Creator", &["plugin-creator", "Plugin Creator"]),
-            named_mention_item(
-                "Logging Best Practices",
-                &["logging-best-practices", "Logging Best Practices"],
-            ),
-            named_mention_item("PR Babysitter", &["babysit-pr", "PR Babysitter"]),
-        ]);
-        popup.set_query("pr");
-
-        let filtered_items: Vec<(String, Option<String>)> = popup
-            .filtered_items()
-            .into_iter()
-            .map(|idx| {
-                (
-                    popup.mentions[idx].display_name.clone(),
-                    popup.mentions[idx].category_tag.clone(),
-                )
-            })
-            .collect();
-
-        assert_eq!(
-            filtered_items,
-            vec![
-                ("PR Babysitter".to_string(), Some("[Skill]".to_string())),
-                ("pr-review-triage".to_string(), Some("[Skill]".to_string())),
-                ("prd".to_string(), Some("[Skill]".to_string())),
-                ("Plugin Creator".to_string(), Some("[Skill]".to_string())),
-                (
-                    "Logging Best Practices".to_string(),
-                    Some("[Skill]".to_string())
-                ),
-                ("GitHub".to_string(), Some("[Plugin]".to_string())),
             ]
         );
     }

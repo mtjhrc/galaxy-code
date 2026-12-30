@@ -10,10 +10,6 @@ alias c := glxy
 glxy *args:
     cargo run --bin glxy -- "$@"
 
-# Run the CLI version of the file-search crate.
-file-search *args:
-    cargo run --bin galaxy-code-file-search -- "$@"
-
 # Send a prompt to a running session server over a Unix socket.
 acp-test-client socket prompt:
     cargo run -p glxy-sdk --example acp_client -- "$@"

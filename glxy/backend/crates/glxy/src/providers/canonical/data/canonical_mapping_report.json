@@ -1585,7 +1585,6 @@
         "canonical_model": "anthropic/claude-sonnet-4.6"
       }
     ],
-    "aws_bedrock": [],
     "azure_openai": [],
     "databricks": [],
     "gcp_vertex_ai": [],
@@ -5039,7 +5038,6 @@
   ],
   "model_counts": {
     "anthropic": 9,
-    "aws_bedrock": 0,
     "azure_openai": 0,
     "databricks": 0,
     "gcp_vertex_ai": 0,

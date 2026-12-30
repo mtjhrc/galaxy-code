@@ -851,50 +851,6 @@ pub struct ConfigRequirements {
     pub allowed_web_search_modes: Option<Vec<WebSearchMode>>,
     pub feature_requirements: Option<BTreeMap<String, bool>>,
     pub enforce_residency: Option<ResidencyRequirement>,
-    #[experimental("configRequirements/read.network")]
-    pub network: Option<NetworkRequirements>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct NetworkRequirements {
-    pub enabled: Option<bool>,
-    pub http_port: Option<u16>,
-    pub socks_port: Option<u16>,
-    pub allow_upstream_proxy: Option<bool>,
-    pub dangerously_allow_non_loopback_proxy: Option<bool>,
-    pub dangerously_allow_all_unix_sockets: Option<bool>,
-    /// Canonical network permission map for `experimental_network`.
-    pub domains: Option<BTreeMap<String, NetworkDomainPermission>>,
-    /// When true, only managed allowlist entries are respected while managed
-    /// network enforcement is active.
-    pub managed_allowed_domains_only: Option<bool>,
-    /// Legacy compatibility view derived from `domains`.
-    pub allowed_domains: Option<Vec<String>>,
-    /// Legacy compatibility view derived from `domains`.
-    pub denied_domains: Option<Vec<String>>,
-    /// Canonical unix socket permission map for `experimental_network`.
-    pub unix_sockets: Option<BTreeMap<String, NetworkUnixSocketPermission>>,
-    /// Legacy compatibility view derived from `unix_sockets`.
-    pub allow_unix_sockets: Option<Vec<String>>,
-    pub allow_local_binding: Option<bool>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, TS)]
-#[serde(rename_all = "lowercase")]
-#[ts(export_to = "v2/")]
-pub enum NetworkDomainPermission {
-    Allow,
-    Deny,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, TS)]
-#[serde(rename_all = "lowercase")]
-#[ts(export_to = "v2/")]
-pub enum NetworkUnixSocketPermission {
-    Allow,
-    None,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, JsonSchema, TS)]
@@ -2060,32 +2016,6 @@ pub struct AppInfo {
     /// ```
     #[serde(default = "default_enabled")]
     pub is_enabled: bool,
-    #[serde(default)]
-    pub plugin_display_names: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-/// EXPERIMENTAL - app metadata summary for plugin responses.
-pub struct AppSummary {
-    pub id: String,
-    pub name: String,
-    pub description: Option<String>,
-    pub install_url: Option<String>,
-    pub needs_auth: bool,
-}
-
-impl From<AppInfo> for AppSummary {
-    fn from(value: AppInfo) -> Self {
-        Self {
-            id: value.id,
-            name: value.name,
-            description: value.description,
-            install_url: value.install_url,
-            needs_auth: false,
-        }
-    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
@@ -3210,55 +3140,6 @@ pub struct SkillsListResponse {
     pub data: Vec<SkillsListEntry>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginListParams {
-    /// Optional working directories used to discover repo marketplaces. When omitted,
-    /// only home-scoped marketplaces and the official curated marketplace are considered.
-    #[ts(optional = nullable)]
-    pub cwds: Option<Vec<AbsolutePathBuf>>,
-    /// When true, reconcile the official curated marketplace against the remote plugin state
-    /// before listing marketplaces.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub force_remote_sync: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginListResponse {
-    pub marketplaces: Vec<PluginMarketplaceEntry>,
-    #[serde(default)]
-    pub marketplace_load_errors: Vec<MarketplaceLoadErrorInfo>,
-    pub remote_sync_error: Option<String>,
-    #[serde(default)]
-    pub featured_plugin_ids: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct MarketplaceLoadErrorInfo {
-    pub marketplace_path: AbsolutePathBuf,
-    pub message: String,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginReadParams {
-    pub marketplace_path: AbsolutePathBuf,
-    pub plugin_name: String,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginReadResponse {
-    pub plugin: PluginDetail,
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(rename_all = "snake_case")]
@@ -3358,119 +3239,6 @@ pub struct SkillsListEntry {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "v2/")]
-pub struct PluginMarketplaceEntry {
-    pub name: String,
-    pub path: AbsolutePathBuf,
-    pub interface: Option<MarketplaceInterface>,
-    pub plugins: Vec<PluginSummary>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct MarketplaceInterface {
-    pub display_name: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, TS)]
-#[ts(export_to = "v2/")]
-pub enum PluginInstallPolicy {
-    #[serde(rename = "NOT_AVAILABLE")]
-    #[ts(rename = "NOT_AVAILABLE")]
-    NotAvailable,
-    #[serde(rename = "AVAILABLE")]
-    #[ts(rename = "AVAILABLE")]
-    Available,
-    #[serde(rename = "INSTALLED_BY_DEFAULT")]
-    #[ts(rename = "INSTALLED_BY_DEFAULT")]
-    InstalledByDefault,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, TS)]
-#[ts(export_to = "v2/")]
-pub enum PluginAuthPolicy {
-    #[serde(rename = "ON_INSTALL")]
-    #[ts(rename = "ON_INSTALL")]
-    OnInstall,
-    #[serde(rename = "ON_USE")]
-    #[ts(rename = "ON_USE")]
-    OnUse,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginSummary {
-    pub id: String,
-    pub name: String,
-    pub source: PluginSource,
-    pub installed: bool,
-    pub enabled: bool,
-    pub install_policy: PluginInstallPolicy,
-    pub auth_policy: PluginAuthPolicy,
-    pub interface: Option<PluginInterface>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginDetail {
-    pub marketplace_name: String,
-    pub marketplace_path: AbsolutePathBuf,
-    pub summary: PluginSummary,
-    pub description: Option<String>,
-    pub skills: Vec<SkillSummary>,
-    pub apps: Vec<AppSummary>,
-    pub mcp_servers: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct SkillSummary {
-    pub name: String,
-    pub description: String,
-    pub short_description: Option<String>,
-    pub interface: Option<SkillInterface>,
-    pub path: PathBuf,
-    pub enabled: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginInterface {
-    pub display_name: Option<String>,
-    pub short_description: Option<String>,
-    pub long_description: Option<String>,
-    pub developer_name: Option<String>,
-    pub category: Option<String>,
-    pub capabilities: Vec<String>,
-    pub website_url: Option<String>,
-    pub privacy_policy_url: Option<String>,
-    pub terms_of_service_url: Option<String>,
-    /// Starter prompts for the plugin. Capped at 3 entries with a maximum of
-    /// 128 characters per entry.
-    pub default_prompt: Option<Vec<String>>,
-    pub brand_color: Option<String>,
-    pub composer_icon: Option<AbsolutePathBuf>,
-    pub logo: Option<AbsolutePathBuf>,
-    pub screenshots: Vec<AbsolutePathBuf>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
-#[ts(tag = "type")]
-#[ts(export_to = "v2/")]
-pub enum PluginSource {
-    #[serde(rename_all = "camelCase")]
-    #[ts(rename_all = "camelCase")]
-    Local { path: AbsolutePathBuf },
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
 pub struct SkillsConfigWriteParams {
     /// Path-based selector.
     #[ts(optional = nullable)]
@@ -3487,40 +3255,6 @@ pub struct SkillsConfigWriteParams {
 pub struct SkillsConfigWriteResponse {
     pub effective_enabled: bool,
 }
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginInstallParams {
-    pub marketplace_path: AbsolutePathBuf,
-    pub plugin_name: String,
-    /// When true, apply the remote plugin change before the local install flow.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub force_remote_sync: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginInstallResponse {
-    pub auth_policy: PluginAuthPolicy,
-    pub apps_needing_auth: Vec<AppSummary>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginUninstallParams {
-    pub plugin_id: String,
-    /// When true, apply the remote plugin change before the local uninstall flow.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub force_remote_sync: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct PluginUninstallResponse {}
 
 impl From<CoreSkillMetadata> for SkillMetadata {
     fn from(value: CoreSkillMetadata) -> Self {
@@ -5267,7 +5001,7 @@ pub struct CommandExecutionRequestApprovalParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub reason: Option<String>,
-    /// Optional context for a managed-network approval prompt.
+    /// Optional context for a network approval prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub network_approval_context: Option<NetworkApprovalContext>,
@@ -7158,7 +6892,6 @@ mod tests {
                 allowed_web_search_modes: None,
                 feature_requirements: None,
                 enforce_residency: None,
-                network: None,
             });
 
         assert_eq!(reason, Some("askForApproval.granular"));
@@ -7583,94 +7316,6 @@ mod tests {
     }
 
     #[test]
-    fn network_requirements_deserializes_legacy_fields() {
-        let requirements: NetworkRequirements = serde_json::from_value(json!({
-            "allowedDomains": ["api.openai.com"],
-            "deniedDomains": ["blocked.example.com"],
-            "allowUnixSockets": ["/tmp/proxy.sock"]
-        }))
-        .expect("legacy network requirements should deserialize");
-
-        assert_eq!(
-            requirements,
-            NetworkRequirements {
-                enabled: None,
-                http_port: None,
-                socks_port: None,
-                allow_upstream_proxy: None,
-                dangerously_allow_non_loopback_proxy: None,
-                dangerously_allow_all_unix_sockets: None,
-                domains: None,
-                managed_allowed_domains_only: None,
-                allowed_domains: Some(vec!["api.openai.com".to_string()]),
-                denied_domains: Some(vec!["blocked.example.com".to_string()]),
-                unix_sockets: None,
-                allow_unix_sockets: Some(vec!["/tmp/proxy.sock".to_string()]),
-                allow_local_binding: None,
-            }
-        );
-    }
-
-    #[test]
-    fn network_requirements_serializes_canonical_and_legacy_fields() {
-        let requirements = NetworkRequirements {
-            enabled: Some(true),
-            http_port: Some(8080),
-            socks_port: Some(1080),
-            allow_upstream_proxy: Some(false),
-            dangerously_allow_non_loopback_proxy: Some(false),
-            dangerously_allow_all_unix_sockets: Some(true),
-            domains: Some(BTreeMap::from([
-                ("api.openai.com".to_string(), NetworkDomainPermission::Allow),
-                (
-                    "blocked.example.com".to_string(),
-                    NetworkDomainPermission::Deny,
-                ),
-            ])),
-            managed_allowed_domains_only: Some(true),
-            allowed_domains: Some(vec!["api.openai.com".to_string()]),
-            denied_domains: Some(vec!["blocked.example.com".to_string()]),
-            unix_sockets: Some(BTreeMap::from([
-                (
-                    "/tmp/proxy.sock".to_string(),
-                    NetworkUnixSocketPermission::Allow,
-                ),
-                (
-                    "/tmp/ignored.sock".to_string(),
-                    NetworkUnixSocketPermission::None,
-                ),
-            ])),
-            allow_unix_sockets: Some(vec!["/tmp/proxy.sock".to_string()]),
-            allow_local_binding: Some(true),
-        };
-
-        assert_eq!(
-            serde_json::to_value(requirements).expect("network requirements should serialize"),
-            json!({
-                "enabled": true,
-                "httpPort": 8080,
-                "socksPort": 1080,
-                "allowUpstreamProxy": false,
-                "dangerouslyAllowNonLoopbackProxy": false,
-                "dangerouslyAllowAllUnixSockets": true,
-                "domains": {
-                    "api.openai.com": "allow",
-                    "blocked.example.com": "deny"
-                },
-                "managedAllowedDomainsOnly": true,
-                "allowedDomains": ["api.openai.com"],
-                "deniedDomains": ["blocked.example.com"],
-                "unixSockets": {
-                    "/tmp/ignored.sock": "none",
-                    "/tmp/proxy.sock": "allow"
-                },
-                "allowUnixSockets": ["/tmp/proxy.sock"],
-                "allowLocalBinding": true
-            })
-        );
-    }
-
-    #[test]
     fn core_turn_item_into_thread_item_converts_supported_variants() {
         let user_item = TurnItem::UserMessage(UserMessageItem {
             id: "user-1".to_string(),
@@ -7855,95 +7500,6 @@ mod tests {
                         "extraUserRoots": ["/shared/skills", "/tmp/x"],
                     }
                 ],
-            }),
-        );
-    }
-
-    #[test]
-    fn plugin_list_params_serialization_uses_force_remote_sync() {
-        assert_eq!(
-            serde_json::to_value(PluginListParams {
-                cwds: None,
-                force_remote_sync: false,
-            })
-            .unwrap(),
-            json!({
-                "cwds": null,
-            }),
-        );
-
-        assert_eq!(
-            serde_json::to_value(PluginListParams {
-                cwds: None,
-                force_remote_sync: true,
-            })
-            .unwrap(),
-            json!({
-                "cwds": null,
-                "forceRemoteSync": true,
-            }),
-        );
-    }
-
-    #[test]
-    fn plugin_install_params_serialization_uses_force_remote_sync() {
-        let marketplace_path = if cfg!(windows) {
-            r"C:\plugins\marketplace.json"
-        } else {
-            "/plugins/marketplace.json"
-        };
-        let marketplace_path = AbsolutePathBuf::try_from(PathBuf::from(marketplace_path)).unwrap();
-        let marketplace_path_json = marketplace_path.as_path().display().to_string();
-        assert_eq!(
-            serde_json::to_value(PluginInstallParams {
-                marketplace_path: marketplace_path.clone(),
-                plugin_name: "gmail".to_string(),
-                force_remote_sync: false,
-            })
-            .unwrap(),
-            json!({
-                "marketplacePath": marketplace_path_json,
-                "pluginName": "gmail",
-            }),
-        );
-
-        assert_eq!(
-            serde_json::to_value(PluginInstallParams {
-                marketplace_path,
-                plugin_name: "gmail".to_string(),
-                force_remote_sync: true,
-            })
-            .unwrap(),
-            json!({
-                "marketplacePath": marketplace_path_json,
-                "pluginName": "gmail",
-                "forceRemoteSync": true,
-            }),
-        );
-    }
-
-    #[test]
-    fn plugin_uninstall_params_serialization_uses_force_remote_sync() {
-        assert_eq!(
-            serde_json::to_value(PluginUninstallParams {
-                plugin_id: "gmail@openai-curated".to_string(),
-                force_remote_sync: false,
-            })
-            .unwrap(),
-            json!({
-                "pluginId": "gmail@openai-curated",
-            }),
-        );
-
-        assert_eq!(
-            serde_json::to_value(PluginUninstallParams {
-                plugin_id: "gmail@openai-curated".to_string(),
-                force_remote_sync: true,
-            })
-            .unwrap(),
-            json!({
-                "pluginId": "gmail@openai-curated",
-                "forceRemoteSync": true,
             }),
         );
     }

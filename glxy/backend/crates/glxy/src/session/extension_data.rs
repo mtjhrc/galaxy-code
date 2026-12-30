@@ -147,6 +147,7 @@ impl EnabledExtensionsState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::DEFAULT_EXTENSION_TIMEOUT;
     use serde_json::json;
     use tempfile::NamedTempFile;
     use test_case::test_case;
@@ -158,14 +159,7 @@ mod tests {
     }
 
     fn test_extension() -> ExtensionConfig {
-        ExtensionConfig::Builtin {
-            name: "developer".into(),
-            description: "dev".into(),
-            display_name: None,
-            timeout: None,
-            bundled: None,
-            available_tools: vec![],
-        }
+        ExtensionConfig::stdio("external", "external-cmd", "dev", DEFAULT_EXTENSION_TIMEOUT)
     }
 
     fn extension_data_with(extensions: Vec<ExtensionConfig>) -> ExtensionData {
@@ -279,14 +273,7 @@ mod tests {
                 bundled: None,
                 available_tools: Vec::new(),
             },
-            ExtensionConfig::Builtin {
-                name: "developer".to_string(),
-                description: "".to_string(),
-                display_name: Some("Developer".to_string()),
-                timeout: None,
-                bundled: None,
-                available_tools: Vec::new(),
-            },
+            ExtensionConfig::stdio("external", "external-cmd", "", DEFAULT_EXTENSION_TIMEOUT),
         ]);
 
         state.to_extension_data(&mut extension_data).unwrap();
@@ -295,7 +282,7 @@ mod tests {
             EnabledExtensionsState::from_extension_data(&extension_data).expect("state present");
         let names: Vec<String> = loaded.extensions.iter().map(|ext| ext.name()).collect();
 
-        assert!(names.iter().any(|name| name == "developer"));
+        assert!(names.iter().any(|name| name == "external"));
         assert!(!names
             .iter()
             .any(|name| name == "definitely_not_real_platform_extension"));

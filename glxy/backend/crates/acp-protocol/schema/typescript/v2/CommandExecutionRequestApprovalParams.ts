@@ -24,7 +24,7 @@ approvalId?: string | null,
  */
 reason?: string | null, 
 /**
- * Optional context for a managed-network approval prompt.
+ * Optional context for a network approval prompt.
  */
 networkApprovalContext?: NetworkApprovalContext | null, 
 /**

@@ -315,8 +315,8 @@ pub fn format_tool_info(tools: &[Tool]) -> String {
 }
 
 /// Convert messages containing ToolRequest/ToolResponse to text messages for toolshim mode
-/// This is necessary because some providers (like Bedrock) validate that tool_use/tool_result
-/// blocks can only exist when tools are defined, but in toolshim mode we pass empty tools
+/// This is necessary because some providers validate that tool_use/tool_result blocks can only
+/// exist when tools are defined, but in toolshim mode we pass empty tools
 pub fn convert_tool_messages_to_text(messages: &[Message]) -> Conversation {
     let converted_messages: Vec<Message> = messages
         .iter()

@@ -23,7 +23,6 @@ use async_trait::async_trait;
 use fs_err as fs;
 pub use glxy::acp::map_permission_response;
 pub use glxy::acp::PermissionDecision;
-use glxy::builtin_extension::register_builtin_extensions;
 use glxy::config::paths::Paths;
 use glxy::config::PermissionManager;
 use glxy::providers::api_client::ApiClient;
@@ -571,8 +570,6 @@ pub fn run_test<F>(fut: F)
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    register_builtin_extensions(glxy_mcp::BUILTIN_EXTENSIONS.clone());
-
     let handle = std::thread::Builder::new()
         .name("acp-test".to_string())
         .stack_size(8 * 1024 * 1024)

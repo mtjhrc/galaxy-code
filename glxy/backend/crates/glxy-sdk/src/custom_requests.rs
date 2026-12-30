@@ -29,7 +29,7 @@ pub struct CustomMethodSchema {
 #[serde(rename_all = "camelCase")]
 pub struct AddExtensionRequest {
     pub session_id: String,
-    /// Extension configuration (see ExtensionConfig variants: Stdio, StreamableHttp, Builtin, Platform).
+    /// Extension configuration (Stdio, StreamableHttp, Platform, or Frontend).
     #[serde(default)]
     pub config: serde_json::Value,
 }

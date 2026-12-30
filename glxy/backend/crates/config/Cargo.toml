@@ -12,7 +12,6 @@ galaxy-code-acp-protocol = { workspace = true }
 galaxy-code-execpolicy = { workspace = true }
 galaxy-code-protocol = { workspace = true }
 galaxy-code-utils-absolute-path = { workspace = true }
-futures = { workspace = true, features = ["alloc", "std"] }
 multimap = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

@@ -2,7 +2,6 @@ use super::print_config_file_saved;
 use console::style;
 use glxy::agents::ExtensionConfig;
 use glxy::agents::extension::Envs;
-use glxy::agents::extension::PLATFORM_EXTENSIONS;
 use glxy::config::Config;
 use glxy::config::ExtensionEntry;
 use glxy::config::PermissionManager;
@@ -174,75 +173,6 @@ fn collect_headers() -> anyhow::Result<HashMap<String, String>> {
     Ok(headers)
 }
 
-fn configure_builtin_extension() -> anyhow::Result<()> {
-    let extensions = vec![
-        (
-            "autovisualiser",
-            "Auto Visualiser",
-            "Data visualisation and UI generation tools",
-        ),
-        (
-            "computercontroller",
-            "Computer Controller",
-            "controls for webscraping, file caching, and automations",
-        ),
-        (
-            "developer",
-            "Developer Tools",
-            "Code editing and shell access",
-        ),
-        (
-            "memory",
-            "Memory",
-            "Tools to save and retrieve durable memories",
-        ),
-        (
-            "tutorial",
-            "Tutorial",
-            "Access interactive tutorials and guides",
-        ),
-    ];
-
-    let mut select = cliclack::select("Which built-in extension would you like to enable?");
-    for (id, name, desc) in &extensions {
-        select = select.item(id, name, desc);
-    }
-    let extension = select.interact()?.to_string();
-    let (display_name, description) = extensions
-        .iter()
-        .find(|(id, _, _)| id == &extension)
-        .map(|(_, name, desc)| (name.to_string(), desc.to_string()))
-        .unwrap_or_else(|| (extension.clone(), extension.clone()));
-
-    let config = if PLATFORM_EXTENSIONS.contains_key(extension.as_str()) {
-        ExtensionConfig::Platform {
-            name: extension.clone(),
-            description,
-            display_name: Some(display_name),
-            bundled: Some(true),
-            available_tools: Vec::new(),
-        }
-    } else {
-        let timeout = prompt_extension_timeout()?;
-        ExtensionConfig::Builtin {
-            name: extension.clone(),
-            display_name: Some(display_name),
-            timeout: Some(timeout),
-            bundled: Some(true),
-            description,
-            available_tools: Vec::new(),
-        }
-    };
-
-    set_extension(ExtensionEntry {
-        enabled: true,
-        config,
-    });
-
-    cliclack::outro(format!("Enabled {} extension", style(extension).green()))?;
-    Ok(())
-}
-
 fn prompt_discovery() -> anyhow::Result<glxy::agents::extension::Discovery> {
     use glxy::agents::extension::Discovery;
     Ok(
@@ -353,11 +283,6 @@ fn configure_streamable_http_extension() -> anyhow::Result<()> {
 pub fn configure_extensions_dialog() -> anyhow::Result<()> {
     let extension_type = cliclack::select("What should the session server run?")
         .item(
-            "built-in",
-            "Built-in Extension",
-            "Use an extension that comes with glxy",
-        )
-        .item(
             "stdio",
             "Local MCP server (stdio)",
             "Run a local command or script",
@@ -370,7 +295,6 @@ pub fn configure_extensions_dialog() -> anyhow::Result<()> {
         .interact()?;
 
     match extension_type {
-        "built-in" => configure_builtin_extension()?,
         "stdio" => configure_stdio_extension()?,
         "streamable_http" => configure_streamable_http_extension()?,
         _ => unreachable!(),

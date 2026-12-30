@@ -168,7 +168,7 @@ fn enable_fanout_normalization_enables_multi_agent_one_way() {
 #[test]
 fn from_sources_applies_base_profile_and_overrides() {
     let mut base_entries = BTreeMap::new();
-    base_entries.insert("plugins".to_string(), true);
+    base_entries.insert("use_legacy_landlock".to_string(), true);
     let base_features = FeaturesToml {
         entries: base_entries,
     };
@@ -195,7 +195,7 @@ fn from_sources_applies_base_profile_and_overrides() {
         },
     );
 
-    assert_eq!(features.enabled(Feature::Plugins), true);
+    assert_eq!(features.enabled(Feature::UseLegacyLandlock), true);
     assert_eq!(features.enabled(Feature::ToolSearch), true);
     assert_eq!(features.enabled(Feature::ApplyPatchFreeform), true);
     assert_eq!(features.enabled(Feature::WebSearchRequest), false);

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use crate::config;
 use crate::config::extensions::name_to_key;
 use crate::config::permission::PermissionLevel;
 use crate::config::Config;
@@ -184,22 +183,6 @@ pub enum ExtensionConfig {
         #[serde(default)]
         available_tools: Vec<String>,
     },
-    /// Built-in extension that is part of the bundled goose MCP server
-    #[serde(rename = "builtin")]
-    Builtin {
-        /// The name used to identify this extension
-        name: String,
-        #[serde(default)]
-        #[serde(deserialize_with = "deserialize_null_with_default")]
-        #[schema(required)]
-        description: String,
-        display_name: Option<String>, // needed for the UI
-        timeout: Option<u64>,
-        #[serde(default)]
-        bundled: Option<bool>,
-        #[serde(default)]
-        available_tools: Vec<String>,
-    },
     /// Platform extensions that have direct access to the agent etc and run in the agent process
     #[serde(rename = "platform")]
     Platform {
@@ -259,19 +242,6 @@ pub enum ExtensionConfig {
         #[serde(default)]
         available_tools: Vec<String>,
     },
-}
-
-impl Default for ExtensionConfig {
-    fn default() -> Self {
-        Self::Builtin {
-            name: config::DEFAULT_EXTENSION.to_string(),
-            display_name: Some(config::DEFAULT_DISPLAY_NAME.to_string()),
-            description: "default".to_string(),
-            timeout: Some(config::DEFAULT_EXTENSION_TIMEOUT),
-            bundled: Some(true),
-            available_tools: Vec::new(),
-        }
-    }
 }
 
 impl ExtensionConfig {
@@ -352,7 +322,6 @@ impl ExtensionConfig {
         match self {
             Self::StreamableHttp { name, .. } => name,
             Self::Stdio { name, .. } => name,
-            Self::Builtin { name, .. } => name,
             Self::Platform { name, .. } => name,
             Self::Frontend { name, .. } => name,
         }
@@ -366,9 +335,6 @@ impl ExtensionConfig {
                 available_tools, ..
             }
             | Self::Stdio {
-                available_tools, ..
-            }
-            | Self::Builtin {
                 available_tools, ..
             }
             | Self::Platform {
@@ -464,7 +430,6 @@ impl std::fmt::Display for ExtensionConfig {
             } => {
                 write!(f, "Stdio({}: {} {})", name, cmd, args.join(" "))
             }
-            ExtensionConfig::Builtin { name, .. } => write!(f, "Builtin({})", name),
             ExtensionConfig::Platform { name, .. } => write!(f, "Platform({})", name),
             ExtensionConfig::Frontend { name, tools, .. } => {
                 write!(f, "Frontend({}: {} tools)", name, tools.len())
@@ -543,16 +508,10 @@ mod tests {
     #[test]
     fn test_deserialize_missing_description() {
         let config: ExtensionConfig = serde_yaml::from_str(
-            "enabled: true
-type: builtin
-name: developer
-display_name: Developer
-timeout: 300
-bundled: true
-available_tools: []",
+            "enabled: true\ntype: platform\nname: developer\ndisplay_name: Developer\nbundled: true\navailable_tools: []",
         )
         .unwrap();
-        if let ExtensionConfig::Builtin { description, .. } = config {
+        if let ExtensionConfig::Platform { description, .. } = config {
             assert_eq!(description, "")
         } else {
             panic!("unexpected result of deserialization: {}", config)
@@ -562,18 +521,10 @@ available_tools: []",
     #[test]
     fn test_deserialize_null_description() {
         let config: ExtensionConfig = serde_yaml::from_str(
-            "enabled: true
-type: builtin
-name: developer
-display_name: Developer
-description: null
-timeout: 300
-bundled: true
-available_tools: []
-",
+            "enabled: true\ntype: platform\nname: developer\ndisplay_name: Developer\ndescription: null\nbundled: true\navailable_tools: []\n",
         )
         .unwrap();
-        if let ExtensionConfig::Builtin { description, .. } = config {
+        if let ExtensionConfig::Platform { description, .. } = config {
             assert_eq!(description, "")
         } else {
             panic!("unexpected result of deserialization: {}", config)
@@ -583,18 +534,10 @@ available_tools: []
     #[test]
     fn test_deserialize_normal_description() {
         let config: ExtensionConfig = serde_yaml::from_str(
-            "enabled: true
-type: builtin
-name: developer
-display_name: Developer
-description: description goes here
-timeout: 300
-bundled: true
-available_tools: []
-    ",
+            "enabled: true\ntype: platform\nname: developer\ndisplay_name: Developer\ndescription: description goes here\nbundled: true\navailable_tools: []\n    ",
         )
         .unwrap();
-        if let ExtensionConfig::Builtin { description, .. } = config {
+        if let ExtensionConfig::Platform { description, .. } = config {
             assert_eq!(description, "description goes here")
         } else {
             panic!("unexpected result of deserialization: {}", config)
@@ -602,23 +545,21 @@ available_tools: []
     }
 
     #[test_case(
-        ExtensionConfig::Builtin {
-            name: "developer".into(),
+        ExtensionConfig::Platform {
+            name: "todo".into(),
             description: "dev".into(),
             display_name: None,
-            timeout: None,
             bundled: None,
             available_tools: vec![],
         },
-        ExtensionConfig::Builtin {
-            name: "developer".into(),
+        ExtensionConfig::Platform {
+            name: "todo".into(),
             description: "dev".into(),
             display_name: None,
-            timeout: None,
             bundled: None,
             available_tools: vec![],
         }
-        ; "builtin_unchanged"
+        ; "platform_unchanged"
     )]
     #[test_case(
         ExtensionConfig::StreamableHttp {

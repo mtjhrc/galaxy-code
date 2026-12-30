@@ -38,11 +38,6 @@ fn migrate_platform_extensions(config: &mut Table) -> bool {
                         description,
                         display_name,
                         ..
-                    }
-                    | ExtensionConfig::Builtin {
-                        description,
-                        display_name,
-                        ..
                     } => {
                         description != def.description
                             || display_name.as_deref() != Some(def.display_name)
@@ -54,35 +49,35 @@ fn migrate_platform_extensions(config: &mut Table) -> bool {
         };
 
         if needs_migration {
-            let existing_entry = existing.and_then(|v| v.clone().try_into::<ExtensionEntry>().ok());
-
-            let enabled = existing_entry
-                .as_ref()
-                .map(|e| e.enabled)
-                .unwrap_or(def.default_enabled);
-
-            // If the extension already exists as type 'builtin', preserve that type
-            let is_existing_builtin = existing_entry
-                .as_ref()
-                .is_some_and(|e| matches!(e.config, ExtensionConfig::Builtin { .. }));
-
-            let config = if is_existing_builtin {
-                ExtensionConfig::Builtin {
-                    name: def.name.to_string(),
-                    description: def.description.to_string(),
-                    display_name: Some(def.display_name.to_string()),
-                    timeout: None,
-                    bundled: Some(true),
-                    available_tools: Vec::new(),
-                }
+            let enabled = if let Some(value) = existing {
+                value
+                    .clone()
+                    .try_into::<ExtensionEntry>()
+                    .ok()
+                    .map(|entry| entry.enabled)
+                    .or_else(|| {
+                        value
+                            .as_table()
+                            .and_then(|entry| entry.get("enabled"))
+                            .and_then(toml::Value::as_bool)
+                    })
             } else {
-                ExtensionConfig::Platform {
-                    name: def.name.to_string(),
-                    description: def.description.to_string(),
-                    display_name: Some(def.display_name.to_string()),
-                    bundled: Some(true),
-                    available_tools: Vec::new(),
-                }
+                Some(def.default_enabled)
+            };
+            let Some(enabled) = enabled else {
+                tracing::warn!(
+                    %name,
+                    "Skipping malformed extension config entry during migration"
+                );
+                continue;
+            };
+
+            let config = ExtensionConfig::Platform {
+                name: def.name.to_string(),
+                description: def.description.to_string(),
+                display_name: Some(def.display_name.to_string()),
+                bundled: Some(true),
+                available_tools: Vec::new(),
             };
 
             let new_entry = ExtensionEntry { config, enabled };
@@ -148,6 +143,53 @@ mod tests {
         let todo_entry: ExtensionEntry = todo_value.clone().try_into().unwrap();
 
         assert!(!todo_entry.enabled);
+    }
+
+    #[test]
+    fn test_migrate_legacy_builtin_entry_to_platform() {
+        let mut config = Table::new();
+        let mut extensions = Table::new();
+        // Pre-migration shape: an entry stored with the removed `builtin` type.
+        let mut legacy_entry = Table::new();
+        legacy_entry.insert("enabled".into(), toml::Value::Boolean(false));
+        legacy_entry.insert("type".into(), toml::Value::String("builtin".into()));
+        legacy_entry.insert("name".into(), toml::Value::String("todo".into()));
+        legacy_entry.insert(
+            "description".into(),
+            toml::Value::String("old description".into()),
+        );
+        legacy_entry.insert("display_name".into(), toml::Value::String("Todo".into()));
+        extensions.insert("todo".to_string(), toml::Value::Table(legacy_entry));
+        config.insert(
+            EXTENSIONS_CONFIG_KEY.to_string(),
+            toml::Value::Table(extensions),
+        );
+
+        let changed = run_migrations(&mut config);
+        assert!(changed);
+
+        let extensions_key = EXTENSIONS_CONFIG_KEY.to_string();
+        let extensions = config.get(&extensions_key).unwrap().as_table().unwrap();
+        let todo_entry: ExtensionEntry =
+            extensions.get("todo").unwrap().clone().try_into().unwrap();
+        assert!(!todo_entry.enabled);
+
+        match &todo_entry.config {
+            ExtensionConfig::Platform {
+                name,
+                description,
+                display_name,
+                ..
+            } => {
+                assert_eq!(name, "todo");
+                assert_eq!(
+                    description,
+                    "Enable a todo list for glxy so it can keep track of what it is doing"
+                );
+                assert_eq!(display_name.as_deref(), Some("Todo"));
+            }
+            other => panic!("expected a Platform config, got {other:?}"),
+        }
     }
 
     #[test]

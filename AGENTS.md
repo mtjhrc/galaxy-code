@@ -45,7 +45,6 @@ In the glxy folder where the rust code lives:
 - Newly added traits should include doc comments that explain their role and how implementations are expected to use them.
 - When writing tests, prefer comparing the equality of entire objects over fields one by one.
 - When making a change that adds or changes an API, ensure that the documentation in the `docs/` folder is up to date if applicable.
-- If you change `ConfigToml` or nested config types, run `just write-config-schema` to update `glxy/backend/crates/core/config.schema.json`. The generator and recipe currently need to be restored. See [the backlog](ACP_DELEGATION_TODO.md#settings-and-updates).
 - Do not create small helper methods that are referenced only once.
 - Avoid large modules:
   - Prefer adding new modules instead of growing existing ones.

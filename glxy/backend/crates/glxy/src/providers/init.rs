@@ -7,8 +7,6 @@ use super::avian::AvianProvider;
 use super::azure::AzureProvider;
 use super::base::Provider;
 use super::base::ProviderMetadata;
-#[cfg(feature = "aws-providers")]
-use super::bedrock::BedrockProvider;
 use super::chatgpt_acp::CodexAcpProvider;
 use super::chatgpt_subscription::ChatGptCodexProvider;
 use super::claude_acp::ClaudeAcpProvider;
@@ -29,8 +27,6 @@ use super::openai_cli::CodexProvider;
 use super::openrouter::OpenRouterProvider;
 use super::pi_acp::PiAcpProvider;
 use super::provider_registry::ProviderRegistry;
-#[cfg(feature = "aws-providers")]
-use super::sagemaker_tgi::SageMakerTgiProvider;
 use super::snowflake::SnowflakeProvider;
 use super::tetrate::TetrateProvider;
 use super::venice::VeniceProvider;
@@ -51,8 +47,6 @@ async fn init_registry() -> RwLock<ProviderRegistry> {
         registry.register::<AnthropicProvider>(true);
         registry.register::<AvianProvider>(false);
         registry.register::<AzureProvider>(false);
-        #[cfg(feature = "aws-providers")]
-        registry.register::<BedrockProvider>(false);
         registry.register::<ChatGptCodexProvider>(true);
         registry.register::<ClaudeAcpProvider>(false);
         registry.register::<ClaudeCodeProvider>(true);
@@ -72,8 +66,6 @@ async fn init_registry() -> RwLock<ProviderRegistry> {
         registry.register::<OpenAiProvider>(true);
         registry.register::<OpenRouterProvider>(true);
         registry.register::<PiAcpProvider>(false);
-        #[cfg(feature = "aws-providers")]
-        registry.register::<SageMakerTgiProvider>(false);
         registry.register::<SnowflakeProvider>(false);
         registry.register::<TetrateProvider>(true);
         registry.register::<VeniceProvider>(false);

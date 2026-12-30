@@ -4,7 +4,6 @@ use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
 use anyhow::Result;
-use glxy::builtin_extension::register_builtin_extensions;
 use glxy::config::paths::Paths;
 use tokio::net::UnixListener;
 use tokio_util::compat::TokioAsyncReadCompatExt as _;
@@ -17,7 +16,6 @@ use crate::server_factory::AcpServerFactoryConfig;
 
 /// Listen once, then release the session when the TUI closes its connection.
 pub async fn run_socket(socket_path: PathBuf) -> Result<()> {
-    register_builtin_extensions(glxy_mcp::BUILTIN_EXTENSIONS.clone());
     let server = AcpServer::new(AcpServerFactoryConfig {
         data_dir: Paths::data_dir(),
         config_dir: Paths::config_dir(),

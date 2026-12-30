@@ -48,7 +48,6 @@ use crate::agents::extension::ProcessExit;
 use crate::agents::extension_malware_check;
 use crate::agents::mcp_client::McpClient;
 use crate::agents::mcp_client::McpClientTrait;
-use crate::builtin_extension::get_builtin_extension;
 use crate::config::extensions::name_to_key;
 use crate::config::get_all_extensions;
 use crate::config::search_path::SearchPaths;
@@ -227,12 +226,12 @@ pub fn get_tool_owner(tool: &Tool) -> Option<String> {
 
 fn is_unprefixed_extension(config: &ExtensionConfig) -> bool {
     match config {
-        ExtensionConfig::Platform { name, .. } | ExtensionConfig::Builtin { name, .. } => {
-            PLATFORM_EXTENSIONS
-                .get(name_to_key(name).as_str())
-                .is_some_and(|def| def.unprefixed_tools)
-        }
-        _ => false,
+        ExtensionConfig::Platform { name, .. } => PLATFORM_EXTENSIONS
+            .get(name_to_key(name).as_str())
+            .is_some_and(|def| def.unprefixed_tools),
+        ExtensionConfig::Stdio { .. }
+        | ExtensionConfig::StreamableHttp { .. }
+        | ExtensionConfig::Frontend { .. } => false,
     }
 }
 
@@ -604,49 +603,21 @@ impl ExtensionManager {
                 )
                 .await?
             }
-            ExtensionConfig::Builtin { ref name, .. }
-            | ExtensionConfig::Platform { ref name, .. } => {
-                let timeout = if let ExtensionConfig::Builtin { timeout, .. } = &config {
-                    *timeout
-                } else {
-                    None
-                };
+            ExtensionConfig::Platform { ref name, .. } => {
                 let normalized_name = name_to_key(name);
-
-                if let Some(def) = PLATFORM_EXTENSIONS.get(normalized_name.as_str()) {
-                    // Platform extension: create via in-process client factory
-                    let mut context = self.context.clone();
-                    context.extension_manager = Some(Arc::downgrade(self));
-                    if let Some(id) = session_id {
-                        if let Ok(session) =
-                            self.context.session_manager.get_session(id, false).await
-                        {
-                            context.session = Some(Arc::new(session));
-                        }
+                let def = PLATFORM_EXTENSIONS
+                    .get(normalized_name.as_str())
+                    .ok_or_else(|| {
+                        ExtensionError::ConfigError(format!("Unknown extension: {}", name))
+                    })?;
+                let mut context = self.context.clone();
+                context.extension_manager = Some(Arc::downgrade(self));
+                if let Some(id) = session_id {
+                    if let Ok(session) = self.context.session_manager.get_session(id, false).await {
+                        context.session = Some(Arc::new(session));
                     }
-                    (def.client_factory)(context)
-                } else {
-                    // Builtin MCP server extension: run in-process via duplex pipe
-                    let timeout_secs = resolve_timeout(timeout);
-                    let extension_fn =
-                        get_builtin_extension(normalized_name.as_str()).ok_or_else(|| {
-                            ExtensionError::ConfigError(format!("Unknown extension: {}", name))
-                        })?;
-
-                    let (server_read, client_write) = tokio::io::duplex(65536);
-                    let (client_read, server_write) = tokio::io::duplex(65536);
-                    extension_fn(server_read, server_write);
-
-                    Box::new(
-                        McpClient::connect(
-                            (client_read, client_write),
-                            Duration::from_secs(timeout_secs),
-                            self.provider.clone(),
-                            effective_working_dir.clone(),
-                        )
-                        .await?,
-                    )
                 }
+                (def.client_factory)(context)
             }
             ExtensionConfig::Stdio {
                 cmd,
@@ -1483,17 +1454,6 @@ impl ExtensionManager {
             {
                 let config = extension.config.clone();
                 let description = match &config {
-                    ExtensionConfig::Builtin {
-                        description,
-                        display_name,
-                        ..
-                    } => {
-                        if description.is_empty() {
-                            display_name.as_deref().unwrap_or("Built-in extension")
-                        } else {
-                            description
-                        }
-                    }
                     ExtensionConfig::Platform { description, .. }
                     | ExtensionConfig::StreamableHttp { description, .. }
                     | ExtensionConfig::Stdio { description, .. }
@@ -1622,10 +1582,9 @@ impl ExtensionManager {
                 .filter_map(|(name, extension)| {
                     let is_platform = match &extension.config {
                         ExtensionConfig::Platform { .. } => true,
-                        ExtensionConfig::Builtin { name: ext_name, .. } => {
-                            PLATFORM_EXTENSIONS.contains_key(name_to_key(ext_name).as_str())
-                        }
-                        _ => false,
+                        ExtensionConfig::Stdio { .. }
+                        | ExtensionConfig::StreamableHttp { .. }
+                        | ExtensionConfig::Frontend { .. } => false,
                     };
                     if is_platform {
                         Some((name.clone(), extension.get_client()))
@@ -1680,11 +1639,10 @@ mod tests {
             available_tools: Vec<String>,
         ) {
             let sanitized_name = name_to_key(&name);
-            let config = ExtensionConfig::Builtin {
+            let config = ExtensionConfig::Platform {
                 name: name.clone(),
                 display_name: Some(name.clone()),
-                description: "built-in".to_string(),
-                timeout: None,
+                description: "mock extension".to_string(),
                 bundled: None,
                 available_tools,
             };

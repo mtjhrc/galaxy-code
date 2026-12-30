@@ -62,7 +62,6 @@ pub(crate) struct ThreadSessionState {
     pub(crate) reasoning_effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
     pub(crate) history_log_id: u64,
     pub(crate) history_entry_count: u64,
-    pub(crate) network_proxy: Option<galaxy_code_protocol::protocol::SessionNetworkProxyRuntime>,
     pub(crate) rollout_path: Option<PathBuf>,
 }
 
@@ -143,7 +142,6 @@ impl AcpSession {
                 reasoning_effort: None,
                 history_log_id: 0,
                 history_entry_count: 0,
-                network_proxy: None,
                 rollout_path: None,
             },
             turns: Vec::new(),
@@ -199,7 +197,6 @@ impl AcpSession {
                 reasoning_effort: None,
                 history_log_id: 0,
                 history_entry_count: 0,
-                network_proxy: None,
                 rollout_path: None,
             },
             // Turns are replayed via SessionNotification events from the

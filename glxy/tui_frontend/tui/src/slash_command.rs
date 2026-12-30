@@ -37,7 +37,6 @@ pub enum SlashCommand {
     Theme,
     Mcp,
     Apps,
-    Plugins,
     Quit,
     Exit,
     Rollout,
@@ -94,7 +93,6 @@ impl SlashCommand {
             SlashCommand::Experimental => "toggle experimental features",
             SlashCommand::Mcp => "list MCP tools or connect and disconnect MCPs on executors",
             SlashCommand::Apps => "manage apps",
-            SlashCommand::Plugins => "browse plugins",
             SlashCommand::Rollout => "print the rollout file path",
             SlashCommand::TestApproval => "test approval request",
             SlashCommand::Cd => "change an executor's directory: /cd <name> <path>",
@@ -154,7 +152,6 @@ impl SlashCommand {
             | SlashCommand::Stop
             | SlashCommand::Mcp
             | SlashCommand::Apps
-            | SlashCommand::Plugins
             | SlashCommand::Quit
             | SlashCommand::Exit => true,
             SlashCommand::Rollout => true,

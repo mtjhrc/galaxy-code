@@ -34,7 +34,6 @@ async fn resumed_initial_messages_render_history() {
                 memory_citation: None,
             }),
         ]),
-        network_proxy: None,
         rollout_path: Some(rollout_file.path().to_path_buf()),
     };
 
@@ -140,7 +139,6 @@ async fn replayed_user_message_preserves_text_elements_and_local_images() {
             text_elements: text_elements.clone(),
             local_images: local_images.clone(),
         })]),
-        network_proxy: None,
         rollout_path: Some(rollout_file.path().to_path_buf()),
     };
 
@@ -201,7 +199,6 @@ async fn replayed_user_message_preserves_remote_image_urls() {
             text_elements: Vec::new(),
             local_images: Vec::new(),
         })]),
-        network_proxy: None,
         rollout_path: Some(rollout_file.path().to_path_buf()),
     };
 
@@ -264,7 +261,6 @@ async fn session_configured_syncs_widget_config_permissions_and_cwd() {
         history_log_id: 0,
         history_entry_count: 0,
         initial_messages: None,
-        network_proxy: None,
         rollout_path: None,
     };
 
@@ -312,7 +308,6 @@ async fn replayed_user_message_with_only_remote_images_renders_history_cell() {
             text_elements: Vec::new(),
             local_images: Vec::new(),
         })]),
-        network_proxy: None,
         rollout_path: Some(rollout_file.path().to_path_buf()),
     };
 
@@ -365,7 +360,6 @@ async fn replayed_user_message_with_only_local_images_does_not_render_history_ce
             text_elements: Vec::new(),
             local_images,
         })]),
-        network_proxy: None,
         rollout_path: Some(rollout_file.path().to_path_buf()),
     };
 
@@ -508,7 +502,6 @@ async fn replayed_reasoning_item_hides_raw_reasoning_when_disabled() {
             history_log_id: 0,
             history_entry_count: 0,
             initial_messages: None,
-            network_proxy: None,
             rollout_path: None,
         }),
     });
@@ -555,7 +548,6 @@ async fn replayed_reasoning_item_shows_raw_reasoning_when_enabled() {
             history_log_id: 0,
             history_entry_count: 0,
             initial_messages: None,
-            network_proxy: None,
             rollout_path: None,
         }),
     });

@@ -36,7 +36,7 @@ pub fn canonical_name(provider: &str, model: &str) -> String {
 }
 
 fn is_meta_provider(provider: &str) -> bool {
-    matches!(provider, "databricks" | "tetrate" | "bedrock" | "azure")
+    matches!(provider, "databricks" | "tetrate" | "azure")
 }
 
 pub fn map_provider_name(provider: &str) -> &str {
@@ -44,7 +44,6 @@ pub fn map_provider_name(provider: &str) -> &str {
         // Goose provider names that differ from models.dev names
         "xai" => "x-ai",
         "azure_openai" => "azure",
-        "aws_bedrock" => "amazon-bedrock",
         "gcp_vertex_ai" => "google-vertex",
         "gemini_oauth" => "google",
         "zhipu" => "zhipuai",
@@ -366,10 +365,6 @@ mod tests {
         assert_eq!(
             map_to_canonical_model("databricks", "goose-claude-4-sonnet-bedrock", r),
             Some("anthropic/claude-sonnet-4".to_string())
-        );
-        assert_eq!(
-            map_to_canonical_model("bedrock", "claude-3-5-sonnet", r),
-            Some("anthropic/claude-3.5-sonnet".to_string())
         );
 
         // === OpenAI GPT ===

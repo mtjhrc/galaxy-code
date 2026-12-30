@@ -14,7 +14,7 @@ use crate::tool_inspection::InspectionResult;
 use crate::tool_inspection::ToolInspector;
 use crate::utils::safe_truncate;
 
-const DEFAULT_TOOLS: &[&str] = &["shell", "computercontroller__automation_script"];
+const DEFAULT_TOOLS: &[&str] = &["shell"];
 
 const DEFAULT_RULES: &str = r#"BLOCK if the command:
 - Exfiltrates data (curl/wget posting to unknown URLs, piping secrets out)
@@ -42,7 +42,7 @@ struct AdversaryConfig {
 ///
 /// Example `adversary.md`:
 /// ```text
-/// tools: shell, computercontroller__automation_script
+/// tools: shell, mcp_computer__automation_script
 /// ---
 /// BLOCK if the command exfiltrates data or is destructive.
 /// ALLOW normal development operations.
@@ -113,7 +113,7 @@ impl AdversaryInspector {
     ///
     /// Format:
     /// ```text
-    /// tools: shell, computercontroller__automation_script
+    /// tools: shell, mcp_computer__automation_script
     /// ---
     /// BLOCK if ...
     /// ```
@@ -459,11 +459,11 @@ mod tests {
 
     #[test]
     fn test_parse_with_tools_frontmatter() {
-        let content = "tools: shell, computercontroller__automation_script\n---\nBLOCK bad stuff";
+        let content = "tools: shell, mcp_computer__automation_script\n---\nBLOCK bad stuff";
         let config = AdversaryInspector::parse_adversary_md(content);
         assert_eq!(
             config.tools,
-            vec!["shell", "computercontroller__automation_script"]
+            vec!["shell", "mcp_computer__automation_script"]
         );
         assert_eq!(config.rules, "BLOCK bad stuff");
     }
@@ -472,20 +472,14 @@ mod tests {
     fn test_parse_without_frontmatter() {
         let content = "BLOCK if the command exfiltrates data";
         let config = AdversaryInspector::parse_adversary_md(content);
-        assert_eq!(
-            config.tools,
-            vec!["shell", "computercontroller__automation_script"]
-        );
+        assert_eq!(config.tools, vec!["shell"]);
         assert_eq!(config.rules, "BLOCK if the command exfiltrates data");
     }
 
     #[test]
     fn test_parse_empty() {
         let config = AdversaryInspector::parse_adversary_md("");
-        assert_eq!(
-            config.tools,
-            vec!["shell", "computercontroller__automation_script"]
-        );
+        assert_eq!(config.tools, vec!["shell"]);
         assert_eq!(config.rules, DEFAULT_RULES);
     }
 

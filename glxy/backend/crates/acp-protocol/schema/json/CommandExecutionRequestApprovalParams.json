@@ -344,7 +344,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional context for a managed-network approval prompt."
+      "description": "Optional context for a network approval prompt."
     },
     "proposedExecpolicyAmendment": {
       "description": "Optional proposed execpolicy amendment to allow similar commands without prompting.",

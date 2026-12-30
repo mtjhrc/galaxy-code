@@ -1352,7 +1352,7 @@ mod tests {
         assert!(is_session_id("20260204_42"));
         assert!(is_session_id("20260204_999"));
         assert!(!is_session_id("task_12345_0001"));
-        assert!(!is_session_id("my-recipe"));
+        assert!(!is_session_id("my-agent"));
         assert!(!is_session_id("2026020_1"));
         assert!(!is_session_id("20260204"));
     }

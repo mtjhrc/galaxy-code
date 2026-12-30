@@ -133,8 +133,6 @@ pub enum Feature {
     ToolSearch,
     /// Enable discoverable tool suggestions for apps.
     ToolSuggest,
-    /// Enable plugins.
-    Plugins,
     /// Allow the model to invoke the built-in image generation tool.
     ImageGeneration,
     /// Allow prompting and installing missing MCP dependencies.
@@ -639,12 +637,6 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: Feature::ToolSuggest,
         key: "tool_suggest",
-        stage: Stage::Stable,
-        default_enabled: true,
-    },
-    FeatureSpec {
-        id: Feature::Plugins,
-        key: "plugins",
         stage: Stage::Stable,
         default_enabled: true,
     },

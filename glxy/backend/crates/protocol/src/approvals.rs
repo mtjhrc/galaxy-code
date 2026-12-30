@@ -59,7 +59,7 @@ impl From<Vec<String>> for ExecPolicyAmendment {
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkApprovalProtocol {
-    // TODO(viyatb): Add websocket protocol variants when managed proxy policy
+    // TODO(viyatb): Add websocket protocol variants when executor policy
     // decisions expose websocket traffic as a distinct approval context.
     Http,
     #[serde(alias = "https_connect", alias = "http-connect")]

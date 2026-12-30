@@ -133,12 +133,6 @@ enum McpServerElicitationResponseMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ToolSuggestionToolType {
-    Connector,
-    Plugin,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToolSuggestionType {
     Install,
     Enable,
@@ -146,7 +140,6 @@ pub(crate) enum ToolSuggestionType {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ToolSuggestionRequest {
-    pub(crate) tool_type: ToolSuggestionToolType,
     pub(crate) suggest_type: ToolSuggestionType,
     pub(crate) suggest_reason: String,
     pub(crate) tool_id: String,
@@ -398,11 +391,9 @@ fn parse_tool_suggestion_request(meta: Option<&Value>) -> Option<ToolSuggestionR
         return None;
     }
 
-    let tool_type = match meta.get(TOOL_TYPE_KEY).and_then(Value::as_str) {
-        Some("connector") => ToolSuggestionToolType::Connector,
-        Some("plugin") => ToolSuggestionToolType::Plugin,
-        _ => return None,
-    };
+    if meta.get(TOOL_TYPE_KEY).and_then(Value::as_str) != Some("connector") {
+        return None;
+    }
     let suggest_type = match meta
         .get(TOOL_SUGGEST_SUGGEST_TYPE_KEY)
         .and_then(Value::as_str)
@@ -413,7 +404,6 @@ fn parse_tool_suggestion_request(meta: Option<&Value>) -> Option<ToolSuggestionR
     };
 
     Some(ToolSuggestionRequest {
-        tool_type,
         suggest_type,
         suggest_reason: meta
             .get(TOOL_SUGGEST_REASON_KEY)
@@ -1988,44 +1978,11 @@ mod tests {
         assert_eq!(
             request.tool_suggestion(),
             Some(&ToolSuggestionRequest {
-                tool_type: ToolSuggestionToolType::Connector,
                 suggest_type: ToolSuggestionType::Install,
                 suggest_reason: "Plan and reference events from your calendar".to_string(),
                 tool_id: "connector_2128aebfecb84f64a069897515042a44".to_string(),
                 tool_name: "Google Calendar".to_string(),
                 install_url: Some("https://example.test/google-calendar".to_string()),
-            })
-        );
-    }
-
-    #[test]
-    fn plugin_tool_suggestion_meta_without_install_url_is_parsed_into_request_payload() {
-        let request = McpServerElicitationFormRequest::from_event(
-            ThreadId::default(),
-            form_request(
-                "Suggest Slack",
-                empty_object_schema(),
-                Some(serde_json::json!({
-                    "galaxy_code_approval_kind": "tool_suggestion",
-                    "tool_type": "plugin",
-                    "suggest_type": "install",
-                    "suggest_reason": "Install the Slack plugin to search messages",
-                    "tool_id": "slack@openai-curated",
-                    "tool_name": "Slack",
-                })),
-            ),
-        )
-        .expect("expected tool suggestion form");
-
-        assert_eq!(
-            request.tool_suggestion(),
-            Some(&ToolSuggestionRequest {
-                tool_type: ToolSuggestionToolType::Plugin,
-                suggest_type: ToolSuggestionType::Install,
-                suggest_reason: "Install the Slack plugin to search messages".to_string(),
-                tool_id: "slack@openai-curated".to_string(),
-                tool_name: "Slack".to_string(),
-                install_url: None,
             })
         );
     }

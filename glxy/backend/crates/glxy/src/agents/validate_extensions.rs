@@ -88,7 +88,7 @@ mod tests {
     }
 
     #[test]
-    fn test_valid_builtin() {
+    fn test_valid_platform() {
         let f = write_json(
             r#"[{
             "id": "developer",
@@ -96,8 +96,7 @@ mod tests {
             "display_name": "Developer",
             "description": "Dev tools",
             "enabled": true,
-            "type": "builtin",
-            "timeout": 300,
+            "type": "platform",
             "bundled": true
         }]"#,
         );
@@ -168,6 +167,26 @@ mod tests {
     }
 
     #[test]
+    fn test_invalid_type_builtin() {
+        let f = write_json(
+            r#"[{
+            "id": "developer",
+            "name": "developer",
+            "description": "Dev tools",
+            "enabled": true,
+            "type": "builtin",
+            "timeout": 300,
+            "bundled": true
+        }]"#,
+        );
+        let result = validate_bundled_extensions(f.path());
+        assert!(result.is_err());
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("developer"));
+        assert!(err.contains("unknown variant `builtin`"));
+    }
+
+    #[test]
     fn test_url_instead_of_uri() {
         let f = write_json(
             r#"[{
@@ -214,8 +233,7 @@ mod tests {
                 "name": "developer",
                 "description": "Dev tools",
                 "enabled": true,
-                "type": "builtin",
-                "timeout": 300,
+                "type": "platform",
                 "bundled": true
             },
             {
