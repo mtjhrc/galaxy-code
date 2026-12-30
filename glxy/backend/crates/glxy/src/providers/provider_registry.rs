@@ -40,14 +40,13 @@ impl ProviderEntry {
         model = model.with_canonical_limits(&self.metadata.name);
 
         if model.context_limit.is_none() {
-            if let Some(info) = self
+            model.context_limit = self
                 .metadata
                 .known_models
                 .iter()
-                .find(|m| m.name == model.model_name && m.context_limit > 0)
-            {
-                model.context_limit = Some(info.context_limit);
-            }
+                .find(|m| m.name == model.model_name)
+                .and_then(|m| m.context_limit)
+                .filter(|limit| *limit > 0);
         }
 
         super::discovery::apply_overrides(&self.metadata.name, &mut model)?;

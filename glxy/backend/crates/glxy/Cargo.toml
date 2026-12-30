@@ -126,7 +126,7 @@ schemars = { version = "1.0", default-features = false, features = [
 ] }
 insta = "1.43.2"
 shellexpand = "3.1"
-indexmap = "2.12.0"
+indexmap = { version = "2.12.0", features = ["serde"] }
 ignore = "0.4.25"
 rayon = "1.10"
 which = "8.0.0"

@@ -129,7 +129,6 @@ impl Endpoint {
                 fields.insert("supports_streaming".into(), true.into());
                 fields.insert("dynamic_models".into(), true.into());
                 fields.insert("skip_canonical_filtering".into(), true.into());
-                fields.insert("models".into(), toml::Value::Array(Vec::new()));
                 providers.insert(id.clone(), fields.into());
             }
             if let Some(reference) = reference {

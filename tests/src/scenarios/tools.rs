@@ -233,7 +233,7 @@ pub async fn tool_selection(ctx: Ctx, provider: Provider) -> Result<()> {
         ctx,
         provider,
         Executor::Local,
-        "[tools.default]\nwrite = false\nconnect_executor = false\nconnect_mcp = true\n",
+        "[tools]\nwrite = true\nconnect_executor = false\nconnect_mcp = true\n[models.'e2e-*'.tools]\nwrite = false\n",
     )
     .await?;
     let executor = local_executor(&glxy).await?;

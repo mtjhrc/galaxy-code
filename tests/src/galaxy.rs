@@ -110,7 +110,7 @@ impl Galaxy {
                 "--config".into(),
                 backend_path.display().to_string(),
                 "-c".into(),
-                "tools.default.connect_mcp=false".into(),
+                "tools.connect_mcp=false".into(),
             ]);
         }
         if executor == Executor::Local {

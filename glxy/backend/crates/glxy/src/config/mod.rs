@@ -4,6 +4,7 @@ pub mod declarative_providers;
 mod experiments;
 pub mod extensions;
 mod migrations;
+pub mod model_settings;
 pub mod paths;
 pub mod permission;
 pub mod search_path;

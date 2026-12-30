@@ -286,8 +286,7 @@ display_name = "Custom Inf"
 description = "test provider"
 base_url = "https://example.invalid/v1/chat/completions"
 requires_auth = false
-[[providers.local.models]]
-name = "kimi-k2.5"
+[providers.local.models."kimi-k2.5"]
 context_limit = 256000
 
 [providers.custom_zero]
@@ -296,9 +295,7 @@ display_name = "Custom Zero"
 description = "test provider"
 base_url = "https://example.invalid/v1/chat/completions"
 requires_auth = false
-[[providers.custom_zero.models]]
-name = "zero-model"
-context_limit = 0
+[providers.custom_zero.models."zero-model"]
 "#,
         )
         .unwrap();

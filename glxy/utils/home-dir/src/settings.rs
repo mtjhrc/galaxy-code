@@ -105,17 +105,15 @@ mod tests {
 
     #[test]
     fn overrides_are_ordered_and_preserve_unrelated_keys() -> io::Result<()> {
-        let mut base: Table = "model = 'previous'\n[tools.default]\nread = true"
-            .parse()
-            .unwrap();
+        let mut base: Table = "model = 'previous'\n[tools]\nread = true".parse().unwrap();
         let changes = parse(&[
             "model=one".into(),
             "model=lab/two".into(),
-            "tools.default.write=false".into(),
-            r#"tools.providers."Case.ID".default.edit=true"#.into(),
+            "tools.write=false".into(),
+            r#"models."gpt*".tools.edit=true"#.into(),
         ])?;
         merge(&mut base, &changes);
-        let expected: Table = "model = 'lab/two'\n[tools.default]\nread = true\nwrite = false\n[tools.providers.'Case.ID'.default]\nedit = true".parse().unwrap();
+        let expected: Table = "model = 'lab/two'\n[tools]\nread = true\nwrite = false\n[models.'gpt*'.tools]\nedit = true".parse().unwrap();
         assert_eq!(base, expected);
         for bad in ["missing", "=x", "KEY=42", "a=", "a=[", "a=1\nb=2"] {
             assert!(parse(&[bad.into()]).is_err());

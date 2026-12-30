@@ -20,7 +20,7 @@ file does not relocate runtime state or credentials.
 
 ```sh
 glxy setup --config ./lab.toml
-glxy session --socket /tmp/galaxy.sock --config ./lab.toml -c tools.default.write=false
+glxy session --socket /tmp/galaxy.sock --config ./lab.toml -c tools.write=false
 glxy --glxy-socket /tmp/galaxy.sock -c animations=false -c show_tooltips=false
 ```
 
@@ -28,7 +28,7 @@ Each `-c` (or `--set`) takes one `key=value`. Dotted keys merge into
 existing tables. Later assignments take priority. Values use TOML syntax,
 and simple strings such as `-c provider=local` can be unquoted. Quote the
 whole assignment in the shell to preserve TOML quotes, for example
-`-c 'tools.providers.local.models."team/model.v1".edit=false'`.
+`-c 'providers.local.models."team/model.v1".tools.edit=false'`.
 Overrides apply in memory for that run. Setup and the TUI model picker
 still save explicit edits to the selected file. The TUI's `-m` flag takes
 priority over its configured startup model. Executor and debug commands
@@ -65,31 +65,6 @@ To select a Google credentials file in Galaxy, set
 `google_application_credentials` to its path in the backend file.
 For isolation, use separate `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`
 and `XDG_STATE_HOME` directories.
-
-## Upgrading
-
-Remove the `GLXY_` prefix from backend settings and lowercase the names.
-For example, replace `GLXY_MODEL` with `model`, `OPENAI_HOST` with
-`openai_host` and `[GLXY_TOOLS.default]` with `[tools.default]`.
-Move values previously supplied by environment into TOML or use `-c`.
-`GLXY_HOME`, `CODEX_HOME` and `GALAXY_PATH_ROOT` no longer select paths.
-
-Galaxy does not import old files automatically. Keep a backup and review
-permissions before starting a session.
-
-1. Move the TUI's previous `config.toml` or `tui_config.toml` from its data
-   directory to the new settings directory as `tui_config.toml`.
-2. Keep the existing `backend_config.toml`, or convert the older `config.yaml`
-   to TOML. Move any file-based secrets to the data directory.
-3. Move custom provider definitions into [provider tables](#custom-providers).
-4. Remove `--executors-config` from launch commands. Use [live connections](#executors)
-   in each session. Executor names and grants are no longer stored in settings.
-5. Move the old `[user]` section of `permission.toml` to `[permissions.user]`
-   and any lifecycle hook definitions to the backend's `[hooks]` table.
-   Hook discovery uses the backend file wherever the hooks engine is enabled.
-
-Invalid backend TOML stops server startup. Restore `backend_config.toml.bak`
-manually only after checking its MCP rules.
 
 ## Terminal interface
 
@@ -178,35 +153,31 @@ model. Leave the TUI startup selection unset to follow the server default.
 ### Model discovery and overrides
 
 Opening `/model` requests a fresh list from the active provider. Galaxy
-keeps configured IDs even when the proxy omits them. It combines custom
-provider model entries, matching `predefined_models`, the backend default
-for that provider and the live list. Exact duplicates appear once. You
-can omit `models` on a custom provider to rely on discovery alone. Set
-`dynamic_models = false` inside a custom provider table to skip the list
-request entirely. This is useful for proxies with a broken listing API.
+combines the provider's configured model IDs, its backend default and the
+live list. Exact duplicates appear once. Omit `models` to rely on discovery
+and the default. To skip a broken list endpoint, set `dynamic_models = false`
+under the provider.
 
-Use one `[[predefined_models]]` entry per provider and raw model ID. An
-entry with just `provider` and `name` adds a missing choice. Optional
-settings override the defaults for that pair. For example, two providers
-can offer the same ID with different limits.
+An empty table like `[providers.office.models."team/shared"]` keeps an ID
+in the picker even if a proxy omits it. Optional settings apply only to
+that provider and raw model ID. Built-in providers accept the same model
+tables without an `engine` declaration.
 
 ```toml
-[[predefined_models]]
-provider = "office"
-name = "team/shared"
+[providers.office.models."team/shared"]
 context_limit = 32768
 max_tokens = 4096
 temperature = 0.3
-request_params = { top_p = 0.9 }
 
-[[predefined_models]]
-provider = "home"
-name = "team/shared"
+[providers.office.models."team/shared".request_params]
+top_p = 0.9
+
+[providers.home.models."team/shared"]
 context_limit = 8192
+temperature = 0.7
 ```
 
-Use the provider ID from the backend config. Add a `provider` to any
-previously unscoped entries. The TUI saves `model_provider` and `model`
+The TUI saves `model_provider` and `model`
 separately, preserving slashes and case in the raw ID. OpenAI Chat and
 Responses requests accept extra JSON fields through `request_params`.
 Galaxy reserves the model, conversation, tool list, storage and streaming
@@ -215,9 +186,7 @@ controls. Other protocols support their own provider-specific parameters.
 ### Custom providers
 
 Define each provider under `[providers.<id>]` in `backend_config.toml`.
-The table key is the provider ID. When moving a standalone provider file,
-omit its top-level `name` and prefix child tables such as `[[models]]` with
-`providers.<id>.`. Keep the model names. Use a unique ID distinct from
+The table key is the provider ID. Use a unique ID distinct from
 built-in providers. `glxy setup` edits the same tables.
 
 ```toml
@@ -230,8 +199,7 @@ engine = "openai"
 base_url = "http://127.0.0.1:8000/v1/chat/completions"
 requires_auth = false
 
-[[providers.local.models]]
-name = "<raw-model-id>"
+[providers.local.models."<raw-model-id>"]
 context_limit = 32768
 ```
 
@@ -239,7 +207,7 @@ Supported engines are `openai`, `anthropic` and `ollama`. For authenticated
 OpenAI-compatible or Anthropic-compatible providers, set `requires_auth = true`.
 Use a top-level `<provider-id>_api_key` reference or store credentials with
 `glxy setup`. For example, put `local_api_key = "env(LAB_KEY)"` above
-`[providers.local]`. Remove the old `api_key_env` field.
+`[providers.local]`.
 
 ### Connecting to MCP servers
 
@@ -413,26 +381,34 @@ not grant access to any executor.
 
 All executor tools are enabled by default when their resources are available.
 To change what the model can call, set individual booleans in the session
-server's `backend_config.toml`. Remove any old `tool_profiles` table.
-Use exact provider names and raw model IDs, quoting them to preserve dots.
+server's `backend_config.toml`.
+For example, to offer `apply_patch` only to models whose IDs start
+with `gpt` across OpenAI and any proxies, use this configuration.
 
 ```toml
-[tools.default]
-write = false
-connect_mcp = false
+[tools]
+apply_patch = false
 
-[tools.providers."<provider-name>".default]
-write = true
-
-[tools.providers."<provider-name>".models."<raw-model-id>"]
-edit = false
+[models."gpt*".tools]
 apply_patch = true
 ```
 
-Each key is resolved independently. A model setting overrides its provider,
-which overrides the global setting. In this example the selected model
-inherits `write = true` and `connect_mcp = false`. Use the names from the
-[tool list](../glxy/docs/model-tools.md#choose-the-tool-set) without the
+Matching is case-sensitive and uses the entire raw ID. If a proxy adds
+an `openai/` prefix, add a separate `[models."openai/gpt*".tools]` rule.
+Only a single trailing `*` after a nonempty prefix is supported. Shared
+rules affect tools alone and never add IDs to the picker.
+
+Galaxy resolves each tool independently. The first matching table that
+sets the tool wins, in this order.
+
+1. An exact provider and model, e.g. `[providers.office.models."team/shared".tools]`
+2. An exact ID across providers, e.g. `[models."team/shared".tools]`
+3. The longest matching prefix, e.g. `[models."team/*".tools]`
+4. The provider default, e.g. `[providers.office.tools]`
+5. The global default, `[tools]`
+
+For a temporary override, use `-c 'models."gpt*".tools.apply_patch=true'`.
+Use names from the [tool list](../glxy/docs/model-tools.md#choose-the-tool-set) without the
 `executor-tools__` prefix. For a dynamic MCP tool, use its exact name
 such as `"mcp_lab__lookup"`. Static server MCPs have separate settings.
 

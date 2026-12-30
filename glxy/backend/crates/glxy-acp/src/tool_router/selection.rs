@@ -1,64 +1,24 @@
 //! Select executor tools against the active model for both discovery and dispatch.
-use std::collections::HashMap;
-
+use glxy::config::model_settings::ModelSettings;
 use glxy::config::Config;
-use glxy::config::ConfigError;
 use rmcp::model::Tool;
-use serde::Deserialize;
 
 use super::Routes;
 use super::ToolRouter;
 
-type Overrides = HashMap<String, bool>;
-
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct ToolSelection {
-    default: Overrides,
-    providers: HashMap<String, ProviderSelection>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct ProviderSelection {
-    default: Overrides,
-    models: HashMap<String, Overrides>,
-}
+#[derive(Default)]
+pub(crate) struct ToolSelection(ModelSettings);
 
 impl ToolSelection {
     pub(crate) fn load(config: &Config) -> Result<Self, String> {
-        match config.get_param::<serde_json::Value>("tool_profiles") {
-            Ok(_) => {
-                return Err(
-                    "tool_profiles was removed. Configure individual tools under tools.default."
-                        .into(),
-                )
-            }
-            Err(ConfigError::NotFound(_)) => {}
-            Err(err) => return Err(err.to_string()),
-        }
-        let selection = match config.get_param::<Self>("tools") {
-            Ok(selection) => selection,
-            Err(ConfigError::NotFound(_)) => return Ok(Self::default()),
-            Err(err) => return Err(format!("invalid tools: {err}")),
-        };
-        selection.validate()?;
-        Ok(selection)
-    }
-
-    fn validate(&self) -> Result<(), String> {
+        let selection = ModelSettings::load(config).map_err(|e| e.to_string())?;
         let routes = Routes::default();
         let mut known = routes.tools();
         known.extend(super::catalog::build_tools(&routes));
-        let layers = std::iter::once(&self.default).chain(
-            self.providers
-                .values()
-                .flat_map(|p| std::iter::once(&p.default).chain(p.models.values())),
-        );
-        for key in layers.flat_map(HashMap::keys) {
+        for key in selection.tool_names() {
             // These tools are present only when the corresponding resource is available.
             if matches!(
-                key.as_str(),
+                key,
                 "connect_mcp"
                     | "disconnect_mcp"
                     | "disconnect_executor"
@@ -74,21 +34,7 @@ impl ToolSelection {
             }
             return Err(format!("unknown executor tool {key:?} in tools"));
         }
-        Ok(())
-    }
-
-    fn enabled(&self, provider: &str, model: &str, tool: &str) -> bool {
-        self.providers
-            .get(provider)
-            .and_then(|p| {
-                p.models
-                    .get(model)
-                    .and_then(|m| m.get(tool))
-                    .or_else(|| p.default.get(tool))
-            })
-            .or_else(|| self.default.get(tool))
-            .copied()
-            .unwrap_or(true)
+        Ok(Self(selection))
     }
 }
 
@@ -110,7 +56,8 @@ impl ToolRouter {
         let model = provider.get_model_config();
         tools.retain(|tool| {
             self.selection
-                .enabled(provider.get_name(), &model.model_name, &tool.name)
+                .0
+                .tool_enabled(provider.get_name(), &model.model_name, &tool.name)
         });
         Ok(tools)
     }
@@ -120,49 +67,95 @@ impl ToolRouter {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
-    use serde_json::json;
+    fn load(text: &str) -> Result<ToolSelection, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("backend_config.toml");
+        std::fs::write(&path, text).unwrap();
+        ToolSelection::load(&Config::new(path, "test").unwrap())
+    }
 
     #[test]
-    fn overrides_inherit_each_tool_independently() {
-        let config: ToolSelection = serde_json::from_value(json!({
-            "default":{"edit":false,"connect_executor":false},
-            "providers":{"test":{"default":{"edit":true,"transfer":false},"models":{"raw/model.v1":{"edit":false,"mcp_lab__lookup":false}}}}
-        })).unwrap();
-        config.validate().unwrap();
+    fn exact_and_prefix_rules_work_across_providers_and_inherit_per_tool() {
+        let config = load(
+            r#"
+[tools]
+apply_patch = false
+connect_executor = false
+[providers.openai.tools]
+edit = false
+[models."gpt*".tools]
+apply_patch = true
+edit = false
+write = false
+[models."gpt-4*".tools]
+edit = true
+[models."gpt-4.1".tools]
+edit = false
+mcp_lab__lookup = false
+[providers.proxy.models."gpt-4.1".tools]
+edit = true
+apply_patch = false
+"#,
+        )
+        .unwrap();
         let enabled = |provider, model| {
             [
-                "shell",
+                "apply_patch",
                 "edit",
-                "connect_executor",
-                "transfer",
+                "write",
                 "mcp_lab__lookup",
+                "connect_executor",
+                "shell",
             ]
-            .map(|tool| config.enabled(provider, model, tool))
+            .map(|tool| config.0.tool_enabled(provider, model, tool))
         };
         assert_eq!(
-            enabled("test", "raw/model.v1"),
-            [true, false, false, false, false]
+            enabled("openai", "gpt-4.1"),
+            [true, false, false, false, false, true]
         );
         assert_eq!(
-            enabled("test", "raw/model"),
-            [true, true, false, false, true]
+            enabled("proxy", "gpt-4.1"),
+            [false, true, false, false, false, true]
         );
         assert_eq!(
-            enabled("other", "raw/model.v1"),
-            [true, false, false, true, true]
+            enabled("openai", "gpt-4.x"),
+            [true, true, false, true, false, true]
+        );
+        assert_eq!(
+            enabled("proxy", "gpt-4.x"),
+            [true, true, false, true, false, true]
+        );
+        assert_eq!(
+            enabled("openai", "gpt-other"),
+            [true, false, false, true, false, true]
+        );
+        assert_eq!(
+            enabled("proxy", "gpt-other"),
+            [true, false, false, true, false, true]
+        );
+        assert_eq!(
+            enabled("proxy", "org/gpt-4.1"),
+            [false, true, true, true, false, true]
+        );
+        assert_eq!(
+            enabled("proxy", "GPT-4.1"),
+            [false, true, true, true, false, true]
         );
     }
 
     #[test]
     fn reject_unknown_tools_and_invalid_settings() {
-        let config: ToolSelection = serde_json::from_value(
-            json!({"providers":{"test":{"models":{"test":{"shlel":false}}}}}),
-        )
-        .unwrap();
-        assert!(config.validate().is_err());
-        assert!(
-            serde_json::from_value::<ToolSelection>(json!({"default":{"shell":"false"}})).is_err()
-        );
-        assert!(serde_json::from_value::<ToolSelection>(json!({"shell":false})).is_err());
+        for text in [
+            "tools.shell = 'false'",
+            "tools.default.shell = false",
+            "models.'g*t'.tools.shell = false",
+            "models.'test'.tools.shlel = false",
+            "models.'test'.temperature = 1",
+            "providers.test.models.'t*'.tools.shell = false",
+            "providers.test.models.test.tools.shlel = false",
+            "providers.test.tools.shlel = false",
+        ] {
+            assert!(load(text).is_err(), "{text}");
+        }
     }
 }

@@ -205,7 +205,7 @@ fn refresh_models_respects_provider_identity_and_reloads_aliases() {
         let path = root.path().join(glxy::config::base::BACKEND_CONFIG_FILE);
         let write = |alias: &str| {
             std::fs::write(&path,format!(
-            "provider = 'openai'\nmodel = 'team/shared'\n[[predefined_models]]\nprovider = 'openai'\nname = '{alias}'\n[[predefined_models]]\nprovider = 'other'\nname = 'private'\n"
+            "provider = 'openai'\nmodel = 'team/shared'\n[providers.openai.models.'{alias}']\n[providers.other.models.private]\n"
         )).unwrap()
         };
         write("first");
@@ -352,7 +352,7 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
         std::fs::create_dir(&data_root).unwrap();
         let model = glxy_test_support::TEST_MODEL;
         std::fs::write(data_root.join(glxy::config::base::BACKEND_CONFIG_FILE),
-            format!("model = '{model}'\nprovider = 'openai'\n[tools.providers.openai.default]\napply_patch = false\n[tools.providers.openai.models.'{model}']\nedit = false\napply_patch = true\n")).unwrap();
+            format!("model = '{model}'\nprovider = 'openai'\n[providers.openai.tools]\napply_patch = false\n[models.'{model}'.tools]\nedit = false\n[providers.openai.models.'{model}'.tools]\napply_patch = true\n")).unwrap();
         let config = TestConnectionConfig {
             data_root,
             ..Default::default()

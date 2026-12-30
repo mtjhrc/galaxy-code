@@ -1,3 +1,4 @@
+use super::model_settings::ProviderSettings;
 use crate::config::Config;
 use crate::providers::anthropic::AnthropicProvider;
 use crate::providers::base::ModelInfo;
@@ -155,6 +156,29 @@ fn store_provider(providers: &mut toml::Table, provider: &DeclarativeProviderCon
     let mut fields = toml::Table::try_from(provider)?;
     fields.remove("name");
     fields.remove("api_key_env");
+    // Endpoint edits own the list of IDs, but leave settings on retained IDs intact.
+    let previous = providers.get(&provider.name);
+    if let Some(tools) = previous.and_then(|p| p.get("tools")) {
+        fields.insert("tools".into(), tools.clone());
+    }
+    let old_models = previous.and_then(|p| p.get("models"));
+    let mut models = toml::Table::new();
+    for model in &provider.models {
+        let id = &model.name;
+        anyhow::ensure!(
+            !id.trim().is_empty() && !id.contains(char::is_control) && !id.contains('*'),
+            "Invalid model ID {id:?}"
+        );
+        let entry = old_models
+            .and_then(|m| m.get(id))
+            .cloned()
+            .unwrap_or_else(|| toml::Value::Table(toml::Table::new()));
+        anyhow::ensure!(
+            models.insert(id.clone(), entry).is_none(),
+            "Duplicate model ID {id}"
+        );
+    }
+    fields.insert("models".into(), models.into());
     providers.insert(provider.name.clone(), toml::Value::Table(fields));
     Ok(())
 }
@@ -208,7 +232,10 @@ pub fn create_custom_provider(
         let model_infos: Vec<ModelInfo> = params
             .models
             .into_iter()
-            .map(|name| ModelInfo::new(name, 128000))
+            .map(|name| ModelInfo {
+                name,
+                ..ModelInfo::default()
+            })
             .collect();
 
         let provider_config = DeclarativeProviderConfig {
@@ -275,7 +302,10 @@ pub fn update_custom_provider(config: &Config, params: UpdateCustomProviderParam
         let model_infos: Vec<ModelInfo> = params
             .models
             .into_iter()
-            .map(|name| ModelInfo::new(name, 128000))
+            .map(|name| ModelInfo {
+                name,
+                ..ModelInfo::default()
+            })
             .collect();
 
         let updated_config = DeclarativeProviderConfig {
@@ -313,6 +343,10 @@ pub fn update_custom_provider(config: &Config, params: UpdateCustomProviderParam
 
 pub fn remove_custom_provider(config: &Config, id: &str) -> Result<()> {
     let removed = config.update_table(PROVIDERS, |providers| {
+        anyhow::ensure!(
+            providers.get(id).and_then(|p| p.get("engine")).is_some(),
+            "Not a custom provider: {id}"
+        );
         providers
             .remove(id)
             .ok_or_else(|| anyhow::anyhow!("Unknown custom provider: {id}"))
@@ -364,32 +398,59 @@ pub fn load_custom_providers(config: &Config) -> Result<Vec<DeclarativeProviderC
         return Ok(Vec::new());
     };
     let providers: toml::Table = value.try_into()?;
-    providers
-        .into_iter()
-        .map(|(id, value)| {
-            anyhow::ensure!(!id.trim().is_empty(), "Empty provider ID");
-            let mut fields: toml::Table = value.try_into()?;
+    let mut custom = Vec::new();
+    for (id, value) in providers {
+        anyhow::ensure!(!id.trim().is_empty(), "Empty provider ID");
+        let mut fields: toml::Table = value.try_into()?;
+        // Built-in providers have no endpoint declaration in user settings.
+        if !fields.contains_key("engine") {
             anyhow::ensure!(
-                !fields.contains_key("name"),
-                "Use the table key as the ID for providers.{id}, omit name"
+                fields
+                    .keys()
+                    .all(|key| matches!(key.as_str(), "dynamic_models" | "tools" | "models")),
+                "Provider {id} needs an engine for custom endpoint settings"
             );
-            anyhow::ensure!(
-                !fields.contains_key("api_key_env"),
-                "Use a top-level {} = 'env(NAME)' reference for providers.{id}",
-                generate_api_key_name(&id).to_ascii_lowercase()
+            continue;
+        }
+        let catalog: ProviderSettings = fields.clone().try_into()?;
+        fields.remove("models");
+        fields
+            .entry("display_name")
+            .or_insert_with(|| id.clone().into());
+        anyhow::ensure!(
+            !fields.contains_key("name"),
+            "Use the table key as the ID for providers.{id}, omit name"
+        );
+        anyhow::ensure!(
+            !fields.contains_key("api_key_env"),
+            "Use a top-level {} = 'env(NAME)' reference for providers.{id}",
+            generate_api_key_name(&id).to_ascii_lowercase()
+        );
+        if fields.get("requires_auth").and_then(toml::Value::as_bool) != Some(false) {
+            fields.insert(
+                "api_key_env".to_owned(),
+                toml::Value::String(generate_api_key_name(&id)),
             );
-            if fields.get("requires_auth").and_then(toml::Value::as_bool) != Some(false) {
-                fields.insert(
-                    "api_key_env".to_owned(),
-                    toml::Value::String(generate_api_key_name(&id)),
-                );
-            }
-            fields.insert("name".to_owned(), toml::Value::String(id.clone()));
-            fields
-                .try_into()
-                .map_err(|error| anyhow::anyhow!("Invalid providers.{id}: {error}"))
-        })
-        .collect()
+        }
+        fields.insert("name".to_owned(), toml::Value::String(id.clone()));
+        let mut provider: DeclarativeProviderConfig = fields
+            .try_into()
+            .map_err(|error| anyhow::anyhow!("Invalid providers.{id}: {error}"))?;
+        provider.models = catalog
+            .models
+            .into_iter()
+            .map(|(name, model)| ModelInfo {
+                name,
+                context_limit: model.context_limit,
+                input_token_cost: model.input_token_cost,
+                output_token_cost: model.output_token_cost,
+                currency: model.currency,
+                supports_cache_control: model.supports_cache_control,
+            })
+            .collect();
+        custom.push(provider);
+    }
+    Ok(custom)
 }
 
 fn load_fixed_providers() -> Result<Vec<DeclarativeProviderConfig>> {
@@ -550,6 +611,25 @@ mod tests {
         assert!(!text.contains("test-secret"));
         let doc = text.parse::<toml::Table>()?;
         assert!(doc["providers"][&first.name].get("name").is_none());
+        assert_eq!(
+            doc["providers"][&first.name]["models"]["test-model"],
+            toml::Value::Table(toml::Table::new())
+        );
+        config.update_table(PROVIDERS, |providers| {
+            providers.insert(
+                "openai".into(),
+                "tools.write = false".parse::<toml::Table>()?.into(),
+            );
+            let provider = &mut providers[&second.name];
+            provider.as_table_mut().unwrap().insert(
+                "tools".into(),
+                "shell = false".parse::<toml::Table>()?.into(),
+            );
+            provider["models"]["test-model"] = "temperature = 0.25\ntools.edit = false"
+                .parse::<toml::Table>()?
+                .into();
+            Ok(())
+        })?;
         update_custom_provider(
             &config,
             UpdateCustomProviderParams {
@@ -558,7 +638,7 @@ mod tests {
                 display_name: "Updated".into(),
                 api_url: second.base_url,
                 api_key: String::new(),
-                models: vec!["updated-model".into()],
+                models: vec!["test-model".into(), "updated-model".into()],
                 supports_streaming: Some(true),
                 headers: None,
                 requires_auth: true,
@@ -571,6 +651,14 @@ mod tests {
         assert_eq!(providers.len(), 1);
         assert_eq!(providers[0].name, second.name);
         assert_eq!(providers[0].display_name, "Updated");
+        let settings = crate::config::model_settings::ModelSettings::load(&config)?;
+        assert!(!settings.tool_enabled("openai", "test-model", "write"));
+        assert!(!settings.tool_enabled(&second.name, "test-model", "edit"));
+        assert!(!settings.tool_enabled(&second.name, "updated-model", "shell"));
+        assert_eq!(
+            settings.providers[&second.name].models["test-model"].temperature,
+            Some(0.25)
+        );
         assert_eq!(
             config.get_secret::<String>(&second.api_key_env)?,
             "test-secret"
