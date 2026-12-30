@@ -8,21 +8,23 @@ def handle(method, params):
         return {
             "protocolVersion": params["protocolVersion"],
             "serverInfo": {"name": "echo", "version": "1.0"},
+            "instructions": "Echo instructions " + (sys.argv[1] if len(sys.argv) > 1 else "dynamic"),
             "capabilities": {"tools": {}},
         }
     if method == "tools/list":
-        return {
-            "tools": [{
-                "name": "echo",
-                "description": "Echo a line of text.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {"text": {"type": "string"}},
-                    "required": ["text"],
-                },
-            }]
-        }
-    if method == "tools/call" and params["name"] == "echo":
+        tools = [{
+            "name": "echo",
+            "description": "Echo a line of text.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+            },
+        }]
+        if sys.argv[1:] == ["lazy"]:
+            tools.append({**tools[0], "name": "restricted", "description": "Restricted action"})
+        return {"tools": tools}
+    if method == "tools/call" and params["name"] in ("echo", "restricted"):
         text = params["arguments"]["text"]
         return {"content": [{"type": "text", "text": "echo: " + text}]}
     if method == "ping":

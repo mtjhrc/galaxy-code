@@ -33,9 +33,11 @@ pub async fn replies(ctx: Ctx, provider: Provider) -> Result<()> {
     assert_eq!(
         executor_tools,
         [
+            "executor-tools__call_tool",
             "executor-tools__connect_executor",
             "executor-tools__list_executors",
             "executor-tools__list_mcp",
+            "executor-tools__search_tools",
         ]
     );
     glxy.shutdown().await

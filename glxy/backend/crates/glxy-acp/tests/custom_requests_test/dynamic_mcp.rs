@@ -13,6 +13,7 @@ const COMMAND: [&str; 2] = ["python3", "echo_mcp.py"];
 struct McpProvider {
     model: ModelConfig,
     connect: Value,
+    prefix: std::sync::OnceLock<Value>,
 }
 
 #[async_trait::async_trait]
@@ -33,7 +34,7 @@ impl Provider for McpProvider {
         &self,
         _model: &ModelConfig,
         _session: &str,
-        _system: &str,
+        system: &str,
         messages: &[Message],
         tools: &[rmcp::model::Tool],
     ) -> Result<MessageStream, ProviderError> {
@@ -69,27 +70,69 @@ impl Provider for McpProvider {
             )
         };
 
-        // One prompt exercises tool publication and both removal paths in
-        // the model loop. Leave a fresh live executor for the ACP requests.
+        assert!(available("search_tools") && available("call_tool"));
+        assert!(!available(ECHO));
+        assert!(tools.iter().any(|t| t.name == "direct__echo"));
+        assert!(!tools.iter().any(|t| t.name == "lazy__echo"));
+        assert!(system.contains("Echo instructions direct"), "{system}");
+        assert!(!system.contains("Echo instructions lazy"));
+        assert!(!system.contains("Echo instructions dynamic"));
+        for request in messages
+            .iter()
+            .flat_map(|m| &m.content)
+            .filter_map(|c| c.as_tool_request())
+        {
+            let name = &request.tool_call.as_ref().unwrap().name;
+            assert!(
+                name.starts_with("executor-tools__") && !name.starts_with("executor-tools__mcp_"),
+                "Unexpected call in history: {name}"
+            );
+        }
+        if (1..=10).contains(&replies.len()) {
+            let prefix = json!([system, tools]);
+            assert_eq!(self.prefix.get_or_init(|| prefix.clone()), &prefix);
+        }
+        let echo = |name: &str| {
+            call(
+                "call_tool",
+                json!({"name":name,"arguments":{"text":"from a model"}}),
+            )
+        };
+        let dynamic = "executor-tools__mcp_demo__echo";
         let message = match replies.len() {
             0 => call("connect_executor", self.connect.clone()),
-            1 | 5 => {
-                assert!(!available(ECHO), "{replies:?}");
-                call(
-                    "connect_mcp",
-                    json!({
-                        "executor":executor(0), "name":"demo", "transport":"stdio", "command":COMMAND
-                    }),
-                )
-            }
-            2 => call(ECHO, json!({"text":"from a model"})),
+            1 | 9 => call(
+                "connect_mcp",
+                json!({
+                    "executor":executor(0), "name":"demo", "transport":"stdio", "command":COMMAND
+                }),
+            ),
+            2 => call("search_tools", json!({"query":"ECHO"})),
             3 => {
-                assert_eq!(replies[2], "echo: from a model");
-                call("list_mcp", json!({}))
+                let found: Value = serde_json::from_str(&replies[2]).unwrap();
+                let tools = found["tools"].as_array().unwrap();
+                assert_eq!(tools.len(), 2);
+                for (entry, name, source) in [
+                    (&tools[0], dynamic, "dynamic"),
+                    (&tools[1], "lazy__echo", "lazy"),
+                ] {
+                    assert_eq!(entry["name"], name);
+                    assert_eq!(entry["instructions"], format!("Echo instructions {source}"));
+                    assert_eq!(entry["inputSchema"]["required"], json!(["text"]));
+                }
+                echo(dynamic)
             }
             4 => {
+                assert_eq!(replies[3], "echo: from a model");
+                echo("lazy__echo")
+            }
+            5 => {
+                assert_eq!(replies[4], "echo: from a model");
+                call("list_mcp", json!({}))
+            }
+            6 => {
                 let attached: Value = serde_json::from_str(&replies[1]).unwrap();
-                let inventory: Value = serde_json::from_str(&replies[3]).unwrap();
+                let inventory: Value = serde_json::from_str(&replies[5]).unwrap();
                 assert_eq!(
                     inventory,
                     json!({
@@ -99,18 +142,21 @@ impl Provider for McpProvider {
                 );
                 call("disconnect_mcp", json!({"name":"demo"}))
             }
-            6 => {
-                assert!(available(ECHO), "{replies:?}");
+            7 => echo(dynamic),
+            8 => {
+                assert!(replies[7].contains("unavailable"), "{replies:?}");
+                echo("direct__echo")
+            }
+            10 => {
+                assert!(replies[8].contains("unavailable"));
                 call("disconnect_executor", json!({"executor":executor(0)}))
             }
-            7 => {
-                assert!(!available(ECHO), "{replies:?}");
-                call("connect_executor", self.connect.clone())
-            }
-            8 => {
-                assert!(!available(ECHO), "{replies:?}");
-                assert_ne!(executor(0), executor(7));
-                Message::assistant().with_text(executor(7))
+            11 => call("connect_executor", self.connect.clone()),
+            12 => echo("lazy__restricted"),
+            13 => {
+                assert!(replies[12].contains("declined"), "{replies:?}");
+                assert_ne!(executor(0), executor(11));
+                Message::assistant().with_text(executor(11))
             }
             _ => panic!("unexpected replies: {replies:?}"),
         };
@@ -144,11 +190,44 @@ fn dynamic_mcp_model_and_acp_lifecycle() {
         .unwrap();
         let factory: AcpProviderFactory = Arc::new(move |_, model, _| {
             let connect = connect.clone();
-            Box::pin(
-                async move { Ok(Arc::new(McpProvider { model, connect }) as Arc<dyn Provider>) },
-            )
+            Box::pin(async move {
+                Ok(Arc::new(McpProvider {
+                    model,
+                    connect,
+                    prefix: Default::default(),
+                }) as Arc<dyn Provider>)
+            })
         });
+        let script = root.join(COMMAND[1]);
+        std::fs::write(
+            root.join(glxy::config::base::BACKEND_CONFIG_FILE),
+            format!(
+                r#"
+provider = "openai"
+model = "{model}"
+[permissions.user]
+never_allow = ["lazy__restricted"]
+[extensions.direct]
+type = "stdio"
+name = "direct"
+enabled = true
+cmd = "python3"
+args = ["{script}", "direct"]
+[extensions.lazy]
+type = "stdio"
+name = "lazy"
+enabled = true
+discovery = "deferred"
+cmd = "python3"
+args = ["{script}", "lazy"]
+"#,
+                model = glxy_test_support::TEST_MODEL,
+                script = script.display()
+            ),
+        )
+        .unwrap();
         let config = TestConnectionConfig {
+            data_root: root.to_owned(),
             provider_factory: Some(factory),
             ..Default::default()
         };
@@ -207,7 +286,7 @@ fn dynamic_mcp_model_and_acp_lifecycle() {
             connected["message"].as_str().unwrap().contains("demo"),
             "{connected}"
         );
-        assert!(tools()
+        assert!(!tools()
             .await
             .unwrap()
             .to_string()

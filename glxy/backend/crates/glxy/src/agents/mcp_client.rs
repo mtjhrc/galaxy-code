@@ -111,6 +111,13 @@ pub type Error = rmcp::ServiceError;
 
 #[async_trait::async_trait]
 pub trait McpClientTrait: Send + Sync {
+    /// Live tools behind the session discovery interface, outside the provider cache.
+    async fn deferred_tools(
+        &self,
+    ) -> Result<Vec<super::extension_manager::deferred::DeferredTool>, Error> {
+        Ok(Vec::new())
+    }
+
     /// Trusted in-process routers can enforce approval at dispatch, after
     /// resolving the actual target. External MCP servers cannot opt into this.
     fn handles_tool_approval(&self) -> bool {

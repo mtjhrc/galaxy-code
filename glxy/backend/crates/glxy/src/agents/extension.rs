@@ -148,6 +148,15 @@ impl Envs {
     }
 }
 
+/// How a session-server MCP exposes its tools to the model.
+#[derive(Debug, Default, Clone, Copy, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Discovery {
+    #[default]
+    Direct,
+    Deferred,
+}
+
 /// Represents the different types of MCP extensions that can be added to the manager
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema, PartialEq)]
 #[serde(tag = "type")]
@@ -155,6 +164,8 @@ pub enum ExtensionConfig {
     /// Standard I/O client with command and arguments
     #[serde(rename = "stdio")]
     Stdio {
+        #[serde(default)]
+        discovery: Discovery,
         /// The name used to identify this extension
         name: String,
         #[serde(default)]
@@ -207,6 +218,8 @@ pub enum ExtensionConfig {
     /// Streamable HTTP client with a URI endpoint using MCP Streamable HTTP specification
     #[serde(rename = "streamable_http")]
     StreamableHttp {
+        #[serde(default)]
+        discovery: Discovery,
         /// The name used to identify this extension
         name: String,
         #[serde(default)]
@@ -269,6 +282,7 @@ impl ExtensionConfig {
         timeout: T,
     ) -> Self {
         Self::StreamableHttp {
+            discovery: Discovery::Direct,
             name: name.into(),
             uri: uri.into(),
             envs: Envs::default(),
@@ -288,6 +302,7 @@ impl ExtensionConfig {
         timeout: T,
     ) -> Self {
         Self::Stdio {
+            discovery: Discovery::Direct,
             name: name.into(),
             cmd: cmd.into(),
             args: vec![],
@@ -300,35 +315,28 @@ impl ExtensionConfig {
         }
     }
 
-    pub fn with_args<I, S>(self, args: I) -> Self
+    pub fn with_args<I, S>(mut self, args: I) -> Self
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        match self {
-            Self::Stdio {
-                name,
-                cmd,
-                envs,
-                env_keys,
-                timeout,
-                description,
-                bundled,
-                available_tools,
-                ..
-            } => Self::Stdio {
-                name,
-                cmd,
-                envs,
-                env_keys,
-                args: args.into_iter().map(Into::into).collect(),
-                description,
-                timeout,
-                bundled,
-                available_tools,
-            },
-            other => other,
+        if let Self::Stdio { args: current, .. } = &mut self {
+            *current = args.into_iter().map(Into::into).collect();
         }
+        self
+    }
+
+    pub fn is_deferred(&self) -> bool {
+        matches!(
+            self,
+            Self::Stdio {
+                discovery: Discovery::Deferred,
+                ..
+            } | Self::StreamableHttp {
+                discovery: Discovery::Deferred,
+                ..
+            }
+        )
     }
 
     /// External MCP transports are configured at startup on the session host.
@@ -382,6 +390,7 @@ impl ExtensionConfig {
 
         match self {
             Self::Stdio {
+                discovery,
                 name,
                 description,
                 cmd,
@@ -394,6 +403,7 @@ impl ExtensionConfig {
             } => {
                 let merged = merge_environments(&envs, &env_keys, &name, config).await?;
                 Ok(Self::Stdio {
+                    discovery,
                     name,
                     description,
                     cmd,
@@ -406,6 +416,7 @@ impl ExtensionConfig {
                 })
             }
             Self::StreamableHttp {
+                discovery,
                 name,
                 description,
                 uri,
@@ -425,6 +436,7 @@ impl ExtensionConfig {
                     })
                     .collect();
                 Ok(Self::StreamableHttp {
+                    discovery,
                     name,
                     description,
                     uri: substitute_env_vars(&uri, &merged),
@@ -610,6 +622,7 @@ available_tools: []
     )]
     #[test_case(
         ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             uri: "https://example.com".into(),
@@ -630,6 +643,7 @@ available_tools: []
             available_tools: vec![],
         },
         ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             uri: "https://example.com".into(),
@@ -653,6 +667,7 @@ available_tools: []
     )]
     #[test_case(
         ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             cmd: "echo".into(),
@@ -664,6 +679,7 @@ available_tools: []
             available_tools: vec![],
         },
         ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             cmd: "echo".into(),
@@ -678,6 +694,7 @@ available_tools: []
     )]
     #[test_case(
         ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             cmd: "echo".into(),
@@ -689,6 +706,7 @@ available_tools: []
             available_tools: vec![],
         },
         ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             cmd: "echo".into(),
@@ -707,6 +725,7 @@ available_tools: []
     )]
     #[test_case(
         ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             uri: "https://example.com".into(),
@@ -723,6 +742,7 @@ available_tools: []
             available_tools: vec![],
         },
         ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             uri: "https://example.com".into(),
@@ -743,6 +763,7 @@ available_tools: []
     )]
     #[test_case(
         ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             uri: "https://example.com/mcp?api_key=$MY_SECRET".into(),
@@ -754,6 +775,7 @@ available_tools: []
             available_tools: vec![],
         },
         ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             uri: "https://example.com/mcp?api_key=secret_value".into(),
@@ -772,6 +794,7 @@ available_tools: []
     )]
     #[test_case(
         ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             cmd: "echo".into(),
@@ -787,6 +810,7 @@ available_tools: []
             available_tools: vec![],
         },
         ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "test".into(),
             description: String::new(),
             cmd: "echo".into(),

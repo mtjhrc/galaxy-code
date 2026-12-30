@@ -207,6 +207,7 @@ fn mcp_server_to_extension_config(mcp_server: McpServer) -> Result<ExtensionConf
         McpServer::Stdio(stdio) => {
             let timeout = extract_timeout_from_meta(&stdio.meta);
             Ok(ExtensionConfig::Stdio {
+                discovery: Default::default(),
                 name: stdio.name,
                 description: String::new(),
                 cmd: stdio.command.to_string_lossy().to_string(),
@@ -221,6 +222,7 @@ fn mcp_server_to_extension_config(mcp_server: McpServer) -> Result<ExtensionConf
         McpServer::Http(http) => {
             let timeout = extract_timeout_from_meta(&http.meta);
             Ok(ExtensionConfig::StreamableHttp {
+                discovery: Default::default(),
                 name: http.name,
                 description: String::new(),
                 uri: http.url,
@@ -2910,6 +2912,7 @@ mod tests {
                 .env(vec![EnvVariable::new("GITHUB_PERSONAL_ACCESS_TOKEN", "ghp_xxxxxxxxxxxx")])
         ),
         Ok(ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "github".into(),
             description: String::new(),
             cmd: "/path/to/github-mcp-server".into(),
@@ -2933,6 +2936,7 @@ mod tests {
                 .headers(vec![HttpHeader::new("Authorization", "Bearer ghp_xxxxxxxxxxxx")])
         ),
         Ok(ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "github".into(),
             description: String::new(),
             uri: "https://api.githubcopilot.com/mcp/".into(),

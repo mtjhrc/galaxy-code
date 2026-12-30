@@ -123,7 +123,8 @@ and `server` is never an executor ID.
 ```text
 connect_mcp(executor="e2", name="demo", transport="stdio",
             command=["python3", "echo_mcp.py"], workdir="/work")
-executor-tools__mcp_demo__echo(text="hello")
+search_tools(query="echo")
+call_tool(name="executor-tools__mcp_demo__echo", arguments={"text":"hello"})
 disconnect_mcp(name="demo")
 ```
 
@@ -136,15 +137,31 @@ connect_mcp(executor="e2", name="browser", transport="http",
 ```
 
 The executor starts the process or opens the HTTP(S) connection. The
-session server negotiates MCP over a relayed stream and publishes the
-discovered tools on the next inference. Each tool is bound to the selected
-executor and accepts its original arguments. Discovery runs on attachment.
-Reconnect to pick up a changed tool list. This interface exposes tools only.
-It does not forward session credentials or support interactive OAuth.
+session server negotiates MCP over a relayed stream and indexes the tools
+on attachment. Reconnect to pick up a changed tool list. This interface
+does not forward session credentials or support interactive OAuth.
 
-`disconnect_mcp` appears while dynamic attachments exist. A disconnect,
-transport failure or loss of the executor route removes the tools. Static
-session-server extensions remain separate.
+`connect_mcp` and `disconnect_mcp` are available while an executor is
+connected. A disconnect, transport failure or loss of the executor route
+removes its MCP tools from discovery and dispatch.
+
+### Deferred discovery
+
+`search_tools` and `call_tool` are available even in an empty session.
+They cover all dynamic MCPs and [static servers configured for deferred
+discovery](../../docs/config.md#connecting-to-mcp-servers). Attaching or
+detaching an MCP leaves the provider's tool definitions and system prompt
+unchanged. Discovery results enter conversation history as tool responses.
+
+- `search_tools(query, offset=0)` matches all whitespace-separated terms
+  against names and descriptions, ignoring case. An empty query matches
+  everything. Results include up to ten tools with their input schemas
+  and server instructions. Pass `next_offset` as `offset` for another page
+  until it is null.
+- `call_tool(name, arguments)` takes the exact returned name and a JSON
+  object. Galaxy checks the live catalog, then inspects and authorizes the
+  actual action with its arguments. A stale result cannot authorize a call.
+  Direct tools retain their own calling convention.
 
 ## Choose the tool set
 
@@ -164,6 +181,7 @@ By default the model can use every tool available on the live connections.
 | Change directory | `cd` |
 | Copy or pipe | `transfer` with two or more executors |
 | Manage executors | `list_executors`, `connect_executor`, `disconnect_executor` |
+| Discover and invoke deferred MCP tools | `search_tools`, `call_tool` |
 | Manage dynamic MCPs | `list_mcp`, `connect_mcp`, `disconnect_mcp` |
 
 Galaxy offers `list_executors` and `connect_executor` even with no
@@ -306,7 +324,7 @@ executor that owns their attachment. The model can see the policy in
    presents `connect_allow` first only when the parent has Allow. Otherwise
    it presents `connect_ask` first. Rejection or cancellation stops the dial.
 2. The [router](../backend/crates/glxy-acp/src/tool_router/mod.rs) advertises
-   connection tools even when the session is empty. Changes invalidate the
+   connection tools even when the session is empty. Executor changes invalidate the
    [extension cache](../backend/crates/glxy/src/agents/extension_manager.rs).
    The [reply loop](../backend/crates/glxy/src/agents/agent.rs) checks the
    revision before the next provider request and rebuilds the

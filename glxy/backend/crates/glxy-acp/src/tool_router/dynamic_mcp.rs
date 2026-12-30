@@ -55,8 +55,8 @@ struct Disconnect {
 
 pub(super) struct Attachment {
     pub executor: String,
-    peer: Peer<RoleClient>,
-    tools: BTreeMap<String, Tool>,
+    pub(super) peer: Peer<RoleClient>,
+    pub(super) tools: BTreeMap<String, Tool>,
     lifetime: CancellationToken,
 }
 
@@ -68,12 +68,13 @@ impl Drop for Attachment {
 
 impl Attachment {
     fn info(&self, name: &str) -> Value {
-        json!({"executor":self.executor,"name":name,"tools":self.tools.values().map(|t|t.name.as_ref()).collect::<Vec<_>>()})
+        json!({"executor":self.executor,"name":name,"tool_count":self.tools.len()})
     }
 }
 
 impl Routes {
     pub(super) fn add_mcp_tools(&self, tools: &mut Vec<Tool>) {
+        tools.extend(super::discovery::tools());
         tools.push(Tool::new(
             "list_mcp",
             "List dynamic MCP attachments and live executor IDs in this session.",
@@ -94,17 +95,12 @@ impl Routes {
                     "url":{"type":"string","description":"Required for http. Streamable HTTP(S) URL seen by the executor."}
                 }
             });
-            tools.push(Tool::new("connect_mcp","Attach MCP on one executor. Use transport stdio with command argv and optional workdir, or http with a Streamable HTTP URL.",schema.as_object().expect("MCP schema object").clone()));
-        }
-        if !self.mcps.is_empty() {
+            tools.push(Tool::new("connect_mcp","Attach MCP on one executor. Find its tools with search_tools. Use transport stdio with command argv and optional workdir, or http with a Streamable HTTP URL.",schema.as_object().expect("MCP schema object").clone()));
             tools.push(Tool::new(
                 "disconnect_mcp",
                 "Remove a dynamic MCP attachment from this session by name.",
                 tool_schema::<Disconnect>(),
             ));
-            for mcp in self.mcps.values() {
-                tools.extend(mcp.tools.values().cloned());
-            }
         }
     }
 
@@ -145,7 +141,11 @@ async fn discover(peer: &Peer<RoleClient>, name: &str) -> Result<BTreeMap<String
         let page = peer
             .list_tools(Some(PaginatedRequestParams::default().with_cursor(cursor)))
             .await?;
-        for mut tool in page.tools {
+        for mut tool in page
+            .tools
+            .into_iter()
+            .filter(glxy::agents::reply_parts::is_tool_visible_to_model)
+        {
             let original = tool.name.to_string();
             ensure!(
                 !original.is_empty() && tools.len() < 512,
@@ -244,12 +244,10 @@ impl ToolRouter {
                 // A reconnect may already have reused the same name.
                 if !lifetime.is_cancelled() {
                     routes.mcps.remove(&name);
-                    drop(routes);
-                    connections.refresh().await;
                 }
             }
         });
-        self.connections.refresh().await;
+
         Ok(result)
     }
 
@@ -261,7 +259,7 @@ impl ToolRouter {
             .mcps
             .remove(name)
             .context("Unknown dynamic MCP attachment")?;
-        self.connections.refresh().await;
+
         Ok(())
     }
 
@@ -316,6 +314,8 @@ impl ToolRouter {
     ) -> Result<CallToolResult> {
         ensure!(!cancel.is_cancelled(), "MCP call cancelled");
         if let Some((alias, tool)) = name.strip_prefix("mcp_").and_then(|s| s.split_once("__")) {
+            let enabled = self.model_filter().await?;
+            ensure!(enabled(name), "Tool disabled for this model");
             let (peer, target, lifetime) = {
                 let routes = self.connections.routes.read().await;
                 let mcp = routes
@@ -404,8 +404,6 @@ impl ToolRouter {
                     .mcps
                     .remove(&name)
                     .context("Unknown dynamic MCP attachment")?;
-                drop(routes);
-                self.connections.refresh().await;
                 json!({"disconnected":name})
             }
             _ => bail!("Unknown MCP tool"),

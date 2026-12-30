@@ -838,7 +838,7 @@ async fn handle_requests(
 pub fn extension_configs_to_mcp_servers(configs: &[ExtensionConfig]) -> Vec<McpServer> {
     let mut servers = Vec::new();
 
-    for config in configs {
+    for config in configs.iter().filter(|ext| !ext.is_deferred()) {
         match config {
             ExtensionConfig::StreamableHttp {
                 name, uri, headers, ..
@@ -1089,6 +1089,7 @@ mod tests {
 
     #[test_case(
         ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "github".into(),
             description: String::new(),
             cmd: "/path/to/github-mcp-server".into(),
@@ -1110,6 +1111,7 @@ mod tests {
     )]
     #[test_case(
         ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "github".into(),
             description: String::new(),
             uri: "https://api.githubcopilot.com/mcp/".into(),
@@ -1152,6 +1154,7 @@ mod tests {
     #[test]
     fn test_filter_supported_servers_skips_http_without_capability() {
         let config = ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "github".into(),
             description: String::new(),
             uri: "https://api.githubcopilot.com/mcp/".into(),

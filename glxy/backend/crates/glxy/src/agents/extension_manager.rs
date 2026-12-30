@@ -1,3 +1,4 @@
+pub mod deferred;
 use anyhow::Result;
 use axum::http::HeaderMap;
 use axum::http::HeaderName;
@@ -729,6 +730,7 @@ impl ExtensionManager {
             .lock()
             .await
             .iter()
+            .filter(|(_, ext)| !ext.config.is_deferred())
             .map(|(name, ext)| {
                 let instructions = ext.get_instructions().unwrap_or_default();
                 let instructions = instructions.replace("{{WORKING_DIR}}", &working_dir_str);
@@ -755,7 +757,13 @@ impl ExtensionManager {
     }
 
     pub async fn get_extension_and_tool_counts(&self, session_id: &str) -> (usize, usize) {
-        let enabled_extensions_count = self.extensions.lock().await.len();
+        let enabled_extensions_count = self
+            .extensions
+            .lock()
+            .await
+            .values()
+            .filter(|ext| !ext.config.is_deferred())
+            .count();
 
         let total_tools = self
             .get_prefixed_tools(session_id, None)
@@ -799,7 +807,9 @@ impl ExtensionManager {
         extension_name: Option<String>,
     ) -> ExtensionResult<Vec<Tool>> {
         let all_tools = self.get_all_tools_cached(session_id).await?;
-        Ok(self.filter_tools(&all_tools, extension_name.as_deref(), None))
+        Ok(self
+            .filter_tools(&all_tools, extension_name.as_deref(), None)
+            .await)
     }
 
     pub async fn get_prefixed_tools_excluding(
@@ -808,15 +818,16 @@ impl ExtensionManager {
         exclude: &str,
     ) -> ExtensionResult<Vec<Tool>> {
         let all_tools = self.get_all_tools_cached(session_id).await?;
-        Ok(self.filter_tools(&all_tools, None, Some(exclude)))
+        Ok(self.filter_tools(&all_tools, None, Some(exclude)).await)
     }
 
-    fn filter_tools(
+    async fn filter_tools(
         &self,
         tools: &[Tool],
         extension_name: Option<&str>,
         exclude: Option<&str>,
     ) -> Vec<Tool> {
+        let extensions = self.extensions.lock().await;
         let extension_name_normalized = extension_name.map(name_to_key);
         let exclude_normalized = exclude.map(name_to_key);
 
@@ -827,6 +838,12 @@ impl ExtensionManager {
                     .map(|s| name_to_key(&s))
                     .unwrap_or_else(|| tool.name.split("__").next().unwrap_or("").to_string());
 
+                if extensions
+                    .get(&tool_owner)
+                    .is_some_and(|e| e.config.is_deferred())
+                {
+                    return false;
+                }
                 if let Some(ref excluded) = exclude_normalized {
                     if tool_owner == *excluded {
                         return false;

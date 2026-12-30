@@ -104,6 +104,7 @@ enabled = true
 type = "streamable_http"
 name = "web"
 description = "Web search"
+discovery = "direct"
 uri = "https://example.invalid/mcp"
 ```
 
@@ -212,12 +213,32 @@ Use a top-level `<provider-id>_api_key` reference or store credentials with
 ### Connecting to MCP servers
 
 **Static MCPs** run on the session server. Configure them with `glxy setup`.
-The server loads enabled extensions during agent setup. The TUI sends
-an empty MCP server list when creating a session. Use `/mcp` to see the
-existing inventory.
+Choose how each stdio or Streamable HTTP server exposes its tools in
+`glxy setup` or set `discovery` in its `backend_config.toml` table.
+
+- `"direct"` (default) includes the server's tools in each model request
+  and its instructions in the system prompt.
+- `"deferred"` starts the server at the same time but exposes descriptions,
+  schemas and instructions through `search_tools`. The model uses
+  `call_tool` to invoke a result. The underlying action keeps its own
+  permission rules, such as `docs__lookup`.
+
+```toml
+[extensions.docs]
+enabled = true
+type = "stdio"
+name = "docs"
+cmd = "docs-mcp"
+args = []
+discovery = "deferred"
+```
+
+Discovery works without an executor for static MCPs. Galaxy handles
+deferred calls in its own agent loop. External CLI and ACP agents that
+manage their own tools receive only direct MCP configurations.
 
 **Dynamic MCPs** belong to one live session and require one of its executors.
-Run `/mcp list` to get the executor ID. Substitute that ID for `e2` below.
+They always use deferred discovery. Run `/mcp list` to get the executor ID. Substitute that ID for `e2` below.
 
 ```text
 /mcp list

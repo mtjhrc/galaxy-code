@@ -41,6 +41,14 @@ impl ToolSelection {
 impl ToolRouter {
     pub(super) async fn available_tools(&self) -> Result<Vec<Tool>, rmcp::ServiceError> {
         let mut tools = self.connections.routes.read().await.tools();
+        let enabled = self.model_filter().await?;
+        tools.retain(|tool| enabled(&tool.name));
+        Ok(tools)
+    }
+
+    pub(super) async fn model_filter(
+        &self,
+    ) -> Result<impl Fn(&str) -> bool + '_, rmcp::ServiceError> {
         let manager = self
             .connections
             .manager
@@ -54,12 +62,12 @@ impl ToolRouter {
             ))
         })?;
         let model = provider.get_model_config();
-        tools.retain(|tool| {
+        let provider_name = provider.get_name().to_owned();
+        Ok(move |name: &str| {
             self.selection
                 .0
-                .tool_enabled(provider.get_name(), &model.model_name, &tool.name)
-        });
-        Ok(tools)
+                .tool_enabled(&provider_name, &model.model_name, name)
+        })
     }
 }
 

@@ -514,7 +514,7 @@ fn build_stream_json_input(content_blocks: &[Value], session_id: &str) -> String
 fn claude_mcp_config_json(extensions: &[ExtensionConfig]) -> Option<String> {
     let mut mcp_servers = serde_json::Map::new();
 
-    for extension in extensions {
+    for extension in extensions.iter().filter(|ext| !ext.is_deferred()) {
         match extension {
             ExtensionConfig::StreamableHttp { uri, headers, .. } => {
                 let key = extension.key();
@@ -1088,6 +1088,7 @@ mod tests {
     )]
     #[test_case(
         vec![ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "lookup".into(),
             description: String::new(),
             cmd: "node".into(),
@@ -1110,6 +1111,7 @@ mod tests {
     )]
     #[test_case(
         vec![ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "lookup".into(),
             description: String::new(),
             uri: "http://localhost/mcp".into(),
@@ -1131,6 +1133,7 @@ mod tests {
     )]
     #[test_case(
         vec![ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "mcp_kiwi_com".into(),
             description: String::new(),
             uri: "https://mcp.kiwi.com".into(),

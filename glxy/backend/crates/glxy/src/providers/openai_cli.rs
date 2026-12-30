@@ -520,7 +520,7 @@ fn toml_quote(s: &str) -> String {
 // Tracking: https://github.com/openai/codex/issues/2628
 fn codex_mcp_config_overrides(extensions: &[ExtensionConfig]) -> Vec<String> {
     let mut overrides = Vec::new();
-    for extension in extensions {
+    for extension in extensions.iter().filter(|ext| !ext.is_deferred()) {
         match extension {
             ExtensionConfig::StreamableHttp { uri, headers, .. } => {
                 let key = extension.key();
@@ -731,6 +731,7 @@ mod tests {
 
     #[test_case(
         ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "lookup".into(),
             cmd: "node".into(),
             args: vec!["server.js".into()],
@@ -750,6 +751,7 @@ mod tests {
     )]
     #[test_case(
         ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "lookup".into(),
             description: String::new(),
             uri: "http://localhost/mcp".into(),
@@ -768,6 +770,7 @@ mod tests {
     )]
     #[test_case(
         ExtensionConfig::StreamableHttp {
+            discovery: Default::default(),
             name: "mcp_kiwi_com".into(),
             description: String::new(),
             uri: "https://mcp.kiwi.com".into(),
@@ -785,6 +788,7 @@ mod tests {
     )]
     #[test_case(
         ExtensionConfig::Stdio {
+            discovery: Default::default(),
             name: "my-server".into(),
             cmd: "/usr/bin/my-server".into(),
             args: vec![],

@@ -573,7 +573,13 @@ mod tests {
         let empty = Routes::default().tools();
         assert_eq!(
             empty.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(),
-            vec!["list_executors", "connect_executor", "list_mcp"]
+            vec![
+                "list_executors",
+                "connect_executor",
+                "search_tools",
+                "call_tool",
+                "list_mcp"
+            ]
         );
         let connect = empty
             .into_iter()

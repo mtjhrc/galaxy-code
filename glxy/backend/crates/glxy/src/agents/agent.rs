@@ -1243,6 +1243,9 @@ impl Agent {
                                     }
                                 }
                                 {
+                                    let remaining_requests = self.extension_manager.resolve_deferred_calls(
+                                        &session_config.id, &remaining_requests, &mut request_to_response_map, &self.config.permission_manager
+                                    ).await?;
                                     // Run all tool inspectors
                                     let inspection_results = self.tool_inspection_manager
                                         .inspect_tools(

@@ -2,6 +2,7 @@ pub(crate) mod backend;
 mod catalog;
 mod config;
 mod connections;
+mod discovery;
 mod dynamic_mcp;
 mod files;
 mod forwarding;
@@ -54,7 +55,7 @@ use connections::Routes;
 use connections::Target;
 
 /// Extension name under which the ToolRouter is registered in the agent.
-pub(crate) const EXTENSION_NAME: &str = "executor-tools";
+pub(crate) use glxy::agents::extension_manager::deferred::DISCOVERY_ROUTER as EXTENSION_NAME;
 
 /// Routes calls to this session’s live attachments.
 pub(crate) struct ToolRouter {
@@ -148,6 +149,35 @@ fn tool_schema<T: JsonSchema>() -> rmcp::model::JsonObject {
 
 #[async_trait]
 impl McpClientTrait for ToolRouter {
+    async fn deferred_tools(
+        &self,
+    ) -> Result<Vec<glxy::agents::extension_manager::deferred::DeferredTool>, McpError> {
+        use glxy::agents::extension_manager::deferred::DeferredTool;
+        let enabled = self.model_filter().await?;
+        let routes = self.connections.routes.read().await;
+        let mut tools = Vec::new();
+        for mcp in routes
+            .mcps
+            .values()
+            .filter(|m| !m.peer.is_transport_closed())
+        {
+            let instructions: Option<Arc<str>> = mcp
+                .peer
+                .peer_info()
+                .and_then(|i| i.instructions.as_deref())
+                .map(Arc::from);
+            for source in mcp.tools.values().filter(|t| enabled(&t.name)) {
+                let mut tool = source.clone();
+                tool.name = format!("{EXTENSION_NAME}__{}", source.name).into();
+                tools.push(DeferredTool {
+                    tool,
+                    instructions: instructions.clone(),
+                });
+            }
+        }
+        Ok(tools)
+    }
+
     fn handles_tool_approval(&self) -> bool {
         true
     }
@@ -173,6 +203,12 @@ impl McpClientTrait for ToolRouter {
         arguments: Option<JsonObject>,
         cancel_token: CancellationToken,
     ) -> Result<CallToolResult, McpError> {
+        if name.starts_with("mcp_") {
+            return Ok(self
+                .mcp_tool(ctx, name, arguments, cancel_token)
+                .await
+                .unwrap_or_else(|err| error_result(format!("{err:#}"))));
+        }
         if !self
             .available_tools()
             .await?
@@ -183,8 +219,16 @@ impl McpClientTrait for ToolRouter {
                 "Tool {name} is unavailable for this model or session"
             )));
         }
-        if matches!(name, "list_mcp" | "connect_mcp" | "disconnect_mcp") || name.starts_with("mcp_")
-        {
+        if name == "search_tools" {
+            return Ok(self
+                .search_tools(ctx, arguments)
+                .await
+                .unwrap_or_else(|err| error_result(format!("{err:#}"))));
+        }
+        if name == "call_tool" {
+            return Ok(error_result("Invalid or unavailable deferred MCP tool. Use search_tools for current names and schemas."));
+        }
+        if matches!(name, "list_mcp" | "connect_mcp" | "disconnect_mcp") {
             return Ok(self
                 .mcp_tool(ctx, name, arguments, cancel_token)
                 .await

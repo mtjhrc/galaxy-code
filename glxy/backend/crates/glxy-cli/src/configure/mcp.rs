@@ -243,6 +243,24 @@ fn configure_builtin_extension() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn prompt_discovery() -> anyhow::Result<glxy::agents::extension::Discovery> {
+    use glxy::agents::extension::Discovery;
+    Ok(
+        cliclack::select("How should the model find this server's tools?")
+            .item(
+                Discovery::Direct,
+                "Direct",
+                "Include tools in every model request",
+            )
+            .item(
+                Discovery::Deferred,
+                "Deferred",
+                "Find tools with search_tools",
+            )
+            .interact()?,
+    )
+}
+
 fn configure_stdio_extension() -> anyhow::Result<()> {
     let name = prompt_extension_name("my-extension")?;
 
@@ -271,6 +289,7 @@ fn configure_stdio_extension() -> anyhow::Result<()> {
     set_extension(ExtensionEntry {
         enabled: true,
         config: ExtensionConfig::Stdio {
+            discovery: prompt_discovery()?,
             name: name.clone(),
             cmd,
             args,
@@ -314,6 +333,7 @@ fn configure_streamable_http_extension() -> anyhow::Result<()> {
     set_extension(ExtensionEntry {
         enabled: true,
         config: ExtensionConfig::StreamableHttp {
+            discovery: prompt_discovery()?,
             name: name.clone(),
             uri,
             envs: Envs::new(envs),
