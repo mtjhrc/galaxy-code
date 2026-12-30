@@ -1,5 +1,8 @@
 # Galaxy Code (`glxy`)
 
+> **Project status:** Galaxy Code is a work in progress and is not ready for
+> production use.
+
 Galaxy Code is a terminal coding agent written in Rust. One binary runs the
 chat interface, the session server, and one or more executors as separate
 processes. You can chat without an executor. To run shell commands or change
@@ -43,21 +46,6 @@ Both use the existing ACP connection to carry executor traffic.
 Attach an executor to the current session with `/connect NAME URI`.
 Use `/executors` to see live IDs and `/permissions` to adjust approvals.
 See [configuration](docs/config.md) for filesystem routing rules.
-
-## Implementation status
-
-- **Session lifecycle** — The TUI creates, lists and loads sessions over ACP.
-  The server replays history and streams messages, command output and tool
-  updates, including recorded duration in `_meta.durationMs`.
-- **Executor routing** — New sessions start without executors. The TUI and
-  model share the session's live connections. Use `/ssh user@host` to deploy and
-  attach a remote executor. User attachments start in Ask. For model
-  attachments you choose the policy when approving the connection.
-- **Open work** — Wire up session forking.
-  The current TUI fork action starts a fresh session without copying history.
-
-See the [ACP integration status](glxy/docs/acp-migration.md) and
-[TUI work remaining](ACP_DELEGATION_TODO.md) for implementation details.
 
 ## Development
 
