@@ -1,12 +1,10 @@
 use async_stream::try_stream;
 use futures::stream::BoxStream;
-use futures::stream::{self};
 use futures::Stream;
 use futures::StreamExt;
 use rmcp::model::CallToolResult;
 use std::collections::HashMap;
 use std::future::Future;
-use tokio_util::sync::CancellationToken;
 
 use std::path::PathBuf;
 
@@ -63,12 +61,9 @@ impl From<ToolResult<rmcp::model::CallToolResult>> for ToolCallResult {
     }
 }
 
-use super::agent::tool_stream;
-use super::agent::ToolStream;
 use crate::agents::Agent;
 use crate::conversation::message::Message;
 use crate::conversation::message::ToolRequest;
-use crate::session::Session;
 use crate::tool_inspection::get_security_finding_id_from_results;
 
 pub const DECLINED_RESPONSE: &str = "The user has declined to run this tool. \
@@ -79,10 +74,8 @@ impl Agent {
     pub(crate) fn handle_approval_tool_requests<'a>(
         &'a self,
         tool_requests: &'a [ToolRequest],
-        tool_futures: &'a mut Vec<(String, ToolStream)>,
+        approved: &'a mut Vec<ToolRequest>,
         request_to_response_map: &'a mut HashMap<String, Message>,
-        cancellation_token: Option<CancellationToken>,
-        session: &'a Session,
         inspection_results: &'a [crate::tool_inspection::InspectionResult],
     ) -> BoxStream<'a, anyhow::Result<Message>> {
         try_stream! {
@@ -124,18 +117,7 @@ impl Agent {
                 }
 
                 if confirmation.permission == Permission::AllowOnce || confirmation.permission == Permission::AlwaysAllow {
-                    let (req_id, tool_result) = self.dispatch_tool_call(tool_call.clone(), request.id.clone(), cancellation_token.clone(), session).await;
-
-                    tool_futures.push((req_id, match tool_result {
-                        Ok(result) => tool_stream(
-                            result.notification_stream.unwrap_or_else(|| Box::new(stream::empty())),
-                            result.result,
-                        ),
-                        Err(e) => tool_stream(
-                            Box::new(stream::empty()),
-                            futures::future::ready(Err(e)),
-                        ),
-                    }));
+                    approved.push(request.clone());
 
                     if confirmation.permission == Permission::AlwaysAllow {
                         self.tool_inspection_manager

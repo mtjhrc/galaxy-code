@@ -1242,10 +1242,13 @@ impl Agent {
                                         yield AgentEvent::Message(msg);
                                     }
                                 }
-                                {
-                                    let remaining_requests = self.extension_manager.resolve_deferred_calls(
-                                        &session_config.id, &remaining_requests, &mut request_to_response_map, &self.config.permission_manager
-                                    ).await?;
+                                let mut pending = self.extension_manager.resolve_deferred_calls(
+                                    &session_config.id, &remaining_requests, &mut request_to_response_map, &self.config.permission_manager
+                                ).await?;
+                                let mut programs = super::code::Programs::default();
+                                let stop = cancel_token.clone().unwrap_or_default();
+                                while !pending.is_empty() && !stop.is_cancelled() {
+                                    let remaining_requests = std::mem::take(&mut pending);
                                     // Run all tool inspectors
                                     let inspection_results = self.tool_inspection_manager
                                         .inspect_tools(
@@ -1255,7 +1258,7 @@ impl Agent {
                                         )
                                         .await?;
 
-                                    let permission_check_result = self.tool_inspection_manager
+                                    let mut permission_check_result = self.tool_inspection_manager
                                         .process_inspection_results_with_permission_inspector(
                                             &remaining_requests,
                                             &inspection_results,
@@ -1280,20 +1283,11 @@ impl Agent {
                                         }
                                     }
 
-                                    let mut tool_futures = self.handle_approved_and_denied_tools(
-                                        &permission_check_result,
-                                        &mut request_to_response_map,
-                                        cancel_token.clone(),
-                                        &session,
-                                    ).await?;
-
                                     {
                                         let mut tool_approval_stream = self.handle_approval_tool_requests(
                                             &permission_check_result.needs_approval,
-                                            &mut tool_futures,
+                                            &mut permission_check_result.approved,
                                             &mut request_to_response_map,
-                                            cancel_token.clone(),
-                                            &session,
                                             &inspection_results,
                                         );
 
@@ -1301,6 +1295,14 @@ impl Agent {
                                             yield AgentEvent::Message(msg);
                                         }
                                     }
+
+                                    programs.enqueue(&mut permission_check_result.approved);
+                                    let tool_futures = self.handle_approved_and_denied_tools(
+                                        &permission_check_result,
+                                        &mut request_to_response_map,
+                                        cancel_token.clone(),
+                                        &session,
+                                    ).await?;
 
                                     let with_id = tool_futures
                                         .into_iter()
@@ -1382,6 +1384,11 @@ impl Agent {
                                         }
                                         tools_updated = true;
                                     }
+                                    pending = tokio::select! {
+                                        biased;
+                                        _ = stop.cancelled() => break,
+                                        next = programs.advance(self, &session_config.id, &mut request_to_response_map) => next,
+                                    }?;
                                 }
 
                                 // Preserve thinking/reasoning content from the original response

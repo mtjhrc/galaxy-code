@@ -32,7 +32,7 @@ fn shell_outputs(request: &crate::request::ModelRequest) -> Result<Vec<String>> 
         .collect()
 }
 
-async fn local_executor(glxy: &Galaxy) -> Result<String> {
+pub(super) async fn local_executor(glxy: &Galaxy) -> Result<String> {
     glxy.tui.submit("/mcp list").await?;
     glxy.tui.wait_for("Dynamic MCPs (0)").await?;
     let screen = glxy.tui.screen().await?;
@@ -233,7 +233,7 @@ pub async fn tool_selection(ctx: Ctx, provider: Provider) -> Result<()> {
         ctx,
         provider,
         Executor::Local,
-        "[tools]\nwrite = true\nconnect_executor = false\nconnect_mcp = true\n[models.'e2e-*'.tools]\nwrite = false\n",
+        "[tools]\nwrite = true\nconnect_executor = false\nconnect_mcp = true\n[models.'e2e-*'.tools]\nwrite = false\ncode = false\n",
     )
     .await?;
     let executor = local_executor(&glxy).await?;
@@ -283,6 +283,7 @@ pub async fn tool_selection(ctx: Ctx, provider: Provider) -> Result<()> {
     }
     for name in [
         WRITE,
+        "executor-tools__code",
         "executor-tools__connect_executor",
         "executor-tools__connect_mcp",
     ] {

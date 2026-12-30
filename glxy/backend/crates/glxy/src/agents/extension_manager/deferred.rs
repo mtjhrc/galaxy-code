@@ -25,6 +25,28 @@ pub struct DeferredTool {
     pub instructions: Option<Arc<str>>,
 }
 
+impl DeferredTool {
+    /// Match every term of a lowercased discovery query.
+    pub fn matches(&self, query: &str) -> bool {
+        let text = format!(
+            "{} {}",
+            self.tool.name,
+            self.tool.description.as_deref().unwrap_or_default()
+        )
+        .to_lowercase();
+        query.split_whitespace().all(|term| text.contains(term))
+    }
+
+    pub fn definition(&self) -> serde_json::Value {
+        serde_json::json!({
+            "name": self.tool.name,
+            "description": self.tool.description,
+            "inputSchema": self.tool.input_schema,
+            "instructions": self.instructions.as_deref()
+        })
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Invocation {

@@ -88,6 +88,9 @@ async fn clear_memories() -> anyhow::Result<()> {
 }
 
 fn main() -> anyhow::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(glxy_acp::WORKER_ARG)) {
+        return glxy_acp::run_worker();
+    }
     if let Some(result) = galaxy_code_executor::run_editor_if_requested() {
         return Ok(result?);
     }

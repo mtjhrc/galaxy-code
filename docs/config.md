@@ -220,8 +220,10 @@ Choose how each stdio or Streamable HTTP server exposes its tools in
   and its instructions in the system prompt.
 - `"deferred"` starts the server at the same time but exposes descriptions,
   schemas and instructions through `search_tools`. The model uses
-  `call_tool` to invoke a result. The underlying action keeps its own
-  permission rules, such as `docs__lookup`.
+  `call_tool` to invoke a result.
+  [Monty snippets](../glxy/docs/model-tools.md#python-tool-calls-with-monty)
+  can also discover and invoke deferred tools directly. The underlying
+  action keeps its own permission rules, such as `docs__lookup`.
 
 ```toml
 [extensions.docs]
@@ -432,6 +434,20 @@ For a temporary override, use `-c 'models."gpt*".tools.apply_patch=true'`.
 Use names from the [tool list](../glxy/docs/model-tools.md#choose-the-tool-set) without the
 `executor-tools__` prefix. For a dynamic MCP tool, use its exact name
 such as `"mcp_lab__lookup"`. Static server MCPs have separate settings.
+
+The `code` tool is enabled by default, including in sessions without an
+executor. To use Python as the only interface for deferred tools, set
+the following switches globally or in a provider or model tool table.
+
+```toml
+[tools]
+code = true
+search_tools = false
+call_tool = false
+```
+
+Disabling the wrappers leaves deferred actions callable through `code`.
+To restrict an action, disable that action or deny it in permissions.
 
 Tool selection applies to discovery and dispatch. User slash commands and
 executor permissions remain independent. A model with shell access can still

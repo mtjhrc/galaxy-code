@@ -170,6 +170,52 @@ unchanged. Discovery results enter conversation history as tool responses.
   actual action with its arguments. A stale result cannot authorize a call.
   Direct tools retain their own calling convention.
 
+## Python tool calls with Monty
+
+`code(code="...")` runs a fresh [Monty](https://github.com/pydantic/monty)
+Python snippet on the session server. The model receives printed output
+and the final expression. Arithmetic needs no executor.
+
+```python
+import math
+sum(math.sqrt(x) for x in [9, 16, 25])
+```
+
+A snippet can discover and call tools, including deferred MCP actions,
+without sending each intermediate result back to the model.
+
+```python
+# Inspect live names, descriptions, inputSchema and MCP instructions.
+[t["name"] for t in tools("lookup")]
+```
+
+```python
+# Use a specific connected executor and return just the computed answer.
+guest = [e for e in call("list_executors") if e["name"] == "guest"][0]
+result = call("shell", executor=guest["executor"], command="wc -l < notes.txt")
+int(result["output"])
+```
+
+- `tools()` returns the live catalog. `tools("words")` uses the same
+  case-insensitive name and description matching as `search_tools`.
+- `call("docs__lookup", {"query": "setup"})` accepts a JSON-compatible
+  argument dictionary or keyword arguments. Use the exact name from
+  `tools()`. Executor tools also accept their short names.
+- A call returns structured content when available. A single text block
+  becomes a decoded JSON value when possible or a Python string otherwise.
+  Other content is returned as a list of MCP content blocks.
+- Each call goes through normal inspection and permissions. A denied,
+  disabled or failed action stops the snippet. Earlier actions still count.
+  Call deferred actions directly. Recursive `code` and the `call_tool`
+  wrapper are excluded.
+- Each invocation starts an isolated worker from the Galaxy binary with
+  an empty environment. Direct host OS operations are unavailable. Monty
+  implements a subset of Python and has no access to installed packages.
+  Snippets have 3 seconds of interpreter time, 64 host calls (including
+  discovery), 64 KiB each for source, output and individual tool requests,
+  and 4 MiB per tool response. On Unix the worker also has a 512 MiB
+  address-space limit and a 5-second CPU limit.
+
 ## Choose the tool set
 
 [Configure individual tools](../../docs/config.md#executor-tool-selection)
@@ -188,6 +234,7 @@ By default the model can use every tool available on the live connections.
 | Change directory | `cd` |
 | Copy or pipe | `transfer` with two or more executors |
 | Manage executors | `list_executors`, `connect_executor`, `disconnect_executor` |
+| Run Python and compose tool calls | `code` |
 | Discover and invoke deferred MCP tools | `search_tools`, `call_tool` |
 | Manage dynamic MCPs | `list_mcp`, `connect_mcp`, `disconnect_mcp` |
 

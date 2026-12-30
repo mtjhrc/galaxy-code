@@ -2,6 +2,7 @@
 use super::tool_schema;
 use super::ToolRouter;
 use anyhow::Context;
+use glxy::agents::extension_manager::deferred::DeferredTool;
 use glxy::agents::ToolCallContext;
 use rmcp::model::CallToolResult;
 use rmcp::model::Content;
@@ -22,7 +23,7 @@ struct Search {
     offset: usize,
 }
 
-pub(super) fn tools() -> [Tool; 2] {
+pub(super) fn tools() -> [Tool; 3] {
     let invocation = json!({
         "type": "object",
         "required": ["name", "arguments"],
@@ -33,6 +34,11 @@ pub(super) fn tools() -> [Tool; 2] {
         }
     });
     [
+        Tool::new(
+            "code",
+            "Run a fresh Monty Python snippet for math or up to 64 sequential tool calls. print() and the final expression are returned. tools(query='') lists live tools including deferred MCP names and schemas. call(name, arguments={}) accepts a full name or short executor tool name and returns decoded JSON or text. Example: ids = call('list_executors')\nprint(ids). Normal permissions apply. Tool errors stop execution. No host OS access.",
+            tool_schema::<glxy::agents::Script>(),
+        ),
         Tool::new(
             "search_tools",
             "Find deferred MCP tools on the session server and live executors. Returns names, descriptions, input schemas and server instructions. Use call_tool to invoke a result.",
@@ -63,27 +69,12 @@ impl ToolRouter {
         let query = query.to_lowercase();
         let mut matches = entries
             .iter()
-            .filter(|entry| {
-                let text = format!(
-                    "{} {}",
-                    entry.tool.name,
-                    entry.tool.description.as_deref().unwrap_or_default()
-                )
-                .to_lowercase();
-                query.split_whitespace().all(|term| text.contains(term))
-            })
+            .filter(|entry| entry.matches(&query))
             .skip(offset);
         let tools: Vec<_> = matches
             .by_ref()
             .take(10)
-            .map(|entry| {
-                json!({
-                    "name": entry.tool.name,
-                    "description": entry.tool.description,
-                    "inputSchema": entry.tool.input_schema,
-                    "instructions": entry.instructions.as_deref()
-                })
-            })
+            .map(DeferredTool::definition)
             .collect();
         let next = matches.next().map(|_| offset + tools.len());
         let result = json!({"tools":tools,"next_offset":next});

@@ -1,3 +1,7 @@
+mod code;
+pub use code::worker::run_worker;
+pub use code::worker::WORKER_ARG;
+pub use code::Script;
 mod agent;
 pub mod execute_commands;
 pub mod extension;

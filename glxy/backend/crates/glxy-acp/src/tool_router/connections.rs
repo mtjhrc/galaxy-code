@@ -576,6 +576,7 @@ mod tests {
             vec![
                 "list_executors",
                 "connect_executor",
+                "code",
                 "search_tools",
                 "call_tool",
                 "list_mcp"
