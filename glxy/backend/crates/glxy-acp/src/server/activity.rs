@@ -9,13 +9,13 @@ use std::sync::atomic::Ordering;
 
 pub(crate) struct Activity {
     member: Child,
-    cx: ConnectionTo<Client>,
+    cx: crate::server::Endpoint,
     approvals: AtomicUsize,
 }
 pub(crate) struct Approval(Arc<Activity>);
 
 impl Activity {
-    pub(super) fn new(member: Child, cx: ConnectionTo<Client>) -> Self {
+    pub(super) fn new(member: Child, cx: crate::server::Endpoint) -> Self {
         Self {
             member,
             cx,

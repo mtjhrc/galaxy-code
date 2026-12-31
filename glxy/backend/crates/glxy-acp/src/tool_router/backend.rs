@@ -1,8 +1,6 @@
 use agent_client_protocol::v1::schema::ReadTextFileRequest;
 use agent_client_protocol::v1::schema::SessionId;
 use agent_client_protocol::v1::schema::WriteTextFileRequest;
-use agent_client_protocol::Client;
-use agent_client_protocol::ConnectionTo;
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -87,8 +85,7 @@ impl ToolBackend for RpcToolBackend {
 // ---------------------------------------------------------------------------
 
 pub(crate) struct AcpFsBackend {
-    pub(crate) capabilities: agent_client_protocol::v1::schema::FileSystemCapabilities,
-    pub(crate) cx: ConnectionTo<Client>,
+    pub(crate) cx: crate::server::Endpoint,
     pub(crate) session_id: SessionId,
 }
 
@@ -103,6 +100,8 @@ impl ToolBackend for AcpFsBackend {
         let req = ReadTextFileRequest::new(self.session_id.clone(), path.as_path().to_path_buf());
         let response = self
             .cx
+            .connection()
+            .map_err(|e| ToolBackendError::Acp(e.to_string()))?
             .send_request(req)
             .block_task()
             .await
@@ -121,6 +120,8 @@ impl ToolBackend for AcpFsBackend {
             content,
         );
         self.cx
+            .connection()
+            .map_err(|e| ToolBackendError::Acp(e.to_string()))?
             .send_request(req)
             .block_task()
             .await

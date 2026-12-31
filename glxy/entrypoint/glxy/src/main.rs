@@ -1,3 +1,4 @@
+mod launcher;
 use clap::Args;
 use clap::Parser;
 use clap::Subcommand;
@@ -88,6 +89,9 @@ async fn clear_memories() -> anyhow::Result<()> {
 }
 
 fn main() -> anyhow::Result<()> {
+    if let Some(result) = glxy_acp::askpass::run_if_requested() {
+        return result;
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(glxy_acp::WORKER_ARG)) {
         return glxy_acp::run_worker();
     }
@@ -95,7 +99,11 @@ fn main() -> anyhow::Result<()> {
         return Ok(result?);
     }
     arg0_dispatch_or_else(|_| async move {
-        let top_cli = TopCli::parse();
+        let mut top_cli = TopCli::parse();
+        anyhow::ensure!(
+            top_cli.command.is_none() || (!top_cli.frontend.here && top_cli.frontend.ssh.is_none()),
+            "executor startup flags require the TUI"
+        );
 
         let role = match top_cli.command {
             Some(Command::Session(_) | Command::Setup) => Some(Role::Backend),
@@ -146,6 +154,10 @@ fn main() -> anyhow::Result<()> {
                 DebugCommand::ClearMemories => clear_memories().await,
             },
             None => {
+                if top_cli.frontend.glxy_socket.is_none() {
+                    top_cli.frontend.glxy_socket = Some(launcher::local_server()?);
+                    top_cli.frontend.local_server = true;
+                }
                 let exit_info = run_main(top_cli.frontend).await?;
                 let token_usage = exit_info.token_usage;
                 if !token_usage.is_zero() {

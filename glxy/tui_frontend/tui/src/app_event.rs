@@ -320,10 +320,10 @@ pub(crate) enum AppEvent {
         ThreadId,
         Result<glxy_sdk::custom_requests::ExecutorChangeDirResponse, AcpError>,
     ),
-    LocalExecutorConnect {
+    StartHere {
         thread_id: ThreadId,
         name: String,
-        uri: String,
+        path: Option<std::path::PathBuf>,
     },
     ExecutorConnect {
         thread_id: ThreadId,

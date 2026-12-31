@@ -12,7 +12,8 @@ Type `/` in the TUI to see available commands.
 | `/cd NAME PATH` | Change the working directory on that live executor |
 | `/ssh [user@]host` | [Deploy and attach an executor over OpenSSH](config.md#ssh-executors) |
 | `/connect NAME URI` | Open the executor socket on the session server |
-| `/connect --local NAME URI` | Open the socket on the TUI machine and forward the stream over ACP |
+| `/connect --here [--name NAME] [DIR]` | Start an executor on the session server |
+| `/connect --ssh DEST` | Start a managed SSH executor from the session server |
 | `/disconnect NAME` | Detach the executor and its dependent connections |
 | `/permissions` | Change the approval policy for a live executor |
 | `/quit` or `/exit` | Leave the TUI |

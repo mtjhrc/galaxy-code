@@ -417,44 +417,63 @@ pub struct ExecutorPermissionsResponse {
     pub executors: Vec<ExecutorPermissionInfo>,
 }
 
-/// Client-owned, already open executor transport. URI is a display label only.
-#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_glxy/executor/forward", response = ExecutorConnectResponse)]
-#[serde(rename_all = "camelCase")]
-pub struct ExecutorForwardRequest {
-    pub session_id: String,
-    pub stream_id: String,
-    pub name: String,
-    pub uri: String,
-    pub root: std::path::PathBuf,
+/// Accept a single OpenSSH alias or user and host without command options.
+pub fn valid_ssh_destination(destination: &str) -> bool {
+    let valid = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && part
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    };
+    match destination.split_once('@') {
+        Some((user, host)) => valid(user) && valid(host),
+        None => valid(destination),
+    }
 }
 
-/// Maximum decoded byte count per acknowledged transfer.
-pub const EXECUTOR_CHUNK: usize = 32 * 1024;
-
-/// Reverse ACP request. The client can service one read and one write concurrently.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_glxy/executor/stream", response = ExecutorStreamResponse)]
+/// User-initiated attachment. The session server supervises the process.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/executor/start", response = ExecutorConnectResponse)]
 #[serde(rename_all = "camelCase")]
-pub struct ExecutorStreamRequest {
+pub struct ExecutorStartRequest {
     pub session_id: String,
-    pub stream_id: String,
-    pub operation: ExecutorStreamOp,
+    pub name: String,
+    pub target: ExecutorStart,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub enum ExecutorStreamOp {
-    Read,
-    Write(String),
-    Close,
+pub enum ExecutorStart {
+    Here(std::path::PathBuf),
+    Ssh(String),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+// The schema exporter needs an instance. Empty paths fail validation.
+impl Default for ExecutorStart {
+    fn default() -> Self {
+        Self::Here(std::path::PathBuf::new())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/ssh/prompt", response = SshPromptResponse)]
 #[serde(rename_all = "camelCase")]
-pub struct ExecutorStreamResponse {
-    /// Base64 bytes for a read (empty at EOF). Absent for write and close.
-    pub data: Option<String>,
+pub struct SshPromptRequest {
+    pub session_id: String,
+    pub destination: String,
+    pub prompt: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+pub struct SshPromptResponse {
+    pub answer: String,
+}
+
+impl std::fmt::Debug for SshPromptResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SshPromptResponse(REDACTED)")
+    }
 }
 
 /// Resolve and validate a directory on the selected executor.
@@ -502,4 +521,27 @@ pub struct AgentMessageRequest {
 pub struct AgentMessageResponse {
     pub message_id: String,
     pub status: String,
+}
+
+#[cfg(test)]
+mod ssh_tests {
+    use super::*;
+    #[test]
+    fn only_accepts_a_destination() {
+        for valid in ["alice@othermachine.example", "my-box", "192.0.2.1"] {
+            assert!(valid_ssh_destination(valid));
+        }
+        for invalid in [
+            "",
+            "-oProxyCommand=foo",
+            "a@b@c",
+            "a:password@host",
+            "host command",
+            "host\n",
+            "@host",
+            "host;echo",
+        ] {
+            assert!(!valid_ssh_destination(invalid));
+        }
+    }
 }

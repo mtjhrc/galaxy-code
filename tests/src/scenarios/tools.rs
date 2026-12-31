@@ -359,8 +359,8 @@ pub async fn connect_policy(ctx: Ctx, provider: Provider) -> Result<()> {
 }
 
 pub async fn ssh(ctx: Ctx, provider: Provider) -> Result<()> {
-    let glxy = Galaxy::start(ctx, provider, Executor::Ssh).await?;
-    glxy.tui.submit("/ssh alice@lab").await?;
+    let mut glxy = Galaxy::start(ctx, provider, Executor::Ssh).await?;
+    glxy.tui.submit("/connect --ssh alice@lab").await?;
     glxy.tui.wait_for("SSH test password:").await?;
     glxy.tui.type_text("only-at-terminal").await?;
     glxy.tui.press("Enter").await?;
@@ -404,6 +404,14 @@ pub async fn ssh(ctx: Ctx, provider: Provider) -> Result<()> {
             .iter()
             .all(|r| !r.body.to_string().contains("only-at-terminal"))
     );
+    glxy.replace_tui().await?;
+    glxy.tui.submit("/resume").await?;
+    glxy.tui.wait_for(crate::llm::TITLE).await?;
+    glxy.tui.press("Down").await?;
+    glxy.tui.press("Enter").await?;
+    glxy.tui.wait_for("remote verified").await?;
+    glxy.tui.submit("/mcp list").await?;
+    glxy.tui.wait_for(executor).await?;
     glxy.tui.submit("/disconnect alice@lab").await?;
     glxy.tui
         .wait_for("Disconnected executor 'alice@lab'.")
@@ -427,32 +435,28 @@ pub async fn ssh(ctx: Ctx, provider: Provider) -> Result<()> {
     glxy.shutdown().await
 }
 
-/// Direct and forwarded transports coexist. One idle stream must not block
-/// the other or the ACP approval and disconnect traffic.
-pub async fn forwarded(ctx: Ctx, provider: Provider) -> Result<()> {
+/// Multiple managed processes coexist with external executors.
+pub async fn managed(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
     let dir = glxy.workspace.parent().context("missing test directory")?;
-    let path = dir.join("run/executor.sock");
+    let path = &glxy.workspace;
     for name in ["idle", "active"] {
         glxy.tui
-            .submit(&format!(
-                "/connect --local {name} unix://{}",
-                path.display()
-            ))
+            .submit(&format!("/connect --here --name {name} {}", path.display()))
             .await?;
         glxy.tui
             .wait_for(&format!("Connected executor '{name}'."))
             .await?;
     }
     glxy.tui.submit("/executors").await?;
-    glxy.tui.wait_for("via client").await?;
+    glxy.tui.wait_for("active (").await?;
     let screen = glxy.tui.screen().await?;
     let (active, _) = screen
         .split_once("active (")
         .and_then(|(_, tail)| tail.split_once(')'))
-        .context("missing forwarded executor")?;
-    assert_eq!(screen.matches("via client").count(), 2);
-    assert_eq!(screen.matches("via server").count(), 1);
+        .context("missing managed executor")?;
+
+    assert_eq!(screen.matches("via server").count(), 3);
     let list = screen
         .lines()
         .filter(|s| s.contains(" via "))
@@ -462,7 +466,7 @@ pub async fn forwarded(ctx: Ctx, provider: Provider) -> Result<()> {
             Ok(format!("{name}([ID]){uri}").replace(&dir.display().to_string(), "[TEST]"))
         })
         .collect::<Result<Vec<_>>>()?;
-    insta::assert_snapshot!("tools_forwarded", list.join("\n"));
+    insta::assert_snapshot!("tools_managed", list.join("\n"));
     glxy.tui.submit("/disconnect idle").await?;
     glxy.tui.wait_for("Disconnected executor 'idle'.").await?;
     glxy.script(
@@ -471,7 +475,7 @@ pub async fn forwarded(ctx: Ctx, provider: Provider) -> Result<()> {
                 "check active",
                 Reply::tool_call(
                     SHELL,
-                    json!({"executor": active, "command":"printf forwarded"}),
+                    json!({"executor": active, "command":"printf managed"}),
                 ),
             )
             .on_tool_result(SHELL, Reply::text("active verified")),
@@ -481,7 +485,7 @@ pub async fn forwarded(ctx: Ctx, provider: Provider) -> Result<()> {
     glxy.approve().await?;
     glxy.tui.wait_for("active verified").await?;
     let requests = glxy.model_requests().await?;
-    assert_eq!(shell_outputs(&requests[1])?, vec!["forwarded"]);
+    assert_eq!(shell_outputs(&requests[1])?, vec!["managed"]);
     glxy.shutdown().await
 }
 
@@ -492,10 +496,7 @@ async fn transfer_pair(ctx: Ctx, provider: Provider) -> Result<(Galaxy, String, 
     let dir = glxy.workspace.parent().context("missing test directory")?;
     let socket = dir.join("run/executor.sock");
     glxy.tui
-        .submit(&format!(
-            "/connect --local other unix://{}",
-            socket.display()
-        ))
+        .submit(&format!("/connect other unix://{}", socket.display()))
         .await?;
     glxy.tui.wait_for("Connected executor 'other'.").await?;
     let first = local_executor(&glxy).await?;
@@ -593,5 +594,48 @@ pub async fn failed_transfer(ctx: Ctx, provider: Provider) -> Result<()> {
     let requests = glxy.model_requests().await?;
     assert!(requests[1].tool_results()[0].contains("exit status: 7"));
     assert_eq!(tokio::fs::read(&target).await?, b"keep me");
+    glxy.shutdown().await
+}
+
+/// A command approved on the first device finishes after that UI exits.
+pub async fn handoff(ctx: Ctx, provider: Provider) -> Result<()> {
+    let mut glxy = Galaxy::start(ctx, provider, Executor::None).await?;
+    glxy.tui
+        .submit(&format!("/connect --here {}", glxy.workspace.display()))
+        .await?;
+    glxy.tui.wait_for("Connected executor 'local'.").await?;
+    let executor = local_executor(&glxy).await?;
+    let task = "finish after detach";
+    glxy.script(Script::new().on_user(task,Reply::tool_call(SHELL,json!({
+        "executor":executor,
+        "command":"touch running; while [ ! -e release ]; do sleep 0.05; done; printf handoff-ok"
+    }))).on_tool_result(SHELL,Reply::text("finished on the server"))).await?;
+    glxy.tui.submit(task).await?;
+    glxy.approve().await?;
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while !glxy.workspace.join("running").exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    })
+    .await?;
+    glxy.replace_tui().await?;
+    tokio::fs::write(glxy.workspace.join("release"), b"").await?;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let requests = glxy.model_requests().await?;
+            if requests.len() == 2 {
+                assert_eq!(shell_outputs(&requests[1])?, vec!["handoff-ok"]);
+                return Ok::<(), anyhow::Error>(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await??;
+    glxy.tui.submit("/resume").await?;
+    glxy.tui.wait_for(crate::llm::TITLE).await?;
+    glxy.tui.press("Down").await?;
+    glxy.tui.press("Enter").await?;
+    glxy.tui.wait_for("finished on the server").await?;
+    assert_eq!(local_executor(&glxy).await?, executor);
     glxy.shutdown().await
 }

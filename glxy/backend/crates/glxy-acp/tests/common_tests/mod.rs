@@ -71,6 +71,7 @@ pub async fn run_list_sessions<C: Connection>() {
         .await
         .unwrap();
     let mut expected_meta = serde_json::Map::new();
+    expected_meta.insert("glxy/live".into(), serde_json::Value::Bool(true));
     expected_meta.insert(
         "createdAt".to_string(),
         serde_json::Value::String(thread.created_at.to_rfc3339()),

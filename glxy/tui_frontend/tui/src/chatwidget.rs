@@ -4569,7 +4569,7 @@ impl ChatWidget {
             }
             SlashCommand::Connect => {
                 self.add_error_message(
-                    "Usage: /connect [--local] <name> <uri>  (e.g. /connect sandbox unixstream:///tmp/exec.sock)".to_string(),
+                    "Usage: /connect --here [--name NAME] [DIR], /connect --ssh DEST or /connect NAME URI".to_string(),
                 );
             }
             SlashCommand::Disconnect => {
@@ -4773,29 +4773,41 @@ impl ChatWidget {
                         name: args,
                     });
                 } else {
-                    let local = args
-                        .strip_prefix("--local")
-                        .and_then(|s| s.strip_prefix(char::is_whitespace));
-                    let target = local.unwrap_or(&args).trim();
-                    let Some((name, uri)) = target.split_once(char::is_whitespace) else {
-                        self.dispatch_command(cmd);
-                        return;
-                    };
-                    let name = name.to_owned();
-                    let uri = uri.trim().to_owned();
-                    self.app_event_tx.send(if local.is_some() {
-                        AppEvent::LocalExecutorConnect {
-                            thread_id,
-                            name,
-                            uri,
+                    let (first, rest) = args
+                        .split_once(char::is_whitespace)
+                        .map_or((args.as_str(), ""), |(a, b)| (a, b.trim()));
+                    match first {
+                        "--here" => {
+                            let (name, path) = if let Some(named) = rest.strip_prefix("--name ") {
+                                named
+                                    .trim()
+                                    .split_once(char::is_whitespace)
+                                    .unwrap_or((named.trim(), ""))
+                            } else {
+                                ("local", rest)
+                            };
+                            let path = path.trim();
+                            self.app_event_tx.send(AppEvent::StartHere {
+                                thread_id,
+                                name: name.into(),
+                                path: (!path.is_empty()).then(|| path.into()),
+                            });
                         }
-                    } else {
-                        AppEvent::ExecutorConnect {
-                            thread_id,
-                            name,
-                            uri,
+                        "--ssh" if !rest.is_empty() => {
+                            self.app_event_tx.send(AppEvent::SshExecutor {
+                                thread_id,
+                                destination: rest.into(),
+                            })
                         }
-                    });
+                        _ if !first.starts_with('-') && !rest.is_empty() => {
+                            self.app_event_tx.send(AppEvent::ExecutorConnect {
+                                thread_id,
+                                name: first.into(),
+                                uri: rest.into(),
+                            })
+                        }
+                        _ => self.dispatch_command(cmd),
+                    }
                 }
             }
             _ => self.dispatch_command(cmd),

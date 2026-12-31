@@ -18,15 +18,15 @@ cargo build --locked -p galaxy-code-cli
 ./target/debug/glxy setup
 ```
 
-[Start a session and connect the TUI](docs/getting-started.md). The TUI
-requires `--glxy-socket`. The guide covers both chat and a local executor.
+[Start a session and connect the TUI](docs/getting-started.md). Use `glxy` for chat,
+`glxy --here` for local work or `glxy --ssh HOST` for remote work.
 
 ## Architecture
 
 ```text
 TUI  ◄──── ACP over Unix socket ────►  Session server
                                            │
-                                   JSON-RPC over Unix sockets
+                                   JSON-RPC over sockets or stdio
                                            ├──► Executor on this machine
                                            └──► Executor in a container or remote host
 ```
@@ -40,8 +40,8 @@ TUI  ◄──── ACP over Unix socket ────►  Session server
 **The session server is a pure router for project tools.** Keep shell and
 project filesystem operations out of the server. An executor runs commands
 on its own machine. Use `/ssh user@host` for a remote machine.
-Use `/connect --local NAME URI` when the TUI can reach an executor socket.
-Both use the existing ACP connection to carry executor traffic.
+The server manages local and SSH executors independently of the TUI.
+Quit and use `/resume` from another client to continue with the same resources.
 
 Attach an executor to the current session with `/connect NAME URI`.
 Use `/executors` to see live IDs and `/permissions` to adjust approvals.

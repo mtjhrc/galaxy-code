@@ -34,8 +34,8 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Executor permissions | `_glxy/executor/permissions` | Read the session inventory or set `ask` or `allow` for one live ID |
 | Manage executors | `_glxy/executor/connect`, `_glxy/executor/disconnect`, `_glxy/executor/list` | Manage live connections for the required `sessionId` |
 | Change an executor directory | `_glxy/executor/cd` | Validate `path` for `name` within `sessionId` and return the new `cwd` |
-| Attach a client stream | `_glxy/executor/forward` | Attach an open stream to one session |
-| Transfer executor bytes | `_glxy/executor/stream` | Server-to-client read, write and close requests |
+| Start an executor | `_glxy/executor/start` | User request with `sessionId`, `name` and `target` of `{"here":"/absolute/path"}` or `{"ssh":"user@host"}` |
+| Authenticate SSH | `_glxy/ssh/prompt` | Reverse request scoped to an active SSH deployment |
 
 The server checks the client’s read and write capabilities independently
 before delegating mounted filesystem operations.
@@ -47,39 +47,26 @@ executor replies surface as errors while leaving the connection usable.
 Each ACP connection initializes independently. The [connection handler](../backend/crates/glxy-acp/src/server/connection.rs)
 keeps the negotiated filesystem and subagent capabilities together with the
 client that advertised them. Session setup, child agents and replay use that
-client. Opening a session only cleans up previous teams on the same connection.
-A live team currently has one attached client.
+client. One client controls a live team at a time. The listener remains
+available after EOF. The server reports live threads in session list metadata
+as `glxy/live`. Use `session/load` after disconnect to rebind the live team,
+replay history and receive child state. Explicit `session/close` releases
+live resources and keeps history. The server also supports `session/delete`
+and `session/fork`.
 
-The [Unix transport](../backend/crates/glxy-acp/src/transport/unix.rs) accepts
-one client, removes its socket after accepting and exits on client EOF.
-
-The server also advertises `session/close`, `session/delete` and
-`session/fork`. Model selection uses config options. The server does
-not advertise an authentication flow.
-
-## Client-owned executor streams
-
-The client opens a socket or SSH process at the user's request. It registers
-the reader and writer under a new random `streamId` and sends `sessionId`,
-`streamId`, `name`, `uri` and an absolute `root` in the forward request. The
-server treats the URI as display text and performs the usual executor handshake
-and root validation on that stream.
-
-The server sends reverse requests carrying the same ID pair and an
-`operation` of `"read"`, `{"write":"<base64>"}` or `"close"`. A read returns
-base64 `data`, with the empty string indicating EOF. Write and close return
-`data: null`. A stream supports one outstanding read and one outstanding
-write, each limited to 32 KiB of decoded data. Handle reverse requests
-while the forward request is pending. A blocked read must allow writes
-and closes to proceed. Closing the route cancels pending I/O, and ACP
-shutdown drops all registered streams.
+The server opens managed executor stdio streams directly. SSH authentication
+uses an ephemeral askpass helper. Respond to `_glxy/ssh/prompt` with
+`{"answer":"…"}` only for the matching `sessionId` and `destination` while
+starting SSH. Render `prompt` outside chat with input echo disabled. Reject
+unsolicited prompts. Disable wire logging for secrets. Model tools cannot
+request managed startup.
 
 ## Remaining migration work
 
 - [ ] Use the backend's fork handler for the TUI fork action. The TUI currently
   creates a new session and discards the source ID. Verify copied messages,
   a distinct session ID and an unchanged source conversation.
-- [ ] Send `session/close` on release. The backend can drop its in-memory
+- [ ] Offer an explicit stop action using `session/close`. The backend can drop its in-memory
   session while retaining saved history. The TUI unsubscribe method is empty.
 - [ ] Remove synthetic `TurnLifecycleEvent` messages. Track the prompt's
   actual request, response and failure against its own session. Check

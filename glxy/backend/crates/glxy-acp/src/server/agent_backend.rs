@@ -13,7 +13,7 @@ pub(super) trait AgentBackend: Send + Sync {
 
 pub(super) struct Native {
     pub server: std::sync::Weak<GlxyAcpAgent>,
-    pub cx: ConnectionTo<Client>,
+    pub cx: crate::server::Endpoint,
 }
 
 #[async_trait::async_trait]

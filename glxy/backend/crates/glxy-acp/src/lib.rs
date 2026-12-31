@@ -9,3 +9,5 @@ pub mod server_factory;
 pub mod tool_router;
 pub(crate) mod tools;
 pub mod transport;
+
+pub mod askpass;

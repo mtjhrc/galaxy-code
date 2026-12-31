@@ -258,6 +258,11 @@ pub async fn run_main(mut cli: Cli) -> std::io::Result<AppExitInfo> {
             tracing_subscriber::fmt::format::FmtSpan::NEW
                 | tracing_subscriber::fmt::format::FmtSpan::CLOSE,
         )
+        // ACP wire TRACE includes reverse request results (SSH answers).
+        .with_filter(tracing_subscriber::filter::filter_fn(|meta| {
+            !meta.target().starts_with("agent_client_protocol")
+                || *meta.level() != tracing::Level::TRACE
+        }))
         .with_filter(env_filter());
 
     let _ = tracing_subscriber::registry().with(file_layer).try_init();
@@ -464,6 +469,9 @@ async fn run_ratatui_app(
     let Cli {
         prompt,
         images,
+        here,
+        ssh,
+        local_server,
         no_alt_screen,
         ..
     } = cli;
@@ -478,15 +486,16 @@ async fn run_ratatui_app(
         }
     };
 
-    let app_result = App::run(
-        &mut tui,
-        AcpSession::new(app_server).with_remote_cwd_override(remote_cwd_override),
-        config,
-        prompt,
-        images,
-        session_selection,
-    )
-    .await;
+    let mut session = AcpSession::new(app_server).with_remote_cwd_override(remote_cwd_override);
+    session.local_server = local_server;
+    session.start_executor = if here {
+        Some(glxy_sdk::custom_requests::ExecutorStart::Here(
+            config.cwd.clone(),
+        ))
+    } else {
+        ssh.map(glxy_sdk::custom_requests::ExecutorStart::Ssh)
+    };
+    let app_result = App::run(&mut tui, session, config, prompt, images, session_selection).await;
 
     terminal_restore_guard.restore_silently();
     app_result

@@ -5,9 +5,9 @@ mod connections;
 mod discovery;
 mod dynamic_mcp;
 mod files;
-mod forwarding;
 pub(crate) mod fs_router;
 mod jobs;
+mod managed;
 pub(crate) mod params;
 mod permissions;
 mod registry;
@@ -26,8 +26,6 @@ use agent_client_protocol::v1::schema::ToolCallId;
 use agent_client_protocol::v1::schema::ToolCallUpdate;
 use agent_client_protocol::v1::schema::ToolCallUpdateFields;
 use agent_client_protocol::v1::schema::ToolKind;
-use agent_client_protocol::Client;
-use agent_client_protocol::ConnectionTo;
 use async_trait::async_trait;
 use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use glxy::agents::mcp_client::Error as McpError;
@@ -67,7 +65,7 @@ pub(crate) struct ToolRouter {
     root: std::path::PathBuf,
     acp_backend: Option<Arc<backend::AcpFsBackend>>,
     selection: selection::ToolSelection,
-    cx: ConnectionTo<Client>,
+    cx: crate::server::Endpoint,
     session_id: SessionId,
     info: InitializeResult,
 }
@@ -78,7 +76,7 @@ impl ToolRouter {
         root: std::path::PathBuf,
         manager: std::sync::Weak<glxy::agents::ExtensionManager>,
         selection: selection::ToolSelection,
-        cx: ConnectionTo<Client>,
+        cx: crate::server::Endpoint,
         session_id: SessionId,
     ) -> Self {
         let info = InitializeResult::new(ServerCapabilities::builder().enable_tools().build())

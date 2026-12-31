@@ -1,6 +1,21 @@
 #![cfg(unix)]
 
+use serde_json::Value;
+use serde_json::json;
 use std::io::ErrorKind;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::io::BufReader;
+
+async fn request(peer: &mut BufReader<UnixStream>, method: &str, params: Value) -> Result<Value> {
+    let message = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
+    peer.write_all(format!("{message}\n").as_bytes()).await?;
+    let mut line = String::new();
+    timeout(Duration::from_secs(10), peer.read_line(&mut line)).await??;
+    let reply: Value = serde_json::from_str(&line)?;
+    anyhow::ensure!(reply.get("result").is_some(), "{method} failed: {reply}");
+    Ok(reply["result"].clone())
+}
 use std::time::Duration;
 
 use anyhow::Result;
@@ -12,11 +27,20 @@ use tokio::time::sleep;
 use tokio::time::timeout;
 
 #[tokio::test]
-async fn session_exits_when_client_disconnects_and_releases_socket() -> Result<()> {
+async fn server_accepts_replacement_clients_until_explicit_shutdown() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let socket = dir.path().join("session.sock");
+    let root = dir.path();
+    std::fs::create_dir(root.join("galaxy"))?;
+    std::fs::write(
+        root.join("galaxy/backend_config.toml"),
+        "provider='openai'\nmodel='test'\nopenai_host='http://127.0.0.1:9'\ndisable_keyring=true\nopenai_api_key='env(MOCK_KEY)'\n",
+    )?;
     let mut child = Command::new(env!("CARGO_BIN_EXE_glxy"))
         .env("HOME", dir.path())
+        .env("XDG_DATA_HOME", root)
+        .env("XDG_STATE_HOME", root)
+        .env("MOCK_KEY", "test")
         .env("XDG_CONFIG_HOME", dir.path())
         .args(["session", "--socket"])
         .arg(&socket)
@@ -37,7 +61,65 @@ async fn session_exits_when_client_disconnects_and_releases_socket() -> Result<(
         }
     })
     .await??;
-    drop(stream);
+    let init = json!({"protocolVersion":1,"clientCapabilities":{"subagents":{}}});
+    let mut laptop = BufReader::new(stream);
+    request(&mut laptop, "initialize", init.clone()).await?;
+    let session = request(
+        &mut laptop,
+        "session/new",
+        json!({"cwd":root,"mcpServers":[]}),
+    )
+    .await?;
+    let id = &session["sessionId"];
+    request(
+        &mut laptop,
+        "_glxy/executor/start",
+        json!({"sessionId":id,"name":"local","target":{"here":root}}),
+    )
+    .await?;
+    request(
+        &mut laptop,
+        "_glxy/executor/cd",
+        json!({"sessionId":id,"name":"local","path":"galaxy"}),
+    )
+    .await?;
+    let params = json!({"sessionId":id});
+    let before = request(&mut laptop, "_glxy/executor/list", params.clone()).await?;
+    let executor = &before["executors"][0]["executor"];
+    assert!(executor.is_string());
+    let permissions = request(
+        &mut laptop,
+        "_glxy/executor/permissions",
+        json!({"sessionId":id,"change":{"executor":executor,"permission":"allow"}}),
+    )
+    .await?;
+    drop(laptop);
+
+    let mut phone = BufReader::new(UnixStream::connect(&socket).await?);
+    request(&mut phone, "initialize", init).await?;
+    request(
+        &mut phone,
+        "session/load",
+        json!({"sessionId":id,"cwd":root,"mcpServers":[]}),
+    )
+    .await?;
+    assert_eq!(
+        request(&mut phone, "_glxy/executor/list", params.clone()).await?,
+        before
+    );
+    assert_eq!(
+        request(&mut phone, "_glxy/executor/permissions", params.clone()).await?,
+        permissions
+    );
+    request(&mut phone, "session/close", params).await?;
+    drop(phone);
+    let pid = child
+        .id()
+        .ok_or_else(|| anyhow::anyhow!("session server exited"))?;
+    // SAFETY: this is our own unreaped child process.
+    if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
     let status = timeout(Duration::from_secs(5), child.wait()).await??;
     assert_eq!(status.code(), Some(0));
     assert!(!socket.try_exists()?);

@@ -121,7 +121,7 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                     .lock()
                     .await
                     .get(id)
-                    .is_some_and(|s| !Arc::ptr_eq(client, &s.client))
+                    .is_some_and(|s| !s.endpoint.owns(client) && (s.endpoint.attached() || !matches!(&message, Dispatch::Request(req,_) if req.method=="session/load")))
                 {
                     Some("session attached to another client")
                 } else {
@@ -160,11 +160,12 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                         let agent = Arc::clone(agent);
                         let client = client.clone();
                         cx.spawn(async move {
+                            let _loading=agent.loading.lock().await;
                             let root=req.session_id.0.to_string();
                             match agent.on_load_session(&client, req).await {
-                                Ok(response) => {
+                                Ok((response,restored)) => {
                                     responder.respond(response)?;
-                                    agent.resume_team(&root).await?;
+                                    if restored {agent.resume_team(&root).await?;}
                                 }
                                 Err(e) => {
                                     responder.respond_with_error(e)?;
@@ -179,9 +180,9 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                 .if_request(
                     |req: PromptRequest, responder: Responder<PromptResponse>| async {
                         let agent = Arc::clone(agent);
-                        let cx_clone = cx.clone();
+                        let turn=tokio::spawn(async move {agent.on_prompt(req).await});
                         cx.spawn(async move {
-                            match agent.on_prompt(&cx_clone, req).await {
+                            match turn.await.map_err(broker::internal)? {
                                 Ok(response) => {
                                     responder.respond(response)?;
                                 }
@@ -263,7 +264,7 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                                 use agent_client_protocol::JsonRpcMessage;
                                 // These operations can issue reverse stream requests. Keep
                                 // dispatch available to route their replies during the handshake.
-                                if ArchiveSessionRequest::matches_method(&req.method) || ExecutorChangeDirRequest::matches_method(&req.method) || ExecutorForwardRequest::matches_method(&req.method) || DynamicMcpRequest::matches_method(&req.method) {
+                                if ArchiveSessionRequest::matches_method(&req.method) || ExecutorChangeDirRequest::matches_method(&req.method) || ExecutorStartRequest::matches_method(&req.method) || DynamicMcpRequest::matches_method(&req.method) {
                                     cx.spawn(async move {
                                         responder.respond_with_result(agent.handle_custom_request(&req.method, req.params).await)
                                     })?;
@@ -369,9 +370,9 @@ mod tests {
         let b = second["result"]["sessionId"].as_str().unwrap();
         let sessions = server.sessions.lock().await;
         assert!(sessions[a].broker.is_some());
-        assert!(sessions[a].client.capabilities.fs.read_text_file);
+        assert!(sessions[a].endpoint.fs().unwrap().read_text_file);
         assert!(sessions[b].broker.is_none());
-        assert!(!sessions[b].client.capabilities.fs.read_text_file);
+        assert!(!sessions[b].endpoint.fs().unwrap().read_text_file);
         drop(sessions);
         let close = json!({"sessionId":a});
         assert!(request(&mut phone, "session/close", close.clone()).await["error"].is_object());

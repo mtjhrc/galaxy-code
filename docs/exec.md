@@ -2,7 +2,7 @@
 
 Start a [session server](getting-started.md#start-the-servers) and use the
 [SDK example](../glxy/backend/crates/glxy-sdk/examples/acp_client.rs)
-from `glxy/` as its single client.
+from `glxy/`.
 
 ```sh
 just acp-test-client "$PWD/.glxy/session.sock" "Summarize the task."
@@ -11,4 +11,4 @@ just acp-test-client "$PWD/.glxy/session.sock" "Summarize the task."
 The example prints streamed text and cancels permission requests. The server
 checks [executor permissions](config.md#executor-permissions) and static
 MCP rules independently. The example runs without executors.
-Start a new server for the next invocation.
+The same server accepts subsequent invocations.

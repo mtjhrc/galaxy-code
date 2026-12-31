@@ -48,6 +48,7 @@ pub struct Galaxy {
     /// `HOME` of every process.
     pub home: PathBuf,
     session: Child,
+    binary: PathBuf,
     _executor: Option<Child>,
     root: TempDir,
     shut_down: bool,
@@ -144,6 +145,18 @@ impl Galaxy {
         session_env.push(("OPENAI_HOST".into(), "http://127.0.0.1:9".into()));
         session_env.push(("E2E_MOCK_KEY".into(), "e2e-fake-key".into()));
         let socket = run.join("session.sock");
+
+        if executor == Executor::Ssh {
+            use std::os::unix::fs::PermissionsExt;
+            let ssh = run.join("ssh");
+            tokio::fs::write(&ssh, include_str!("scenarios/ssh.py")).await?;
+            tokio::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).await?;
+            let (_, path) = session_env
+                .iter_mut()
+                .find(|(k, _)| k == "PATH")
+                .context("missing PATH")?;
+            *path = format!("{}:{path}", run.display());
+        }
         let mut session = spawn(
             &ctx.bin,
             &session_args,
@@ -155,18 +168,7 @@ impl Galaxy {
             .await
             .context("starting the session server")?;
 
-        let mut tui_env = base_env(dir);
-        if executor == Executor::Ssh {
-            use std::os::unix::fs::PermissionsExt;
-            let ssh = run.join("ssh");
-            tokio::fs::write(&ssh, include_str!("scenarios/ssh.py")).await?;
-            tokio::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).await?;
-            let (_, path) = tui_env
-                .iter_mut()
-                .find(|(k, _)| k == "PATH")
-                .context("missing PATH")?;
-            *path = format!("{}:{path}", run.display());
-        }
+        let tui_env = base_env(dir);
         let tui = Tui::launch(
             &ctx.name,
             &ctx.bin,
@@ -192,10 +194,29 @@ impl Galaxy {
             workspace,
             home: dir.join("home"),
             session,
+            binary: ctx.bin,
             _executor: executor_child,
             root,
             shut_down: false,
         })
+    }
+
+    /// Replace the entire frontend while retaining the same server.
+    pub async fn replace_tui(&mut self) -> Result<()> {
+        self.tui.close().await?;
+        let root = self.root.path();
+        self.tui = Tui::launch(
+            "replacement",
+            &self.binary,
+            vec![format!(
+                "--glxy-socket={}",
+                root.join("run/session.sock").display()
+            )],
+            base_env(root),
+            &self.workspace,
+        )
+        .await?;
+        self.tui.wait_for("% left").await
     }
 
     /// Registers the model's side of the conversation.
@@ -262,12 +283,18 @@ impl Galaxy {
         Ok(transcript.replace(&self.workspace.display().to_string(), "[WORKSPACE]"))
     }
 
-    /// Closes the TUI and checks that the session server exits cleanly.
+    /// Closing the frontend leaves the server alive until explicit shutdown.
     pub async fn shutdown(mut self) -> Result<()> {
         self.tui.close().await?;
+        anyhow::ensure!(self.session.try_wait()?.is_none(), "server exited with TUI");
+        let pid = self.session.id().context("missing session pid")?;
+        // SAFETY: this is our own unreaped child process.
+        if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
         let status = tokio::time::timeout(STARTUP, self.session.wait())
             .await
-            .context("session server did not exit after the TUI closed")??;
+            .context("session server did not exit after SIGTERM")??;
         anyhow::ensure!(status.success(), "session server exited with {status}");
         self.mock.clear().await?;
         self.shut_down = true;

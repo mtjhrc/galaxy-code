@@ -74,9 +74,23 @@ pub struct AcpConnectArgs {
     pub channel_capacity: usize,
 }
 
+use glxy_sdk::custom_requests::ExecutorConnectResponse;
+use glxy_sdk::custom_requests::ExecutorStart;
+use glxy_sdk::custom_requests::ExecutorStartRequest;
+use glxy_sdk::custom_requests::SshPromptRequest;
+use glxy_sdk::custom_requests::SshPromptResponse;
+type PromptSender = mpsc::Sender<(String, oneshot::Sender<String>)>;
+type Prompts = Arc<std::sync::Mutex<Option<(String, String, PromptSender)>>>;
+struct PromptGuard(Prompts);
+impl Drop for PromptGuard {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().take();
+    }
+}
+
 #[derive(Clone)]
 pub struct AcpRequestHandle {
-    pub(crate) streams: crate::streams::Streams,
+    prompts: Prompts,
     connection: ConnectionTo<Agent>,
     capabilities: Arc<AgentCapabilities>,
     event_tx: mpsc::Sender<AcpEvent>,
@@ -145,7 +159,7 @@ impl AcpClient {
         let (ready_tx, ready_rx) = oneshot::channel();
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
 
-        let streams = crate::streams::Streams::default();
+        let prompts: Prompts = Default::default();
         let client = Client
             .v1()
             .name(args.client_name.clone())
@@ -163,16 +177,32 @@ impl AcpClient {
             )
             .on_receive_request(
                 {
-                    let streams = streams.clone();
-                    async move |request: glxy_sdk::custom_requests::ExecutorStreamRequest,
-                                responder,
-                                cx| {
-                        let streams = streams.clone();
-                        // A read may remain pending while the peer writes or closes.
+                    let prompts = prompts.clone();
+                    async move |request: SshPromptRequest, responder, cx| {
+                        let target = prompts
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .filter(|(session, dest, _)| {
+                                session == &request.session_id && dest == &request.destination
+                            })
+                            .map(|(_, _, tx)| tx.clone());
+                        let Some(tx) = target else {
+                            return responder.respond_with_error(
+                                Error::invalid_request().data("no matching SSH operation"),
+                            );
+                        };
                         cx.spawn(async move {
-                            responder.respond_with_result(streams.serve(request).await)
-                        })?;
-                        Ok(())
+                            let (answer, rx) = oneshot::channel();
+                            if tx.send((request.prompt, answer)).await.is_ok()
+                                && let Ok(answer) = rx.await
+                            {
+                                return responder.respond(SshPromptResponse { answer });
+                            }
+                            responder.respond_with_error(
+                                Error::invalid_request().data("SSH prompt cancelled"),
+                            )
+                        })
                     }
                 },
                 agent_client_protocol::on_receive_request!(),
@@ -207,7 +237,7 @@ impl AcpClient {
             );
 
         let worker_tx = event_tx.clone();
-        let active = streams.clone();
+
         let worker_handle = tokio::spawn(async move {
             let result = client
                 .connect_with(transport, async move |cx| {
@@ -220,7 +250,7 @@ impl AcpClient {
                     }
                 })
                 .await;
-            active.shutdown();
+
             if let Err(err) = result {
                 let _ = worker_tx
                     .send(AcpEvent::Disconnected {
@@ -253,7 +283,7 @@ impl AcpClient {
 
         Ok(Self {
             handle: AcpRequestHandle {
-                streams,
+                prompts,
                 connection,
                 capabilities: Arc::new(response.agent_capabilities),
                 event_tx,
@@ -358,6 +388,38 @@ impl AcpClient {
 }
 
 impl AcpRequestHandle {
+    /// Accept reverse prompts only for this interactive attachment. Dropping
+    /// the request unregisters its callback even during cancellation.
+    pub async fn start_ssh(
+        &self,
+        request: ExecutorStartRequest,
+        mut prompt: impl FnMut(String) -> IoResult<String>,
+    ) -> Result<ExecutorConnectResponse, Error> {
+        let ExecutorStart::Ssh(dest) = &request.target else {
+            return Err(Error::invalid_params());
+        };
+        let (tx, mut rx) = mpsc::channel(1);
+        {
+            let mut active = self.prompts.lock().unwrap();
+            if active.is_some() {
+                return Err(Error::invalid_request().data("SSH operation already in progress"));
+            }
+            *active = Some((request.session_id.clone(), dest.clone(), tx));
+        }
+        let _guard = PromptGuard(self.prompts.clone());
+        let start = self.send_request(request);
+        tokio::pin!(start);
+        loop {
+            tokio::select! {
+                result=&mut start=>return result,
+                Some((text,reply))=rx.recv()=>{
+                    let answer=prompt(text).map_err(Error::into_internal_error)?;
+                    reply.send(answer).map_err(|_|Error::invalid_request().data("SSH operation cancelled"))?;
+                }
+            }
+        }
+    }
+
     pub async fn send_request<R: JsonRpcRequest>(&self, request: R) -> Result<R::Response, Error> {
         let method = request.method();
         if (method == AGENT_METHOD_NAMES.session_list

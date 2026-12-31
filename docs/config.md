@@ -263,7 +263,7 @@ are discarded when the session unloads.
 
 ## Executors
 
-Each new session starts with no executors. Start an executor separately
+Plain `glxy` starts without executors. To supply an external executor, start it
 with `glxy executor --listen unix:///absolute/path/to/executor.sock`.
 Connect it in the active TUI session with the same socket URI.
 
@@ -277,11 +277,15 @@ Connect it in the active TUI session with the same socket URI.
 - With `/connect NAME URI` the session server dials the socket. The TUI uses the session working
   directory as the executor root. Other ACP clients can specify an absolute
   `root` and optional `mounts` in the connect request.
-- Use `/connect --local lab unix:///absolute/path/to/executor.sock` to dial
-  on the TUI machine. The TUI forwards the open stream over the existing
-  ACP connection and uses its workspace directory as the executor root.
-  The server needs no access to the socket path. Check `/executors` for
-  `via client` or `via server`. Both kinds start in Ask.
+- Use `/connect --here [--name NAME] [DIR]` to start a managed process on
+  the session server. The default name is `local`. Provide an absolute
+  server path when connecting through `--glxy-socket`. The default launcher
+  allows omitting the path and supports `glxy --here` at startup.
+- Managed executors run under the server account. They keep working when
+  you close the frontend. The server stops them on disconnect or shutdown.
+  Managed local processes inherit a limited environment with the server’s
+  home, path, locale, terminal and XDG settings. Custom environment variables
+  and SSH agent sockets are omitted. This is not a sandbox.
 - Choose a unique name. Disconnecting removes that executor and every
   connection routed through it. The external runtime remains under your
   control. Other sessions keep their own connections.
@@ -317,20 +321,17 @@ approving. Both ends can have side effects when commands are involved.
 
 ### SSH executors
 
-In the TUI, enter `/ssh alice@lab.example` or `/ssh lab` using an existing
-OpenSSH host alias. Keep ports, jump hosts and identity files in your SSH
-configuration. Enter passwords or passphrases only at OpenSSH's prompt.
-The TUI pauses input while OpenSSH uses the terminal. The command accepts
-one destination and has no password or key argument.
+Use `glxy --ssh alice@lab`, `/connect --ssh alice@lab` or `/ssh alice@lab`.
+OpenSSH runs on the **session server** using its SSH configuration, aliases,
+agent, keys and known hosts. Enter passwords, passphrases and host-key replies
+only at the dedicated prompt. The initiating TUI temporarily leaves the chat
+screen and reads the answer with echo disabled. The answer travels over ACP
+to the server. Use a trusted server and a protected ACP connection.
 
-The TUI reads its own executable using Rust's `std::env::current_exe()`
-and uploads a fresh copy on each connection. The remote shell creates a
-private `$HOME/.glxy-ssh.XXXXXXXX` directory and runs
-`glxy executor --listen stdio://` there with the remote home as the
-executor root. OpenSSH encrypts the link from the TUI to the executor.
-The TUI relays the executor's standard streams over the existing ACP
-connection. There is no additional socket or listener. Protect the ACP
-connection separately if it crosses a network.
+The server uploads its current executable to a private
+`$HOME/.glxy-ssh.XXXXXXXX` directory and runs `glxy executor --listen stdio://`
+with the remote home as the root. The SSH connection is independent of
+any tunnel used between the frontend and session server.
 
 The remote host needs a compatible
 OS, architecture and runtime, a writable and executable home directory,
@@ -342,7 +343,7 @@ directory. An interrupted deployment or abrupt process termination can leave
 files behind.
 
 The model can see the destination and remote workspace. OpenSSH handles
-authentication locally with agent forwarding disabled. Galaxy does not pass
+authentication on the session host with agent forwarding disabled. Galaxy does not pass
 the password or private key to the model. This does not isolate files
 already accessible to an executor. A model with unrestricted shell access
 under your local account could read that account's SSH files or use its

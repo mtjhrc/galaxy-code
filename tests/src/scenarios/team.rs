@@ -6,7 +6,7 @@ use crate::galaxy::{Ctx, Executor, Galaxy};
 use crate::llm::{Provider, Reply, Script};
 
 pub async fn switch(ctx: Ctx, provider: Provider) -> Result<()> {
-    let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
+    let mut glxy = Galaxy::start(ctx, provider, Executor::None).await?;
     let spawn = "executor-tools__spawn_agent";
     glxy.script(
         Script::new()
@@ -39,6 +39,10 @@ pub async fn switch(ctx: Ctx, provider: Provider) -> Result<()> {
     )
     .await?;
     let tui = &glxy.tui;
+    tui.submit(&format!("/connect --here {}", glxy.workspace.display()))
+        .await?;
+    tui.wait_for("Connected executor 'local'.").await?;
+    let executor = super::tools::local_executor(&glxy).await?;
     tui.submit("delegate now").await?;
     tui.wait_for("main finished").await?;
     tui.submit("/agent").await?;
@@ -57,7 +61,8 @@ pub async fn switch(ctx: Ctx, provider: Provider) -> Result<()> {
     tui.press("Enter").await?;
     tui.wait_for("main finished").await?;
     tui.wait_gone("direct child response").await?;
-    tui.submit("/clear").await?;
+    glxy.replace_tui().await?;
+    let tui = &glxy.tui;
     tui.wait_gone("main finished").await?;
     tui.submit("/resume").await?;
     tui.wait_for("Resume a previous session").await?;
@@ -65,6 +70,7 @@ pub async fn switch(ctx: Ctx, provider: Provider) -> Result<()> {
     tui.press("Down").await?;
     tui.press("Enter").await?;
     tui.wait_for("main finished").await?;
+    assert_eq!(super::tools::local_executor(&glxy).await?, executor);
     tui.submit("/agent").await?;
     tui.wait_for("3 idle").await?;
     tui.press("Down").await?;

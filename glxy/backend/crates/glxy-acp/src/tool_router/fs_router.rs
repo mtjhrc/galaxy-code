@@ -99,7 +99,7 @@ impl FsRouter {
             } => match self
                 .acp
                 .as_ref()
-                .filter(|acp| acp.capabilities.read_text_file)
+                .filter(|acp| acp.cx.fs().is_some_and(|fs| fs.read_text_file))
             {
                 None => executor_backend.fs_read(&executor_path, line, limit).await,
                 Some(acp) => match acp.fs_read(&acp_path, line, limit).await {
@@ -125,7 +125,7 @@ impl FsRouter {
             } => match self
                 .acp
                 .as_ref()
-                .filter(|acp| acp.capabilities.write_text_file)
+                .filter(|acp| acp.cx.fs().is_some_and(|fs| fs.write_text_file))
             {
                 None => executor_backend.fs_write(&executor_path, content).await,
                 Some(acp) => match acp.fs_write(&acp_path, content.clone()).await {

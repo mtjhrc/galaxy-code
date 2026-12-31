@@ -45,6 +45,8 @@ pub(crate) struct AcpSession {
     client: AcpClient,
     pending: std::collections::VecDeque<AcpEvent>,
     remote_cwd_override: Option<PathBuf>,
+    pub(crate) local_server: bool,
+    pub(crate) start_executor: Option<glxy_sdk::custom_requests::ExecutorStart>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +79,8 @@ impl AcpSession {
             client,
             pending: Default::default(),
             remote_cwd_override: None,
+            local_server: false,
+            start_executor: None,
         }
     }
 

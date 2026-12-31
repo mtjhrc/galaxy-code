@@ -1,7 +1,7 @@
 # Starting Galaxy Code
 
 [Build the binary](install.md) and run the commands below from `glxy/`.
-Use separate terminals in the same workspace. Each server runs in the foreground.
+The default launcher starts or reuses a local session server.
 
 ## Configure the provider
 
@@ -10,7 +10,29 @@ inference server, choose [Find local models](config.md#find-local-models)
 and confirm a chat model. For a hosted service, choose **Choose a provider
 and model** and configure credentials. Keep the
 same [backend configuration](config.md#session-server) when starting the
-session server. Create a private directory for the sockets.
+session server.
+
+## Start a session
+
+```sh
+./target/debug/glxy
+./target/debug/glxy --here
+./target/debug/glxy --ssh alice@lab
+```
+
+Choose one command. Plain `glxy` starts chat. `--here` adds an executor in the
+current directory. `--ssh` deploys an executor from the session server.
+Both executors start in Ask. The session server owns them even after the
+TUI exits. Use `/disconnect NAME` to stop one.
+
+The launcher uses `$XDG_RUNTIME_DIR/glxy/session.sock` or a private
+`glxy-<uid>` directory under the temporary directory. The server inherits
+its environment at launch. Restart it to pick up changed credentials.
+Stop it with SIGTERM to release its socket and all live sessions.
+
+## Explicit sockets
+
+Create a private directory for the sockets.
 
 ```sh
 mkdir -p -m 700 .glxy
@@ -45,17 +67,24 @@ For a remote executor, type [`/ssh user@host`](config.md#ssh-executors)
 or use an SSH alias. OpenSSH handles authentication and Galaxy deploys
 the running binary automatically. You can skip starting a local executor.
 
-To attach a local executor, type `/connect local unix:///absolute/path/to/.glxy/executor.sock`
-using the URI from the executor terminal. If the socket is on the TUI machine,
-use `/connect --local local unix:///absolute/path/to/.glxy/executor.sock`
-to forward it over ACP. Check the connection with
-`/executors` and set its approval policy with `/permissions`. Each new
-session starts without executors.
+Use `/connect local unix:///absolute/path/to/.glxy/executor.sock` for an
+existing server-accessible socket. Alternatively, `/connect --here /absolute/path`
+starts a new executor on the server host. When using the default local launcher,
+`/connect --here` can omit the directory. Use `/executors` to see live IDs and
+`/permissions` to configure approvals.
 
-Use `/model` to see the model choices. Use `/new` to start another conversation or `/resume` to
-choose a saved session. The socket server accepts one TUI connection.
-The server removes its socket after accepting that connection and exits when
-the client closes it. Start the server again before reconnecting. If a
-previous run stopped before accepting a client, use a fresh socket path.
-The server refuses to overwrite an existing path.
-Stop the executor separately when you are finished.
+## Continue from another device
+
+Quit the original TUI. From a phone, SSH into the same laptop account,
+run `glxy` and choose the existing session with `/resume`. You can also forward
+the server socket to a trusted client with OpenSSH Unix socket forwarding
+and pass that endpoint to `--glxy-socket`. Protect both ends with private
+directories. Access to the socket grants control over the server account.
+
+One frontend controls a live session at a time. Different clients can use
+different sessions concurrently. Closing a frontend leaves established SSH
+connections, working directories, permissions, background jobs and agents
+on the server. Operations needing an approval fail closed without a frontend.
+Losing the server's own SSH link can terminate the remote executor.
+Restarting the session server retains stored conversations and ends live
+resources. Independently launched executors need separate shutdown.

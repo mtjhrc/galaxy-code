@@ -28,6 +28,12 @@ Options:
   -m, --model <MODEL>
           Model the agent should use
 
+      --here
+          Start a server-owned executor in the current directory
+
+      --ssh <DEST>
+          Deploy an executor from the session server over OpenSSH
+
       --glxy-socket <PATH>
           Connect to the session server on this Unix socket
 

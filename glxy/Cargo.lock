@@ -2472,7 +2472,6 @@ name = "galaxy-code-acp-client"
 version = "0.0.0"
 dependencies = [
  "agent-client-protocol",
- "base64 0.22.1",
  "galaxy-code-acp-protocol",
  "glxy-sdk",
  "pretty_assertions",
@@ -2555,7 +2554,9 @@ dependencies = [
  "glxy-acp",
  "glxy-cli",
  "insta",
+ "libc",
  "pretty_assertions",
+ "serde_json",
  "sqlx",
  "tempfile",
  "tokio",
@@ -2887,6 +2888,7 @@ dependencies = [
  "chrono",
  "clap",
  "color-eyre",
+ "console",
  "crossterm",
  "derive_more 2.1.1",
  "diffy",

@@ -3,10 +3,10 @@ impl GlxyAcpAgent {
     pub(super) async fn replay(
         &self,
         client: &ConnectedClient,
+        cx: &Endpoint,
         thread_id: &str,
         mail: &HashMap<String, &glxy::session::team::Mail>,
     ) -> Result<HashMap<String, TrackedToolCall>, agent_client_protocol::Error> {
-        let cx = &client.cx;
         let session_id = SessionId::new(thread_id.to_owned());
         // ── REPLAY MESSAGES FIRST ──
         // Stream the thread's human-visible message history back to the client

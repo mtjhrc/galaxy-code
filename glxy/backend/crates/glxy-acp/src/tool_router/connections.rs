@@ -39,7 +39,7 @@ use super::tool_schema;
 use super::ToolRouter;
 
 const SERVER: &str = "server";
-const CLIENT: &str = "client";
+
 const MAX_TARGETS: usize = 64;
 const MAX_HOPS: usize = 8;
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -146,20 +146,20 @@ impl Routes {
         Value::Array(self.targets.iter().map(|t| t.info()).collect())
     }
 
-    fn validate_attachment(&self, req: &Connect) -> Result<()> {
+    fn validate_attachment(&self, name: &str) -> Result<()> {
         ensure!(
             self.targets.len() < MAX_TARGETS,
             "session executor limit reached"
         );
         ensure!(
-            !self.targets.iter().any(|t| t.handle.name == req.name),
+            !self.targets.iter().any(|t| t.handle.name == name),
             "executor name already in use"
         );
         Ok(())
     }
 
     fn parent(&self, req: &Connect) -> Result<Option<Arc<Target>>> {
-        self.validate_attachment(req)?;
+        self.validate_attachment(&req.name)?;
         if req.via == SERVER {
             return Ok(None);
         }
@@ -177,7 +177,7 @@ impl Routes {
                     .is_ok(),
                 "executor disconnected"
             );
-            if current.via == SERVER || current.via == CLIENT {
+            if current.via == SERVER {
                 return Ok(Some(parent));
             }
             current = self
@@ -226,7 +226,7 @@ impl Drop for Routes {
 
 enum Attachment {
     User(FsRouter),
-    Forwarded(ExecServerClient),
+    Managed(ExecServerClient),
     Model(ExecutorPermission),
 }
 
@@ -266,7 +266,7 @@ impl Connections {
     async fn attach_from(self: &Arc<Self>, req: Connect, source: Attachment) -> Result<Value> {
         let root = super::to_absolute(&req.root).map_err(anyhow::Error::msg)?;
         let client = match &source {
-            Attachment::Forwarded(client) => client.clone(),
+            Attachment::Managed(client) => client.clone(),
             Attachment::User(_) | Attachment::Model(_) => {
                 let parent = self.routes.read().await.parent(&req)?;
                 let args = req.socket_args()?;
@@ -283,8 +283,8 @@ impl Connections {
         .await??;
         ensure!(metadata.is_directory, "executor root is not a directory");
         let mut routes = self.routes.write().await;
-        if matches!(source, Attachment::Forwarded(_)) {
-            routes.validate_attachment(&req)?;
+        if matches!(source, Attachment::Managed(_)) {
+            routes.validate_attachment(&req.name)?;
         } else {
             routes.parent(&req)?;
         }
@@ -298,14 +298,14 @@ impl Connections {
             model_attached: matches!(source, Attachment::Model(_)),
             permission: std::sync::RwLock::new(match &source {
                 Attachment::Model(permission) => *permission,
-                Attachment::User(_) | Attachment::Forwarded(_) => ExecutorPermission::Ask,
+                Attachment::User(_) | Attachment::Managed(_) => ExecutorPermission::Ask,
             }),
             handle: ExecutorHandle {
                 name: req.name,
                 uri: req.uri,
                 client,
                 fs_router: match source {
-                    Attachment::Model(_) | Attachment::Forwarded(_) => FsRouter::executor_only(),
+                    Attachment::Model(_) | Attachment::Managed(_) => FsRouter::executor_only(),
                     Attachment::User(router) => router,
                 },
             },
@@ -320,31 +320,27 @@ impl Connections {
 }
 
 impl ToolRouter {
-    pub(crate) async fn user_forward(
+    pub(crate) async fn user_start(
         &self,
-        req: &glxy_sdk::custom_requests::ExecutorForwardRequest,
-    ) -> Result<()> {
+        req: &glxy_sdk::custom_requests::ExecutorStartRequest,
+    ) -> Result<String> {
         ensure!(!req.name.trim().is_empty(), "empty executor name");
-        ensure!(
-            !req.stream_id.is_empty() && req.root.is_absolute(),
-            "expected stream ID and absolute root"
-        );
-        let target = Connect {
-            via: CLIENT.into(),
-            name: req.name.clone(),
-            uri: req.uri.clone(),
-            root: req.root.clone(),
-        };
         self.connections
             .routes
             .read()
             .await
-            .validate_attachment(&target)?;
-        let client = super::forwarding::connect(self.cx.clone(), req).await?;
+            .validate_attachment(&req.name)?;
+        let (client, root, uri) = super::managed::start(req, &self.cx).await?;
+        let target = Connect {
+            via: SERVER.into(),
+            name: req.name.clone(),
+            uri: uri.clone(),
+            root,
+        };
         self.connections
-            .attach_from(target, Attachment::Forwarded(client))
+            .attach_from(target, Attachment::Managed(client))
             .await?;
-        Ok(())
+        Ok(uri)
     }
 
     pub(crate) async fn user_connect(
@@ -448,6 +444,7 @@ impl ToolRouter {
             .transpose()?;
         let response = self
             .cx
+            .connection()?
             .send_request(RequestPermissionRequest::new(
                 self.session_id.clone(),
                 update,
@@ -643,7 +640,7 @@ mod tests {
         bad.root.push("absent");
         assert!(connections.attach(bad).await.is_err());
         assert!(connections.attach(request("bad", "stale")).await.is_err());
-        assert!(connections.attach(request("bad", CLIENT)).await.is_err());
+        assert!(connections.attach(request("bad", "client")).await.is_err());
         assert_eq!(connections.routes.read().await.inventory(), json!([]));
         let host = connections
             .attach_from(

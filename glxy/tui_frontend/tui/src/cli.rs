@@ -54,6 +54,17 @@ pub struct Cli {
     #[arg(long, short = 'm')]
     pub model: Option<String>,
 
+    /// Start a server-owned executor in the current directory.
+    #[arg(long, conflicts_with_all=["ssh","glxy_socket"])]
+    pub here: bool,
+
+    /// Deploy an executor from the session server over OpenSSH.
+    #[arg(long, value_name = "DEST")]
+    pub ssh: Option<String>,
+
+    #[clap(skip)]
+    pub local_server: bool,
+
     /// Connect to the session server on this Unix socket.
     #[arg(long = "glxy-socket", value_name = "PATH")]
     pub glxy_socket: Option<PathBuf>,

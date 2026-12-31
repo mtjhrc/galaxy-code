@@ -107,7 +107,7 @@ pub(crate) mod acp_adapter;
 #[path = "app/acp_requests.rs"]
 pub(crate) mod acp_requests;
 mod agent_navigation;
-mod local_executor;
+
 mod pending_interactive_replay;
 mod splash;
 mod ssh;
@@ -1944,6 +1944,27 @@ impl App {
             pending_acp_requests: PendingAcpRequests::default(),
         };
         if let Some(started) = initial_started_thread {
+            if let Some(target) = app_server.start_executor.take() {
+                let thread = started.session.thread_id;
+                match target {
+                    glxy_sdk::custom_requests::ExecutorStart::Here(_) => {
+                        app_server
+                            .request_handle()
+                            .send_request(glxy_sdk::custom_requests::ExecutorStartRequest {
+                                session_id: thread.to_string(),
+                                name: "local".into(),
+                                target,
+                            })
+                            .await
+                            .map_err(|err| color_eyre::eyre::eyre!("--here failed: {err}"))?;
+                    }
+                    glxy_sdk::custom_requests::ExecutorStart::Ssh(dest) => {
+                        ssh::attach(tui, &app_server, thread, dest)
+                            .await
+                            .map_err(|err| color_eyre::eyre::eyre!("--ssh failed: {err:#}"))?;
+                    }
+                }
+            }
             app.enqueue_primary_thread_session(started.session, started.turns)
                 .await?;
         }
@@ -2497,18 +2518,26 @@ impl App {
                         .add_error_message(format!("/cd failed: {err}")),
                 }
             }
-            AppEvent::LocalExecutorConnect {
+            AppEvent::StartHere {
                 thread_id,
                 name,
-                uri,
+                path,
             } => {
-                let handle = app_server.request_handle();
-                let tx = self.app_event_tx.clone();
-                let root = self.config.cwd.to_path_buf();
-                tokio::spawn(async move {
-                    let result = local_executor::attach(handle, thread_id, name, uri, root).await;
-                    tx.send(AppEvent::ExecutorConnectResult(thread_id, result));
-                });
+                let root =
+                    path.or_else(|| app_server.local_server.then(|| self.config.cwd.clone()));
+                if let Some(path) = root.filter(|p| p.is_absolute()) {
+                    self.send_session_request(
+                        app_server,
+                        glxy_sdk::custom_requests::ExecutorStartRequest {
+                            session_id: thread_id.to_string(),
+                            name,
+                            target: glxy_sdk::custom_requests::ExecutorStart::Here(path),
+                        },
+                        move |result| AppEvent::ExecutorConnectResult(thread_id, result),
+                    );
+                } else {
+                    self.chat_widget.add_error_message("Specify an absolute directory on the session server with /connect --here /path.".into());
+                }
             }
             AppEvent::ExecutorConnect {
                 thread_id,
