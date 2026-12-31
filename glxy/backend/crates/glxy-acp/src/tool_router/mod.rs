@@ -14,6 +14,7 @@ mod registry;
 pub(crate) mod selection;
 mod team;
 mod transfer;
+mod view_image;
 pub(crate) mod working_dir;
 
 use std::sync::Arc;
@@ -349,6 +350,13 @@ impl McpClientTrait for ToolRouter {
                     .call(name, arguments, ctx, cancel_token)
                     .await
                     .unwrap_or_else(error_result)
+            }
+            "view_image" => {
+                self.update_tool_call(ctx, ToolCallUpdateFields::new().kind(ToolKind::Read));
+                tokio::select! {
+                    _=cancel_token.cancelled()=>error_result("Image read cancelled"),
+                    result=self.view_image(&target,&cwd,arguments)=>result.unwrap_or_else(error_result),
+                }
             }
             "read" | "write" | "edit" | "apply_patch" => self
                 .file_call(&target, &cwd, name, arguments, ctx)

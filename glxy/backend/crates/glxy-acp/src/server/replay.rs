@@ -37,17 +37,21 @@ impl GlxyAcpAgent {
                 continue;
             }
 
+            let send_block = |block| {
+                let chunk = ContentChunk::new(block);
+                let update = match message.role {
+                    Role::User => SessionUpdate::UserMessageChunk(chunk),
+                    Role::Assistant => SessionUpdate::AgentMessageChunk(chunk),
+                };
+                cx.send_notification(SessionNotification::new(session_id.clone(), update))
+            };
             for content_item in &message.content {
                 match content_item {
+                    MessageContent::Image(image) => send_block(ContentBlock::Image(
+                        ImageContent::new(image.data.clone(), image.mime_type.clone()),
+                    ))?,
                     MessageContent::Text(text) => {
-                        let chunk = ContentChunk::new(ContentBlock::Text(TextContent::new(
-                            text.text.clone(),
-                        )));
-                        let update = match message.role {
-                            Role::User => SessionUpdate::UserMessageChunk(chunk),
-                            Role::Assistant => SessionUpdate::AgentMessageChunk(chunk),
-                        };
-                        cx.send_notification(SessionNotification::new(session_id.clone(), update))?;
+                        send_block(ContentBlock::Text(TextContent::new(text.text.clone())))?
                     }
                     MessageContent::ToolRequest(tool_request) => {
                         // Replay-only: emit the ToolCall notification and

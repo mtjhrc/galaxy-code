@@ -15,6 +15,7 @@ use std::sync::Arc;
 pub(super) fn build_tools(routes: &Routes) -> Vec<Tool> {
     let mut tools = vec![
         Tool::new("cd","Change this live executor's working directory for subsequent relative paths and commands. Use list_executors to inspect cwd.",tool_schema::<super::working_dir::Change>()),
+        Tool::new("view_image","Inspect a PNG, JPEG, GIF or WebP file on an executor (up to 10 MiB and 32 megapixels). Returns an image.",tool_schema::<super::view_image::ViewImage>()),
         Tool::new("read","Read a UTF-8 file or editor:// draft, optionally by line range.", tool_schema::<FileReadParams>()),
         Tool::new(
             "shell".to_string(),
@@ -131,7 +132,7 @@ pub(super) fn build_tools(routes: &Routes) -> Vec<Tool> {
     }
     for tool in &mut tools {
         match tool.name.as_ref() {
-            "read" | "list_files" | "search" | "list_agents" | "list_skills" => {
+            "read" | "view_image" | "list_files" | "search" | "list_agents" | "list_skills" => {
                 tool.annotations = Some(ToolAnnotations::new().read_only(true).open_world(false));
             }
             "write" | "edit" | "apply_patch" | "close_editor" => {
@@ -185,6 +186,7 @@ mod tests {
                 "read",
                 "search",
                 "shell",
+                "view_image",
                 "write"
             ]
         );

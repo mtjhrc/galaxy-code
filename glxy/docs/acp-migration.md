@@ -21,12 +21,12 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Connect | `initialize` | Negotiate the protocol version and client capabilities |
 | Start | `session/new` | Create a persisted thread and start agent setup |
 | Browse | `session/list` | Filter by working directory when supplied and populate the resume picker |
-| Resume | `session/load` | Replay history through `session/update` notifications |
+| Resume | `session/load` | Replay text, image attachments and tool results through `session/update` notifications |
 | Follow a team | `session/update` | Clients advertising `subagents` receive child associations, live state, directed messages and transcript replay for all descendants |
 | Message a child | `_glxy/agent/message` | Address a child through the attached root with [queue or steer delivery](../../docs/agent-switcher.md) |
 | Select provider or model | `session/set_config_option` | Read choices from session config options and apply overrides |
 | Refresh model choices | `_glxy/session/models` | Send `sessionId` to read `provider`, `current` and the merged list of raw `models` without changing the selection |
-| Prompt | `session/prompt` | Send text and use the response to finish the turn |
+| Prompt | `session/prompt` | Send text and inline [image blocks](model-tools.md#image-inputs) when the server advertises image prompts |
 | Stream | `session/update` | Render message chunks, tool calls, output and plans |
 | Ask for permission | `session/request_permission` | Forward the decision from the TUI to the pending request |
 | Interrupt | `session/cancel` | Send a notification and await the prompt result |

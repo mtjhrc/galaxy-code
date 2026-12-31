@@ -21,6 +21,7 @@ pub const MAX_WIDTH: u32 = 2048;
 /// Maximum height used when resizing images before uploading.
 pub const MAX_HEIGHT: u32 = 768;
 
+pub mod attachment;
 pub mod error;
 
 #[derive(Debug, Clone)]

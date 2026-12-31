@@ -270,11 +270,12 @@ print(len(executors), len(mcps["attachments"]))
 [Configure individual tools](../../docs/config.md#executor-tool-selection)
 by provider and raw model ID. The [router](../backend/crates/glxy-acp/src/tool_router/mod.rs)
 checks the active model when listing tools and again before dispatch.
-By default the model can use every tool available on the live connections.
+By default the model can use tools available on the live connections.
+`view_image` also checks the model's input capabilities.
 
 | Operation | Tools |
 | --- | --- |
-| Inspect | `read`, `list_files`, `search`, `analyze` |
+| Inspect | `read`, `view_image`, `list_files`, `search`, `analyze` |
 | Modify | `edit` for one exact replacement, `write` for a whole file, `apply_patch` for one existing file |
 | Run | `shell` with optional `yield_ms` and `tty` |
 | Manage processes | `process_read`, `process_write`, `process_stop` |
@@ -323,6 +324,34 @@ contents only. Use an archive command when permissions or a directory tree
 matter. Check archive provenance before extracting. Shell commands may have
 partial effects even if a transfer fails. If either executor uses Ask,
 one prompt covers both endpoints before dispatch.
+
+### Image inputs
+
+Paste a local image path into the TUI to attach it to the main conversation.
+The TUI reads the file on the UI machine and sends an inline ACP image.
+Attachments submitted during an active turn queue for the next turn.
+Saved sessions retain the image even if the original file is deleted.
+Direct messages to subagents and messages between agents carry text only.
+
+Agents can call `view_image(executor="e2", path="screenshots/app.png")`
+to inspect a regular file on a connected executor. Relative paths use that
+executor's working directory. The executor's usual approval policy applies.
+The model receives the image as a tool result. This works for subagents too.
+
+Galaxy checks the provider's model listing for `architecture.input_modalities`
+or `input_modalities` on OpenAI-compatible endpoints, then consults the
+bundled model registry. If image support is unknown the tool stays hidden.
+Use a [tool rule](../../docs/config.md#executor-tool-selection) to override
+discovery for a proxy or an alias.
+
+```toml
+[providers.office.models."team/vision".tools]
+view_image = true
+```
+
+Both paths accept PNG, JPEG, WebP and GIF up to 10 MiB and 32 megapixels.
+Galaxy scales large images to fit 2048 × 768 and sends the first GIF frame
+as PNG. Crop fine details before sending if needed.
 
 ### Inspect and edit
 

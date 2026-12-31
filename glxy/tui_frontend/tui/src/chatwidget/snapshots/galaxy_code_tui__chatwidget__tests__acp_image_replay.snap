@@ -1,0 +1,7 @@
+---
+source: tui_frontend/tui/src/chatwidget/tests/history_replay.rs
+assertion_line: 798
+expression: "lines_to_single_string(&cells[0])"
+---
+
+  [Image #1]

@@ -96,6 +96,7 @@ impl Provider for OpenAiCompatibleProvider {
         let arr = json.get("data").and_then(|v| v.as_array()).ok_or_else(|| {
             ProviderError::RequestFailed("Missing 'data' array in models response".to_string())
         })?;
+        super::discovery::record_image_inputs(&self.name, arr);
         let mut models: Vec<String> = arr
             .iter()
             .filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(str::to_string))

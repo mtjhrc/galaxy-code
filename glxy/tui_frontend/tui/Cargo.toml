@@ -38,6 +38,7 @@ galaxy-code-protocol = { workspace = true }
 galaxy-code-shell-command = { workspace = true }
 galaxy-code-terminal-detection = { workspace = true }
 galaxy-code-utils-absolute-path = { workspace = true }
+galaxy-code-utils-image.workspace = true
 galaxy-code-utils-elapsed = { workspace = true }
 galaxy-code-utils-fuzzy-match = { workspace = true }
 galaxy-code-utils-home-dir = { workspace = true }

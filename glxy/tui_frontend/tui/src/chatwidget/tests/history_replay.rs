@@ -785,3 +785,25 @@ async fn stream_recovery_restores_previous_status_header() {
     assert_eq!(status.details(), None);
     assert!(chat.retry_status_header.is_none());
 }
+
+#[tokio::test]
+async fn acp_attachment_replay_shows_label_without_inline_bytes() {
+    use agent_client_protocol::v1::schema::ContentBlock;
+    use agent_client_protocol::v1::schema::ContentChunk;
+    use agent_client_protocol::v1::schema::ImageContent;
+    use agent_client_protocol::v1::schema::SessionNotification;
+    use agent_client_protocol::v1::schema::SessionUpdate;
+    let (mut chat, mut events, _ops) = make_chatwidget_manual(None).await;
+    chat.handle_session_notification(
+        SessionNotification::new(
+            ThreadId::new().to_string(),
+            SessionUpdate::UserMessageChunk(ContentChunk::new(ContentBlock::Image(
+                ImageContent::new("AQID", "image/png"),
+            ))),
+        ),
+        Some(ReplayKind::ThreadSnapshot),
+    );
+    let cells = drain_insert_history(&mut events);
+    assert_eq!(cells.len(), 1);
+    assert_chatwidget_snapshot!("acp_image_replay", lines_to_single_string(&cells[0]));
+}

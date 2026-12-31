@@ -4917,6 +4917,14 @@ impl ChatWidget {
             self.refresh_pending_input_preview();
             return;
         }
+        // A running ACP prompt cannot receive attachments via steering.
+        if self.agent_turn_running
+            && (!user_message.local_images.is_empty() || !user_message.remote_image_urls.is_empty())
+        {
+            self.queued_user_messages.push_back(user_message);
+            self.refresh_pending_input_preview();
+            return;
+        }
         let UserMessage {
             text,
             local_images,
@@ -5572,23 +5580,28 @@ impl ChatWidget {
             }
             acp::SessionUpdate::UserMessageChunk(chunk) => {
                 self.flush_answer_stream_with_separator();
-                if let acp::ContentBlock::Text(text) = chunk.content {
-                    let item = galaxy_code_acp_protocol::ThreadItem::UserMessage {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        content: vec![galaxy_code_acp_protocol::UserInput::Text {
-                            text: text.text,
-                            text_elements: Vec::new(),
-                        }],
-                    };
-                    self.handle_thread_item(
-                        item,
-                        notification.session_id.0.to_string(),
-                        match replay_kind {
-                            Some(rk) => ThreadItemRenderSource::Replay(rk),
-                            None => ThreadItemRenderSource::Live,
-                        },
-                    );
-                }
+                let input = match chunk.content {
+                    acp::ContentBlock::Text(text) => galaxy_code_acp_protocol::UserInput::Text {
+                        text: text.text,
+                        text_elements: vec![],
+                    },
+                    acp::ContentBlock::Image(image) => galaxy_code_acp_protocol::UserInput::Image {
+                        url: format!("data:{};base64,{}", image.mime_type, image.data),
+                    },
+                    _ => return,
+                };
+                let item = galaxy_code_acp_protocol::ThreadItem::UserMessage {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    content: vec![input],
+                };
+                self.handle_thread_item(
+                    item,
+                    notification.session_id.0.to_string(),
+                    match replay_kind {
+                        Some(rk) => ThreadItemRenderSource::Replay(rk),
+                        None => ThreadItemRenderSource::Live,
+                    },
+                );
             }
             acp::SessionUpdate::ToolCall(tool_call) => {
                 self.on_exec_command_begin(ExecCommandBeginEvent {

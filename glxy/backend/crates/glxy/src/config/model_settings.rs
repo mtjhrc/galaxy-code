@@ -101,6 +101,7 @@ impl ModelSettings {
 
     /// Resolve each tool independently, so a narrow rule can change just one switch.
     pub fn tool_enabled(&self, provider: &str, model: &str, tool: &str) -> bool {
+        let provider_name = provider;
         let provider = self.providers.get(provider);
         provider
             .and_then(|p| p.models.get(model)?.tools.get(tool))
@@ -121,6 +122,9 @@ impl ModelSettings {
             .or_else(|| provider?.tools.get(tool))
             .or_else(|| self.tools.get(tool))
             .copied()
-            .unwrap_or(true)
+            .unwrap_or_else(|| {
+                tool != "view_image"
+                    || crate::providers::discovery::image_input(provider_name, model) == Some(true)
+            })
     }
 }

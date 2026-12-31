@@ -309,6 +309,59 @@ pub enum ContentPart {
     },
 }
 
+pub(crate) fn tool_output(contents: &rmcp::model::CallToolResult) -> Value {
+    let has_images = contents
+        .content
+        .iter()
+        .any(|c| matches!(c.deref(), RawContent::Image(_)));
+
+    if has_images {
+        json!(contents
+            .content
+            .iter()
+            .map(|c| match c.deref() {
+                RawContent::Text(t) => json!({
+                    "type": "input_text", "text": t.text
+                }),
+                RawContent::Resource(r) => json!({
+                    "type": "input_text",
+                    "text": extract_text_from_resource(&r.resource)
+                }),
+                RawContent::Image(image) => json!({
+                    "type": "input_image",
+                    "image_url": format!(
+                        "data:{};base64,{}",
+                        image.mime_type, image.data
+                    )
+                }),
+                RawContent::Audio(_) => json!({
+                    "type": "input_text", "text": "[Audio content]"
+                }),
+                RawContent::ResourceLink(_) => json!({
+                    "type": "input_text", "text": "[Resource link]"
+                }),
+            })
+            .collect::<Vec<Value>>())
+    } else {
+        json!(contents
+            .content
+            .iter()
+            .filter_map(|c| match c.deref() {
+                RawContent::Text(t) => Some(t.text.clone()),
+                RawContent::Resource(r) => {
+                    Some(extract_text_from_resource(&r.resource))
+                }
+                RawContent::Audio(_) => Some("[Audio content]".into()),
+                RawContent::ResourceLink(_) => {
+                    Some("[Resource link]".into())
+                }
+                RawContent::Image(_) => None,
+            })
+            .collect::<Vec<String>>()
+            .join("\n"))
+    }
+}
+
 fn add_message_items(input_items: &mut Vec<Value>, messages: &[Message]) {
     for message in messages.iter().filter(|m| m.is_agent_visible()) {
         let role = match message.role {
@@ -330,6 +383,9 @@ fn add_message_items(input_items: &mut Vec<Value>, messages: &[Message]) {
                         "type": content_type,
                         "text": text.text
                     }));
+                }
+                MessageContent::Image(image) if message.role == Role::User => {
+                    text_items.push(json!({"type":"input_image","image_url":format!("data:{};base64,{}",image.mime_type,image.data)}));
                 }
                 MessageContent::ToolRequest(request) if message.role == Role::Assistant => {
                     if !text_items.is_empty() {
@@ -373,57 +429,7 @@ fn add_message_items(input_items: &mut Vec<Value>, messages: &[Message]) {
 
                     match &response.tool_result {
                         Ok(contents) => {
-                            let has_images = contents
-                                .content
-                                .iter()
-                                .any(|c| matches!(c.deref(), RawContent::Image(_)));
-
-                            let output = if has_images {
-                                json!(contents
-                                    .content
-                                    .iter()
-                                    .map(|c| match c.deref() {
-                                        RawContent::Text(t) => json!({
-                                            "type": "input_text", "text": t.text
-                                        }),
-                                        RawContent::Resource(r) => json!({
-                                            "type": "input_text",
-                                            "text": extract_text_from_resource(&r.resource)
-                                        }),
-                                        RawContent::Image(image) => json!({
-                                            "type": "input_image",
-                                            "image_url": format!(
-                                                "data:{};base64,{}",
-                                                image.mime_type, image.data
-                                            )
-                                        }),
-                                        RawContent::Audio(_) => json!({
-                                            "type": "input_text", "text": "[Audio content]"
-                                        }),
-                                        RawContent::ResourceLink(_) => json!({
-                                            "type": "input_text", "text": "[Resource link]"
-                                        }),
-                                    })
-                                    .collect::<Vec<Value>>())
-                            } else {
-                                json!(contents
-                                    .content
-                                    .iter()
-                                    .filter_map(|c| match c.deref() {
-                                        RawContent::Text(t) => Some(t.text.clone()),
-                                        RawContent::Resource(r) => {
-                                            Some(extract_text_from_resource(&r.resource))
-                                        }
-                                        RawContent::Audio(_) => Some("[Audio content]".into()),
-                                        RawContent::ResourceLink(_) => {
-                                            Some("[Resource link]".into())
-                                        }
-                                        RawContent::Image(_) => None,
-                                    })
-                                    .collect::<Vec<String>>()
-                                    .join("\n"))
-                            };
-
+                            let output = tool_output(contents);
                             input_items.push(json!({
                                 "type": "function_call_output",
                                 "call_id": response.id,
@@ -1092,5 +1098,35 @@ mod tests {
         let info: ResponseReasoningInfo = serde_json::from_str(json).unwrap();
         assert_eq!(info.effort.as_deref(), Some("high"));
         assert_eq!(info.summary.as_deref(), Some("Thought deeply"));
+    }
+
+    #[test]
+    fn responses_images_in_prompts_and_tool_outputs() {
+        use rmcp::model::CallToolResult;
+        use rmcp::model::Content;
+        let mut items = vec![];
+        add_message_items(
+            &mut items,
+            &[
+                Message::user()
+                    .with_text("inspect")
+                    .with_image("AQID", "image/png"),
+                Message::user().with_tool_response(
+                    "id",
+                    Ok(CallToolResult::success(vec![Content::image(
+                        "AQID",
+                        "image/png",
+                    )])),
+                ),
+            ],
+        );
+        let image = json!({"type":"input_image","image_url":"data:image/png;base64,AQID"});
+        pretty_assertions::assert_eq!(
+            items,
+            vec![
+                json!({"role":"user","content":[{"type":"input_text","text":"inspect"},image]}),
+                json!({"type":"function_call_output","call_id":"id","output":[image]}),
+            ]
+        );
     }
 }

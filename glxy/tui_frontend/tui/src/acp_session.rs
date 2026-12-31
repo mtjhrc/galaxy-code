@@ -15,7 +15,6 @@ use galaxy_code_acp_protocol::Turn;
 use galaxy_code_acp_protocol::UserInput as AppServerUserInput;
 use galaxy_code_core::config::Config;
 
-use agent_client_protocol::v1::schema::ContentBlock;
 use agent_client_protocol::v1::schema::ListSessionsRequest;
 use agent_client_protocol::v1::schema::ListSessionsResponse;
 use agent_client_protocol::v1::schema::LoadSessionRequest;
@@ -31,7 +30,7 @@ use agent_client_protocol::v1::schema::SessionConfigSelectOptions;
 use agent_client_protocol::v1::schema::SessionConfigValueId;
 use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
 use agent_client_protocol::v1::schema::StopReason;
-use agent_client_protocol::v1::schema::TextContent;
+mod images;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::openai_models::ReasoningEffortPreset;
@@ -264,6 +263,13 @@ impl AcpSession {
     ) -> Result<Turn> {
         let handle = self.client.request_handle();
 
+        let accepts_images = handle.supports_prompt_images();
+        let (items, content_blocks) = tokio::task::spawn_blocking(move || {
+            let mut items = items;
+            images::prompt(&mut items, accepts_images).map(|blocks| (items, blocks))
+        })
+        .await??;
+
         // Optionally set the model config option before prompting.
         if let Some(model) = model {
             set_config_option(&handle, &session_id, "model", model).await?;
@@ -280,17 +286,6 @@ impl AcpSession {
             )))
             .await;
 
-        // Build the ACP prompt request.
-        let content_blocks: Vec<ContentBlock> = items
-            .iter()
-            .map(|input| {
-                let text = match input {
-                    galaxy_code_protocol::user_input::UserInput::Text { text, .. } => text.clone(),
-                    &_ => String::new(),
-                };
-                ContentBlock::Text(TextContent::new(text))
-            })
-            .collect();
         let prompt_request = PromptRequest::new(session_id.clone(), content_blocks);
 
         // Spawn the prompt as an async task — it may take minutes.
@@ -593,20 +588,10 @@ pub(crate) fn model_preset(
 }
 
 fn turn_from_inputs(items: &[galaxy_code_protocol::user_input::UserInput]) -> Turn {
-    let content: Vec<AppServerUserInput> = items
+    let content: Vec<_> = items
         .iter()
-        .map(|input| match input {
-            galaxy_code_protocol::user_input::UserInput::Text { text, .. } => {
-                AppServerUserInput::Text {
-                    text: text.clone(),
-                    text_elements: Vec::new(),
-                }
-            }
-            &_ => AppServerUserInput::Text {
-                text: String::new(),
-                text_elements: Vec::new(),
-            },
-        })
+        .cloned()
+        .map(AppServerUserInput::from)
         .collect();
     Turn {
         id: Uuid::new_v4().to_string(),

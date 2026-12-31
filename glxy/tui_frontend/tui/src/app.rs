@@ -1134,9 +1134,13 @@ impl App {
                     return Ok(true);
                 }
                 let session_id = thread_id.to_string();
-                app_server
+                if let Err(error) = app_server
                     .send_prompt(session_id, items.to_vec(), Some(model))
-                    .await?;
+                    .await
+                {
+                    self.chat_widget
+                        .add_error_message(format!("Prompt not sent: {error:#}"));
+                }
                 Ok(true)
             }
             AppCommandView::Compact => {

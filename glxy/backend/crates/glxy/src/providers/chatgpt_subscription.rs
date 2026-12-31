@@ -34,7 +34,6 @@ use jsonwebtoken::DecodingKey;
 use jsonwebtoken::Validation;
 use reqwest::header::HeaderName;
 use reqwest::header::HeaderValue;
-use rmcp::model::RawContent;
 use rmcp::model::Role;
 use rmcp::model::Tool;
 use serde::Deserialize;
@@ -44,7 +43,6 @@ use serde_json::Value;
 use sha2::Digest;
 use std::io;
 use std::net::SocketAddr;
-use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -205,24 +203,11 @@ fn build_input_items(messages: &[Message]) -> Result<Vec<Value>> {
                     flush_text(&mut items, role, &mut content_items);
                     match &response.tool_result {
                         Ok(contents) => {
-                            let text_content: Vec<String> = contents
-                                .content
-                                .iter()
-                                .filter_map(|c| {
-                                    if let RawContent::Text(t) = c.deref() {
-                                        Some(t.text.clone())
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .collect();
-                            if !text_content.is_empty() {
-                                items.push(json!({
-                                    "type": "function_call_output",
-                                    "call_id": response.id,
-                                    "output": text_content.join("\n")
-                                }));
-                            }
+                            items.push(json!({
+                                "type":"function_call_output",
+                                "call_id":response.id,
+                                "output":crate::providers::formats::openai_responses::tool_output(contents)
+                            }));
                         }
                         Err(error_data) => {
                             items.push(json!({
@@ -1152,6 +1137,24 @@ mod tests {
         let payload = json!({ "input": items });
         let kinds = input_kinds(&payload);
         assert_eq!(kinds, expected);
+    }
+
+    #[test]
+    fn image_only_tool_call_keeps_its_output() {
+        let messages = [Message::user().with_tool_response(
+            "id",
+            Ok(CallToolResult::success(vec![Content::image(
+                "AQID",
+                "image/png",
+            )])),
+        )];
+        pretty_assertions::assert_eq!(
+            build_input_items(&messages).unwrap(),
+            vec![json!({
+                "type":"function_call_output","call_id":"id",
+                "output":[{"type":"input_image","image_url":"data:image/png;base64,AQID"}]
+            })]
+        );
     }
 
     #[test]

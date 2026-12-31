@@ -72,6 +72,52 @@ pub(crate) fn apply_overrides(provider: &str, model: &mut ModelConfig) -> anyhow
     Ok(())
 }
 
+// Discovery and inference use different provider instances. Replace the
+// provider's snapshot on each successful listing, including empty listings.
+static IMAGE_INPUTS: std::sync::LazyLock<
+    std::sync::RwLock<HashMap<String, HashMap<String, bool>>>,
+> = std::sync::LazyLock::new(Default::default);
+
+pub(super) fn record_image_inputs(provider: &str, models: &[serde_json::Value]) {
+    let inputs = models
+        .iter()
+        .filter_map(|m| {
+            let id = m.get("id")?.as_str()?;
+            let modalities = m
+                .pointer("/architecture/input_modalities")
+                .or_else(|| m.get("input_modalities"))?
+                .as_array()?;
+            Some((id.to_owned(), modalities.iter().any(|v| v == "image")))
+        })
+        .collect();
+    IMAGE_INPUTS
+        .write()
+        .unwrap()
+        .insert(provider.to_owned(), inputs);
+}
+
+pub(crate) fn image_input(provider: &str, model: &str) -> Option<bool> {
+    if let Some(value) = IMAGE_INPUTS
+        .read()
+        .unwrap()
+        .get(provider)
+        .and_then(|models| models.get(model))
+        .copied()
+    {
+        return Some(value);
+    }
+    use super::canonical::map_to_canonical_model;
+    use super::canonical::CanonicalModelRegistry;
+    use super::canonical::Modality;
+    let registry = CanonicalModelRegistry::bundled()
+        .inspect_err(|err| tracing::warn!(%err,"Cannot read bundled image capabilities"))
+        .ok()?;
+    let id = map_to_canonical_model(provider, model, registry)?;
+    let (provider, model) = id.split_once('/')?;
+    let inputs = &registry.get(provider, model)?.modalities.input;
+    (!inputs.is_empty()).then(|| inputs.contains(&Modality::Image))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,5 +198,27 @@ shell = false
             );
         }
         Ok(())
+    }
+    #[test]
+    fn image_capabilities_follow_each_provider_listing() {
+        use serde_json::json;
+        record_image_inputs(
+            "fixture-a",
+            &[json!({"id":"same","architecture":{"input_modalities":["image","text"]}})],
+        );
+        record_image_inputs(
+            "fixture-b",
+            &[json!({"id":"same","input_modalities":["text"]})],
+        );
+        let settings = ModelSettings::default();
+        assert!(settings.tool_enabled("fixture-a", "same", "view_image"));
+        assert!(!settings.tool_enabled("fixture-b", "same", "view_image"));
+        let manual: ModelSettings =
+            toml::from_str("[providers.fixture-b.models.same.tools]\nview_image=true").unwrap();
+        assert!(manual.tool_enabled("fixture-b", "same", "view_image"));
+        assert_eq!(image_input("fixture-a", "same"), Some(true));
+        assert_eq!(image_input("fixture-b", "same"), Some(false));
+        record_image_inputs("fixture-a", &[]);
+        assert_eq!(image_input("fixture-a", "same"), None);
     }
 }

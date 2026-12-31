@@ -402,7 +402,11 @@ not grant access to any executor.
 
 ### Executor tool selection
 
-All executor tools are enabled by default when their resources are available.
+Executor tools are enabled by default when their resources are available.
+The [`view_image` tool](../glxy/docs/model-tools.md#image-inputs) also
+requires detected image support unless explicitly enabled. If a proxy
+omits that information, set `view_image = true` in the relevant model's
+tool table.
 To change what the model can call, set individual booleans in the session
 server's `backend_config.toml`.
 For example, to offer `apply_patch` only to models whose IDs start

@@ -151,24 +151,34 @@ pub fn format_messages(messages: &[Message]) -> Vec<Value> {
                 }
                 MessageContent::ToolResponse(tool_response) => match &tool_response.tool_result {
                     Ok(result) => {
-                        let text = result
-                            .content
-                            .iter()
-                            .filter_map(|c| {
-                                if let Some(t) = c.as_text() {
-                                    return Some(t.text.clone());
+                        let has_images = result.content.iter().any(|c| c.as_image().is_some());
+                        let mut blocks = Vec::new();
+                        let mut texts = Vec::new();
+                        for c in &result.content {
+                            if let Some(image) = c.as_image() {
+                                blocks.push(json!({"type":"image","source":{"type":"base64","media_type":image.mime_type,"data":image.data}}));
+                                continue;
+                            }
+                            let text = if let Some(t) = c.as_text() {
+                                t.text.clone()
+                            } else if let Some(r) = c.as_resource() {
+                                extract_text_from_resource(&r.resource)
+                            } else {
+                                continue;
+                            };
+                            if has_images {
+                                if !text.trim().is_empty() {
+                                    blocks.push(json!({"type":"text","text":text}));
                                 }
-                                if let Some(r) = c.as_resource() {
-                                    let text = extract_text_from_resource(&r.resource);
-                                    if !text.is_empty() {
-                                        return Some(text);
-                                    }
-                                }
-                                None
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n");
-
+                            } else if !text.is_empty() {
+                                texts.push(text);
+                            }
+                        }
+                        let text = if has_images {
+                            Value::Array(blocks)
+                        } else {
+                            Value::String(texts.join("\n"))
+                        };
                         content.push(json!({
                             TYPE_FIELD: TOOL_RESULT_TYPE,
                             TOOL_USE_ID_FIELD: tool_response.id,
@@ -1163,6 +1173,27 @@ mod tests {
         assert_eq!(
             spec[1]["content"][0]["content"],
             "This is the file content from a resource"
+        );
+    }
+
+    #[test]
+    fn image_tool_result_preserves_block_order() {
+        use rmcp::model::CallToolResult;
+        use rmcp::model::Content;
+        let messages = [Message::user().with_tool_response(
+            "id",
+            Ok(CallToolResult::success(vec![
+                Content::image("AQID", "image/png"),
+                Content::text("caption"),
+            ])),
+        )];
+        let spec = format_messages(&messages);
+        pretty_assertions::assert_eq!(
+            spec[0]["content"][0]["content"],
+            json!([
+                {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}},
+                {"type":"text","text":"caption"}
+            ])
         );
     }
 

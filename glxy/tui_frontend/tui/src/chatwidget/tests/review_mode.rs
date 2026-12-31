@@ -514,7 +514,7 @@ async fn item_completed_only_pops_front_pending_steer() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn item_completed_pops_pending_steer_with_local_image_and_text_elements() {
+async fn active_turn_queues_local_image_and_text_elements() {
     let (mut chat, mut rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.thread_id = Some(ThreadId::new());
     chat.on_task_started();
@@ -541,33 +541,11 @@ async fn item_completed_pops_pending_steer_with_local_image_and_text_elements() 
         mention_bindings: Vec::new(),
     });
 
-    match next_submit_op(&mut op_rx) {
-        Op::UserTurn { .. } => {}
-        other => panic!("expected Op::UserTurn, got {other:?}"),
-    }
-
-    assert_eq!(chat.pending_steers.len(), 1);
-    let pending = chat.pending_steers.front().unwrap();
-    assert_eq!(pending.user_message.local_images.len(), 1);
-    assert_eq!(pending.user_message.text_elements.len(), 1);
-    assert_eq!(pending.compare_key.message, text);
-    assert_eq!(pending.compare_key.image_count, 1);
-
-    complete_user_message_for_inputs(
-        &mut chat,
-        "user-1",
-        vec![
-            UserInput::Image {
-                image_url: "data:image/png;base64,placeholder".to_string(),
-            },
-            UserInput::Text {
-                text,
-                text_elements: Vec::new(),
-            },
-        ],
-    );
-
+    assert!(op_rx.try_recv().is_err());
     assert!(chat.pending_steers.is_empty());
+    assert_eq!(chat.queued_user_message_texts(), vec![text]);
+    chat.on_task_complete(None, false);
+    assert!(matches!(next_submit_op(&mut op_rx), Op::UserTurn { .. }));
 
     let mut user_cell = None;
     while let Ok(ev) = rx.try_recv() {
@@ -585,7 +563,7 @@ async fn item_completed_pops_pending_steer_with_local_image_and_text_elements() 
     }
 
     let (stored_message, stored_elements, stored_images, stored_remote_image_urls) =
-        user_cell.expect("expected pending steer user history cell");
+        user_cell.expect("expected queued user history cell");
     assert_eq!(stored_message, "note");
     assert_eq!(
         stored_elements,

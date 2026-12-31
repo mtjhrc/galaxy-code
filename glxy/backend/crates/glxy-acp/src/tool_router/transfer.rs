@@ -65,6 +65,22 @@ impl Lease {
         .await?
     }
 
+    async fn read(&self) -> Result<galaxy_code_executor_protocol::ByteChunk> {
+        let Reply::Data(data) = self
+            .client
+            .relay(Relay::Read { id: self.id })
+            .await
+            .context("read source")?
+        else {
+            bail!("invalid transfer read response");
+        };
+        ensure!(
+            data.0.len() <= galaxy_code_executor_protocol::relay::CHUNK_SIZE,
+            "oversized source chunk"
+        );
+        Ok(data)
+    }
+
     async fn finish(&self) -> Result<(String, bool)> {
         let Reply::Finished { output, truncated } =
             self.client.relay(Relay::Finish { id: self.id }).await?
@@ -192,22 +208,11 @@ impl ToolRouter {
                 .context("open destination")?;
             let mut bytes = 0u64;
             loop {
-                let Reply::Data(data) = reader
-                    .client
-                    .relay(Relay::Read { id: reader.id })
-                    .await
-                    .context("read source")?
-                else {
-                    bail!("invalid transfer read response");
-                };
+                let data = reader.read().await?;
                 if data.0.is_empty() {
                     break;
                 }
                 let n = data.0.len();
-                ensure!(
-                    n <= galaxy_code_executor_protocol::relay::CHUNK_SIZE,
-                    "oversized source chunk"
-                );
                 ensure!(
                     matches!(
                         writer
@@ -236,4 +241,27 @@ impl ToolRouter {
             result = tokio::time::timeout(Duration::from_secs(300),pump) => result.context("transfer timed out")?,
         }
     }
+}
+
+/// Read a regular file after the caller has authorized its executor route.
+pub(super) async fn read_bounded(
+    target: &Target,
+    path: std::path::PathBuf,
+    limit: usize,
+) -> Result<Vec<u8>> {
+    let reader = Lease::open(target, TransferEndpoint::ReadFile { path }).await?;
+    let mut bytes = Vec::new();
+    loop {
+        let data = reader.read().await?;
+        if data.0.is_empty() {
+            break;
+        }
+        ensure!(
+            bytes.len() + data.0.len() <= limit,
+            "Image exceeds {limit} bytes"
+        );
+        bytes.extend_from_slice(&data.0);
+    }
+    reader.finish().await?;
+    Ok(bytes)
 }

@@ -372,6 +372,10 @@ impl AcpRequestHandle {
         self.connection.send_request(request).block_task().await
     }
 
+    pub fn supports_prompt_images(&self) -> bool {
+        self.capabilities.prompt_capabilities.image
+    }
+
     pub fn supports_agent_messages(&self) -> bool {
         self.capabilities
             .meta

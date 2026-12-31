@@ -2,6 +2,7 @@
 //! the provider it runs against.
 
 mod chat;
+mod images;
 mod models;
 mod monty;
 mod team;
@@ -28,6 +29,7 @@ pub fn all() -> Vec<Test> {
     let one = &[Provider::OpenAi];
     let mut tests = Registry::default();
     tests.add("chat::replies", all, chat::replies);
+    tests.add("images::roundtrip", all, images::roundtrip);
     tests.add("chat::remembers_history", all, chat::remembers_history);
     tests.add(
         "chat::recovers_from_provider_errors",
