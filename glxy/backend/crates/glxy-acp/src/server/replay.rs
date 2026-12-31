@@ -2,10 +2,11 @@ use super::*;
 impl GlxyAcpAgent {
     pub(super) async fn replay(
         &self,
-        cx: &ConnectionTo<Client>,
+        client: &ConnectedClient,
         thread_id: &str,
         mail: &HashMap<String, &glxy::session::team::Mail>,
     ) -> Result<HashMap<String, TrackedToolCall>, agent_client_protocol::Error> {
+        let cx = &client.cx;
         let session_id = SessionId::new(thread_id.to_owned());
         // ── REPLAY MESSAGES FIRST ──
         // Stream the thread's human-visible message history back to the client
@@ -28,7 +29,7 @@ impl GlxyAcpAgent {
 
         for message in &thread_messages {
             if let Some(mail) = message.id.as_ref().and_then(|id| mail.get(id)) {
-                if self.subagents.get() == Some(&true) {
+                if client.capabilities.subagents.is_some() {
                     broker::notify_mail(cx, thread_id, mail)?;
                 }
                 continue;

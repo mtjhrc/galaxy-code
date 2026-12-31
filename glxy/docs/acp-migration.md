@@ -44,6 +44,12 @@ The TUI uses [SDK request and response types](../backend/crates/glxy-sdk/src/cus
 for executor operations. The [socket regression test](../tui_frontend/tui/tests/executor_requests.rs)
 checks that unadvertised listing requests stay off the wire and that malformed
 executor replies surface as errors while leaving the connection usable.
+Each ACP connection initializes independently. The [connection handler](../backend/crates/glxy-acp/src/server/connection.rs)
+keeps the negotiated filesystem and subagent capabilities together with the
+client that advertised them. Session setup, child agents and replay use that
+client. Opening a session only cleans up previous teams on the same connection.
+A live team currently has one attached client.
+
 The [Unix transport](../backend/crates/glxy-acp/src/transport/unix.rs) accepts
 one client, removes its socket after accepting and exits on client EOF.
 

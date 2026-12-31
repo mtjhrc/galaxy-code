@@ -77,7 +77,7 @@ pub(super) fn notify_mail(
 pub(crate) struct Broker {
     pub(crate) root: String,
     server: Weak<GlxyAcpAgent>,
-    cx: ConnectionTo<Client>,
+    client: Arc<ConnectedClient>,
     budget: AtomicUsize,
     dispatch: Mutex<()>,
 }
@@ -85,16 +85,14 @@ pub(crate) struct Broker {
 impl GlxyAcpAgent {
     pub(super) fn new_broker(
         self: &Arc<Self>,
-        cx: &ConnectionTo<Client>,
+        client: &Arc<ConnectedClient>,
         root: &str,
     ) -> Option<Arc<Broker>> {
-        if self.subagents.get() != Some(&true) {
-            return None;
-        }
+        client.capabilities.subagents.as_ref()?;
         Some(Arc::new(Broker {
             root: root.into(),
             server: Arc::downgrade(self),
-            cx: cx.clone(),
+            client: client.clone(),
             budget: AtomicUsize::new(64),
             dispatch: Mutex::new(()),
         }))
@@ -187,13 +185,14 @@ impl Broker {
         server.sessions.lock().await.insert(
             member.child.clone(),
             GlxyAcpSession {
+                client: self.client.clone(),
                 activity: Some(Arc::new(activity::Activity::new(
                     member.clone(),
-                    self.cx.clone(),
+                    self.client.cx.clone(),
                 ))),
                 backend: Arc::new(agent_backend::Native {
                     server: self.server.clone(),
-                    cx: self.cx.clone(),
+                    cx: self.client.cx.clone(),
                 }),
                 broker: Some(self.clone()),
                 turn: Default::default(),
@@ -206,12 +205,12 @@ impl Broker {
             },
         );
         announce(
-            &self.cx,
+            &self.client.cx,
             member,
             Some(StateUpdate::Idle(IdleStateUpdate::new())),
         )?;
         server.spawn_agent_setup(
-            &self.cx,
+            &self.client,
             tx,
             AgentSetupRequest {
                 session_id: SessionId::new(member.child.clone()),
@@ -366,9 +365,9 @@ impl Broker {
             .await?;
         if new {
             if !from.is_empty() {
-                notify_mail(&self.cx, from, &mail)?;
+                notify_mail(&self.client.cx, from, &mail)?;
             }
-            notify_mail(&self.cx, to, &mail)?;
+            notify_mail(&self.client.cx, to, &mail)?;
         }
         self.wake(to)?;
         Ok(mail.incoming())
@@ -377,7 +376,7 @@ impl Broker {
     fn wake(self: &Arc<Self>, id: &str) -> Result<(), agent_client_protocol::Error> {
         let team = self.clone();
         let id = id.to_owned();
-        self.cx.spawn(async move {
+        self.client.cx.spawn(async move {
             if let Err(e) = team.drain(&id).await {
                 warn!(%id,%e,"agent inbox stopped");
             }
@@ -413,7 +412,7 @@ impl Broker {
                             IdleStateUpdate::new().stop_reason(IdleStopReason::Error(reason)),
                         ))
                         .capabilities(SubagentSessionCapabilities::new());
-                    self.cx.send_notification(SessionNotification::new(
+                    self.client.cx.send_notification(SessionNotification::new(
                         m.parent.clone(),
                         SessionUpdate::SubagentUpdate(update),
                     ))?;
@@ -429,7 +428,7 @@ impl Broker {
             };
             if let Some(m) = &member {
                 announce(
-                    &self.cx,
+                    &self.client.cx,
                     m,
                     Some(StateUpdate::Running(RunningStateUpdate::new())),
                 )?;
@@ -446,7 +445,7 @@ impl Broker {
                     ),
                 };
                 announce(
-                    &self.cx,
+                    &self.client.cx,
                     m,
                     Some(StateUpdate::Idle(
                         IdleStateUpdate::new().stop_reason(reason),

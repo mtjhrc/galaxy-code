@@ -1,6 +1,7 @@
 pub(crate) mod activity;
 mod agent_backend;
 pub(crate) mod broker;
+mod connection;
 mod replay;
 use crate::custom_requests::*;
 use crate::tools::AcpAwareToolMeta;
@@ -77,6 +78,7 @@ use agent_client_protocol::HandleDispatchFrom;
 use agent_client_protocol::Handled;
 use agent_client_protocol::Responder;
 use anyhow::Result;
+use connection::ConnectedClient;
 use fs_err as fs;
 use futures::future::BoxFuture;
 use glxy::acp::PermissionDecision;
@@ -159,6 +161,7 @@ struct TrackedToolCall {
 }
 
 struct GlxyAcpSession {
+    client: Arc<ConnectedClient>,
     broker: Option<Arc<broker::Broker>>,
     backend: Arc<dyn agent_backend::AgentBackend>,
     activity: Option<Arc<activity::Activity>>,
@@ -192,7 +195,6 @@ struct AgentSetupRequest {
 }
 
 pub struct GlxyAcpAgent {
-    subagents: std::sync::OnceLock<bool>,
     sessions: Arc<Mutex<HashMap<String, GlxyAcpSession>>>,
     provider_factory: AcpProviderFactory,
     config_dir: std::path::PathBuf,
@@ -200,8 +202,6 @@ pub struct GlxyAcpAgent {
     thread_manager: Arc<glxy::session::ThreadManager>,
     permission_manager: Arc<PermissionManager>,
     disable_session_naming: bool,
-    /// The client advertises read and write support independently at initialization.
-    acp_fs: std::sync::OnceLock<agent_client_protocol::v1::schema::FileSystemCapabilities>,
 }
 
 fn extract_timeout_from_meta(meta: &Option<Meta>) -> Option<u64> {
@@ -572,7 +572,6 @@ impl GlxyAcpAgent {
         let permission_manager = Arc::new(PermissionManager::new(config_dir.clone()));
 
         Ok(Self {
-            subagents: Default::default(),
             sessions: Arc::new(Mutex::new(HashMap::new())),
             provider_factory,
             config_dir,
@@ -580,7 +579,6 @@ impl GlxyAcpAgent {
             thread_manager,
             permission_manager,
             disable_session_naming,
-            acp_fs: std::sync::OnceLock::new(),
         })
     }
 
@@ -603,7 +601,7 @@ impl GlxyAcpAgent {
 
     fn spawn_agent_setup(
         &self,
-        cx: &ConnectionTo<Client>,
+        client: &ConnectedClient,
         agent_tx: tokio::sync::watch::Sender<Option<Result<Arc<Agent>, String>>>,
         req: AgentSetupRequest,
     ) {
@@ -617,18 +615,15 @@ impl GlxyAcpAgent {
         let internal_session_id = goose_session.id.clone();
         let agent_session_id = SessionId::new(internal_session_id.clone());
 
-        let cx = cx.clone();
+        let cx = client.cx.clone();
         let sessions = Arc::clone(&self.sessions);
         let session_manager = Arc::clone(&self.session_manager);
         let permission_manager = Arc::clone(&self.permission_manager);
         let config_dir = self.config_dir.clone();
         let provider_factory = Arc::clone(&self.provider_factory);
         let disable_session_naming = self.disable_session_naming;
-        let acp_fs = self
-            .acp_fs
-            .get()
-            .filter(|fs| fs.read_text_file || fs.write_text_file)
-            .cloned();
+        let fs = &client.capabilities.fs;
+        let acp_fs = (fs.read_text_file || fs.write_text_file).then(|| fs.clone());
 
         tokio::spawn(async move {
             let result: Result<(), String> = async {
@@ -1194,17 +1189,23 @@ fn build_tool_call_content(tool_result: &ToolResult<CallToolResult>) -> Vec<Tool
 }
 
 impl GlxyAcpAgent {
-    /// Remove all tracked sessions except `keep_thread_id` and delete their
+    /// Release other teams on this connection and delete their
     /// threads from the DB if they have zero messages. This prevents "New Chat"
     /// ghosts from accumulating when the user switches sessions without ever
     /// sending a message.
-    async fn cleanup_empty_sessions_except(&self, keep_thread_id: &str) {
+    async fn cleanup_empty_sessions_except(
+        &self,
+        client: &Arc<ConnectedClient>,
+        keep_thread_id: &str,
+    ) {
         let stale_ids: Vec<String> = {
             let sessions = self.sessions.lock().await;
             sessions
                 .iter()
                 .filter(|(id, s)| {
-                    *id != keep_thread_id && s.broker.as_ref().is_none_or(|b| b.root == **id)
+                    Arc::ptr_eq(&s.client, client)
+                        && *id != keep_thread_id
+                        && s.broker.as_ref().is_none_or(|b| b.root == **id)
                 })
                 .map(|(id, _)| id)
                 .cloned()
@@ -1224,45 +1225,9 @@ impl GlxyAcpAgent {
         }
     }
 
-    async fn on_initialize(
-        &self,
-        args: InitializeRequest,
-    ) -> Result<InitializeResponse, agent_client_protocol::Error> {
-        debug!(?args, "initialize request");
-
-        let enabled = args.client_capabilities.subagents.is_some();
-        self.subagents.get_or_init(|| enabled);
-        self.acp_fs.set(args.client_capabilities.fs).map_err(|_| {
-            agent_client_protocol::Error::invalid_request().data("connection already initialized")
-        })?;
-
-        let capabilities = AgentCapabilities::new()
-            .load_session(true)
-            .session_capabilities(
-                SessionCapabilities::new()
-                    .list(SessionListCapabilities::new())
-                    .delete(SessionDeleteCapabilities::new())
-                    .fork(SessionForkCapabilities::new())
-                    .close(SessionCloseCapabilities::new()),
-            )
-            .prompt_capabilities(
-                PromptCapabilities::new()
-                    .image(true)
-                    .audio(false)
-                    .embedded_context(true),
-            )
-            .mcp_capabilities(McpCapabilities::new().http(true));
-        let capabilities = if enabled {
-            capabilities.meta(broker::metadata())
-        } else {
-            capabilities
-        };
-        Ok(InitializeResponse::new(ProtocolVersion::V1).agent_capabilities(capabilities))
-    }
-
     async fn on_new_session(
         self: &Arc<Self>,
-        cx: &ConnectionTo<Client>,
+        client: &Arc<ConnectedClient>,
         args: NewSessionRequest,
     ) -> Result<NewSessionResponse, agent_client_protocol::Error> {
         debug!(?args, "new session request");
@@ -1309,12 +1274,13 @@ impl GlxyAcpAgent {
             tokio::sync::watch::channel::<Option<Result<Arc<Agent>, String>>>(None);
 
         let session = GlxyAcpSession {
+            client: client.clone(),
             activity: None,
             backend: Arc::new(agent_backend::Native {
                 server: Arc::downgrade(self),
-                cx: cx.clone(),
+                cx: client.cx.clone(),
             }),
-            broker: self.new_broker(cx, &thread_id),
+            broker: self.new_broker(client, &thread_id),
             turn: Default::default(),
             agent: AgentHandle::Loading(agent_rx),
             router: Default::default(),
@@ -1323,7 +1289,7 @@ impl GlxyAcpAgent {
             cancel_token: None,
             pending_working_dir: None,
         };
-        self.cleanup_empty_sessions_except(&thread_id).await;
+        self.cleanup_empty_sessions_except(client, &thread_id).await;
         self.sessions
             .lock()
             .await
@@ -1336,7 +1302,7 @@ impl GlxyAcpAgent {
             build_live_config(&self.provider_factory, &self.config_dir, &resolved).await;
 
         self.spawn_agent_setup(
-            cx,
+            client,
             agent_tx,
             AgentSetupRequest {
                 session_id: SessionId::new(thread_id.clone()),
@@ -1470,7 +1436,7 @@ impl GlxyAcpAgent {
 
     async fn on_load_session(
         self: &Arc<Self>,
-        cx: &ConnectionTo<Client>,
+        client: &Arc<ConnectedClient>,
         args: LoadSessionRequest,
     ) -> Result<LoadSessionResponse, agent_client_protocol::Error> {
         debug!(?args, "load session request");
@@ -1519,15 +1485,15 @@ impl GlxyAcpAgent {
             .iter()
             .flat_map(|m| [(m.incoming(), m), (m.outgoing(), m)])
             .collect();
-        if self.subagents.get() == Some(&true) {
+        if client.capabilities.subagents.is_some() {
             for member in &children {
-                broker::announce(cx, member, None)?;
+                broker::announce(&client.cx, member, None)?;
             }
         }
-        let replay_tool_calls = self.replay(cx, &thread_id, &mail).await?;
-        if self.subagents.get() == Some(&true) {
+        let replay_tool_calls = self.replay(client, &thread_id, &mail).await?;
+        if client.capabilities.subagents.is_some() {
             for member in &children {
-                self.replay(cx, &member.child, &mail).await?;
+                self.replay(client, &member.child, &mail).await?;
             }
         }
 
@@ -1536,12 +1502,13 @@ impl GlxyAcpAgent {
             tokio::sync::watch::channel::<Option<Result<Arc<Agent>, String>>>(None);
 
         let session = GlxyAcpSession {
+            client: client.clone(),
             activity: None,
             backend: Arc::new(agent_backend::Native {
                 server: Arc::downgrade(self),
-                cx: cx.clone(),
+                cx: client.cx.clone(),
             }),
-            broker: self.new_broker(cx, &thread_id),
+            broker: self.new_broker(client, &thread_id),
             turn: Default::default(),
             agent: AgentHandle::Loading(agent_rx),
             router: Default::default(),
@@ -1550,7 +1517,7 @@ impl GlxyAcpAgent {
             cancel_token: None,
             pending_working_dir: None,
         };
-        self.cleanup_empty_sessions_except(&thread_id).await;
+        self.cleanup_empty_sessions_except(client, &thread_id).await;
         self.sessions
             .lock()
             .await
@@ -1561,7 +1528,7 @@ impl GlxyAcpAgent {
             build_live_config(&self.provider_factory, &self.config_dir, &resolved).await;
 
         self.spawn_agent_setup(
-            cx,
+            client,
             agent_tx,
             AgentSetupRequest {
                 session_id: args.session_id.clone(),
@@ -1753,6 +1720,7 @@ impl GlxyAcpAgent {
 
     async fn on_cancel(
         &self,
+        client: &Arc<ConnectedClient>,
         args: CancelNotification,
     ) -> Result<(), agent_client_protocol::Error> {
         debug!(?args, "cancel request");
@@ -1760,7 +1728,10 @@ impl GlxyAcpAgent {
         let thread_id = args.session_id.0.to_string();
         let mut sessions = self.sessions.lock().await;
 
-        if let Some(session) = sessions.get_mut(&thread_id) {
+        if let Some(session) = sessions
+            .get_mut(&thread_id)
+            .filter(|s| Arc::ptr_eq(&s.client, client))
+        {
             if let Some(ref token) = session.cancel_token {
                 info!(thread_id = %thread_id, "prompt cancelled");
                 token.cancel();
@@ -2059,7 +2030,7 @@ impl GlxyAcpAgent {
 
     async fn on_fork_session(
         self: &Arc<Self>,
-        cx: &ConnectionTo<Client>,
+        client: &Arc<ConnectedClient>,
         args: ForkSessionRequest,
     ) -> Result<ForkSessionResponse, agent_client_protocol::Error> {
         let source_thread_id = &*args.session_id.0;
@@ -2083,12 +2054,13 @@ impl GlxyAcpAgent {
             tokio::sync::watch::channel::<Option<Result<Arc<Agent>, String>>>(None);
 
         let session = GlxyAcpSession {
+            client: client.clone(),
             activity: None,
             backend: Arc::new(agent_backend::Native {
                 server: Arc::downgrade(self),
-                cx: cx.clone(),
+                cx: client.cx.clone(),
             }),
-            broker: self.new_broker(cx, &new_thread_id),
+            broker: self.new_broker(client, &new_thread_id),
             turn: Default::default(),
             agent: AgentHandle::Loading(agent_rx),
             router: Default::default(),
@@ -2107,7 +2079,7 @@ impl GlxyAcpAgent {
             build_live_config(&self.provider_factory, &self.config_dir, &resolved).await;
 
         self.spawn_agent_setup(
-            cx,
+            client,
             agent_tx,
             AgentSetupRequest {
                 session_id: SessionId::new(new_thread_id.clone()),
@@ -2657,204 +2629,6 @@ impl GlxyAcpAgent {
     }
 }
 
-pub struct GlxyAcpHandler {
-    pub agent: Arc<GlxyAcpAgent>,
-}
-
-impl HandleDispatchFrom<Client> for GlxyAcpHandler {
-    fn describe_chain(&self) -> impl std::fmt::Debug {
-        "glxy-acp"
-    }
-
-    fn handle_dispatch_from(
-        &mut self,
-        message: Dispatch,
-        cx: ConnectionTo<Client>,
-    ) -> impl std::future::Future<Output = Result<Handled<Dispatch>, agent_client_protocol::Error>> + Send
-    {
-        let agent = self.agent.clone();
-
-        // The MatchDispatchFrom chain produces an ~85KB async state machine.
-        // Box::pin moves it to the heap so it doesn't overflow the tokio worker stack.
-        Box::pin(async move {
-            if let Dispatch::Request(ref req, _) = message {
-                if let Some(id) = req.params.get("sessionId").and_then(|id| id.as_str()) {
-                    if agent
-                        .thread_manager
-                        .is_child(id)
-                        .await
-                        .map_err(broker::internal)?
-                    {
-                        if let Dispatch::Request(_, responder) = message {
-                            responder.respond_with_error(
-                                agent_client_protocol::Error::invalid_request()
-                                    .data("address children through the root session"),
-                            )?;
-                        }
-                        return Ok(Handled::Yes);
-                    }
-                }
-            }
-            MatchDispatchFrom::new(message, &cx)
-                .if_request(
-                    |req: InitializeRequest, responder: Responder<InitializeResponse>| async {
-                        responder.respond_with_result(agent.on_initialize(req).await)
-                    },
-                )
-                .await
-                .if_request(
-                    |req: DeleteSessionRequest, responder: Responder<DeleteSessionResponse>| async {
-                        let agent=agent.clone();
-                        cx.spawn(async move{responder.respond_with_result(agent.on_delete_session(req).await)})
-                    },
-                )
-                .await
-                .if_request(
-                    |req: NewSessionRequest, responder: Responder<NewSessionResponse>| async {
-                        let agent=agent.clone();
-                        let connection=cx.clone();
-                        cx.spawn(async move{responder.respond_with_result(agent.on_new_session(&connection, req).await)})
-                    },
-                )
-                .await
-                .if_request(
-                    |req: LoadSessionRequest, responder: Responder<LoadSessionResponse>| async {
-                        let agent = agent.clone();
-                        let cx_clone = cx.clone();
-                        cx.spawn(async move {
-                            let root=req.session_id.0.to_string();
-                            match agent.on_load_session(&cx_clone, req).await {
-                                Ok(response) => {
-                                    responder.respond(response)?;
-                                    agent.resume_team(&root).await?;
-                                }
-                                Err(e) => {
-                                    responder.respond_with_error(e)?;
-                                }
-                            }
-                            Ok(())
-                        })?;
-                        Ok(())
-                    },
-                )
-                .await
-                .if_request(
-                    |req: PromptRequest, responder: Responder<PromptResponse>| async {
-                        let agent = agent.clone();
-                        let cx_clone = cx.clone();
-                        cx.spawn(async move {
-                            match agent.on_prompt(&cx_clone, req).await {
-                                Ok(response) => {
-                                    responder.respond(response)?;
-                                }
-                                Err(e) => {
-                                    responder.respond_with_error(e)?;
-                                }
-                            }
-                            Ok(())
-                        })?;
-                        Ok(())
-                    },
-                )
-                .await
-                .if_notification(|notif: CancelNotification| async { agent.on_cancel(notif).await })
-                .await
-                .if_request({
-                    let agent = agent.clone();
-                    let cx = cx.clone();
-                    |req: SetSessionConfigOptionRequest, responder: Responder<SetSessionConfigOptionResponse>| async move {
-                        let value_id = req.value.as_value_id()
-                            .ok_or_else(|| agent_client_protocol::Error::invalid_params().data("Expected a value ID"))?
-                            .clone();
-                        let session_id = req.session_id.clone();
-                        match req.config_id.0.as_ref() {
-                            "provider" => {
-                                match agent.update_provider(&session_id.0, &value_id.0, None, None, None).await {
-                                    Ok(_) => {}
-                                    Err(e) => { responder.respond_with_error(e)?; return Ok(()); }
-                                }
-                            }
-                            "model" => {
-                                match agent.on_set_model(&session_id.0, &value_id.0).await {
-                                    Ok(_) => {}
-                                    Err(e) => { responder.respond_with_error(e)?; return Ok(()); }
-                                }
-                            }
-                            other => {
-                                responder.respond_with_error(
-                                    agent_client_protocol::Error::invalid_params().data(format!("Unsupported config option: {}", other))
-                                )?;
-                                return Ok(());
-                            }
-                        }
-                        let (notification, config_options) = agent.build_config_update(&session_id).await?;
-                        cx.send_notification(notification)?;
-                        responder.respond(SetSessionConfigOptionResponse::new(config_options))?;
-                        Ok(())
-                    }
-                })
-                .await
-                .if_request({
-                    let agent = agent.clone();
-                    |req: ListSessionsRequest, responder: Responder<ListSessionsResponse>| async move {
-                        responder.respond_with_result(agent.on_list_sessions(req).await)
-                    }
-                })
-                .await
-                .if_request({
-                    let agent = agent.clone();
-                    let connection=cx.clone();
-                    |req: CloseSessionRequest, responder: Responder<CloseSessionResponse>| async move {
-                        connection.spawn(async move{responder.respond_with_result(agent.on_close_session(&req.session_id.0).await)})
-                    }
-                })
-                .await
-                .if_request({
-                    let agent = agent.clone();
-                    let cx = cx.clone();
-                    |req: ForkSessionRequest, responder: Responder<ForkSessionResponse>| async move {
-                        responder.respond_with_result(agent.on_fork_session(&cx, req).await)
-                    }
-                })
-                .await
-                .otherwise({
-                    let agent = agent.clone();
-                    |message: Dispatch| async move {
-                        match message {
-                            Dispatch::Request(req, responder) => {
-                                use agent_client_protocol::JsonRpcMessage;
-                                // These operations can issue reverse stream requests. Keep
-                                // dispatch available to route their replies during the handshake.
-                                if ArchiveSessionRequest::matches_method(&req.method) || ExecutorChangeDirRequest::matches_method(&req.method) || ExecutorForwardRequest::matches_method(&req.method) || DynamicMcpRequest::matches_method(&req.method) {
-                                    cx.spawn(async move {
-                                        responder.respond_with_result(agent.handle_custom_request(&req.method, req.params).await)
-                                    })?;
-                                    return Ok(());
-                                }
-                                match agent.handle_custom_request(&req.method, req.params).await {
-                                    Ok(json) => responder.respond(json)?,
-                                    Err(e) => responder.respond_with_error(e)?,
-                                }
-                                Ok(())
-                            }
-                            Dispatch::Response(result, router) => {
-                                debug!(method = %router.method(), id = %router.id(), ok = result.is_ok(), "routing response");
-                                router.route_with_result(result)?;
-                                Ok(())
-                            }
-                            Dispatch::Notification(notif) => {
-                                debug!(method = %notif.method, "unhandled notification");
-                                Ok(())
-                            }
-                        }
-                    }
-                })
-                .await
-                .map(|()| Handled::Yes)
-        })
-    }
-}
-
 pub fn serve<R, W>(
     agent: Arc<GlxyAcpAgent>,
     read: R,
@@ -2865,7 +2639,7 @@ where
     W: futures::AsyncWrite + Unpin + Send + 'static,
 {
     Box::pin(async move {
-        let handler = GlxyAcpHandler { agent };
+        let handler = connection::GlxyAcpHandler::new(agent);
 
         AcpAgent
             .v1()
