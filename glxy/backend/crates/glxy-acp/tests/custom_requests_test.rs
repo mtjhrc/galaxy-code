@@ -214,8 +214,12 @@ fn refresh_models_respects_provider_identity_and_reloads_aliases() {
         };
         let mut conn = AcpServerConnection::new(config, openai).await;
         let SessionData { session, .. } = conn.new_session().await.unwrap();
+        // The first file is already in place. Avoid truncating it while
+        // the new session is still reading its configuration.
         for alias in ["first", "second"] {
-            write(alias);
+            if alias == "second" {
+                write(alias);
+            }
             let result = send_custom(
                 conn.cx(),
                 "_glxy/session/models",

@@ -3,6 +3,7 @@ mod diagnostics;
 pub mod extension_data;
 mod legacy;
 pub mod session_manager;
+pub mod team;
 pub mod thread_manager;
 
 pub use diagnostics::config_path;

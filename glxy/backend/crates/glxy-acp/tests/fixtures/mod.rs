@@ -492,6 +492,7 @@ pub struct SessionData<S> {
 }
 
 pub struct TestConnectionConfig {
+    pub subagents: bool,
     pub mcp_servers: Vec<McpServer>,
     pub builtins: Vec<String>,
     pub cwd: Option<tempfile::TempDir>,
@@ -507,6 +508,7 @@ pub struct TestConnectionConfig {
 impl Default for TestConnectionConfig {
     fn default() -> Self {
         Self {
+            subagents: false,
             mcp_servers: Vec::new(),
             builtins: Vec::new(),
             cwd: None,

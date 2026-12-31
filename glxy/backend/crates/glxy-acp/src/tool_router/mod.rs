@@ -12,6 +12,7 @@ pub(crate) mod params;
 mod permissions;
 mod registry;
 pub(crate) mod selection;
+mod team;
 mod transfer;
 pub(crate) mod working_dir;
 
@@ -59,6 +60,8 @@ pub(crate) use glxy::agents::extension_manager::deferred::DISCOVERY_ROUTER as EX
 
 /// Routes calls to this session’s live attachments.
 pub(crate) struct ToolRouter {
+    broker: Option<Arc<crate::server::broker::Broker>>,
+    activity: Option<Arc<crate::server::activity::Activity>>,
     connections: Arc<Connections>,
     root: std::path::PathBuf,
     acp_backend: Option<Arc<backend::AcpFsBackend>>,
@@ -80,11 +83,14 @@ impl ToolRouter {
         let info = InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(EXTENSION_NAME, "1.0.0").with_title("Developer"));
         let connections = Arc::new(Connections {
-            routes: RwLock::new(Routes::default()),
+            observers: Arc::new(std::sync::Mutex::new(vec![manager.clone()])),
+            routes: Arc::new(RwLock::new(Routes::default())),
             manager,
             shutdown: CancellationToken::new(),
         });
         Self {
+            broker: None,
+            activity: None,
             root,
             acp_backend,
             connections,
@@ -219,6 +225,12 @@ impl McpClientTrait for ToolRouter {
             return Ok(error_result(format!(
                 "Tool {name} is unavailable for this model or session"
             )));
+        }
+        if matches!(name, "spawn_agent" | "send_message" | "list_peers") {
+            return Ok(match self.team_call(name, arguments).await {
+                Ok(value) => CallToolResult::success(vec![Content::text(value.to_string())]),
+                Err(err) => error_result(format!("{err:#}")),
+            });
         }
         if name == "search_tools" {
             return Ok(self

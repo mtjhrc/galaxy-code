@@ -472,3 +472,34 @@ pub struct ExecutorChangeDirResponse {
     pub name: String,
     pub cwd: std::path::PathBuf,
 }
+
+/// Choose a safe delivery boundary for a running recipient.
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageMode {
+    /// Start a new turn when the current one finishes.
+    #[default]
+    Queue,
+    /// Insert before the next inference, after outstanding tools return.
+    Steer,
+}
+
+/// Address a child through its attached root without mutating ACP child sessions directly.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
+#[request(method = "_glxy/agent/message", response = AgentMessageResponse)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentMessageRequest {
+    pub session_id: String,
+    pub recipient_session_id: String,
+    pub client_message_id: String,
+    #[serde(default)]
+    pub mode: MessageMode,
+    pub content: Vec<agent_client_protocol::v1::schema::ContentBlock>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMessageResponse {
+    pub message_id: String,
+    pub status: String,
+}

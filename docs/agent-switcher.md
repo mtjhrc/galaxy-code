@@ -1,6 +1,8 @@
 # Agent switcher and shared conversations
 
-Design proposal. Open the [interactive prototype](agent-switcher.html)
+The session server implements native teams for ACP clients that advertise
+`subagents`. The TUI switcher remains a design proposal.
+Open the [interactive prototype](agent-switcher.html)
 locally in a browser. It simulates seven agents, stores demo messages in
 browser storage and sends nothing over the network. Reset demo clears it.
 
@@ -18,7 +20,7 @@ Scroll the list to keep the highlighted row visible.
   drafts, scroll position and unread markers independently per conversation.
   Bind a submission to its recipient before asynchronous work begins.
 - Enter sends directly to the selected agent. An idle agent starts a turn.
-  A busy agent accepts a queued message. Show it as queued until delivered.
+  For a busy agent, offer Queue and Steer with Queue selected initially.
   Keep failed submissions available to retry. Never redirect to Main.
 - Opening a thread reads its transcript without starting inference or
   taking control from its parent. Background work continues. Surface
@@ -26,7 +28,7 @@ Scroll the list to keep the highlighted row visible.
 
 | Marker | Activity | Composer |
 | --- | --- | --- |
-| Green ● Running | Foreground work | Queue instructions |
+| Green ● Running | Foreground work | Queue or steer |
 | Dim ○ Idle | Awaiting instructions | Send instructions |
 | Cyan ! Needs input | Pending user action | Open the specific request |
 | ? Unknown | Unconfirmed or disconnected | Wait for live state |
@@ -35,6 +37,44 @@ Scroll the list to keep the highlighted row visible.
 Keep status text visible without color. Show unread counts independently.
 A failed or cancelled turn can leave a live agent idle. Show the outcome
 in its transcript. Closing the switcher never cancels work.
+
+## Native team tools
+
+- `spawn_agent(title, instructions)` creates an independent conversation
+  and returns its ID. It inherits the caller's provider, model and working
+  directory. Children can also delegate.
+- `list_peers()` returns the caller ID and the root's live agents, including
+  parent IDs, titles and running flags. The executor tool `list_agents`
+  discovers agent definitions on disk.
+- `send_message(recipient, message, mode="queue")` addresses any other live
+  member. A reply is a separate call. Include the intended reply recipient
+  when delegating.
+
+All three use the usual model tool settings. Native children share the
+root's live executor routes, working directories, jobs and dynamic MCPs.
+They cannot attach or disconnect them through the management tools.
+Approvals carry the requesting session ID. The server chooses an
+`AgentBackend` per member. A future external ACP process would connect
+to this broker. Client code never has to launch it or proxy its traffic.
+
+### Delivery modes
+
+Both the user request and the agent tool accept `mode`.
+
+| Mode | Busy recipient | Idle recipient |
+| --- | --- | --- |
+| `queue` (default) | Wait for the active turn to finish | Start a turn |
+| `steer` | Insert before the next inference in this turn, after tool results | Start a turn |
+
+If a turn ends without another inference, outstanding steering messages
+remain in the inbox for the next turn. Steering can pass older queued
+work. It never interrupts a running tool or bypasses permission prompts.
+Use `session/cancel` for explicit interruption when advertised.
+
+Limit each root to 32 children, each inbox to 32 pending messages and
+each message to 64 KiB of text. The broker allows 64 autonomous spawn
+or send attempts per attachment or user input. A user message contains
+one text block. Use a unique clientMessageId of at most 256 bytes.
 
 ## Session server owns the team
 
@@ -53,8 +93,8 @@ permissions. A peer can never answer a user approval.
 
 Use a durable inbox per recipient and one turn at a time per agent. Commit
 the sender and recipient records and inbox entry together before acknowledging.
-Consume in order at the next safe model boundary after outstanding tool
-responses. Wake an idle recipient. Sending never waits for a reply. A reply
+Consume in arrival order within each delivery mode. Wake an idle recipient.
+Sending never waits for a reply. A reply
 is an explicit new message. Delivery receipts do not trigger inference.
 Bound queue depth and autonomous exchanges per root and expose exhaustion
 to the sender. Keep direct user input available to break a loop.
@@ -72,7 +112,7 @@ and [session-directed messages](https://agentclientprotocol.com/protocol/v1/prom
 2. Route transcript updates and permission requests by their original
    session IDs even when hidden. Mirror peer delivery with `session_message`
    in both transcripts. Link their local message IDs using senderMessageId
-   and recipientMessageId. Support `session_message_chunk` for streams.
+   and recipientMessageId. Galaxy sends complete text blocks.
    Cancellation targets a child only when its cancel capability is present.
 3. Main uses ordinary `session/prompt`. ACP v1 disallows direct child
    prompts. Negotiate one optional Galaxy request on the attached root
@@ -81,10 +121,10 @@ and [session-directed messages](https://agentclientprotocol.com/protocol/v1/prom
    `_meta["glxy/agentMessage"] = 1`. Without support, retain read-only
    viewing and standard ACP cancellation where permitted.
 
-Example proposed request and acknowledgement
+Example request and acknowledgement
 
 ```json
-{"jsonrpc":"2.0","id":9,"method":"_glxy/agent/message","params":{"sessionId":"root","recipientSessionId":"child-3","clientMessageId":"u-17","content":[{"type":"text","text":"Check the release build too."}]}}
+{"jsonrpc":"2.0","id":9,"method":"_glxy/agent/message","params":{"sessionId":"root","recipientSessionId":"child-3","clientMessageId":"u-17","mode":"steer","content":[{"type":"text","text":"Check the release build too."}]}}
 ```
 
 ```json
@@ -92,10 +132,11 @@ Example proposed request and acknowledgement
 ```
 
 Authenticate the root attachment and recheck target membership and
-writability at enqueue time. Deduplicate retries by root, authenticated
-sender and clientMessageId. Reject reuse with different content or target.
-Associate the delivered child user message with the acknowledgement via
-namespaced metadata. No extra model turn on Main. Keep UI navigation,
+writability at enqueue time. User message IDs are scoped to the root.
+Deduplicate retries by root, sender and clientMessageId. Reject reuse with different content or target.
+Match the child user message to its acknowledgement by messageId. The
+transcript event confirms acceptance into the inbox, and may arrive before
+the response. No extra model turn on Main. Keep UI navigation,
 keybindings and unread badges local to each client.
 
 ## Resume the entire team
@@ -121,7 +162,18 @@ already has a complete transcript. Never load or resume a child separately.
   recipients. Preserve each client's chosen thread if still available.
   Restoring transcripts does not restore OS processes or Monty workers.
 
-## Production acceptance checks
+The server stores mailbox entries and both transcript views in one SQLite
+transaction. It claims each delivery before running inference. A crash
+after claim can interrupt processing. The message remains visible in
+history and is never rerun automatically. Send a new instruction to retry.
+
+## Verification
+
+Run `cargo test -p glxy-acp --test all team_test` in `glxy/` to exercise
+the ACP broker against mock inference. Storage tests run with
+`cargo test -p glxy --lib session::team`.
+
+### Additional acceptance checks
 
 Run a real server with mock inference, two siblings and a grandchild.
 Send a user instruction to one sibling and a peer message from the other

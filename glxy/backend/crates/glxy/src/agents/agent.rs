@@ -1135,6 +1135,18 @@ impl Agent {
                     break;
                 }
 
+                // Steering never splits a provider tool request/response pair.
+                if let Some(thread) = session.thread_id.as_deref().filter(|_| turns_taken > 1) {
+                    let inbox = crate::session::ThreadManager::new(session_manager.storage().clone());
+                    while let Some(mail) = inbox
+                        .claim_mail(thread, crate::session::team::Boundary::BeforeInference)
+                        .await?
+                    {
+                        let input = mail.input();
+                        session_manager.add_message(&session_config.id, &input).await?;
+                        conversation.push(input);
+                    }
+                }
                 let conversation_with_moim = super::moim::inject_moim(
                     &session_config.id,
                     conversation.clone(),

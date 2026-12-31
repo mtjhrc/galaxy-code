@@ -22,6 +22,8 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Start | `session/new` | Create a persisted thread and start agent setup |
 | Browse | `session/list` | Filter by working directory when supplied and populate the resume picker |
 | Resume | `session/load` | Replay history through `session/update` notifications |
+| Follow a team | `session/update` | Clients advertising `subagents` receive child associations, live state, directed messages and transcript replay for all descendants |
+| Message a child | `_glxy/agent/message` | Address a child through the attached root with [queue or steer delivery](../../docs/agent-switcher.md) |
 | Select provider or model | `session/set_config_option` | Read choices from session config options and apply overrides |
 | Refresh model choices | `_glxy/session/models` | Send `sessionId` to read `provider`, `current` and the merged list of raw `models` without changing the selection |
 | Prompt | `session/prompt` | Send text and use the response to finish the turn |

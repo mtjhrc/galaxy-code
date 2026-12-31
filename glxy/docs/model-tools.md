@@ -283,6 +283,7 @@ By default the model can use every tool available on the live connections.
 | Change directory | `cd` |
 | Copy or pipe | `transfer` with two or more executors |
 | Manage executors | `list_executors`, `connect_executor`, `disconnect_executor` |
+| Coordinate a live team | `spawn_agent`, `list_peers`, `send_message` with ACP subagent support |
 | Run Python and compose tool calls | `code` |
 | Discover and invoke deferred MCP tools | `search_tools`, `call_tool` |
 | Manage dynamic MCPs | `list_mcp`, `connect_mcp`, `disconnect_mcp` |

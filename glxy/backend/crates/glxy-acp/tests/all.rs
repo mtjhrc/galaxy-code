@@ -11,3 +11,4 @@ mod provider_test;
 
 #[path = "server_test.rs"]
 mod server_test;
+mod team_test;

@@ -1,3 +1,7 @@
+pub(crate) mod activity;
+mod agent_backend;
+pub(crate) mod broker;
+mod replay;
 use crate::custom_requests::*;
 use crate::tools::AcpAwareToolMeta;
 use agent_client_protocol::schema::ProtocolVersion;
@@ -155,6 +159,10 @@ struct TrackedToolCall {
 }
 
 struct GlxyAcpSession {
+    broker: Option<Arc<broker::Broker>>,
+    backend: Arc<dyn agent_backend::AgentBackend>,
+    activity: Option<Arc<activity::Activity>>,
+    turn: Arc<Mutex<()>>,
     router: std::sync::Weak<crate::tool_router::ToolRouter>,
     agent: AgentHandle,
     internal_session_id: String,
@@ -184,6 +192,7 @@ struct AgentSetupRequest {
 }
 
 pub struct GlxyAcpAgent {
+    subagents: std::sync::OnceLock<bool>,
     sessions: Arc<Mutex<HashMap<String, GlxyAcpSession>>>,
     provider_factory: AcpProviderFactory,
     config_dir: std::path::PathBuf,
@@ -563,6 +572,7 @@ impl GlxyAcpAgent {
         let permission_manager = Arc::new(PermissionManager::new(config_dir.clone()));
 
         Ok(Self {
+            subagents: Default::default(),
             sessions: Arc::new(Mutex::new(HashMap::new())),
             provider_factory,
             config_dir,
@@ -698,14 +708,22 @@ impl GlxyAcpAgent {
                     use crate::tool_router::ToolRouter;
                     use glxy::agents::ExtensionConfig;
 
-                    let tool_router = Arc::new(ToolRouter::new(
+                    let mut tool_router = ToolRouter::new(
                         acp_backend,
                         goose_session.working_dir.clone(),
                         Arc::downgrade(&agent.extension_manager),
                         crate::tool_router::selection::ToolSelection::load(&config)?,
                         cx.clone(),
                         session_id.clone(),
-                    ));
+                    );
+                    let (team,activity) = sessions.lock().await.get(session_id.0.as_ref()).filter(|s|s.internal_session_id==internal_session_id).map(|s|(s.broker.clone(),s.activity.clone())).ok_or("session detached")?;
+                    if let Some(team)=team {
+                       let root=if session_id.0.as_ref()!=team.root {
+                          Some(team.root_router().await.map_err(|e|e.to_string())?)
+                       }else{None};
+                       tool_router.join_team(team,root,activity);
+                    }
+                    let tool_router=Arc::new(tool_router);
                     let ext_config = ExtensionConfig::Platform {
                         name: crate::tool_router::EXTENSION_NAME.to_string(),
                         description: "Shell and filesystem tools routed to executor(s)".to_string(),
@@ -732,7 +750,7 @@ impl GlxyAcpAgent {
                 // Apply any working directory that was set while we were loading.
                 {
                     let mut locked = sessions.lock().await;
-                    if let Some(session) = locked.get_mut(session_id.0.as_ref()) {
+                    if let Some(session) = locked.get_mut(session_id.0.as_ref()).filter(|s|matches!(&s.agent,AgentHandle::Loading(rx) if rx.same_channel(&agent_tx.subscribe()))) {
                         if let Some(dir) = session.pending_working_dir.take() {
                             agent.extension_manager.update_working_dir(&dir).await;
                         }
@@ -832,6 +850,11 @@ impl GlxyAcpAgent {
                 } = &action_required.data
                 {
                     self.handle_tool_permission_request(
+                        session
+                            .activity
+                            .as_ref()
+                            .map(activity::Activity::approval)
+                            .transpose()?,
                         cx,
                         agent,
                         session_id,
@@ -1041,6 +1064,7 @@ impl GlxyAcpAgent {
     #[allow(clippy::too_many_arguments)]
     fn handle_tool_permission_request(
         &self,
+        approval: Option<activity::Approval>,
         cx: &ConnectionTo<Client>,
         agent: &Arc<Agent>,
         session_id: &SessionId,
@@ -1087,6 +1111,7 @@ impl GlxyAcpAgent {
 
         cx.send_request(permission_request)
             .on_receiving_result(move |result| async move {
+                drop(approval);
                 match result {
                     Ok(response) => {
                         agent
@@ -1177,22 +1202,21 @@ impl GlxyAcpAgent {
         let stale_ids: Vec<String> = {
             let sessions = self.sessions.lock().await;
             sessions
-                .keys()
-                .filter(|id| *id != keep_thread_id)
+                .iter()
+                .filter(|(id, s)| {
+                    *id != keep_thread_id && s.broker.as_ref().is_none_or(|b| b.root == **id)
+                })
+                .map(|(id, _)| id)
                 .cloned()
                 .collect()
         };
         for id in &stale_ids {
+            self.detach_team(id).await;
             match self.thread_manager.delete_thread_if_empty(id).await {
                 Ok(true) => {
                     debug!(thread_id = %id, "deleted empty session thread");
-                    self.sessions.lock().await.remove(id);
                 }
-                Ok(false) => {
-                    // Thread has messages — keep it in the DB but drop the
-                    // in-memory session handle since we're switching away.
-                    self.sessions.lock().await.remove(id);
-                }
+                Ok(false) => {}
                 Err(err) => {
                     warn!(thread_id = %id, %err, "failed to check/delete empty thread");
                 }
@@ -1206,6 +1230,8 @@ impl GlxyAcpAgent {
     ) -> Result<InitializeResponse, agent_client_protocol::Error> {
         debug!(?args, "initialize request");
 
+        let enabled = args.client_capabilities.subagents.is_some();
+        self.subagents.get_or_init(|| enabled);
         self.acp_fs.set(args.client_capabilities.fs).map_err(|_| {
             agent_client_protocol::Error::invalid_request().data("connection already initialized")
         })?;
@@ -1226,11 +1252,16 @@ impl GlxyAcpAgent {
                     .embedded_context(true),
             )
             .mcp_capabilities(McpCapabilities::new().http(true));
+        let capabilities = if enabled {
+            capabilities.meta(broker::metadata())
+        } else {
+            capabilities
+        };
         Ok(InitializeResponse::new(ProtocolVersion::V1).agent_capabilities(capabilities))
     }
 
     async fn on_new_session(
-        &self,
+        self: &Arc<Self>,
         cx: &ConnectionTo<Client>,
         args: NewSessionRequest,
     ) -> Result<NewSessionResponse, agent_client_protocol::Error> {
@@ -1278,6 +1309,13 @@ impl GlxyAcpAgent {
             tokio::sync::watch::channel::<Option<Result<Arc<Agent>, String>>>(None);
 
         let session = GlxyAcpSession {
+            activity: None,
+            backend: Arc::new(agent_backend::Native {
+                server: Arc::downgrade(self),
+                cx: cx.clone(),
+            }),
+            broker: self.new_broker(cx, &thread_id),
+            turn: Default::default(),
             agent: AgentHandle::Loading(agent_rx),
             router: Default::default(),
             internal_session_id: internal_session_id.clone(),
@@ -1431,7 +1469,7 @@ impl GlxyAcpAgent {
     }
 
     async fn on_load_session(
-        &self,
+        self: &Arc<Self>,
         cx: &ConnectionTo<Client>,
         args: LoadSessionRequest,
     ) -> Result<LoadSessionResponse, agent_client_protocol::Error> {
@@ -1466,133 +1504,30 @@ impl GlxyAcpAgent {
                     .data(format!("Failed to load internal session: {}", e))
             })?;
 
-        // ── REPLAY MESSAGES FIRST ──
-        // Stream the thread's human-visible message history back to the client
-        // immediately, before the slow agent/provider/extension setup. The
-        // replay only needs the thread_manager (SQLite reads) so the UI gets
-        // messages while the agent is still booting.
-        let thread_messages = self
+        self.detach_team(&thread_id).await;
+        let children = self
             .thread_manager
-            .list_messages(&thread_id)
+            .children(&thread_id)
             .await
-            .map_err(|e| {
-                agent_client_protocol::Error::internal_error()
-                    .data(format!("Failed to load thread messages: {}", e))
-            })?;
-
-        // Lightweight tool call map for the replay loop — we only need it so
-        // that handle_tool_response can extract file locations from the
-        // matching request. No GlxyAcpSession required.
-        let mut replay_tool_calls = HashMap::<String, TrackedToolCall>::new();
-
-        for message in &thread_messages {
-            if !message.metadata.user_visible {
-                continue;
+            .map_err(broker::internal)?;
+        let messages = self
+            .thread_manager
+            .team_mail(&thread_id)
+            .await
+            .map_err(broker::internal)?;
+        let mail = messages
+            .iter()
+            .flat_map(|m| [(m.incoming(), m), (m.outgoing(), m)])
+            .collect();
+        if self.subagents.get() == Some(&true) {
+            for member in &children {
+                broker::announce(cx, member, None)?;
             }
-
-            for content_item in &message.content {
-                match content_item {
-                    MessageContent::Text(text) => {
-                        let chunk = ContentChunk::new(ContentBlock::Text(TextContent::new(
-                            text.text.clone(),
-                        )));
-                        let update = match message.role {
-                            Role::User => SessionUpdate::UserMessageChunk(chunk),
-                            Role::Assistant => SessionUpdate::AgentMessageChunk(chunk),
-                        };
-                        cx.send_notification(SessionNotification::new(
-                            args.session_id.clone(),
-                            update,
-                        ))?;
-                    }
-                    MessageContent::ToolRequest(tool_request) => {
-                        // Replay-only: emit the ToolCall notification and
-                        // stash the request for location extraction, but
-                        // don't require a full GlxyAcpSession.
-                        replay_tool_calls.insert(
-                            tool_request.id.clone(),
-                            TrackedToolCall {
-                                request: tool_request.clone(),
-                                started_at: std::time::Instant::now(),
-                            },
-                        );
-
-                        let tool_name = match &tool_request.tool_call {
-                            Ok(tool_call) => tool_call.name.to_string(),
-                            Err(_) => "error".to_string(),
-                        };
-
-                        cx.send_notification(SessionNotification::new(
-                            args.session_id.clone(),
-                            SessionUpdate::ToolCall(
-                                ToolCall::new(
-                                    ToolCallId::new(tool_request.id.clone()),
-                                    format_tool_name(&tool_name),
-                                )
-                                .status(ToolCallStatus::Pending),
-                            ),
-                        ))?;
-                    }
-                    MessageContent::ToolResponse(tool_response) => {
-                        // Replay-only: emit the ToolCallUpdate notification,
-                        // using the stashed replay_tool_requests for location
-                        // extraction.
-                        let status = match &tool_response.tool_result {
-                            Ok(result) if result.is_error == Some(true) => ToolCallStatus::Failed,
-                            Ok(_) => ToolCallStatus::Completed,
-                            Err(_) => ToolCallStatus::Failed,
-                        };
-
-                        let mut fields = ToolCallUpdateFields::new().status(status);
-                        if !tool_response
-                            .tool_result
-                            .as_ref()
-                            .is_ok_and(|r| r.is_acp_aware())
-                        {
-                            let content = build_tool_call_content(&tool_response.tool_result);
-                            fields = fields.content(content);
-
-                            let locations = extract_locations_from_meta(tool_response)
-                                .unwrap_or_else(|| {
-                                    if let Some(tracked) = replay_tool_calls.get(&tool_response.id)
-                                    {
-                                        extract_tool_locations(&tracked.request, tool_response)
-                                    } else {
-                                        Vec::new()
-                                    }
-                                });
-                            if !locations.is_empty() {
-                                fields = fields.locations(locations);
-                            }
-                        }
-
-                        // Include duration from the stored ToolResponse so the
-                        // frontend can display it on session restore.
-                        let mut update =
-                            ToolCallUpdate::new(ToolCallId::new(tool_response.id.clone()), fields);
-                        if let Some(ms) = tool_response.duration_ms {
-                            let mut meta = serde_json::Map::new();
-                            meta.insert(
-                                "durationMs".to_string(),
-                                serde_json::Value::Number(ms.into()),
-                            );
-                            update = update.meta(meta);
-                        }
-                        cx.send_notification(SessionNotification::new(
-                            args.session_id.clone(),
-                            SessionUpdate::ToolCallUpdate(update),
-                        ))?;
-                    }
-                    MessageContent::Thinking(thinking) => {
-                        cx.send_notification(SessionNotification::new(
-                            args.session_id.clone(),
-                            SessionUpdate::AgentThoughtChunk(ContentChunk::new(
-                                ContentBlock::Text(TextContent::new(thinking.thinking.clone())),
-                            )),
-                        ))?;
-                    }
-                    _ => {}
-                }
+        }
+        let replay_tool_calls = self.replay(cx, &thread_id, &mail).await?;
+        if self.subagents.get() == Some(&true) {
+            for member in &children {
+                self.replay(cx, &member.child, &mail).await?;
             }
         }
 
@@ -1601,6 +1536,13 @@ impl GlxyAcpAgent {
             tokio::sync::watch::channel::<Option<Result<Arc<Agent>, String>>>(None);
 
         let session = GlxyAcpSession {
+            activity: None,
+            backend: Arc::new(agent_backend::Native {
+                server: Arc::downgrade(self),
+                cx: cx.clone(),
+            }),
+            broker: self.new_broker(cx, &thread_id),
+            turn: Default::default(),
             agent: AgentHandle::Loading(agent_rx),
             router: Default::default(),
             internal_session_id: internal_session_id.clone(),
@@ -1641,27 +1583,72 @@ impl GlxyAcpAgent {
         cx: &ConnectionTo<Client>,
         args: PromptRequest,
     ) -> Result<PromptResponse, agent_client_protocol::Error> {
-        // The ACP session_id IS the thread ID.
         let thread_id = args.session_id.0.to_string();
+        let (turn, team) = self.turn_state(&thread_id).await?;
+        let _guard = turn.lock().await;
+        if let Some(team) = team {
+            team.reset_budget();
+        }
+        let user_message = self.convert_acp_prompt_to_message(args.prompt);
+        self.run_turn(cx, args.session_id, user_message).await
+    }
+
+    async fn run_turn(
+        &self,
+        cx: &ConnectionTo<Client>,
+        session_id: SessionId,
+        user_message: Message,
+    ) -> Result<PromptResponse, agent_client_protocol::Error> {
+        let thread_id = session_id.0.to_string();
         let cancel_token = CancellationToken::new();
         let internal_session_id = self.internal_session_id(&thread_id).await?;
 
+        let result = self
+            .stream_turn(
+                cx,
+                session_id,
+                user_message,
+                &internal_session_id,
+                &cancel_token,
+            )
+            .await;
+        let mut sessions = self.sessions.lock().await;
+        if let Some(session) = sessions.get_mut(&thread_id) {
+            session.cancel_token = None;
+        }
+        result?;
+        Ok(PromptResponse::new(if cancel_token.is_cancelled() {
+            StopReason::Cancelled
+        } else {
+            StopReason::EndTurn
+        }))
+    }
+
+    async fn stream_turn(
+        &self,
+        cx: &ConnectionTo<Client>,
+        session_id: SessionId,
+        user_message: Message,
+        internal_session_id: &str,
+        cancel_token: &CancellationToken,
+    ) -> Result<(), agent_client_protocol::Error> {
+        let thread_id = session_id.0.to_string();
         let agent = self
             .get_session_agent(&thread_id, Some(cancel_token.clone()))
             .await?;
 
-        let user_message = self.convert_acp_prompt_to_message(args.prompt);
-
-        self.thread_manager
-            .append_message(&thread_id, Some(&internal_session_id), &user_message)
-            .await
-            .map_err(|e| {
-                agent_client_protocol::Error::internal_error()
-                    .data(format!("Failed to persist message: {}", e))
-            })?;
-
+        // Directed input already has its durable transcript view.
+        if user_message.id.is_none() {
+            self.thread_manager
+                .append_message(&thread_id, Some(internal_session_id), &user_message)
+                .await
+                .map_err(|e| {
+                    agent_client_protocol::Error::internal_error()
+                        .data(format!("Failed to persist message: {}", e))
+                })?;
+        }
         let session_config = SessionConfig {
-            id: internal_session_id.clone(),
+            id: internal_session_id.to_owned(),
             schedule_id: None,
             max_turns: None,
         };
@@ -1691,7 +1678,7 @@ impl GlxyAcpAgent {
                     let fields = ToolCallUpdateFields::new()
                         .raw_output(serde_json::Value::String(output_line));
                     let _ = cx.send_notification(SessionNotification::new(
-                        args.session_id.clone(),
+                        session_id.clone(),
                         SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
                             ToolCallId::new(tool_call_id),
                             fields,
@@ -1734,7 +1721,7 @@ impl GlxyAcpAgent {
                     }
 
                     self.thread_manager
-                        .append_message(&thread_id, Some(&internal_session_id), &message)
+                        .append_message(&thread_id, Some(internal_session_id), &message)
                         .await
                         .map_err(|e| {
                             agent_client_protocol::Error::internal_error()
@@ -1749,14 +1736,8 @@ impl GlxyAcpAgent {
                     })?;
 
                     for content_item in &message.content {
-                        self.handle_message_content(
-                            content_item,
-                            &args.session_id,
-                            &agent,
-                            session,
-                            cx,
-                        )
-                        .await?;
+                        self.handle_message_content(content_item, &session_id, &agent, session, cx)
+                            .await?;
                     }
                 }
                 Ok(_) => {}
@@ -1767,15 +1748,7 @@ impl GlxyAcpAgent {
             }
         }
 
-        let mut sessions = self.sessions.lock().await;
-        if let Some(session) = sessions.get_mut(&thread_id) {
-            session.cancel_token = None;
-        }
-        Ok(PromptResponse::new(if cancel_token.is_cancelled() {
-            StopReason::Cancelled
-        } else {
-            StopReason::EndTurn
-        }))
+        Ok(())
     }
 
     async fn on_cancel(
@@ -2085,7 +2058,7 @@ impl GlxyAcpAgent {
     }
 
     async fn on_fork_session(
-        &self,
+        self: &Arc<Self>,
         cx: &ConnectionTo<Client>,
         args: ForkSessionRequest,
     ) -> Result<ForkSessionResponse, agent_client_protocol::Error> {
@@ -2110,6 +2083,13 @@ impl GlxyAcpAgent {
             tokio::sync::watch::channel::<Option<Result<Arc<Agent>, String>>>(None);
 
         let session = GlxyAcpSession {
+            activity: None,
+            backend: Arc::new(agent_backend::Native {
+                server: Arc::downgrade(self),
+                cx: cx.clone(),
+            }),
+            broker: self.new_broker(cx, &new_thread_id),
+            turn: Default::default(),
             agent: AgentHandle::Loading(agent_rx),
             router: Default::default(),
             internal_session_id: internal_session_id.clone(),
@@ -2155,13 +2135,7 @@ impl GlxyAcpAgent {
         thread_id: &str,
     ) -> Result<CloseSessionResponse, agent_client_protocol::Error> {
         // Tear down the in-memory agent. The thread persists for later session/load.
-        let mut sessions = self.sessions.lock().await;
-        if let Some(session) = sessions.get(thread_id) {
-            if let Some(ref token) = session.cancel_token {
-                token.cancel();
-            }
-        }
-        sessions.remove(thread_id);
+        self.detach_team(thread_id).await;
         info!(thread_id = %thread_id, "ACP session closed (thread preserved)");
         Ok(CloseSessionResponse::new())
     }
@@ -2291,12 +2265,13 @@ impl GlxyAcpAgent {
         &self,
         req: DeleteSessionRequest,
     ) -> Result<DeleteSessionResponse, agent_client_protocol::Error> {
+        self.detach_team(&req.session_id.0).await;
         // Delete the thread and all its internal sessions + messages.
         self.thread_manager
             .delete_thread(req.session_id.0.as_ref())
             .await
             .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-        self.sessions.lock().await.remove(req.session_id.0.as_ref());
+
         Ok(DeleteSessionResponse::new())
     }
 
@@ -2553,7 +2528,7 @@ impl GlxyAcpAgent {
             .archive_thread(&req.session_id)
             .await
             .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-        self.sessions.lock().await.remove(&req.session_id);
+        self.detach_team(&req.session_id).await;
         Ok(EmptyResponse {})
     }
 
@@ -2567,6 +2542,20 @@ impl GlxyAcpAgent {
             .await
             .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(EmptyResponse {})
+    }
+
+    #[custom_method(AgentMessageRequest)]
+    async fn on_agent_message(
+        &self,
+        req: AgentMessageRequest,
+    ) -> Result<AgentMessageResponse, agent_client_protocol::Error> {
+        let (_, team) = self.turn_state(&req.session_id).await?;
+        let team = team
+            .filter(|team| team.root == req.session_id)
+            .ok_or_else(agent_client_protocol::Error::invalid_params)?;
+        team.user_message(req)
+            .await
+            .map_err(|e| agent_client_protocol::Error::invalid_params().data(e.to_string()))
     }
 
     #[custom_method(ExecutorPermissionsRequest)]
@@ -2688,6 +2677,24 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
         // The MatchDispatchFrom chain produces an ~85KB async state machine.
         // Box::pin moves it to the heap so it doesn't overflow the tokio worker stack.
         Box::pin(async move {
+            if let Dispatch::Request(ref req, _) = message {
+                if let Some(id) = req.params.get("sessionId").and_then(|id| id.as_str()) {
+                    if agent
+                        .thread_manager
+                        .is_child(id)
+                        .await
+                        .map_err(broker::internal)?
+                    {
+                        if let Dispatch::Request(_, responder) = message {
+                            responder.respond_with_error(
+                                agent_client_protocol::Error::invalid_request()
+                                    .data("address children through the root session"),
+                            )?;
+                        }
+                        return Ok(Handled::Yes);
+                    }
+                }
+            }
             MatchDispatchFrom::new(message, &cx)
                 .if_request(
                     |req: InitializeRequest, responder: Responder<InitializeResponse>| async {
@@ -2697,13 +2704,16 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                 .await
                 .if_request(
                     |req: DeleteSessionRequest, responder: Responder<DeleteSessionResponse>| async {
-                        responder.respond_with_result(agent.on_delete_session(req).await)
+                        let agent=agent.clone();
+                        cx.spawn(async move{responder.respond_with_result(agent.on_delete_session(req).await)})
                     },
                 )
                 .await
                 .if_request(
                     |req: NewSessionRequest, responder: Responder<NewSessionResponse>| async {
-                        responder.respond_with_result(agent.on_new_session(&cx, req).await)
+                        let agent=agent.clone();
+                        let connection=cx.clone();
+                        cx.spawn(async move{responder.respond_with_result(agent.on_new_session(&connection, req).await)})
                     },
                 )
                 .await
@@ -2712,9 +2722,11 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                         let agent = agent.clone();
                         let cx_clone = cx.clone();
                         cx.spawn(async move {
+                            let root=req.session_id.0.to_string();
                             match agent.on_load_session(&cx_clone, req).await {
                                 Ok(response) => {
                                     responder.respond(response)?;
+                                    agent.resume_team(&root).await?;
                                 }
                                 Err(e) => {
                                     responder.respond_with_error(e)?;
@@ -2791,8 +2803,9 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                 .await
                 .if_request({
                     let agent = agent.clone();
+                    let connection=cx.clone();
                     |req: CloseSessionRequest, responder: Responder<CloseSessionResponse>| async move {
-                        responder.respond_with_result(agent.on_close_session(&req.session_id.0).await)
+                        connection.spawn(async move{responder.respond_with_result(agent.on_close_session(&req.session_id.0).await)})
                     }
                 })
                 .await
@@ -2812,7 +2825,7 @@ impl HandleDispatchFrom<Client> for GlxyAcpHandler {
                                 use agent_client_protocol::JsonRpcMessage;
                                 // These operations can issue reverse stream requests. Keep
                                 // dispatch available to route their replies during the handshake.
-                                if ExecutorChangeDirRequest::matches_method(&req.method) || ExecutorForwardRequest::matches_method(&req.method) || DynamicMcpRequest::matches_method(&req.method) {
+                                if ArchiveSessionRequest::matches_method(&req.method) || ExecutorChangeDirRequest::matches_method(&req.method) || ExecutorForwardRequest::matches_method(&req.method) || DynamicMcpRequest::matches_method(&req.method) {
                                     cx.spawn(async move {
                                         responder.respond_with_result(agent.handle_custom_request(&req.method, req.params).await)
                                     })?;

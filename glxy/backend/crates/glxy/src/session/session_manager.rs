@@ -24,7 +24,7 @@ use tracing::info;
 use tracing::warn;
 use utoipa::ToSchema;
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 11;
+pub const CURRENT_SCHEMA_VERSION: i32 = 12;
 pub const SESSIONS_FOLDER: &str = "sessions";
 pub const DB_NAME: &str = "sessions.db";
 
@@ -673,6 +673,9 @@ impl SessionStorage {
             .execute(pool)
             .await?;
 
+        for statement in super::team::SCHEMA {
+            sqlx::query(statement).execute(pool).await?;
+        }
         Ok(())
     }
 
@@ -1001,6 +1004,11 @@ impl SessionStorage {
                     .execute(&mut **tx)
                     .await?;
             }
+            12 => {
+                for statement in super::team::SCHEMA {
+                    sqlx::query(statement).execute(&mut **tx).await?;
+                }
+            }
             11 => {
                 sqlx::query("ALTER TABLE sessions DROP COLUMN goose_mode")
                     .execute(&mut **tx)
@@ -1206,10 +1214,9 @@ impl SessionStorage {
     async fn get_conversation(&self, session_id: &str) -> Result<Conversation> {
         let pool = self.pool().await?;
         let rows = sqlx::query_as::<_, (String, String, i64, Option<String>, Option<String>)>(
-            // Order by created_timestamp, then by id to break ties. created_timestamp is in seconds,
-            // so messages created in the same second (e.g., tool request and response) need to
-            // maintain their insertion order via the auto-increment id.
-            "SELECT role, content_json, created_timestamp, metadata_json, message_id FROM messages WHERE session_id = ? ORDER BY created_timestamp, id",
+            // The provider must see the exact sequence committed by the agent.
+            // Creation times may predate delivery (queued input or delayed tools).
+            "SELECT role, content_json, created_timestamp, metadata_json, message_id FROM messages WHERE session_id = ? ORDER BY id",
         )
             .bind(session_id)
             .fetch_all(pool)

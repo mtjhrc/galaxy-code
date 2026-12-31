@@ -119,6 +119,9 @@ impl AcpServerSession {
 }
 
 impl AcpServerConnection {
+    pub fn events(&self) -> Vec<SessionNotification> {
+        self.updates.lock().unwrap().clone()
+    }
     #[allow(dead_code)]
     pub fn cx(&self) -> &ConnectionTo<Agent> {
         &self.cx
@@ -298,6 +301,7 @@ impl Connection for AcpServerConnection {
                                     InitializeRequest::new(ProtocolVersion::V1)
                                         .client_capabilities(
                                             ClientCapabilities::new()
+                                                .subagents(config.subagents.then(agent_client_protocol::v1::schema::SubagentCapabilities::new))
                                                 .fs(fs_cap)
                                                 .terminal(terminal.is_some()),
                                         ),

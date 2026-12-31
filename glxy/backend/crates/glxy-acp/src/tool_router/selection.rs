@@ -14,6 +14,7 @@ impl ToolSelection {
         let selection = ModelSettings::load(config).map_err(|e| e.to_string())?;
         let routes = Routes::default();
         let mut known = routes.tools();
+        known.extend(super::team::tools());
         known.extend(super::catalog::build_tools(&routes));
         for key in selection.tool_names() {
             // These tools are present only when the corresponding resource is available.
@@ -41,6 +42,20 @@ impl ToolSelection {
 impl ToolRouter {
     pub(super) async fn available_tools(&self) -> Result<Vec<Tool>, rmcp::ServiceError> {
         let mut tools = self.connections.routes.read().await.tools();
+        if let Some(team) = &self.broker {
+            tools.extend(super::team::tools());
+            if self.session_id.0.as_ref() != team.root {
+                tools.retain(|t| {
+                    !matches!(
+                        t.name.as_ref(),
+                        "connect_executor"
+                            | "disconnect_executor"
+                            | "connect_mcp"
+                            | "disconnect_mcp"
+                    )
+                });
+            }
+        }
         let enabled = self.model_filter().await?;
         tools.retain(|tool| enabled(&tool.name));
         Ok(tools)

@@ -204,7 +204,8 @@ impl Routes {
 }
 
 pub(super) struct Connections {
-    pub routes: RwLock<Routes>,
+    pub routes: Arc<RwLock<Routes>>,
+    pub observers: Arc<std::sync::Mutex<Vec<Weak<ExtensionManager>>>>,
     pub manager: Weak<ExtensionManager>,
     pub shutdown: tokio_util::sync::CancellationToken,
 }
@@ -212,7 +213,12 @@ pub(super) struct Connections {
 impl Drop for Connections {
     fn drop(&mut self) {
         self.shutdown.cancel();
-        for target in &self.routes.get_mut().targets {
+    }
+}
+
+impl Drop for Routes {
+    fn drop(&mut self) {
+        for target in &self.targets {
             target.handle.client.close();
         }
     }
@@ -245,7 +251,8 @@ impl Connections {
     }
 
     pub(super) async fn refresh(&self) {
-        if let Some(manager) = self.manager.upgrade() {
+        let observers = self.observers.lock().unwrap().clone();
+        for manager in observers.into_iter().filter_map(|m| m.upgrade()) {
             manager.invalidate_tools_cache_and_bump_version().await;
         }
     }
@@ -434,6 +441,11 @@ impl ToolRouter {
             ToolCallId::new(id),
             ToolCallUpdateFields::new().title(title).raw_input(args),
         );
+        let _approval = self
+            .activity
+            .as_ref()
+            .map(crate::server::activity::Activity::approval)
+            .transpose()?;
         let response = self
             .cx
             .send_request(RequestPermissionRequest::new(
@@ -616,7 +628,8 @@ mod tests {
         })
         .await?;
         let connections = Arc::new(Connections {
-            routes: RwLock::new(Routes::default()),
+            observers: Default::default(),
+            routes: Arc::new(RwLock::new(Routes::default())),
             manager: Weak::new(),
             shutdown: Default::default(),
         });

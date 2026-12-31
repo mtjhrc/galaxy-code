@@ -55,7 +55,7 @@ pub struct ThreadMetadata {
 }
 
 pub struct ThreadManager {
-    storage: Arc<SessionStorage>,
+    pub(super) storage: Arc<SessionStorage>,
 }
 
 const THREAD_SELECT: &str = "\
@@ -193,10 +193,10 @@ impl ThreadManager {
     pub async fn list_threads(&self, include_archived: bool) -> Result<Vec<Thread>> {
         let pool = self.storage.pool().await?;
         let sql = if include_archived {
-            format!("{} ORDER BY t.updated_at DESC", THREAD_SELECT)
+            format!("{} WHERE t.id NOT IN (SELECT child FROM agent_children) ORDER BY t.updated_at DESC", THREAD_SELECT)
         } else {
             format!(
-                "{} WHERE t.archived_at IS NULL ORDER BY t.updated_at DESC",
+                "{} WHERE t.archived_at IS NULL AND t.id NOT IN (SELECT child FROM agent_children) ORDER BY t.updated_at DESC",
                 THREAD_SELECT
             )
         };
@@ -267,25 +267,40 @@ impl ThreadManager {
         let pool = self.storage.pool().await?;
         let mut tx = pool.begin().await?;
 
-        sqlx::query("DELETE FROM thread_messages WHERE thread_id = ?")
+        let mut ids =
+            sqlx::query_scalar::<_, String>("SELECT child FROM agent_children WHERE root=?")
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+        ids.push(id.to_owned());
+        sqlx::query("DELETE FROM agent_mail WHERE root=?")
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query(
+        sqlx::query("DELETE FROM agent_children WHERE root=?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        for id in &ids {
+            sqlx::query("DELETE FROM thread_messages WHERE thread_id = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
             "DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE thread_id = ?)",
         )
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("DELETE FROM sessions WHERE thread_id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM threads WHERE id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-
+            sqlx::query("DELETE FROM sessions WHERE thread_id = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM threads WHERE id = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -325,7 +340,9 @@ impl ThreadManager {
                 last_metadata_json,
             )) = maybe_last
             {
-                if last_role == role_str
+                if !existing_msg_id.starts_with("in-")
+                    && !existing_msg_id.starts_with("out-")
+                    && last_role == role_str
                     && last_metadata_json == metadata_json
                     && is_text_only_json(&last_content_json)
                 {
