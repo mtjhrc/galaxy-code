@@ -182,7 +182,6 @@ pub(crate) fn spawn_end(
             AgentLabel {
                 thread_id: Some(thread_id),
                 nickname: new_agent_nickname.as_deref(),
-        status: _,
                 role: new_agent_role.as_deref(),
             },
             spawn_request,

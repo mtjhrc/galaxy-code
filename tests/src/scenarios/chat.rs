@@ -11,7 +11,7 @@ use crate::llm::Reply;
 use crate::llm::Script;
 use crate::request::ModelRequest;
 
-/// The reply is rendered, and only connection and inventory tools are available without an executor.
+/// The reply is rendered, and only session tools are available without an executor.
 pub async fn replies(ctx: Ctx, provider: Provider) -> Result<()> {
     let glxy = Galaxy::start(ctx, provider, Executor::None).await?;
     glxy.script(Script::new().on_user("ping", Reply::text("pong from the mock")))
@@ -38,7 +38,10 @@ pub async fn replies(ctx: Ctx, provider: Provider) -> Result<()> {
             "executor-tools__connect_executor",
             "executor-tools__list_executors",
             "executor-tools__list_mcp",
+            "executor-tools__list_peers",
             "executor-tools__search_tools",
+            "executor-tools__send_message",
+            "executor-tools__spawn_agent",
         ]
     );
     glxy.shutdown().await
