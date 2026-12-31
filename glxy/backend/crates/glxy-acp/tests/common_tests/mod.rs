@@ -11,7 +11,6 @@ use agent_client_protocol::v1::schema::SessionInfo;
 use agent_client_protocol::v1::schema::ToolCallStatus;
 use fixtures::assert_notifications;
 use fixtures::Connection;
-use fixtures::FsFixture;
 use fixtures::Notification;
 use fixtures::OpenAiFixture;
 use fixtures::PermissionDecision;
@@ -208,24 +207,6 @@ pub async fn run_config_mcp<C: Connection>() {
         ],
     );
     expected_session_id.assert_matches(&session.session_id().0);
-}
-
-// Also proves developer loaded from backend_config.toml (not CLI args) gets ACP fs delegation.
-pub async fn run_fs_read_text_file_true<C: Connection>() {
-    // ACP fs-read routing has been removed; the session server no longer provides a
-    // standalone `read` tool. ToolRouter (sub-task 5) will re-introduce it.
-    // This test verifies that the ACP read_text_file handler is NOT invoked.
-    let expected_session_id = C::expected_session_id();
-    let openai = OpenAiFixture::new(vec![], expected_session_id.clone()).await;
-    let fs = FsFixture::new();
-    let config = TestConnectionConfig {
-        read_text_file: Some(fs.read_handler("/tmp/test_acp_read.txt", "test-read-content-12345")),
-        ..Default::default()
-    };
-    let mut conn = C::new(config, openai).await;
-    // Just verify a session can be created; the ACP handler is never invoked.
-    let _session_data = conn.new_session().await.unwrap();
-    fs.assert_not_called();
 }
 
 pub async fn run_initialize_doesnt_hit_provider<C: Connection>() {

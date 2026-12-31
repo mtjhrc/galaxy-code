@@ -32,6 +32,11 @@ impl Provider for EditorProvider {
         messages: &[Message],
         tools: &[rmcp::model::Tool],
     ) -> Result<MessageStream, ProviderError> {
+        // Tool-call title summarization uses the same provider with no tools.
+        if tools.is_empty() {
+            let message = Message::assistant().with_text("tool summary");
+            return Ok(Box::pin(futures::stream::iter([Ok((Some(message), None))])));
+        }
         let replies: Vec<_> = messages
             .iter()
             .flat_map(|m| &m.content)

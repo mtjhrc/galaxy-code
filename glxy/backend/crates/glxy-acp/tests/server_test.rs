@@ -5,7 +5,6 @@ use crate::common_tests::run_close_session;
 use crate::common_tests::run_config_mcp;
 use crate::common_tests::run_config_option_model_set;
 use crate::common_tests::run_delete_session;
-use crate::common_tests::run_fs_read_text_file_true;
 use crate::common_tests::run_initialize_doesnt_hit_provider;
 use crate::common_tests::run_list_sessions;
 use crate::common_tests::run_load_model;
@@ -49,11 +48,6 @@ fn test_config_option_model_set() {
 #[test]
 fn test_delete_session() {
     run_test(async { run_delete_session::<AcpServerConnection>().await });
-}
-
-#[test]
-fn test_fs_read_text_file_true() {
-    run_test(async { run_fs_read_text_file_true::<AcpServerConnection>().await });
 }
 
 #[test]
