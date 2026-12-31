@@ -39,6 +39,7 @@ use std::collections::HashMap;
 pub(crate) struct AgentNavigationState {
     /// Latest picker metadata for each tracked thread id.
     threads: HashMap<ThreadId, AgentPickerThreadEntry>,
+    pub(super) team: HashMap<ThreadId, super::team::Member>,
     /// Stable first-seen traversal order for picker rows and keyboard cycling.
     order: Vec<ThreadId>,
 }
@@ -102,18 +103,8 @@ impl AgentNavigationState {
     /// to a pristine single-session state.
     pub(crate) fn clear(&mut self) {
         self.threads.clear();
+        self.team.clear();
         self.order.clear();
-    }
-
-    /// Returns whether there is at least one tracked thread other than the primary one.
-    ///
-    /// `App` uses this to decide whether the picker should be available even when the collaboration
-    /// feature flag is currently disabled, because already-existing sub-agent threads should remain
-    /// inspectable.
-    pub(crate) fn has_non_primary_thread(&self, primary_thread_id: Option<ThreadId>) -> bool {
-        self.threads
-            .keys()
-            .any(|thread_id| Some(*thread_id) != primary_thread_id)
     }
 
     /// Returns live picker rows in the same order users cycle through them.
@@ -125,14 +116,6 @@ impl AgentNavigationState {
         self.order
             .iter()
             .filter_map(|thread_id| self.threads.get(thread_id).map(|entry| (*thread_id, entry)))
-            .collect()
-    }
-
-    /// Returns tracked thread ids in the same stable order used by the picker.
-    pub(crate) fn tracked_thread_ids(&self) -> Vec<ThreadId> {
-        self.ordered_threads()
-            .into_iter()
-            .map(|(thread_id, _)| thread_id)
             .collect()
     }
 
@@ -184,24 +167,33 @@ impl AgentNavigationState {
             return None;
         }
 
-        let thread_id = current_displayed_thread_id?;
-        let is_primary = primary_thread_id == Some(thread_id);
-        Some(
-            self.threads
-                .get(&thread_id)
-                .map(|entry| {
-                    format_agent_picker_item_name(
-                        entry.agent_nickname.as_deref(),
-                        entry.agent_role.as_deref(),
-                        is_primary,
-                    )
-                })
-                .unwrap_or_else(|| {
-                    format_agent_picker_item_name(
-                        /*agent_nickname*/ None, /*agent_role*/ None, is_primary,
-                    )
-                }),
-        )
+        Some(self.label(current_displayed_thread_id?, primary_thread_id))
+    }
+
+    pub(super) fn label(&self, id: ThreadId, root: Option<ThreadId>) -> String {
+        let name = |thread, entry: &AgentPickerThreadEntry| {
+            format_agent_picker_item_name(
+                entry.agent_nickname.as_deref(),
+                entry.agent_role.as_deref(),
+                Some(thread) == root,
+            )
+        };
+        let label = self
+            .get(&id)
+            .map(|entry| name(id, entry))
+            .unwrap_or_else(|| format_agent_picker_item_name(None, None, Some(id) == root));
+        if label == "Agent"
+            || self
+                .threads
+                .iter()
+                .any(|(other, entry)| *other != id && name(*other, entry) == label)
+        {
+            // UUIDv7 prefixes encode time and often collide for siblings.
+            let uuid = id.to_string();
+            format!("{label} ({})", &uuid[uuid.len() - 8..])
+        } else {
+            label
+        }
     }
 
     /// Builds the `/agent` picker subtitle from the same canonical bindings used by key handling.
@@ -212,7 +204,7 @@ impl AgentNavigationState {
         let previous: Span<'static> = previous_agent_shortcut().into();
         let next: Span<'static> = next_agent_shortcut().into();
         format!(
-            "Select an agent to watch. {} previous, {} next.",
+            "Open a conversation. {} previous, {} next.",
             previous.content, next.content
         )
     }

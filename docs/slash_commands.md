@@ -6,6 +6,7 @@ Type `/` in the TUI to see available commands.
 | --- | --- |
 | `/new` | Start a new conversation |
 | `/resume` | Choose a saved conversation |
+| `/agent` or `/subagents` | [Switch conversations](agent-switcher.md) and message a team member directly |
 | `/model` | Browse the model choices supplied by the session server |
 | `/executors` | Show the session's connected executors, routes and working directories |
 | `/cd NAME PATH` | Change the working directory on that live executor |

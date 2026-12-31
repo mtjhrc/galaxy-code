@@ -126,35 +126,6 @@ async fn experimental_popup_includes_guardian_approval() {
 }
 
 #[tokio::test]
-async fn multi_agent_enable_prompt_snapshot() {
-    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    chat.open_multi_agent_enable_prompt();
-
-    let popup = render_bottom_popup(&chat, /*width*/ 80);
-    assert_chatwidget_snapshot!("multi_agent_enable_prompt", popup);
-}
-
-#[tokio::test]
-async fn multi_agent_enable_prompt_updates_feature_and_emits_notice() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    chat.open_multi_agent_enable_prompt();
-    chat.handle_key_event(KeyEvent::from(KeyCode::Enter));
-
-    assert_matches!(
-        rx.try_recv(),
-        Ok(AppEvent::UpdateFeatureFlags { updates }) if updates == vec![(Feature::Collab, true)]
-    );
-    let cell = match rx.try_recv() {
-        Ok(AppEvent::InsertHistoryCell(cell)) => cell,
-        other => panic!("expected InsertHistoryCell event, got {other:?}"),
-    };
-    let rendered = lines_to_single_string(&cell.display_lines(/*width*/ 120));
-    assert!(rendered.contains("Subagents will be enabled in the next session."));
-}
-
-#[tokio::test]
 async fn model_selection_popup_snapshot() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5-codex")).await;
     chat.thread_id = Some(ThreadId::new());
@@ -369,4 +340,35 @@ async fn refreshed_model_picker_keeps_provider_and_raw_id() {
         );
     }
     assert_chatwidget_snapshot!("refreshed_model_picker", render_bottom_popup(&chat, 80));
+}
+
+#[tokio::test]
+async fn busy_agent_accepts_steering_and_queueing() {
+    use glxy_sdk::custom_requests::MessageMode;
+    let (mut chat, mut events, _ops) = make_chatwidget_manual(None).await;
+    let id = ThreadId::new();
+    chat.thread_id = Some(id);
+    chat.set_agent_recipient(Some(id), Some("Scout".into()));
+    chat.on_task_started();
+    for (key, expected) in [
+        (KeyCode::Tab, MessageMode::Queue),
+        (KeyCode::Enter, MessageMode::Steer),
+    ] {
+        chat.set_composer_text("hello".into(), vec![], vec![]);
+        chat.handle_key_event(KeyEvent::from(key));
+        let sent = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|e| match e {
+                AppEvent::MessageAgent {
+                    recipient,
+                    text,
+                    mode,
+                } => Some((recipient, text, serde_json::to_value(mode).unwrap())),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            sent,
+            vec![(id, "hello".into(), serde_json::to_value(expected).unwrap())]
+        );
+    }
 }

@@ -648,8 +648,9 @@ pub(crate) fn passive_footer_status_line(props: &FooterProps) -> Option<Line<'st
 
     if let Some(active_agent_label) = props.active_agent_label.as_ref() {
         if let Some(existing) = line.as_mut() {
-            existing.spans.push(" · ".into());
-            existing.spans.push(active_agent_label.clone().into());
+            existing
+                .spans
+                .splice(0..0, [active_agent_label.clone().into(), " · ".into()]);
         } else {
             line = Some(Line::from(active_agent_label.clone()));
         }
@@ -665,7 +666,9 @@ pub(crate) fn passive_footer_status_line(props: &FooterProps) -> Option<Line<'st
 pub(crate) fn shows_passive_footer_line(props: &FooterProps) -> bool {
     match props.mode {
         FooterMode::ComposerEmpty => true,
-        FooterMode::ComposerHasDraft => !props.is_task_running,
+        FooterMode::ComposerHasDraft => {
+            props.active_agent_label.is_some() || !props.is_task_running
+        }
         FooterMode::QuitShortcutReminder | FooterMode::ShortcutOverlay | FooterMode::EscHint => {
             false
         }

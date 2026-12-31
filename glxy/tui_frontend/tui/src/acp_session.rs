@@ -44,6 +44,7 @@ use uuid::Uuid;
 
 pub(crate) struct AcpSession {
     client: AcpClient,
+    pending: std::collections::VecDeque<AcpEvent>,
     remote_cwd_override: Option<PathBuf>,
 }
 
@@ -75,6 +76,7 @@ impl AcpSession {
     pub(crate) fn new(client: AcpClient) -> Self {
         Self {
             client,
+            pending: Default::default(),
             remote_cwd_override: None,
         }
     }
@@ -89,6 +91,9 @@ impl AcpSession {
     }
 
     pub(crate) async fn next_event(&mut self) -> Option<AcpEvent> {
+        if let Some(event) = self.pending.pop_front() {
+            return Some(event);
+        }
         self.client.next_event().await
     }
 
@@ -166,10 +171,16 @@ impl AcpSession {
             .clone()
             .unwrap_or_else(|| config.cwd.clone());
 
-        let response: LoadSessionResponse = handle
-            .send_request(LoadSessionRequest::new(session_id.clone(), &cwd))
-            .await
-            .map_err(|e| color_eyre::eyre::eyre!("session/load failed: {e}"))?;
+        // The server replays the entire team before replying. Drain the bounded
+        // transport while awaiting the response, preserving notification order.
+        let request = handle.send_request(LoadSessionRequest::new(session_id.clone(), &cwd));
+        tokio::pin!(request);
+        let response: LoadSessionResponse = loop {
+            tokio::select! {
+                result=&mut request=> break result.map_err(|e|color_eyre::eyre::eyre!("session/load failed: {e}"))?,
+                event=self.client.next_event()=>self.pending.push_back(event.ok_or_else(||color_eyre::eyre::eyre!("disconnected while loading session"))?),
+            }
+        };
 
         let config_options = response.config_options.as_deref().unwrap_or(&[]);
         let provider = normalized_provider_id(
@@ -346,11 +357,7 @@ impl AcpSession {
     /// This sends a fire-and-forget notification to the backend, which will
     /// cancel the ongoing agent turn and respond with `StopReason::Cancelled`
     /// on the `PromptResponse`.
-    pub(crate) async fn turn_interrupt(
-        &mut self,
-        thread_id: ThreadId,
-        _turn_id: String,
-    ) -> Result<()> {
+    pub(crate) async fn turn_interrupt(&mut self, thread_id: ThreadId) -> Result<()> {
         self.client
             .cancel_session(thread_id.to_string().into())
             .await

@@ -105,6 +105,16 @@ impl App {
         let session_id = notification.session_id.0.to_string();
         match ThreadId::from_string(&session_id) {
             Ok(thread_id) => {
+                if matches!(
+                    notification.update,
+                    agent_client_protocol::v1::schema::SessionUpdate::SubagentUpdate(_)
+                ) {
+                    if let Err(e) = self.team_update(thread_id, notification).await {
+                        self.chat_widget
+                            .add_error_message(format!("Agent update failed: {e}"));
+                    }
+                    return;
+                }
                 let result = if self.primary_thread_id == Some(thread_id)
                     || self.primary_thread_id.is_none()
                 {
@@ -125,6 +135,7 @@ impl App {
     }
 
     async fn handle_turn_lifecycle(&mut self, event: TurnLifecycleEvent) {
+        self.primary_activity(&event);
         let result = self.enqueue_primary_turn_lifecycle(event).await;
         if let Err(err) = result {
             tracing::warn!("failed to enqueue turn lifecycle event: {err}");

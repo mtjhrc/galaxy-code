@@ -25,7 +25,8 @@ use crate::history_cell;
 use crate::history_cell::HistoryCell;
 #[cfg(not(debug_assertions))]
 use crate::history_cell::UpdateAvailableHistoryCell;
-use crate::multi_agents::agent_picker_status_dot_spans;
+
+#[cfg(test)]
 use crate::multi_agents::format_agent_picker_item_name;
 use crate::multi_agents::next_agent_shortcut_matches;
 use crate::multi_agents::previous_agent_shortcut_matches;
@@ -57,8 +58,8 @@ use galaxy_code_acp_protocol::Turn;
 use galaxy_code_acp_protocol::TurnStatus;
 use galaxy_code_ansi_escape::ansi_escape_line;
 use galaxy_code_core::config::Config;
-
 use galaxy_code_features::Feature;
+
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::approvals::ExecApprovalRequestEvent;
 use galaxy_code_protocol::config_types::Personality;
@@ -110,6 +111,7 @@ mod local_executor;
 mod pending_interactive_replay;
 mod splash;
 mod ssh;
+mod team;
 
 use self::acp_requests::PendingAcpRequests;
 use self::agent_navigation::AgentNavigationDirection;
@@ -295,10 +297,6 @@ struct ThreadEventStore {
 }
 
 impl ThreadEventStore {
-    fn event_survives_session_refresh(event: &ThreadBufferedEvent) -> bool {
-        matches!(event, ThreadBufferedEvent::Request(_))
-    }
-
     fn new(capacity: usize) -> Self {
         Self {
             session: None,
@@ -325,10 +323,6 @@ impl ThreadEventStore {
         self.set_turns(turns);
     }
 
-    fn rebase_buffer_after_session_refresh(&mut self) {
-        self.buffer.retain(Self::event_survives_session_refresh);
-    }
-
     fn set_turns(&mut self, turns: Vec<Turn>) {
         self.active_turn_id = turns
             .iter()
@@ -338,19 +332,24 @@ impl ThreadEventStore {
         self.turns = turns;
     }
 
+    fn record(&mut self, event: ThreadBufferedEvent) {
+        self.buffer.push_back(event);
+        // Before association, bound the pending queue. After association the
+        // buffer is the local transcript. Only the root can be loaded via ACP.
+        if self.session.is_none()
+            && self.buffer.len() > self.capacity
+            && let Some(ThreadBufferedEvent::Request(request)) = self.buffer.pop_front()
+        {
+            self.pending_interactive_replay
+                .note_evicted_server_request(&request);
+        }
+    }
+
     fn push_session_notification(
         &mut self,
         notification: agent_client_protocol::v1::schema::SessionNotification,
     ) {
-        self.buffer
-            .push_back(ThreadBufferedEvent::SessionNotification(notification));
-        if self.buffer.len() > self.capacity
-            && let Some(removed) = self.buffer.pop_front()
-            && let ThreadBufferedEvent::Request(request) = &removed
-        {
-            self.pending_interactive_replay
-                .note_evicted_server_request(request);
-        }
+        self.record(ThreadBufferedEvent::SessionNotification(notification));
     }
 
     fn push_turn_lifecycle(&mut self, event: TurnLifecycleEvent) {
@@ -366,28 +365,13 @@ impl ThreadEventStore {
                     .note_turn_completed(&turn.id);
             }
         }
-        self.buffer
-            .push_back(ThreadBufferedEvent::TurnLifecycle(event));
-        if self.buffer.len() > self.capacity
-            && let Some(removed) = self.buffer.pop_front()
-            && let ThreadBufferedEvent::Request(request) = &removed
-        {
-            self.pending_interactive_replay
-                .note_evicted_server_request(request);
-        }
+        self.record(ThreadBufferedEvent::TurnLifecycle(event));
     }
 
     fn push_request(&mut self, request: ServerRequest) {
         self.pending_interactive_replay
             .note_server_request(&request);
-        self.buffer.push_back(ThreadBufferedEvent::Request(request));
-        if self.buffer.len() > self.capacity
-            && let Some(removed) = self.buffer.pop_front()
-            && let ThreadBufferedEvent::Request(request) = &removed
-        {
-            self.pending_interactive_replay
-                .note_evicted_server_request(request);
-        }
+        self.record(ThreadBufferedEvent::Request(request));
     }
 
     fn apply_thread_rollback(&mut self) {
@@ -523,7 +507,6 @@ pub(crate) struct App {
     active_thread_id: Option<ThreadId>,
     active_thread_rx: Option<mpsc::Receiver<ThreadBufferedEvent>>,
     primary_thread_id: Option<ThreadId>,
-    last_subagent_backfill_attempt: Option<ThreadId>,
     primary_session_configured: Option<ThreadSessionState>,
     pending_primary_events: VecDeque<ThreadBufferedEvent>,
     pending_acp_requests: PendingAcpRequests,
@@ -688,7 +671,7 @@ impl App {
     }
 
     async fn shutdown_current_thread(&mut self, app_server: &mut AcpSession) {
-        if let Some(thread_id) = self.chat_widget.thread_id() {
+        if let Some(thread_id) = self.primary_thread_id {
             // Clear any in-flight rollback guard when switching threads.
             self.backtrack.pending_rollback = None;
             if let Err(err) = app_server.thread_unsubscribe(thread_id).await {
@@ -763,7 +746,9 @@ impl App {
         thread_id: ThreadId,
     ) -> Option<(mpsc::Receiver<ThreadBufferedEvent>, ThreadEventSnapshot)> {
         let channel = self.thread_event_channels.get_mut(&thread_id)?;
-        let receiver = channel.receiver.take()?;
+        let mut receiver = channel.receiver.take()?;
+        // Everything queued before activation is already in this snapshot.
+        while receiver.try_recv().is_ok() {}
         let mut store = channel.store.lock().await;
         store.active = true;
         let snapshot = store.snapshot();
@@ -793,30 +778,8 @@ impl App {
     }
 
     fn thread_label(&self, thread_id: ThreadId) -> String {
-        let is_primary = self.primary_thread_id == Some(thread_id);
-        let fallback_label = if is_primary {
-            "Main [default]".to_string()
-        } else {
-            let thread_id = thread_id.to_string();
-            let short_id: String = thread_id.chars().take(8).collect();
-            format!("Agent ({short_id})")
-        };
-        if let Some(entry) = self.agent_navigation.get(&thread_id) {
-            let label = format_agent_picker_item_name(
-                entry.agent_nickname.as_deref(),
-                entry.agent_role.as_deref(),
-                is_primary,
-            );
-            if label == "Agent" {
-                let thread_id = thread_id.to_string();
-                let short_id: String = thread_id.chars().take(8).collect();
-                format!("{label} ({short_id})")
-            } else {
-                label
-            }
-        } else {
-            fallback_label
-        }
+        self.agent_navigation
+            .label(thread_id, self.primary_thread_id)
     }
 
     /// Returns the thread whose transcript is currently on screen.
@@ -839,7 +802,7 @@ impl App {
         let label = self
             .agent_navigation
             .active_agent_label(self.current_displayed_thread_id(), self.primary_thread_id);
-        self.chat_widget.set_active_agent_label(label);
+        self.update_team_footer(label);
     }
 
     async fn thread_cwd(&self, thread_id: ThreadId) -> Option<PathBuf> {
@@ -1136,10 +1099,15 @@ impl App {
     ) -> Result<bool> {
         match op.view() {
             AppCommandView::Interrupt => {
-                let Some(turn_id) = self.active_turn_id_for_thread(thread_id).await else {
-                    return Ok(true);
-                };
-                app_server.turn_interrupt(thread_id, turn_id).await?;
+                if self.active_turn_id_for_thread(thread_id).await.is_some()
+                    || self
+                        .agent_navigation
+                        .team
+                        .get(&thread_id)
+                        .is_some_and(|m| m.cancel && m.busy())
+                {
+                    app_server.turn_interrupt(thread_id).await?;
+                }
                 Ok(true)
             }
             AppCommandView::UserTurn {
@@ -1156,6 +1124,9 @@ impl App {
                 collaboration_mode: _,
                 personality: _,
             } => {
+                if self.primary_thread_id.is_some_and(|root| root != thread_id) {
+                    color_eyre::eyre::bail!("Child sessions accept directed messages only");
+                }
                 if let Some(turn_id) = self.active_turn_id_for_thread(thread_id).await {
                     app_server
                         .turn_steer(thread_id, turn_id, items.to_vec())
@@ -1477,9 +1448,12 @@ impl App {
     ) -> Result<()> {
         let thread_id = session.thread_id;
         self.primary_thread_id = Some(thread_id);
+        self.agent_navigation.team.entry(thread_id).or_default();
         self.primary_session_configured = Some(session.clone());
         self.upsert_agent_picker_thread(
-            thread_id, /*agent_nickname*/ None, /*agent_role*/ None,
+            thread_id,
+            Some("Main".to_owned()),
+            /*agent_role*/ None,
             /*is_closed*/ false,
         );
         let channel = self.ensure_thread_channel(thread_id);
@@ -1550,137 +1524,6 @@ impl App {
         Ok(())
     }
 
-    async fn refresh_snapshot_session_if_needed(
-        &mut self,
-        app_server: &mut AcpSession,
-        thread_id: ThreadId,
-        is_replay_only: bool,
-        snapshot: &mut ThreadEventSnapshot,
-    ) {
-        let should_refresh = !is_replay_only
-            && snapshot.session.as_ref().is_none_or(|session| {
-                session.model.trim().is_empty() || session.rollout_path.is_none()
-            });
-        if !should_refresh {
-            return;
-        }
-
-        match app_server
-            .load_session(thread_id.to_string(), &self.config)
-            .await
-        {
-            Ok(started) => {
-                self.apply_refreshed_snapshot_thread(thread_id, started, snapshot)
-                    .await
-            }
-            Err(err) => {
-                tracing::warn!(
-                    thread_id = %thread_id,
-                    error = %err,
-                    "failed to refresh inferred thread session before replay"
-                );
-            }
-        }
-    }
-
-    async fn apply_refreshed_snapshot_thread(
-        &mut self,
-        thread_id: ThreadId,
-        started: AcpStartedThread,
-        snapshot: &mut ThreadEventSnapshot,
-    ) {
-        let AcpStartedThread { session, turns, .. } = started;
-        if let Some(channel) = self.thread_event_channels.get(&thread_id) {
-            let mut store = channel.store.lock().await;
-            store.set_session(session.clone(), turns.clone());
-            store.rebase_buffer_after_session_refresh();
-        }
-        snapshot.session = Some(session);
-        snapshot.turns = turns;
-        snapshot
-            .events
-            .retain(ThreadEventStore::event_survives_session_refresh);
-    }
-
-    /// Opens the `/agent` picker after refreshing cached labels for known threads.
-    ///
-    /// The picker state is derived from long-lived thread channels plus best-effort metadata
-    /// refreshes from the backend. Refresh failures are treated as "thread is only inspectable by
-    /// historical id now" and converted into closed picker entries instead of deleting them, so
-    /// the stable traversal order remains intact for review and keyboard navigation.
-    async fn open_agent_picker(&mut self, app_server: &mut AcpSession) {
-        let mut thread_ids = self.agent_navigation.tracked_thread_ids();
-        for thread_id in self.thread_event_channels.keys().copied() {
-            if !thread_ids.contains(&thread_id) {
-                thread_ids.push(thread_id);
-            }
-        }
-        for thread_id in thread_ids {
-            if !self
-                .refresh_agent_picker_thread_liveness(app_server, thread_id)
-                .await
-            {
-                continue;
-            }
-        }
-
-        let has_non_primary_agent_thread = self
-            .agent_navigation
-            .has_non_primary_thread(self.primary_thread_id);
-        if !self.config.features.enabled(Feature::Collab) && !has_non_primary_agent_thread {
-            self.chat_widget.open_multi_agent_enable_prompt();
-            return;
-        }
-
-        if self.agent_navigation.is_empty() {
-            self.chat_widget
-                .add_info_message("No agents available yet.".to_string(), /*hint*/ None);
-            return;
-        }
-
-        let mut initial_selected_idx = None;
-        let items: Vec<SelectionItem> = self
-            .agent_navigation
-            .ordered_threads()
-            .iter()
-            .enumerate()
-            .map(|(idx, (thread_id, entry))| {
-                if self.active_thread_id == Some(*thread_id) {
-                    initial_selected_idx = Some(idx);
-                }
-                let id = *thread_id;
-                let is_primary = self.primary_thread_id == Some(*thread_id);
-                let name = format_agent_picker_item_name(
-                    entry.agent_nickname.as_deref(),
-                    entry.agent_role.as_deref(),
-                    is_primary,
-                );
-                let uuid = thread_id.to_string();
-                SelectionItem {
-                    name: name.clone(),
-                    name_prefix_spans: agent_picker_status_dot_spans(entry.is_closed),
-                    description: Some(uuid.clone()),
-                    is_current: self.active_thread_id == Some(*thread_id),
-                    actions: vec![Box::new(move |tx| {
-                        tx.send(AppEvent::SelectAgentThread(id));
-                    })],
-                    dismiss_on_select: true,
-                    search_value: Some(format!("{name} {uuid}")),
-                    ..Default::default()
-                }
-            })
-            .collect();
-
-        self.chat_widget.show_selection_view(SelectionViewParams {
-            title: Some("Subagents".to_string()),
-            subtitle: Some(AgentNavigationState::picker_subtitle()),
-            footer_hint: Some(standard_popup_hint_line()),
-            items,
-            initial_selected_idx,
-            ..Default::default()
-        });
-    }
-
     /// Updates cached picker metadata and then mirrors any visible-label change into the footer.
     ///
     /// These two writes stay paired so the picker rows and contextual footer continue to describe
@@ -1700,71 +1543,6 @@ impl App {
         self.agent_navigation
             .upsert(thread_id, agent_nickname, agent_role, is_closed);
         self.sync_active_agent_label();
-    }
-
-    async fn refresh_agent_picker_thread_liveness(
-        &mut self,
-        _app_server: &mut AcpSession,
-        thread_id: ThreadId,
-    ) -> bool {
-        // TODO: re-implement via ACP once thread/read is available
-        let existing_entry = self.agent_navigation.get(&thread_id).cloned();
-        let has_replay_channel = self.thread_event_channels.contains_key(&thread_id);
-        if !has_replay_channel && existing_entry.is_none() {
-            return false;
-        }
-        let is_closed = existing_entry.as_ref().is_some_and(|e| e.is_closed);
-        if let Some(entry) = existing_entry {
-            self.upsert_agent_picker_thread(
-                thread_id,
-                entry.agent_nickname,
-                entry.agent_role,
-                is_closed,
-            );
-        } else {
-            self.upsert_agent_picker_thread(
-                thread_id, /*agent_nickname*/ None, /*agent_role*/ None, is_closed,
-            );
-        }
-        true
-    }
-
-    /// Materializes a live thread into local replay state when the picker knows about it but the
-    /// TUI has not cached a local event channel yet.
-    ///
-    /// Resume-time backfill intentionally avoids creating empty placeholder channels, because those
-    /// placeholders make stale `/agent` entries open blank transcripts. When a user later selects a
-    /// still-live discovered thread, attach it on demand with a real resumed snapshot.
-    async fn attach_live_thread_for_selection(
-        &mut self,
-        app_server: &mut AcpSession,
-        thread_id: ThreadId,
-    ) -> Result<bool> {
-        if self.thread_event_channels.contains_key(&thread_id) {
-            return Ok(true);
-        }
-
-        let (session, turns, live_attached) = match app_server
-            .load_session(thread_id.to_string(), &self.config)
-            .await
-        {
-            Ok(started) => (started.session, started.turns, true),
-            Err(resume_err) => {
-                // TODO: re-implement thread/read fallback via ACP once available
-                tracing::warn!(
-                    thread_id = %thread_id,
-                    error = %resume_err,
-                    "failed to load live thread for selection"
-                );
-                return Err(color_eyre::eyre::eyre!(
-                    "Agent thread {thread_id} is not yet available for replay or live attach."
-                ));
-            }
-        };
-        let channel = self.ensure_thread_channel(thread_id);
-        let mut store = channel.store.lock().await;
-        store.set_session(session, turns);
-        Ok(live_attached)
     }
 
     /// Replaces the chat widget and re-seeds the new widget's collab metadata from the navigation
@@ -1793,59 +1571,20 @@ impl App {
         self.sync_active_agent_label();
     }
 
-    async fn select_agent_thread(
-        &mut self,
-        tui: &mut tui::Tui,
-        app_server: &mut AcpSession,
-        thread_id: ThreadId,
-    ) -> Result<()> {
+    async fn select_agent_thread(&mut self, tui: &mut tui::Tui, thread_id: ThreadId) -> Result<()> {
         if self.active_thread_id == Some(thread_id) {
             return Ok(());
         }
 
-        if !self
-            .refresh_agent_picker_thread_liveness(app_server, thread_id)
-            .await
-        {
+        if !self.thread_event_channels.contains_key(&thread_id) {
             self.chat_widget
-                .add_error_message(format!("Agent thread {thread_id} is no longer available."));
+                .add_error_message("Agent conversation unavailable.".into());
             return Ok(());
         }
-
-        let mut is_replay_only = self
-            .agent_navigation
-            .get(&thread_id)
-            .is_some_and(|entry| entry.is_closed);
-        let mut attached_replay_only = false;
-        if self.should_attach_live_thread_for_selection(thread_id) {
-            match self
-                .attach_live_thread_for_selection(app_server, thread_id)
-                .await
-            {
-                Ok(live_attached) => {
-                    attached_replay_only = !live_attached;
-                    if attached_replay_only {
-                        is_replay_only = true;
-                    }
-                }
-                Err(err) => {
-                    self.chat_widget.add_error_message(format!(
-                        "Failed to attach to agent thread {thread_id}: {err}"
-                    ));
-                    return Ok(());
-                }
-            }
-        } else if !self.thread_event_channels.contains_key(&thread_id) && is_replay_only {
-            self.chat_widget
-                .add_error_message(format!("Agent thread {thread_id} is no longer available."));
-            return Ok(());
-        }
-
         let previous_thread_id = self.active_thread_id;
         self.store_active_thread_receiver().await;
         self.active_thread_id = None;
-        let Some((receiver, mut snapshot)) = self.activate_thread_for_replay(thread_id).await
-        else {
+        let Some((receiver, snapshot)) = self.activate_thread_for_replay(thread_id).await else {
             self.chat_widget
                 .add_error_message(format!("Agent thread {thread_id} is already active."));
             if let Some(previous_thread_id) = previous_thread_id {
@@ -1854,55 +1593,25 @@ impl App {
             return Ok(());
         };
 
-        self.refresh_snapshot_session_if_needed(
-            app_server,
-            thread_id,
-            is_replay_only,
-            &mut snapshot,
-        )
-        .await;
-
+        self.agent_navigation
+            .team
+            .entry(thread_id)
+            .or_default()
+            .unread = 0;
         self.active_thread_id = Some(thread_id);
         self.active_thread_rx = Some(receiver);
 
         let init = self.chatwidget_init_for_forked_or_resumed_thread(tui, self.config.clone());
         self.replace_chat_widget(ChatWidget::new_with_app_event(init));
 
-        self.reset_for_thread_switch(tui)?;
-        self.replay_thread_snapshot(snapshot, !is_replay_only);
-        if is_replay_only {
-            let message = if attached_replay_only {
-                format!(
-                    "Agent thread {thread_id} could not be resumed live. Replaying saved transcript."
-                )
-            } else {
-                format!("Agent thread {thread_id} is closed. Replaying saved transcript.")
-            };
-            self.chat_widget.add_info_message(message, /*hint*/ None);
-        }
+        self.reset_app_ui_state_after_clear();
+        self.clear_terminal_ui(tui, /*redraw_header*/ false)?;
+        self.replay_thread_snapshot(snapshot, true);
+        self.sync_active_agent_label();
+        self.restore_failed(thread_id);
         self.drain_active_thread_events(tui).await?;
         self.refresh_pending_thread_approvals().await;
 
-        Ok(())
-    }
-
-    fn should_attach_live_thread_for_selection(&self, thread_id: ThreadId) -> bool {
-        !self.thread_event_channels.contains_key(&thread_id)
-            && self
-                .agent_navigation
-                .get(&thread_id)
-                .is_none_or(|entry| !entry.is_closed)
-    }
-
-    fn reset_for_thread_switch(&mut self, tui: &mut tui::Tui) -> Result<()> {
-        self.overlay = None;
-        self.transcript_cells.clear();
-        self.deferred_history_lines.clear();
-        self.has_emitted_history_lines = false;
-        self.backtrack = BacktrackState::default();
-        self.backtrack_render_pending = false;
-        tui.terminal.clear_scrollback()?;
-        tui.terminal.clear()?;
         Ok(())
     }
 
@@ -1913,7 +1622,6 @@ impl App {
         self.active_thread_id = None;
         self.active_thread_rx = None;
         self.primary_thread_id = None;
-        self.last_subagent_backfill_attempt = None;
         self.primary_session_configured = None;
         self.pending_primary_events.clear();
         self.pending_acp_requests.clear();
@@ -1949,7 +1657,7 @@ impl App {
         match app_server.start_session(&config).await {
             Ok(started) => {
                 if let Err(err) = self
-                    .replace_chat_widget_with_app_server_thread(tui, app_server, started)
+                    .replace_chat_widget_with_app_server_thread(tui, started)
                     .await
                 {
                     self.chat_widget.add_error_message(format!(
@@ -1977,7 +1685,6 @@ impl App {
     async fn replace_chat_widget_with_app_server_thread(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AcpSession,
         started: AcpStartedThread,
     ) -> Result<()> {
         self.reset_thread_event_state();
@@ -1985,46 +1692,8 @@ impl App {
         self.replace_chat_widget(ChatWidget::new_with_app_event(init));
         self.enqueue_primary_thread_session(started.session, started.turns)
             .await?;
-        self.backfill_loaded_subagent_threads(app_server).await;
+
         Ok(())
-    }
-
-    async fn backfill_loaded_subagent_threads(&mut self, _app_server: &mut AcpSession) -> bool {
-        // TODO: re-implement via ACP once thread/loadedList is available
-        true
-    }
-
-    /// Returns the adjacent thread id for keyboard navigation, backfilling from the server if the
-    /// local cache has no neighbor.
-    ///
-    /// Tries the fast path first: ask `AgentNavigationState` directly. If it returns `None` (no
-    /// adjacent entry exists, typically because the cache was never populated with remote
-    /// subagents), performs a full `backfill_loaded_subagent_threads` and retries. This ensures the
-    /// first next/previous keypress in a resumed remote session discovers subagents on demand
-    /// without requiring the user to wait for a proactive fetch.
-    async fn adjacent_thread_id_with_backfill(
-        &mut self,
-        app_server: &mut AcpSession,
-        direction: AgentNavigationDirection,
-    ) -> Option<ThreadId> {
-        let current_thread = self.current_displayed_thread_id();
-        if let Some(thread_id) = self
-            .agent_navigation
-            .adjacent_thread_id(current_thread, direction)
-        {
-            return Some(thread_id);
-        }
-
-        let primary_thread_id = self.primary_thread_id?;
-        if self.last_subagent_backfill_attempt == Some(primary_thread_id) {
-            return None;
-        }
-
-        if self.backfill_loaded_subagent_threads(app_server).await {
-            self.last_subagent_backfill_attempt = Some(primary_thread_id);
-        }
-        self.agent_navigation
-            .adjacent_thread_id(self.current_displayed_thread_id(), direction)
     }
 
     fn fresh_session_config(&self) -> Config {
@@ -2081,6 +1750,7 @@ impl App {
         for event in snapshot.events {
             self.handle_thread_event_replay(event);
         }
+        self.chat_widget.finish_team_replay();
         self.chat_widget
             .set_queue_autosend_suppressed(/*suppressed*/ false);
         self.chat_widget
@@ -2265,7 +1935,6 @@ impl App {
             active_thread_id: None,
             active_thread_rx: None,
             primary_thread_id: None,
-            last_subagent_backfill_attempt: None,
             primary_session_configured: None,
             pending_primary_events: VecDeque::new(),
             pending_acp_requests: PendingAcpRequests::default(),
@@ -2336,7 +2005,7 @@ impl App {
                         AppRunControl::Continue
                     }
                     Some(event) = tui_events.next() => {
-                        match app.handle_tui_event(tui, &mut app_server, event).await {
+                        match app.handle_tui_event(tui, event).await {
                             Ok(control) => control,
                             Err(err) => break Err(err),
                         }
@@ -2392,7 +2061,6 @@ impl App {
     pub(crate) async fn handle_tui_event(
         &mut self,
         tui: &mut tui::Tui,
-        app_server: &mut AcpSession,
         event: TuiEvent,
     ) -> Result<AppRunControl> {
         if !matches!(event, TuiEvent::Draw) && self.splash.take().is_some() {
@@ -2410,7 +2078,7 @@ impl App {
         } else {
             match event {
                 TuiEvent::Key(key_event) => {
-                    self.handle_key_event(tui, app_server, key_event).await;
+                    self.handle_key_event(tui, key_event).await;
                 }
                 TuiEvent::Paste(pasted) => {
                     // Many terminals convert newlines to \r when pasting (e.g., iTerm2),
@@ -2505,9 +2173,7 @@ impl App {
                                 self.config = resume_config;
 
                                 match self
-                                    .replace_chat_widget_with_app_server_thread(
-                                        tui, app_server, resumed,
-                                    )
+                                    .replace_chat_widget_with_app_server_thread(tui, resumed)
                                     .await
                                 {
                                     Ok(()) => {
@@ -2562,7 +2228,7 @@ impl App {
                         Ok(forked) => {
                             self.shutdown_current_thread(app_server).await;
                             match self
-                                .replace_chat_widget_with_app_server_thread(tui, app_server, forked)
+                                .replace_chat_widget_with_app_server_thread(tui, forked)
                                 .await
                             {
                                 Ok(()) => {
@@ -3023,11 +2689,23 @@ impl App {
                     "config editing not yet implemented — edit tui_config.toml directly"
                 );
             }
+            AppEvent::MessageAgent {
+                recipient,
+                text,
+                mode,
+            } => {
+                self.message_agent(app_server, recipient, text, mode);
+            }
+            AppEvent::AgentMessageFailed {
+                recipient,
+                text,
+                error,
+            } => self.message_failed(recipient, text, error),
             AppEvent::OpenAgentPicker => {
-                self.open_agent_picker(app_server).await;
+                self.open_agent_picker();
             }
             AppEvent::SelectAgentThread(thread_id) => {
-                self.select_agent_thread(tui, app_server, thread_id).await?;
+                self.select_agent_thread(tui, thread_id).await?;
             }
             AppEvent::SetAppEnabled { id, enabled } => {
                 let _ = (id, enabled);
@@ -3223,9 +2901,14 @@ impl App {
             ThreadBufferedEvent::SessionNotification(notification) => self
                 .chat_widget
                 .handle_session_notification(notification, Some(ReplayKind::ThreadSnapshot)),
-            ThreadBufferedEvent::TurnLifecycle(event) => self
-                .chat_widget
-                .handle_turn_lifecycle(event, Some(ReplayKind::ThreadSnapshot)),
+            ThreadBufferedEvent::TurnLifecycle(event) => {
+                if let TurnLifecycleEvent::Started(turn) = &event {
+                    self.chat_widget
+                        .replay_thread_turns(vec![turn.clone()], ReplayKind::ThreadSnapshot);
+                }
+                self.chat_widget
+                    .handle_turn_lifecycle(event, Some(ReplayKind::ThreadSnapshot));
+            }
             ThreadBufferedEvent::Request(request) => self
                 .chat_widget
                 .handle_server_request(request, Some(ReplayKind::ThreadSnapshot)),
@@ -3334,12 +3017,7 @@ impl App {
         tui.frame_requester().schedule_frame();
     }
 
-    async fn handle_key_event(
-        &mut self,
-        tui: &mut tui::Tui,
-        app_server: &mut AcpSession,
-        key_event: KeyEvent,
-    ) {
+    async fn handle_key_event(&mut self, tui: &mut tui::Tui, key_event: KeyEvent) {
         // Some terminals, especially on macOS, encode Option+Left/Right as Option+b/f unless
         // enhanced keyboard reporting is available. We only treat those word-motion fallbacks as
         // agent-switch shortcuts when the composer is empty so we never steal the expected
@@ -3354,11 +3032,13 @@ impl App {
             && self.chat_widget.composer_text_with_pending().is_empty()
             && previous_agent_shortcut_matches(key_event, allow_agent_word_motion_fallback)
         {
-            if let Some(thread_id) = self
-                .adjacent_thread_id_with_backfill(app_server, AgentNavigationDirection::Previous)
-                .await
+            if let Some(thread_id) = self.agent_navigation.adjacent_thread_id(
+                self.current_displayed_thread_id(),
+                AgentNavigationDirection::Previous,
+            ) && let Err(err) = self.select_agent_thread(tui, thread_id).await
             {
-                let _ = self.select_agent_thread(tui, app_server, thread_id).await;
+                self.chat_widget
+                    .add_error_message(format!("Cannot switch agents: {err}"));
             }
             return;
         }
@@ -3369,11 +3049,13 @@ impl App {
             && self.chat_widget.composer_text_with_pending().is_empty()
             && next_agent_shortcut_matches(key_event, allow_agent_word_motion_fallback)
         {
-            if let Some(thread_id) = self
-                .adjacent_thread_id_with_backfill(app_server, AgentNavigationDirection::Next)
-                .await
+            if let Some(thread_id) = self.agent_navigation.adjacent_thread_id(
+                self.current_displayed_thread_id(),
+                AgentNavigationDirection::Next,
+            ) && let Err(err) = self.select_agent_thread(tui, thread_id).await
             {
-                let _ = self.select_agent_thread(tui, app_server, thread_id).await;
+                self.chat_widget
+                    .add_error_message(format!("Cannot switch agents: {err}"));
             }
             return;
         }
@@ -4677,29 +4359,63 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_attach_live_thread_for_selection_skips_closed_metadata_only_threads() {
+    async fn live_team_picker() -> Result<()> {
+        use agent_client_protocol::v1::schema::*;
         let mut app = make_test_app().await;
-        let thread_id = ThreadId::new();
-        app.agent_navigation.upsert(
-            thread_id,
-            Some("Ghost".to_string()),
-            Some("worker".to_string()),
-            /*is_closed*/ true,
-        );
-
-        assert!(!app.should_attach_live_thread_for_selection(thread_id));
-
-        app.agent_navigation.upsert(
-            thread_id,
-            Some("Ghost".to_string()),
-            Some("worker".to_string()),
-            /*is_closed*/ false,
-        );
-        assert!(app.should_attach_live_thread_for_selection(thread_id));
-
-        app.thread_event_channels
-            .insert(thread_id, ThreadEventChannel::new(/*capacity*/ 1));
-        assert!(!app.should_attach_live_thread_for_selection(thread_id));
+        let root = ThreadId::new();
+        app.enqueue_primary_thread_session(
+            test_thread_session(root, PathBuf::from("/tmp")),
+            vec![],
+        )
+        .await?;
+        let scout = ThreadId::new();
+        let writer = ThreadId::new();
+        for (parent, id, title, state) in [
+            (
+                root,
+                scout,
+                "Scout",
+                StateUpdate::Running(RunningStateUpdate::new()),
+            ),
+            (
+                scout,
+                writer,
+                "Writer",
+                StateUpdate::Running(RunningStateUpdate::new()),
+            ),
+            (
+                scout,
+                writer,
+                "Writer",
+                StateUpdate::Idle(IdleStateUpdate::new()),
+            ),
+            (
+                root,
+                ThreadId::new(),
+                "Reviewer",
+                StateUpdate::RequiresAction(RequiresActionStateUpdate::new()),
+            ),
+        ] {
+            let update = SubagentUpdate::new(id.to_string())
+                .title(title.to_string())
+                .state(state);
+            app.team_update(
+                parent,
+                SessionNotification::new(parent.to_string(), SessionUpdate::SubagentUpdate(update)),
+            )
+            .await?;
+            if id == scout {
+                app.open_agent_picker();
+                app.chat_widget
+                    .handle_key_event(KeyEvent::from(KeyCode::Down));
+            }
+        }
+        assert_eq!(app.chat_widget.picker_index("team"), Some(1));
+        insta::assert_snapshot!(crate::chatwidget::tests::render_bottom_popup(
+            &app.chat_widget,
+            88
+        ));
+        Ok(())
     }
 
     #[tokio::test]
@@ -5264,7 +4980,6 @@ mod tests {
             active_thread_id: None,
             active_thread_rx: None,
             primary_thread_id: None,
-            last_subagent_backfill_attempt: None,
             primary_session_configured: None,
             pending_primary_events: VecDeque::new(),
             pending_acp_requests: PendingAcpRequests::default(),
@@ -5302,7 +5017,6 @@ mod tests {
                 active_thread_id: None,
                 active_thread_rx: None,
                 primary_thread_id: None,
-                last_subagent_backfill_attempt: None,
                 primary_session_configured: None,
                 pending_primary_events: VecDeque::new(),
                 pending_acp_requests: PendingAcpRequests::default(),
@@ -5409,23 +5123,6 @@ mod tests {
         let mut refreshed_store = ThreadEventStore::new(/*capacity*/ 8);
         refreshed_store.set_session(session, turns);
         assert_eq!(refreshed_store.active_turn_id(), Some("turn-2"));
-    }
-
-    #[test]
-    fn thread_event_store_rebase_clears_session_notifications() {
-        let mut store = ThreadEventStore::new(/*capacity*/ 8);
-        store.push_turn_lifecycle(TurnLifecycleEvent::Started(test_turn(
-            "turn-1",
-            TurnStatus::InProgress,
-            Vec::new(),
-        )));
-
-        store.rebase_buffer_after_session_refresh();
-
-        // Session events (turn lifecycle, session notifications) are dropped by rebase
-        // since they aren't request-type events that survive session refresh.
-        let snapshot = store.snapshot();
-        assert!(snapshot.events.is_empty());
     }
 
     fn next_user_turn_op(op_rx: &mut tokio::sync::mpsc::UnboundedReceiver<Op>) -> Op {
@@ -5835,68 +5532,6 @@ mod tests {
             user_messages,
             vec!["first prompt".to_string(), "third prompt".to_string()]
         );
-    }
-
-    #[tokio::test]
-    async fn refreshed_snapshot_session_persists_resumed_turns() {
-        let mut app = make_test_app().await;
-        let thread_id = ThreadId::new();
-        let initial_session = test_thread_session(thread_id, PathBuf::from("/tmp/original"));
-        app.thread_event_channels.insert(
-            thread_id,
-            ThreadEventChannel::new_with_session(
-                /*capacity*/ 4,
-                initial_session.clone(),
-                Vec::new(),
-            ),
-        );
-
-        let resumed_turns = vec![test_turn(
-            "turn-1",
-            TurnStatus::Completed,
-            vec![ThreadItem::UserMessage {
-                id: "user-1".to_string(),
-                content: vec![AppServerUserInput::Text {
-                    text: "restored prompt".to_string(),
-                    text_elements: Vec::new(),
-                }],
-            }],
-        )];
-        let resumed_session = ThreadSessionState {
-            cwd: PathBuf::from("/tmp/refreshed"),
-            ..initial_session.clone()
-        };
-        let mut snapshot = ThreadEventSnapshot {
-            session: Some(initial_session),
-            turns: Vec::new(),
-            events: Vec::new(),
-            input_state: None,
-        };
-
-        app.apply_refreshed_snapshot_thread(
-            thread_id,
-            AcpStartedThread {
-                session: resumed_session.clone(),
-                turns: resumed_turns.clone(),
-                available_models: Vec::new(),
-            },
-            &mut snapshot,
-        )
-        .await;
-
-        assert_eq!(snapshot.session, Some(resumed_session.clone()));
-        assert_eq!(snapshot.turns, resumed_turns);
-
-        let store = app
-            .thread_event_channels
-            .get(&thread_id)
-            .expect("thread channel")
-            .store
-            .lock()
-            .await;
-        let store_snapshot = store.snapshot();
-        assert_eq!(store_snapshot.session, Some(resumed_session));
-        assert_eq!(store_snapshot.turns, snapshot.turns);
     }
 
     #[tokio::test]

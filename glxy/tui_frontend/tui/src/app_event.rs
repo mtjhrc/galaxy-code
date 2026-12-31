@@ -46,6 +46,16 @@ pub(crate) struct ConnectorsSnapshot {
 pub(crate) enum AppEvent {
     /// Open the agent picker for switching active threads.
     OpenAgentPicker,
+    AgentMessageFailed {
+        recipient: ThreadId,
+        text: String,
+        error: String,
+    },
+    MessageAgent {
+        recipient: ThreadId,
+        text: String,
+        mode: glxy_sdk::custom_requests::MessageMode,
+    },
     /// Switch the active thread to the selected agent.
     SelectAgentThread(ThreadId),
 

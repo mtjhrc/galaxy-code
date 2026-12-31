@@ -302,12 +302,12 @@ impl ListSelectionView {
     fn apply_filter(&mut self) {
         let previously_selected = self
             .selected_actual_idx()
+            .or_else(|| self.initial_selected_idx.take())
             .or_else(|| {
                 (!self.is_searchable)
                     .then(|| self.items.iter().position(|item| item.is_current))
                     .flatten()
-            })
-            .or_else(|| self.initial_selected_idx.take());
+            });
 
         if self.is_searchable && !self.search_query.is_empty() {
             let query_lower = self.search_query.to_lowercase();

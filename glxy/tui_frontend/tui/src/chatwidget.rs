@@ -201,10 +201,6 @@ const PLAN_IMPLEMENTATION_TITLE: &str = "Implement this plan?";
 const PLAN_IMPLEMENTATION_YES: &str = "Yes, implement this plan";
 const PLAN_IMPLEMENTATION_NO: &str = "No, stay in Plan mode";
 const PLAN_IMPLEMENTATION_CODING_MESSAGE: &str = "Implement the plan.";
-const MULTI_AGENT_ENABLE_TITLE: &str = "Enable subagents?";
-const MULTI_AGENT_ENABLE_YES: &str = "Yes, enable";
-const MULTI_AGENT_ENABLE_NO: &str = "Not now";
-const MULTI_AGENT_ENABLE_NOTICE: &str = "Subagents will be enabled in the next session.";
 const PLAN_MODE_REASONING_SCOPE_TITLE: &str = "Apply reasoning change";
 const PLAN_MODE_REASONING_SCOPE_PLAN_ONLY: &str = "Apply to Plan mode override";
 const PLAN_MODE_REASONING_SCOPE_ALL_MODES: &str = "Apply to global default and Plan mode override";
@@ -303,6 +299,7 @@ use crate::tui::FrameRequester;
 mod dynamic_mcp;
 mod executor_permissions;
 mod interrupts;
+mod team;
 use self::interrupts::InterruptManager;
 mod session_header;
 use self::session_header::SessionHeader;
@@ -708,6 +705,7 @@ pub(crate) struct ChatWidget {
     // notifications do not repeat this payload, so we promote it when the turn completes.
     pending_turn_copyable_output: Option<String>,
     running_commands: HashMap<String, RunningCommand>,
+    agent_recipient: Option<ThreadId>,
     collab_agent_metadata: HashMap<ThreadId, CollabAgentMetadata>,
     pending_collab_spawn_requests: HashMap<String, multi_agents::SpawnRequestSummary>,
     suppressed_exec_calls: HashSet<String>,
@@ -2208,41 +2206,6 @@ impl ChatWidget {
             galaxy_code_error_info,
             AppServerCodexErrorInfo::ActiveTurnNotSteerable { .. }
         ) && self.enqueue_rejected_steer()
-    }
-
-    pub(crate) fn open_multi_agent_enable_prompt(&mut self) {
-        let items = vec![
-            SelectionItem {
-                name: MULTI_AGENT_ENABLE_YES.to_string(),
-                description: Some(
-                    "Save the setting now. You will need a new session to use it.".to_string(),
-                ),
-                actions: vec![Box::new(|tx| {
-                    tx.send(AppEvent::UpdateFeatureFlags {
-                        updates: vec![(Feature::Collab, true)],
-                    });
-                    tx.send(AppEvent::InsertHistoryCell(Box::new(
-                        history_cell::new_warning_event(MULTI_AGENT_ENABLE_NOTICE.to_string()),
-                    )));
-                })],
-                dismiss_on_select: true,
-                ..Default::default()
-            },
-            SelectionItem {
-                name: MULTI_AGENT_ENABLE_NO.to_string(),
-                description: Some("Keep subagents disabled.".to_string()),
-                dismiss_on_select: true,
-                ..Default::default()
-            },
-        ];
-
-        self.bottom_pane.show_selection_view(SelectionViewParams {
-            title: Some(MULTI_AGENT_ENABLE_TITLE.to_string()),
-            subtitle: Some("Subagents are currently disabled in your config.".to_string()),
-            footer_hint: Some(standard_popup_hint_line()),
-            items,
-            ..Default::default()
-        });
     }
 
     pub(crate) fn set_token_info(&mut self, info: Option<TokenUsageInfo>) {
@@ -4091,6 +4054,7 @@ impl ChatWidget {
             plan_stream_controller: None,
             last_copyable_output: None,
             running_commands: HashMap::new(),
+            agent_recipient: None,
             collab_agent_metadata: HashMap::new(),
             pending_collab_spawn_requests: HashMap::new(),
             suppressed_exec_calls: HashSet::new(),
@@ -4921,6 +4885,14 @@ impl ChatWidget {
     }
 
     fn queue_user_message(&mut self, user_message: UserMessage) {
+        if let Some(recipient) = self.agent_recipient {
+            self.direct_message(
+                recipient,
+                user_message,
+                glxy_sdk::custom_requests::MessageMode::Queue,
+            );
+            return;
+        }
         if !self.is_session_configured() || self.bottom_pane.is_task_running() {
             self.queued_user_messages.push_back(user_message);
             self.refresh_pending_input_preview();
@@ -4930,6 +4902,15 @@ impl ChatWidget {
     }
 
     fn submit_user_message(&mut self, user_message: UserMessage) {
+        if let Some(recipient) = self.agent_recipient {
+            let mode = if self.agent_turn_running {
+                glxy_sdk::custom_requests::MessageMode::Steer
+            } else {
+                glxy_sdk::custom_requests::MessageMode::Queue
+            };
+            self.direct_message(recipient, user_message, mode);
+            return;
+        }
         if !self.is_session_configured() {
             tracing::warn!("cannot submit user message before session is configured; queueing");
             self.queued_user_messages.push_front(user_message);
@@ -5565,9 +5546,21 @@ impl ChatWidget {
         replay_kind: Option<ReplayKind>,
     ) {
         match notification.update {
+            acp::SessionUpdate::SubagentUpdate(update) => {
+                self.team_activity(update, replay_kind.is_some())
+            }
+            acp::SessionUpdate::SessionMessage(message) => self.peer_message(message),
             acp::SessionUpdate::AgentMessageChunk(chunk) => {
                 if let acp::ContentBlock::Text(text) = chunk.content {
-                    self.on_agent_message_delta(text.text);
+                    // Galaxy replays one complete block per saved message during
+                    // session/load, outside any live turn. There is no prompt
+                    // completion to flush its final unterminated line.
+                    if self.agent_turn_running {
+                        self.on_agent_message_delta(text.text);
+                    } else {
+                        self.on_agent_message(text.text);
+                        self.bottom_pane.hide_status_indicator();
+                    }
                 }
             }
             acp::SessionUpdate::AgentThoughtChunk(chunk) => {
@@ -5578,6 +5571,7 @@ impl ChatWidget {
                 }
             }
             acp::SessionUpdate::UserMessageChunk(chunk) => {
+                self.flush_answer_stream_with_separator();
                 if let acp::ContentBlock::Text(text) = chunk.content {
                     let item = galaxy_code_acp_protocol::ThreadItem::UserMessage {
                         id: uuid::Uuid::new_v4().to_string(),

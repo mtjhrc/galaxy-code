@@ -4,6 +4,7 @@
 mod chat;
 mod models;
 mod monty;
+mod team;
 mod tools;
 
 use std::future::Future;
@@ -46,6 +47,7 @@ pub fn all() -> Vec<Test> {
         models::titles_use_configured_fast_model,
     );
     tests.add("monty::compose", all, monty::compose);
+    tests.add("team::switch", one, team::switch);
     tests.add("monty::cancel", one, monty::cancel);
     tests.add("monty::coroutine", all, monty::coroutine);
     tests.add("monty::deferred", one, monty::deferred);

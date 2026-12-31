@@ -1,30 +1,30 @@
 # Agent switcher and shared conversations
 
 The session server implements native teams for ACP clients that advertise
-`subagents`. The TUI switcher remains a design proposal.
+`subagents`. The TUI advertises this capability and follows the team
+through its single connection to the session server.
 Open the [interactive prototype](agent-switcher.html)
 locally in a browser. It simulates seven agents, stores demo messages in
 browser storage and sends nothing over the network. Reset demo clears it.
 
 ## One composer, one explicit recipient
 
-Open `/agent` or `/subagents` in any conversation. Keep the transcript
-visible above the list. Pin Main first, then show agents in creation order
-with the task and parent for nested work. Keep selection stable by ID as
-statuses change. Give agents with identical names distinct short labels.
-Scroll the list to keep the highlighted row visible.
+Open `/agent` or `/subagents` in any conversation. Main comes first,
+followed by agents in first-seen order. Nested agents show their parent.
+Agents with identical names also show a short ID.
 
 - ↑ and ↓ move the highlight. Enter opens the conversation. Esc dismisses
-  the list without changing the recipient. Alt+← and Alt+→ cycle directly.
-- Show the recipient beside the input even when the list is closed. Store
-  drafts, scroll position and unread markers independently per conversation.
-  Bind a submission to its recipient before asynchronous work begins.
-- Enter sends directly to the selected agent. An idle agent starts a turn.
-  For a busy agent, offer Queue and Steer with Queue selected initially.
-  Keep failed submissions available to retry. Never redirect to Main.
-- Opening a thread reads its transcript without starting inference or
-  taking control from its parent. Background work continues. Surface
-  approvals globally with the requesting agent, executor and action.
+  the list without changing the recipient. Alt+← and Alt+→ cycle directly
+  when the composer is empty.
+- The footer identifies the recipient. Each conversation keeps its own
+  draft. Unread counts track turns completed in the background.
+- Enter sends text directly to the selected agent. An idle agent starts
+  a turn. For a busy child, Enter steers and Tab queues the message.
+  Failed submissions return to that child's composer.
+- Switching rebuilds the visible transcript from the local event history.
+  Background work continues and approval requests appear globally.
+  Use `/resume` on Main's saved session to restore the entire team,
+  including conversations you never opened.
 
 | Marker | Activity | Composer |
 | --- | --- | --- |
@@ -32,7 +32,6 @@ Scroll the list to keep the highlighted row visible.
 | Dim ○ Idle | Awaiting instructions | Send instructions |
 | Cyan ! Needs input | Pending user action | Open the specific request |
 | ? Unknown | Unconfirmed or disconnected | Wait for live state |
-| Dim – History | Recorded conversation only | Read only |
 
 Keep status text visible without color. Show unread counts independently.
 A failed or cancelled turn can leave a live agent idle. Show the outcome
@@ -172,6 +171,7 @@ history and is never rerun automatically. Send a new instruction to retry.
 Run `cargo test -p glxy-acp --test all team_test` in `glxy/` to exercise
 the ACP broker against mock inference. Storage tests run with
 `cargo test -p glxy --lib session::team`.
+Run `just e2e team::` from the repository root for the PTY switcher test.
 
 ### Additional acceptance checks
 

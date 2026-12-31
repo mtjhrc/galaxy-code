@@ -19,6 +19,7 @@ use agent_client_protocol::v1::Responder;
 use agent_client_protocol::v1::schema::AGENT_METHOD_NAMES;
 use agent_client_protocol::v1::schema::AgentCapabilities;
 use agent_client_protocol::v1::schema::CancelNotification;
+use agent_client_protocol::v1::schema::ClientCapabilities;
 use agent_client_protocol::v1::schema::Implementation;
 use agent_client_protocol::v1::schema::InitializeRequest;
 use agent_client_protocol::v1::schema::PermissionOptionKind;
@@ -28,6 +29,7 @@ use agent_client_protocol::v1::schema::RequestPermissionResponse;
 use agent_client_protocol::v1::schema::SelectedPermissionOutcome;
 use agent_client_protocol::v1::schema::SessionId;
 use agent_client_protocol::v1::schema::SessionNotification;
+use agent_client_protocol::v1::schema::SubagentCapabilities;
 use galaxy_code_acp_protocol::CommandExecutionApprovalDecision;
 use galaxy_code_acp_protocol::CommandExecutionRequestApprovalResponse;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
@@ -230,6 +232,7 @@ impl AcpClient {
 
         let connection = ready_rx.await.map_err(IoError::other)?;
         let initialize = InitializeRequest::new(ProtocolVersion::V1)
+            .client_capabilities(ClientCapabilities::new().subagents(SubagentCapabilities::new()))
             .client_info(Implementation::new(args.client_name, args.client_version));
         let response = timeout(
             INITIALIZE_TIMEOUT,
@@ -367,6 +370,15 @@ impl AcpRequestHandle {
             ));
         }
         self.connection.send_request(request).block_task().await
+    }
+
+    pub fn supports_agent_messages(&self) -> bool {
+        self.capabilities
+            .meta
+            .as_ref()
+            .and_then(|m| m.get("glxy/agentMessage"))
+            .and_then(serde_json::Value::as_u64)
+            == Some(1)
     }
 
     pub fn event_tx(&self) -> &mpsc::Sender<AcpEvent> {
