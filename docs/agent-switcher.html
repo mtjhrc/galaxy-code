@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galaxy Code · Agent switcher prototype</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--dim:#a09fa9;--line:#555461;--accent:#be9aff;--green:#84df9f;--cyan:#86ddea}
+body{margin:0;background:#19191e;color:#e5e3eb;font:16px/1.45 'DejaVu Sans Mono',monospace;height:100dvh;display:flex;flex-direction:column}
+button,input,select{font:inherit;color:inherit;background:transparent;border:0;padding:0}
+button,select{cursor:pointer}
+button:hover{text-decoration:underline}
+button:focus-visible,select:focus-visible{outline:1px solid var(--cyan)}
+[hidden]{display:none!important}
+header,footer,.bar,aside{display:flex;align-items:center;gap:1.5ch;flex-wrap:wrap}
+header,footer{padding:.5em 2ch;color:var(--dim);font-size:.9em}
+header{border-bottom:1px solid var(--line)}
+b{color:var(--accent)}
+strong{color:var(--cyan)}
+.right{margin-left:auto}
+main{flex:1;overflow:auto;min-height:4em;padding:0 2ch;overflow-wrap:anywhere}
+article{margin:1em 0;white-space:pre-wrap}
+article div{color:var(--dim);margin-bottom:.25em}
+article.user{color:var(--cyan)}
+article.peer{border-left:2px solid var(--accent);padding-left:1.5ch}
+article.peer div{color:var(--accent)}
+section{border:1px solid var(--line);margin:1em 1ch .2em;padding:0 .6ch}
+.bar{margin:-.8em .4ch .35em}
+.bar>*{background:#19191e;padding:0 1ch}
+#rows{outline:none;max-height:34dvh;overflow:auto}
+.row{width:100%;display:grid;grid-template-columns:2ch 2.5ch minmax(17ch,26ch) 12ch 1fr 8ch;text-align:left;align-items:center;padding:.1em 1ch}
+.row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dim,.task,.idle{color:var(--dim)}
+.running{color:var(--green)}
+.row[aria-selected=true]{background:#47385f}
+.row[aria-selected=true] .task,.row[aria-selected=true] .idle{color:#d2c8e3}
+.hint{color:var(--dim);padding:.45em 1ch;font-size:.88em}
+form{display:flex;gap:1ch;align-items:center;border-block:1px solid var(--line);padding:.85em 2ch}
+input{flex:1;min-width:0;outline:none}
+aside{padding:.6em 2ch;background:#24242b;color:var(--dim);font-size:.84em}
+aside button,select{color:var(--cyan)}
+option{background:#24242b}
+@media(max-width:760px){body{font-size:13px}.row{grid-template-columns:2ch 2ch 1fr 8ch 6ch;padding:.2em 0}.task,.wide{display:none}.bar{gap:0}.bar>*{padding:0 .4ch}header,footer,aside,form,main{padding-inline:1ch}aside{gap:1ch}}
+</style>
+<header><b>✦ glxy</b> <span class="wide">~/galaxy-code · </span><span id="title"></span><span class="right" id="status"></span></header>
+<main aria-live="polite"></main>
+<section>
+<div class="bar"><b>Agents</b><span id="counts" class="right"></span></div>
+<div id="rows" role="listbox" aria-label="Switch conversation" tabindex="0"></div>
+<div class="hint"><strong>↑↓</strong> move　<strong>Enter</strong> open　<strong>Esc</strong> back <span class="wide">　 ·　 ○ idle agents are ready for instructions</span></div>
+</section>
+<form hidden><b id="target"></b><input aria-label="Message" autocomplete="off" placeholder="Send instructions…"><button><strong>↵</strong></button></form>
+<footer><button id="toggle"></button><span class="right">Alt ← → cycle<span class="wide">　 /agent switch</span></span></footer>
+<aside>Prototype · simulated agents <button id="peer">Simulate peer message</button><button id="resume">Resume all</button><button class="right" id="reset">Reset demo</button></aside>
+<script>
+const $ = s => document.querySelector(s)
+const seed = [
+ ['Main','Coordinate dependency audit',true,'You','Find ways to speed up local builds. Leave Cargo.lock alone.','I split the audit into five tasks. I’ll collect the results here.'],
+ ['Dependencies','Duplicate crate versions',false,'Main','Which dependencies can we consolidate?','The workspace pulls in two versions of tower-http. The newer version has the CORS feature both callers need.'],
+ ['Build profile','Debug symbols and incremental builds',true,'Main','Check the local development profile.','I’m comparing the debug settings for development and tests.'],
+ ['Unused crates','Unused direct dependencies',false,'Main','Trace direct dependency usage.','I found three test-only dependencies. I sent the list to Build profile.'],
+ ['Features','Default features and TLS',true,'Main','Check what enables the second TLS stack.','I’m tracing the feature graph through the HTTP clients.'],
+ ['Source audit','Registry and Git sources',false,'Main','Check which Git dependencies are intentional.','The terminal patch is intentional. I asked Registry to check for a release.'],
+ ['Registry','↳ Source audit · Check upstream release',false,'Source audit','Is the terminal patch in a published release?','I couldn’t find it in the releases I checked.']
+]
+function initial(){
+ const agents = seed.map(([name,task,running,from,request,reply])=>({
+  name,task,running,log:[[from,request],[name,reply]],draft:'',unread:0,scroll:null
+ }))
+ agents[1].log.push(['Features','Does the newer tower-http release still support CORS?'],['→ Features','Yes. Both callers can use the same release.'])
+ agents[4].log.push(['→ Dependencies','Does the newer tower-http release still support CORS?'],['Dependencies','Yes. Both callers can use the same release.'])
+ return {agents,active:1}
+}
+const key='glxy.switcher.demo.v1'
+const state=JSON.parse(localStorage.getItem(key)) || initial()
+const {agents}=state
+const rows=$('#rows'), pane=$('main'), input=$('input')
+let cursor=state.active, picking=true
+const current=()=>agents[state.active]
+const save=()=>localStorage.setItem(key,JSON.stringify(state))
+function node(tag,text,style=''){
+ const el=document.createElement(tag)
+ el.textContent=text
+ el.className=style
+ return el
+}
+function draw(){
+ const a=current()
+ $('#title').textContent=a.name
+ $('#status').replaceChildren(node('span',a.running?'● Running':'○ Idle',a.running?'running':'idle'))
+ $('#counts').textContent=agents.filter(x=>x.running).length+' running · '+agents.filter(x=>!x.running).length+' idle'
+ $('#toggle').textContent='☷ '+agents.length+' agents'+(agents.some(x=>x.unread)?' · '+agents.reduce((n,x)=>n+x.unread,0)+' unread':'')
+ $('section').hidden=!picking
+ $('form').hidden=picking
+ $('#target').textContent='› '+a.name
+ input.placeholder=a.running?'Queue instructions…':'Send instructions…'
+ rows.replaceChildren()
+ agents.forEach((x,i)=>{
+  const row=node('button','','row')
+  row.id='agent-'+i
+  row.tabIndex=-1
+  row.setAttribute('role','option')
+  row.setAttribute('aria-selected',cursor===i)
+  const style=x.running?'running':'idle'
+  row.append(node('b',cursor===i?'❯':''),node('span',x.running?'●':'○',style),
+    node('span',x.name+(i===state.active?' ‹':'')),node('span',x.running?'Running':'Idle',style),
+    node('span',x.task,'task'),node('strong',x.unread?x.unread+' new':''))
+  row.onclick=()=>openThread(i)
+  rows.append(row)
+ })
+ rows.setAttribute('aria-activedescendant','agent-'+cursor)
+ if(picking) rows.children[cursor].scrollIntoView({block:'nearest'})
+}
+function transcript(){
+ const a=current()
+ pane.replaceChildren()
+ for(const [from,text] of a.log){
+  const item=node('article','',from==='You'?'user':from===a.name?'':'peer')
+  item.append(node('div',from==='You'?'› You':from===a.name?'✦ '+from:from.startsWith('→')?from:from+' → '+a.name),text)
+  pane.append(item)
+ }
+ pane.scrollTop=a.scroll??pane.scrollHeight
+}
+function openThread(i){
+ state.active=cursor=i
+ current().unread=0
+ picking=false
+ input.value=current().draft
+ draw()
+ transcript()
+ input.focus()
+ save()
+}
+function switcher(){
+ current().scroll=pane.scrollTop+pane.clientHeight>=pane.scrollHeight-2?null:pane.scrollTop
+ picking=true
+ cursor=state.active
+ draw()
+ rows.focus()
+}
+$('#toggle').onclick=()=>picking?openThread(state.active):switcher()
+document.onkeydown=e=>{
+ const move=delta=>(cursor+delta+agents.length)%agents.length
+ if(e.altKey && ['ArrowLeft','ArrowRight'].includes(e.key)){
+  e.preventDefault()
+  switcher()
+  openThread(move(e.key==='ArrowRight'?1:-1))
+ }else if(e.key==='Escape') $('#toggle').click()
+ else if(picking && ['ArrowDown','ArrowUp','Enter'].includes(e.key) && !e.target.closest('aside,footer')){
+  e.preventDefault()
+  if(e.key==='Enter') openThread(cursor)
+  else {cursor=move(e.key==='ArrowDown'?1:-1);draw()}
+ }
+}
+input.oninput=()=>{current().draft=input.value;save()}
+function deliver(from,body){
+ const a=current()
+ a.log.push([from,body])
+ a.scroll=null
+ const pending={from,due:Math.max(Date.now(),a.pending?.at(-1)?.due??0)+3200}
+ a.pending??=[]
+ a.pending.push(pending)
+ a.running=true
+ schedule(a,pending)
+ draw()
+ transcript()
+ save()
+}
+function schedule(a,pending){
+ setTimeout(()=>{
+  const {from}=pending
+  a.pending.shift()
+  a.log.push([a.name,'[Demo] Received instructions from '+from+'. Ready for the next task.'])
+  a.running=a.pending.length>0
+  if(from!=='You'){
+   const sender=agents.find(x=>x.name===from)
+   sender.log.push([a.name,'[Demo] Received your instructions.'])
+   if(sender===current()) transcript()
+   else sender.unread++
+  }
+  if(a===current()) transcript()
+  else a.unread++
+  draw()
+  save()
+ },Math.max(0,pending.due-Date.now()))
+}
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ const body=input.value.trim()
+ if(!body)return
+ input.value=current().draft=''
+ if(['/agent','/subagents'].includes(body)){save();switcher();return}
+ deliver('You',body)
+ input.focus()
+}
+$('#peer').onclick=()=>{
+ const sender=agents[state.active===4?1:4]
+ const body='Can you send me your findings on '+current().task.toLowerCase()+'?'
+ sender.log.push(['→ '+current().name,body])
+ deliver(sender.name,body)
+ if(picking) rows.focus()
+}
+$('#resume').onclick=()=>{save();location.reload()}
+$('#reset').onclick=()=>{localStorage.removeItem(key);location.reload()}
+for(const a of agents) for(const pending of a.pending??[]) schedule(a,pending)
+draw()
+transcript()
+rows.focus()
+</script>
+</html>
