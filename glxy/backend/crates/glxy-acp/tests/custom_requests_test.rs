@@ -405,3 +405,7 @@ mod dynamic_mcp;
 #[cfg(unix)]
 #[path = "custom_requests_test/executor_permissions.rs"]
 mod executor_permissions;
+
+#[cfg(unix)]
+#[path = "custom_requests_test/file_tools.rs"]
+mod file_tools;

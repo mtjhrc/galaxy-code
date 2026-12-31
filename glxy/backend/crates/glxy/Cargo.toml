@@ -6,6 +6,23 @@ authors = ["AAIF <ai-oss-tools@block.xyz>"]
 license = "Apache-2.0"
 repository = "https://github.com/aaif-goose/goose"
 description = "An AI agent"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "agent"
+path = "tests/agent.rs"
+
+[[test]]
+name = "compaction"
+path = "tests/compaction.rs"
+
+[[test]]
+name = "subprocess_cleanup"
+path = "tests/subprocess_cleanup.rs"
 
 [features]
 default = ["telemetry", "rustls-tls"]

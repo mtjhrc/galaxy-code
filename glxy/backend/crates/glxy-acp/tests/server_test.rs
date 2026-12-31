@@ -5,9 +5,6 @@ use crate::common_tests::run_close_session;
 use crate::common_tests::run_config_mcp;
 use crate::common_tests::run_config_option_model_set;
 use crate::common_tests::run_delete_session;
-use crate::common_tests::run_fs_read_text_file_true;
-use crate::common_tests::run_fs_write_text_file_false;
-use crate::common_tests::run_fs_write_text_file_true;
 use crate::common_tests::run_initialize_doesnt_hit_provider;
 use crate::common_tests::run_list_sessions;
 use crate::common_tests::run_load_model;
@@ -24,9 +21,6 @@ use crate::common_tests::run_prompt_image;
 use crate::common_tests::run_prompt_image_attachment;
 use crate::common_tests::run_prompt_mcp;
 use crate::common_tests::run_prompt_model_mismatch;
-use crate::common_tests::run_prompt_skill;
-use crate::common_tests::run_shell_terminal_false;
-use crate::common_tests::run_shell_terminal_true;
 use crate::tests_config_option_set_error;
 
 tests_config_option_set_error!(AcpServerConnection);
@@ -54,23 +48,6 @@ fn test_config_option_model_set() {
 #[test]
 fn test_delete_session() {
     run_test(async { run_delete_session::<AcpServerConnection>().await });
-}
-
-#[test]
-fn test_fs_read_text_file_true() {
-    run_test(async { run_fs_read_text_file_true::<AcpServerConnection>().await });
-}
-
-#[test]
-#[ignore = "requires a connected executor; tool router has no in-process fallback (see sub-task 8)"]
-fn test_fs_write_text_file_false() {
-    run_test(async { run_fs_write_text_file_false::<AcpServerConnection>().await });
-}
-
-#[test]
-#[ignore = "requires a connected executor; tool router has no in-process fallback (see sub-task 8)"]
-fn test_fs_write_text_file_true() {
-    run_test(async { run_fs_write_text_file_true::<AcpServerConnection>().await });
 }
 
 #[test]
@@ -146,22 +123,4 @@ fn test_prompt_mcp() {
 #[test]
 fn test_prompt_model_mismatch() {
     run_test(async { run_prompt_model_mismatch::<AcpServerConnection>().await });
-}
-
-#[test]
-#[ignore = "skill injection now requires a connected executor; no executor in unit tests"]
-fn test_prompt_skill() {
-    run_test(async { run_prompt_skill::<AcpServerConnection>().await });
-}
-
-#[test]
-#[ignore = "requires a connected executor; tool router has no in-process fallback (see sub-task 8)"]
-fn test_shell_terminal_false() {
-    run_test(async { run_shell_terminal_false::<AcpServerConnection>().await });
-}
-
-#[test]
-#[ignore = "requires a connected executor; tool router has no in-process fallback (see sub-task 8)"]
-fn test_shell_terminal_true() {
-    run_test(async { run_shell_terminal_true::<AcpServerConnection>().await });
 }

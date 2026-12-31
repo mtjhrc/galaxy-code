@@ -11,13 +11,11 @@ use agent_client_protocol::v1::schema::SessionInfo;
 use agent_client_protocol::v1::schema::ToolCallStatus;
 use fixtures::assert_notifications;
 use fixtures::Connection;
-use fixtures::FsFixture;
 use fixtures::Notification;
 use fixtures::OpenAiFixture;
 use fixtures::PermissionDecision;
 use fixtures::Session;
 use fixtures::SessionData;
-use fixtures::TerminalFixture;
 use fixtures::TestConnectionConfig;
 use fs_err as fs;
 use glxy::config::base::BACKEND_CONFIG_FILE;
@@ -33,8 +31,6 @@ use glxy_test_support::TEST_MODEL;
 use pretty_assertions::assert_eq;
 use sqlx::sqlite::SqlitePoolOptions;
 use std::sync::Arc;
-
-const SHELL_TEST_CONTENT: &str = "test-shell-content-98765";
 
 struct BasicSession<C: Connection> {
     conn: C,
@@ -210,132 +206,6 @@ pub async fn run_config_mcp<C: Connection>() {
             Notification::AgentMessage,
         ],
     );
-    expected_session_id.assert_matches(&session.session_id().0);
-}
-
-// Also proves developer loaded from backend_config.toml (not CLI args) gets ACP fs delegation.
-pub async fn run_fs_read_text_file_true<C: Connection>() {
-    // ACP fs-read routing has been removed; the session server no longer provides a
-    // standalone `read` tool. ToolRouter (sub-task 5) will re-introduce it.
-    // This test verifies that the ACP read_text_file handler is NOT invoked.
-    let expected_session_id = C::expected_session_id();
-    let openai = OpenAiFixture::new(vec![], expected_session_id.clone()).await;
-    let fs = FsFixture::new();
-    let config = TestConnectionConfig {
-        read_text_file: Some(fs.read_handler("/tmp/test_acp_read.txt", "test-read-content-12345")),
-        ..Default::default()
-    };
-    let mut conn = C::new(config, openai).await;
-    // Just verify a session can be created; the ACP handler is never invoked.
-    let _session_data = conn.new_session().await.unwrap();
-    fs.assert_not_called();
-}
-
-pub async fn run_fs_write_text_file_false<C: Connection>() {
-    let _ = fs::remove_file("/tmp/test_acp_write.txt");
-
-    let expected_session_id = C::expected_session_id();
-    let prompt =
-        "Use the write tool to write 'test-write-content-67890' to /tmp/test_acp_write.txt";
-    let openai = OpenAiFixture::new(
-        vec![
-            (
-                prompt.to_string(),
-                include_str!("../test_data/openai_fs_write_tool_call.txt"),
-            ),
-            (
-                r#"Created /tmp/test_acp_write.txt"#.into(),
-                include_str!("../test_data/openai_fs_write_tool_result.txt"),
-            ),
-        ],
-        expected_session_id.clone(),
-    )
-    .await;
-
-    let config = TestConnectionConfig {
-        builtins: vec!["developer".to_string()],
-        ..Default::default()
-    };
-    let mut conn = C::new(config, openai).await;
-    let SessionData { mut session, .. } = conn.new_session().await.unwrap();
-    expected_session_id.set(&session.session_id().0);
-
-    let output = session
-        .prompt(prompt, PermissionDecision::AllowOnce)
-        .await
-        .unwrap();
-    assert!(!output.text.is_empty());
-    assert_eq!(
-        fs::read_to_string("/tmp/test_acp_write.txt").unwrap(),
-        "test-write-content-67890"
-    );
-    assert_notifications(
-        &session.notifications(),
-        &[
-            Notification::ToolCall,
-            Notification::ToolCallContent("content".into()),
-            Notification::ToolCallStatus(ToolCallStatus::Completed),
-            Notification::AgentMessage,
-        ],
-    );
-    expected_session_id.assert_matches(&session.session_id().0);
-}
-
-pub async fn run_fs_write_text_file_true<C: Connection>() {
-    // ACP fs-write routing has been removed; writes now go directly to the local filesystem
-    // via DeveloperClient, identical to the _false variant.
-    let _ = fs::remove_file("/tmp/test_acp_write.txt");
-
-    let expected_session_id = C::expected_session_id();
-    let prompt =
-        "Use the write tool to write 'test-write-content-67890' to /tmp/test_acp_write.txt";
-    let openai = OpenAiFixture::new(
-        vec![
-            (
-                prompt.to_string(),
-                include_str!("../test_data/openai_fs_write_tool_call.txt"),
-            ),
-            (
-                r#"Created /tmp/test_acp_write.txt"#.into(),
-                include_str!("../test_data/openai_fs_write_tool_result.txt"),
-            ),
-        ],
-        expected_session_id.clone(),
-    )
-    .await;
-
-    let fs = FsFixture::new();
-    let config = TestConnectionConfig {
-        builtins: vec!["developer".to_string()],
-        write_text_file: Some(
-            fs.write_handler("/tmp/test_acp_write.txt", "test-write-content-67890"),
-        ),
-        ..Default::default()
-    };
-    let mut conn = C::new(config, openai).await;
-    let SessionData { mut session, .. } = conn.new_session().await.unwrap();
-    expected_session_id.set(&session.session_id().0);
-
-    let output = session
-        .prompt(prompt, PermissionDecision::AllowOnce)
-        .await
-        .unwrap();
-    assert!(!output.text.is_empty());
-    assert_eq!(
-        fs::read_to_string("/tmp/test_acp_write.txt").unwrap(),
-        "test-write-content-67890"
-    );
-    assert_notifications(
-        &session.notifications(),
-        &[
-            Notification::ToolCall,
-            Notification::ToolCallContent("content".into()),
-            Notification::ToolCallStatus(ToolCallStatus::Completed),
-            Notification::AgentMessage,
-        ],
-    );
-    // ACP write handler is not called; write goes to local filesystem.
-    fs.assert_not_called();
     expected_session_id.assert_matches(&session.session_id().0);
 }
 
@@ -941,134 +811,4 @@ pub async fn run_prompt_model_mismatch<C: Connection>() {
     // If session_model is seeded from the response, stream() detects the
     // mismatch and selects TEST_MODEL through the model config option before prompting.
     let BasicSession { conn: _, .. } = new_basic_session::<C>(config).await;
-}
-
-pub async fn run_prompt_skill<C: Connection>() {
-    let cwd = tempfile::tempdir().unwrap();
-    let skill_dir = cwd.path().join(".agents/skills/test-skill");
-    fs::create_dir_all(&skill_dir).unwrap();
-    fs::write(
-        skill_dir.join("SKILL.md"),
-        "---\nname: test-skill\ndescription: skill-loaded-in-acp-session\n---\nTest instructions\n",
-    )
-    .unwrap();
-
-    let expected_session_id = C::expected_session_id();
-    let openai = OpenAiFixture::new(
-        vec![(
-            "skill-loaded-in-acp-session".to_string(),
-            include_str!("../test_data/openai_basic.txt"),
-        )],
-        expected_session_id.clone(),
-    )
-    .await;
-
-    let config = TestConnectionConfig {
-        builtins: vec!["summon".to_string()],
-        cwd: Some(cwd),
-        ..Default::default()
-    };
-
-    let mut conn = C::new(config, openai).await;
-    let SessionData { mut session, .. } = conn.new_session().await.unwrap();
-    expected_session_id.set(&session.session_id().0);
-
-    let output = session
-        .prompt("what is 1+1", PermissionDecision::Cancel)
-        .await
-        .unwrap();
-    assert_eq!(output.text, "2");
-    expected_session_id.assert_matches(&session.session_id().0);
-}
-
-pub async fn run_shell_terminal_false<C: Connection>() {
-    let expected_session_id = C::expected_session_id();
-    let prompt = format!("Run the command echo {SHELL_TEST_CONTENT} and output only its result.");
-    let openai = OpenAiFixture::new(
-        vec![
-            (
-                prompt.clone(),
-                include_str!("../test_data/openai_shell_tool_call.txt"),
-            ),
-            (
-                SHELL_TEST_CONTENT.into(),
-                include_str!("../test_data/openai_shell_tool_result.txt"),
-            ),
-        ],
-        expected_session_id.clone(),
-    )
-    .await;
-
-    let config = TestConnectionConfig {
-        builtins: vec!["developer".to_string()],
-        ..Default::default()
-    };
-    let mut conn = C::new(config, openai).await;
-    let SessionData { mut session, .. } = conn.new_session().await.unwrap();
-    expected_session_id.set(&session.session_id().0);
-
-    let output = session
-        .prompt(&prompt, PermissionDecision::AllowOnce)
-        .await
-        .unwrap();
-    assert!(!output.text.is_empty());
-    assert_notifications(
-        &session.notifications(),
-        &[
-            Notification::ToolCall,
-            Notification::ToolCallContent("content".into()),
-            Notification::ToolCallStatus(ToolCallStatus::Completed),
-            Notification::AgentMessage,
-        ],
-    );
-    expected_session_id.assert_matches(&session.session_id().0);
-}
-
-pub async fn run_shell_terminal_true<C: Connection>() {
-    // ACP terminal routing has been removed; shell now runs locally via DeveloperClient,
-    // identical to the _false variant.
-    let expected_session_id = C::expected_session_id();
-    let prompt = format!("Run the command echo {SHELL_TEST_CONTENT} and output only its result.");
-    let openai = OpenAiFixture::new(
-        vec![
-            (
-                prompt.clone(),
-                include_str!("../test_data/openai_shell_tool_call.txt"),
-            ),
-            (
-                SHELL_TEST_CONTENT.into(),
-                include_str!("../test_data/openai_shell_tool_result.txt"),
-            ),
-        ],
-        expected_session_id.clone(),
-    )
-    .await;
-
-    let terminal = TerminalFixture::new(vec![]);
-    let config = TestConnectionConfig {
-        builtins: vec!["developer".to_string()],
-        terminal: Some(terminal.clone()),
-        ..Default::default()
-    };
-    let mut conn = C::new(config, openai).await;
-    let SessionData { mut session, .. } = conn.new_session().await.unwrap();
-    expected_session_id.set(&session.session_id().0);
-
-    let output = session
-        .prompt(&prompt, PermissionDecision::AllowOnce)
-        .await
-        .unwrap();
-    assert!(!output.text.is_empty());
-    assert_notifications(
-        &session.notifications(),
-        &[
-            Notification::ToolCall,
-            Notification::ToolCallContent("content".into()),
-            Notification::ToolCallStatus(ToolCallStatus::Completed),
-            Notification::AgentMessage,
-        ],
-    );
-    // ACP terminal is not called; shell runs locally.
-    terminal.assert_not_called();
-    expected_session_id.assert_matches(&session.session_id().0);
 }

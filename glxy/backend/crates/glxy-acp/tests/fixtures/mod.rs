@@ -170,7 +170,6 @@ pub async fn serve_agent_in_process(agent: Arc<GlxyAcpAgent>) -> (DuplexTranspor
 #[allow(dead_code)]
 pub async fn spawn_acp_server_in_process(
     openai_base_url: &str,
-    _builtins: &[String],
     data_root: &std::path::Path,
     provider_factory: Option<AcpProviderFactory>,
     current_model: &str,
@@ -494,7 +493,6 @@ pub struct SessionData<S> {
 pub struct TestConnectionConfig {
     pub subagents: bool,
     pub mcp_servers: Vec<McpServer>,
-    pub builtins: Vec<String>,
     pub cwd: Option<tempfile::TempDir>,
     pub data_root: PathBuf,
     pub provider_factory: Option<AcpProviderFactory>,
@@ -510,7 +508,6 @@ impl Default for TestConnectionConfig {
         Self {
             subagents: false,
             mcp_servers: Vec::new(),
-            builtins: Vec::new(),
             cwd: None,
             data_root: PathBuf::new(),
             provider_factory: None,
