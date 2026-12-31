@@ -1,5 +1,5 @@
 use super::*;
-use common_tests::fixtures::PermissionDecision;
+use crate::common_tests::fixtures::PermissionDecision;
 use glxy::conversation::message::Message;
 use pretty_assertions::assert_eq;
 use rmcp::model::CallToolRequestParams;

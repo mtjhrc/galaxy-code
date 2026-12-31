@@ -6,10 +6,15 @@ authors = ["AAIF <ai-oss-tools@block.xyz>"]
 license = "Apache-2.0"
 repository = "https://github.com/aaif-goose/goose"
 description = "An AI agent"
+autotests = false
 
 [[bin]]
 name = "generate-acp-schema"
 path = "src/bin/generate_acp_schema.rs"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [features]
 default = ["rustls-tls"]

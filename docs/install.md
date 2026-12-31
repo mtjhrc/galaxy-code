@@ -31,7 +31,7 @@ for test scope, snapshot review and the order of checks.
 The TUI tests include rendering snapshots, terminal input and replay
 checks. They do not require a running session server. The executor request
 test binds a temporary Unix socket. Run it independently with
-`cargo test --locked -p galaxy-code-tui --test executor_requests`.
+`cargo test --locked -p galaxy-code-tui --test all executor_requests`.
 The [planned Termlens tests](../ACP_DELEGATION_TODO.md#test-coverage)
 will exercise the built binary through a PTY.
 

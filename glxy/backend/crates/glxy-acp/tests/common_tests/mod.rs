@@ -1,5 +1,3 @@
-// Required when compiled as standalone test "common"; harmless warning when included as module.
-#![recursion_limit = "256"]
 #![allow(unused_attributes)]
 
 #[path = "../fixtures/mod.rs"]

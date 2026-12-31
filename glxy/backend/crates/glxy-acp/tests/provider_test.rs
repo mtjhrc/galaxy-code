@@ -1,30 +1,26 @@
-#![recursion_limit = "256"]
-
-#[allow(dead_code)]
-mod common_tests;
-use common_tests::fixtures::provider::AcpProviderConnection;
-use common_tests::fixtures::run_test;
-use common_tests::run_close_session;
-use common_tests::run_config_mcp;
-use common_tests::run_delete_session;
-use common_tests::run_fs_read_text_file_true;
-use common_tests::run_fs_write_text_file_false;
-use common_tests::run_fs_write_text_file_true;
-use common_tests::run_load_model;
-use common_tests::run_load_permission_denied;
-use common_tests::run_load_session_error;
-use common_tests::run_load_session_mcp;
-use common_tests::run_model_list;
-use common_tests::run_permission_persistence;
-use common_tests::run_prompt_basic;
-use common_tests::run_prompt_error;
-use common_tests::run_prompt_image;
-use common_tests::run_prompt_image_attachment;
-use common_tests::run_prompt_mcp;
-use common_tests::run_prompt_model_mismatch;
-use common_tests::run_prompt_skill;
-use common_tests::run_shell_terminal_false;
-use common_tests::run_shell_terminal_true;
+use crate::common_tests::fixtures::provider::AcpProviderConnection;
+use crate::common_tests::fixtures::run_test;
+use crate::common_tests::run_close_session;
+use crate::common_tests::run_config_mcp;
+use crate::common_tests::run_delete_session;
+use crate::common_tests::run_fs_read_text_file_true;
+use crate::common_tests::run_fs_write_text_file_false;
+use crate::common_tests::run_fs_write_text_file_true;
+use crate::common_tests::run_load_model;
+use crate::common_tests::run_load_permission_denied;
+use crate::common_tests::run_load_session_error;
+use crate::common_tests::run_load_session_mcp;
+use crate::common_tests::run_model_list;
+use crate::common_tests::run_permission_persistence;
+use crate::common_tests::run_prompt_basic;
+use crate::common_tests::run_prompt_error;
+use crate::common_tests::run_prompt_image;
+use crate::common_tests::run_prompt_image_attachment;
+use crate::common_tests::run_prompt_mcp;
+use crate::common_tests::run_prompt_model_mismatch;
+use crate::common_tests::run_prompt_skill;
+use crate::common_tests::run_shell_terminal_false;
+use crate::common_tests::run_shell_terminal_true;
 
 #[test]
 fn test_config_mcp() {

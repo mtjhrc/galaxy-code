@@ -1,13 +1,10 @@
-#[allow(dead_code)]
-mod common_tests;
-
-use common_tests::fixtures::run_test;
-use common_tests::fixtures::send_custom;
-use common_tests::fixtures::server::AcpServerConnection;
-use common_tests::fixtures::Connection;
-use common_tests::fixtures::Session;
-use common_tests::fixtures::SessionData;
-use common_tests::fixtures::TestConnectionConfig;
+use crate::common_tests::fixtures::run_test;
+use crate::common_tests::fixtures::send_custom;
+use crate::common_tests::fixtures::server::AcpServerConnection;
+use crate::common_tests::fixtures::Connection;
+use crate::common_tests::fixtures::Session;
+use crate::common_tests::fixtures::SessionData;
+use crate::common_tests::fixtures::TestConnectionConfig;
 use glxy::model::ModelConfig;
 use glxy::providers::base::MessageStream;
 use glxy::providers::base::Provider;
@@ -16,7 +13,7 @@ use glxy_acp::server::AcpProviderFactory;
 use glxy_test_support::EnforceSessionId;
 use std::sync::Arc;
 
-use common_tests::fixtures::OpenAiFixture;
+use crate::common_tests::fixtures::OpenAiFixture;
 
 struct MockProvider {
     name: String,
@@ -308,7 +305,7 @@ fn test_custom_unknown_method() {
 
 #[test]
 fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
-    use common_tests::fixtures::PermissionDecision;
+    use crate::common_tests::fixtures::PermissionDecision;
     use pretty_assertions::assert_eq;
     use serde_json::json;
     use std::time::Duration;
