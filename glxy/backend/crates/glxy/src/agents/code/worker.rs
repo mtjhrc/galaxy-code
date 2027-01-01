@@ -59,8 +59,32 @@ pub fn run_worker() -> Result<()> {
     let result = execute(&mut input, &mut send);
     send(match result {
         Ok(text) => Event::Done(text),
-        Err(error) => Event::Error(format!("{error:#}")),
+        Err(error) => Event::Error(script_error(&error)),
     })
+}
+
+fn script_error(error: &anyhow::Error) -> String {
+    let mut text = format!("{error:#}");
+    if let Some(exc) = error.downcast_ref::<MontyException>() {
+        match (exc.exc_type(), exc.message()) {
+            (ExcType::AttributeError, Some(msg)) if msg.contains("'MCP'") => {
+                text.push_str("\nInspect dir(server) for available methods and server.schemas for arguments. Use tools(name) to refresh discovery.");
+            }
+            (ExcType::TypeError, Some(msg))
+                if msg.contains("list")
+                    && msg.contains("await")
+                    && exc
+                        .traceback()
+                        .last()
+                        .and_then(|frame| frame.preview_line.as_deref())
+                        .is_some_and(|line| line.contains("tools(")) =>
+            {
+                text.push_str("\ntools(query) is synchronous and returns a list. Remove await.");
+            }
+            _ => {}
+        }
+    }
+    text
 }
 
 fn execute(
@@ -163,7 +187,7 @@ fn execute(
                     PrintWriter::CollectString(&mut output, Some(MAX_BYTES)),
                 )?;
             }
-            RunProgress::NameLookup(lookup) => bail!("Unknown name {}", lookup.name),
+            RunProgress::NameLookup(lookup) => bail!("Unknown name {}. Each new code script starts fresh. Reopen handles with await get_executor(name) or await get_mcp(name).", lookup.name),
             RunProgress::OsCall(call) => {
                 let OsFunctionCall::AsyncSleep(delay) = call.function_call else {
                     bail!("OS access is disabled. Use call() for executor tools.")
@@ -252,7 +276,7 @@ mod tests {
         assert!(evaluate("x")
             .unwrap_err()
             .to_string()
-            .contains("Unknown name"));
+            .contains("Unknown name x. Each new code script starts fresh"));
     }
 
     #[test]
@@ -311,10 +335,28 @@ await asyncio.gather(machine.read_file("data", line=2), other.shell("pwd", yield
     }
 
     #[test]
+    fn discovery_errors_explain_how_to_inspect_tools() {
+        for (code, hint) in [
+            ("await tools('wtl')", "Remove await"),
+            (
+                "server = MCP({'name':'wtl'}, 'attached')\nawait server.read_repo()",
+                "dir(server)",
+            ),
+        ] {
+            let mut lines = [Ok(serde_json::to_string(code).unwrap()), Ok("[]".into())].into_iter();
+            let error = execute(&mut lines, &mut |_| Ok(())).unwrap_err();
+            let message = script_error(&error);
+            assert!(message.contains(hint), "{message}");
+        }
+    }
+
+    #[test]
     fn http_attachment_exposes_only_its_own_methods_and_preserves_argument_names() {
         let code = r#"machine = await get_executor("e1")
 git = await machine.attach_mcp("git", url="https://example.test/mcp")
 assert not hasattr(git, "other")
+assert [n for n in dir(git) if n.startswith("read")] == ["read_repo"]
+assert git.schemas["read_repo"]["name"] == "mcp_git__read_repo"
 await git.read_repo(name="project")
 await git.call("detach", name="file")
 await git.detach()"#;

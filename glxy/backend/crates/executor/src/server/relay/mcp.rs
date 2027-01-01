@@ -74,7 +74,13 @@ pub(super) fn open(endpoint: McpEndpoint) -> Result<Socket, JSONRPCErrorError> {
                 .process_group(0)
                 .kill_on_drop(true)
                 .spawn()
-                .map_err(|err| internal_error(format!("start MCP command: {err}")))?;
+                .map_err(|err| {
+                    if err.kind() == std::io::ErrorKind::NotFound {
+                        internal_error(format!("Cannot start MCP executable {program:?}: {err}. Check the working directory and executor PATH with command -v. Verify the CLI's MCP subcommand with --help and pass each argument separately."))
+                    } else {
+                        internal_error(format!("start MCP command: {err}"))
+                    }
+                })?;
             let reader = child
                 .stdout
                 .take()
@@ -146,4 +152,23 @@ async fn forward_http(
         }
     }
     http.close().await.map_err(std::io::Error::other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn missing_program_reports_executable_and_launch_guidance() {
+        let cwd = tempfile::tempdir().unwrap();
+        let Err(error) = open(McpEndpoint::Stdio {
+            command: vec!["./missing-program".into(), "private-argument".into()],
+            cwd: cwd.path().to_owned(),
+        }) else {
+            panic!("unexpectedly started missing program");
+        };
+        assert!(error.message.contains("./missing-program"));
+        assert!(error.message.contains("command -v"));
+        assert!(!error.message.contains("private-argument"));
+    }
 }

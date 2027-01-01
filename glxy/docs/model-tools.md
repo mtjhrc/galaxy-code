@@ -297,7 +297,11 @@ paused workers. Restarting the server loses paused scripts.
 
 ### Discover and call tools
 
-`tools()` returns the live catalog, including deferred MCP actions.
+Each new `code` script starts with fresh variables. Reopen existing handles
+with `await get_executor(name)` and `await get_mcp(name)`. Resuming a paused
+script preserves its variables.
+
+`tools()` is synchronous. Call it without `await`. It returns the live catalog, including deferred MCP actions.
 `tools("words")` uses the same case-insensitive name and description
 matching as `search_tools`. Each entry includes its name, description,
 input schema and any deferred MCP instructions.
@@ -333,25 +337,35 @@ tools. All calls still use the live tool catalog and permission checks.
 
 ### Hotplugged MCP servers in Python
 
-The first argument to `attach_mcp` is a unique session alias. The second
-is an executable path or an argument list. A path is one literal argument,
-so use a list for flags. For example, given an installed server exposing
-`read_repo` on the selected executor, call it as follows.
+An attachment name is a session alias. Verify the executable and arguments
+on the selected executor before attaching. For example, check
+`command -v wtl` and `wtl --help` with the executor's shell. If the installed
+CLI provides the `mcp` subcommand, pass it as a separate argument.
 
 ```python
 machine = await get_executor("machine1")
-custom_git = await machine.attach_mcp("custom-git", ["/opt/bin/git-mcp", "--stdio"])
-await custom_git.read_repo(path=".")
+server = await machine.attach_mcp("wtl", ["wtl", "mcp"])
+print(dir(server))
+print(server.schemas)
 ```
 
 For HTTP, pass `url=…` instead of a command. An attachment outlives the
-script. Use `custom_git = await get_mcp("custom-git")` to open an existing
-attachment or pick up changed methods after a server notification.
-Inspect the attachment with `custom_git.info` and schemas with
-`tools("mcp_custom-git__")`. Methods use keyword arguments. For names that
-are invalid Python identifiers or conflict with handle attributes, use
-`await custom_git.call("read-repo", path=".")`. Remove the attachment
-with `await custom_git.detach()`. MCP calls resolve by session alias, so
+script. In the next script, reopen it to see the current methods. For
+example, if the schema lists `task_projects` with no required arguments:
+
+```python
+server = await get_mcp("wtl")
+print(server.schemas["task_projects"]["inputSchema"])
+print(await server.task_projects())
+```
+
+In code mode, `dir(server)` lists public MCP handle attributes and methods.
+`server.schemas` maps each original tool name to its definition. Both are
+local to the handle and synchronous. For a live search use `tools("wtl")`.
+Methods accept keyword arguments. For names that conflict with handle
+attributes or are invalid Python identifiers, use
+`await server.call("tool-name", **arguments)`. Remove the attachment
+with `await server.detach()`. MCP calls resolve by session alias, so
 reusing an alias routes subsequent calls to the current attachment.
 
 ### Parallel calls and results

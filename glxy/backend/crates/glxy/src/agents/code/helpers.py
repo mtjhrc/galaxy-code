@@ -105,20 +105,20 @@ class MCP:
         self.source = source
         configured = info["name"] if source == "configured" else None
         self._prefix = ("" if configured else "mcp_") + info["name"] + "__"
-        self._tools = []
+        self.schemas = {}
         for tool in tools(self._prefix):
             if tool.get("configured_server") != configured:
                 continue
             full_name = tool["name"]
             if full_name.startswith(self._prefix):
                 method = full_name[len(self._prefix):]
-                self._tools.append(method)
+                self.schemas[method] = tool
                 if not method.startswith("_") and not hasattr(self, method):
                     setattr(self, method, _mcp_method(full_name))
 
     async def call(self, tool, **kwargs):
-        if tool not in self._tools:
-            raise ValueError(f"Unknown MCP tool: {tool}")
+        if tool not in self.schemas:
+            raise ValueError(f"Unknown MCP tool: {tool}. Inspect dir(server) and server.schemas.")
         return await call(self._prefix + tool, kwargs)
 
     async def detach(self):
@@ -135,3 +135,13 @@ async def get_mcp(name):
         if item["name"] == name:
             return MCP(item, "attached")
     raise ValueError(f"Unknown MCP server: {name}")
+
+
+def dir(obj):
+    if not isinstance(obj, MCP):
+        raise TypeError("dir() in code mode expects an MCP handle")
+    attrs = ["call", "info", "schemas", "source", "detach"]
+    return sorted(attrs + [
+        name for name in obj.schemas
+        if not name.startswith("_") and name not in attrs
+    ])
