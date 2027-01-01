@@ -1,5 +1,7 @@
 //! Select executor tools against the active model for both discovery and dispatch.
+use glxy::agents::extension_manager::deferred::CODE_ONLY;
 use glxy::config::model_settings::ModelSettings;
+use glxy::config::model_settings::ToolAccess;
 use glxy::config::Config;
 use rmcp::model::Tool;
 
@@ -12,20 +14,15 @@ pub(crate) struct ToolSelection(ModelSettings);
 impl ToolSelection {
     pub(crate) fn load(config: &Config) -> Result<Self, String> {
         let selection = ModelSettings::load(config).map_err(|e| e.to_string())?;
-        let routes = Routes::default();
-        let mut known = routes.tools();
+        let mut known = Routes::tools();
         known.extend(super::team::tools());
-        known.extend(super::catalog::build_tools());
-        for key in selection.tool_names() {
-            // These tools are present only when the corresponding resource is available.
-            if matches!(
-                key,
-                "connect_mcp"
-                    | "disconnect_mcp"
-                    | "connect_executor"
-                    | "disconnect_executor"
-                    | "transfer"
-            ) || known.iter().any(|t| t.name.as_ref() == key)
+        for (key, access) in selection.tool_rules() {
+            if access == ToolAccess::CodeOnly
+                && (matches!(key, "code" | "call_tool") || key.starts_with("mcp_"))
+            {
+                return Err(format!("Tool {key} cannot be restricted to code"));
+            }
+            if known.iter().any(|t| t.name.as_ref() == key)
                 || key
                     .strip_prefix("mcp_")
                     .and_then(|s| s.split_once("__"))
@@ -41,7 +38,7 @@ impl ToolSelection {
 
 impl ToolRouter {
     pub(super) async fn available_tools(&self) -> Result<Vec<Tool>, rmcp::ServiceError> {
-        let mut tools = self.connections.routes.read().await.tools();
+        let mut tools = Routes::tools();
         if let Some(team) = &self.broker {
             tools.extend(super::team::tools());
             if self.session_id.0.as_ref() != team.root {
@@ -56,14 +53,24 @@ impl ToolRouter {
                 });
             }
         }
-        let enabled = self.model_filter().await?;
-        tools.retain(|tool| enabled(&tool.name));
+        let access = self.model_filter().await?;
+        tools.retain_mut(|tool| match access(&tool.name) {
+            ToolAccess::Disabled => false,
+            ToolAccess::Direct => true,
+            ToolAccess::CodeOnly => {
+                tool.meta
+                    .get_or_insert_with(Default::default)
+                    .0
+                    .insert(CODE_ONLY.into(), true.into());
+                true
+            }
+        });
         Ok(tools)
     }
 
     pub(super) async fn model_filter(
         &self,
-    ) -> Result<impl Fn(&str) -> bool + '_, rmcp::ServiceError> {
+    ) -> Result<impl Fn(&str) -> ToolAccess + '_, rmcp::ServiceError> {
         let manager = self
             .connections
             .manager
@@ -81,7 +88,7 @@ impl ToolRouter {
         Ok(move |name: &str| {
             self.selection
                 .0
-                .tool_enabled(&provider_name, &model.model_name, name)
+                .tool_access(&provider_name, &model.model_name, name)
         })
     }
 }
@@ -167,8 +174,46 @@ apply_patch = false
     }
 
     #[test]
+    fn built_in_access_and_user_overrides() {
+        use ToolAccess::CodeOnly;
+        use ToolAccess::Direct;
+        use ToolAccess::Disabled;
+        let defaults = load("").unwrap();
+        let overrides = load(
+            r#"
+[tools]
+apply_patch = "code"
+edit = true
+transfer = true
+[models."gpt*".tools]
+read = "code"
+"#,
+        )
+        .unwrap();
+        let modes = |config: &ToolSelection, model| {
+            ["read", "apply_patch", "edit", "transfer"]
+                .map(|tool| config.0.tool_access("proxy", model, tool))
+        };
+        assert_eq!(
+            modes(&defaults, "gpt-test"),
+            [Direct, Direct, Disabled, CodeOnly]
+        );
+        assert_eq!(
+            modes(&defaults, "other"),
+            [Direct, Disabled, Direct, CodeOnly]
+        );
+        assert_eq!(
+            modes(&overrides, "gpt-test"),
+            [CodeOnly, CodeOnly, Direct, Direct]
+        );
+    }
+
+    #[test]
     fn reject_unknown_tools_and_invalid_settings() {
         for text in [
+            "tools.code = 'code'",
+            "tools.call_tool = 'code'",
+            "tools.mcp_lab__lookup = 'code'",
             "tools.shell = 'false'",
             "tools.default.shell = false",
             "models.'g*t'.tools.shell = false",

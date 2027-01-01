@@ -15,6 +15,17 @@ use std::sync::Arc;
 
 use crate::common_tests::fixtures::OpenAiFixture;
 
+// Code mode launches this test executable as a Monty subprocess.
+#[cfg(unix)]
+#[ctor::ctor]
+fn dispatch_code_worker() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(glxy::agents::WORKER_ARG))
+    {
+        glxy::agents::run_worker().unwrap();
+        std::process::exit(0);
+    }
+}
+
 struct MockProvider {
     name: String,
     model_config: ModelConfig,
@@ -325,7 +336,7 @@ async fn attach_host(
 }
 
 #[test]
-fn user_connection_enables_executor_tools() {
+fn user_connection_preserves_executor_tools() {
     use serde_json::json;
     use std::time::Duration;
 
@@ -360,12 +371,11 @@ fn user_connection_enables_executor_tools() {
         let before = send_custom(conn.cx(), "_glxy/tools", request.clone())
             .await
             .unwrap();
-        assert!(!tool_names(&before).contains(&"shell"), "{before}");
-        assert!(!tool_names(&before).contains(&"connect_executor"));
         attach_host(&conn, &session.session_id().0, &host_uri, tmp.path()).await;
         let after = send_custom(conn.cx(), "_glxy/tools", request.clone())
             .await
             .unwrap();
+        assert_eq!(before["tools"], after["tools"]);
         let after_names = tool_names(&after);
         assert!(after_names.contains(&"connect_executor"));
         assert!(after_names.contains(&"shell"), "{after}");
@@ -403,3 +413,7 @@ mod file_tools;
 #[cfg(unix)]
 #[path = "custom_requests_test/project_hints.rs"]
 mod project_hints;
+
+#[cfg(unix)]
+#[path = "custom_requests_test/background.rs"]
+mod background;

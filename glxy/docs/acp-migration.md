@@ -69,6 +69,11 @@ replay history and receive child state. Explicit `session/close` releases
 live resources and keeps history. The server also supports `session/delete`
 and `session/fork`.
 
+When a subagent message starts a turn on the main session, the server sends
+`session_info_update` with an ACP `StateUpdate` in `_meta["glxy/mailTurn"]`.
+Running precedes the first chunk and idle follows the last, including on
+cancellation or error. Child turns use the state on `subagent_update`.
+
 The server opens managed executor stdio streams directly. SSH authentication
 uses an ephemeral askpass helper. Respond to `_glxy/ssh/prompt` with
 `{"answer":"…"}` only for the matching `sessionId` and `destination` while

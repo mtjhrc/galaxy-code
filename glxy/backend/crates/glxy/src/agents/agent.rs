@@ -34,7 +34,6 @@ use crate::conversation::fix_conversation;
 use crate::conversation::message::ActionRequiredData;
 use crate::conversation::message::Message;
 use crate::conversation::message::MessageContent;
-use crate::conversation::message::ProviderMetadata;
 use crate::conversation::message::SystemNotificationType;
 use crate::conversation::Conversation;
 use crate::mcp_utils::ToolResult;
@@ -112,6 +111,7 @@ impl AgentConfig {
 
 /// The main glxy Agent
 pub struct Agent {
+    pub(super) scripts: super::code::Scripts,
     pub(super) coroutines: super::code::Coroutines,
     pub(super) provider: SharedProvider,
     pub config: AgentConfig,
@@ -197,6 +197,7 @@ impl Agent {
         let permission_manager = Arc::clone(&config.permission_manager);
         let extension_manager = Arc::new(ExtensionManager::new(provider.clone()));
         Self {
+            scripts: Default::default(),
             coroutines: Default::default(),
             provider: provider.clone(),
             config,
@@ -239,7 +240,7 @@ impl Agent {
         tool_inspection_manager
     }
 
-    async fn drain_elicitation_messages(&self, session_id: &str) -> Vec<Message> {
+    pub(super) async fn drain_elicitation_messages(&self, session_id: &str) -> Vec<Message> {
         let mut messages = Vec::new();
         let manager = self.config.session_manager.clone();
         let mut elicitation_rx = ActionRequiredManager::global().request_rx.lock().await;
@@ -298,7 +299,7 @@ impl Agent {
         })
     }
 
-    async fn handle_approved_and_denied_tools(
+    pub(super) async fn handle_approved_and_denied_tools(
         &self,
         permission_check_result: &PermissionCheckResult,
         request_to_response_map: &mut HashMap<String, Message>,
@@ -1021,10 +1022,8 @@ impl Agent {
                                 }
 
                                 let mut request_to_response_map = HashMap::new();
-                                let mut request_metadata: HashMap<String, Option<ProviderMetadata>> = HashMap::new();
                                 for request in remaining_requests.iter() {
                                     request_to_response_map.insert(request.id.clone(), Message::user().with_generated_id());
-                                    request_metadata.insert(request.id.clone(), request.metadata.clone());
                                 }
 
                                 let mut pending = self.extension_manager.resolve_deferred_calls(
@@ -1034,100 +1033,12 @@ impl Agent {
                                 let stop = cancel_token.clone().unwrap_or_default();
                                 while !pending.is_empty() && !stop.is_cancelled() {
                                     let remaining_requests = std::mem::take(&mut pending);
-                                    // Run all tool inspectors
-                                    let inspection_results = self.tool_inspection_manager
-                                        .inspect_tools(
-                                            &session_config.id,
-                                            &remaining_requests,
-                                            conversation.messages(),
-                                        )
-                                        .await?;
-
-                                    let mut permission_check_result = self.tool_inspection_manager
-                                        .process_inspection_results_with_permission_inspector(
-                                            &remaining_requests,
-                                            &inspection_results,
-                                        )
-                                        .unwrap_or_else(|| {
-                                            let mut result = PermissionCheckResult {
-                                                approved: vec![],
-                                                needs_approval: vec![],
-                                                denied: vec![],
-                                            };
-                                            result.needs_approval.extend(remaining_requests.iter().cloned());
-                                            result
-                                        });
-
                                     {
-                                        let mut tool_approval_stream = self.handle_approval_tool_requests(
-                                            &permission_check_result.needs_approval,
-                                            &mut permission_check_result.approved,
-                                            &mut request_to_response_map,
-                                            &inspection_results,
-                                        );
-
-                                        while let Some(msg) = tool_approval_stream.try_next().await? {
-                                            yield AgentEvent::Message(msg);
+                                        let mut events = self.execute_batch(&session, conversation.messages(), remaining_requests,
+                                            &mut request_to_response_map, &mut programs, cancel_token.clone());
+                                        while let Some(event) = events.try_next().await? {
+                                            yield event;
                                         }
-                                    }
-
-                                    programs.enqueue(&mut permission_check_result.approved);
-                                    let tool_futures = self.handle_approved_and_denied_tools(
-                                        &permission_check_result,
-                                        &mut request_to_response_map,
-                                        cancel_token.clone(),
-                                        &session,
-                                    ).await?;
-
-                                    let with_id = tool_futures
-                                        .into_iter()
-                                        .map(|(request_id, stream)| {
-                                            stream.map(move |item| (request_id.clone(), item))
-                                        })
-                                        .collect::<Vec<_>>();
-
-                                    let mut combined = stream::select_all(with_id);
-
-                                    loop {
-                                        if is_token_cancelled(&cancel_token) {
-                                            break;
-                                        }
-
-                                        for msg in self.drain_elicitation_messages(&session_config.id).await {
-                                            yield AgentEvent::Message(msg);
-                                        }
-
-                                        tokio::select! {
-                                            biased;
-
-                                            tool_item = combined.next() => {
-                                                match tool_item {
-                                                    Some((request_id, item)) => {
-                                                        match item {
-                                                            ToolStreamItem::Result(output) => {
-                                                                if let Some(response) = request_to_response_map.get_mut(&request_id) {
-                                                                    let metadata = request_metadata.get(&request_id).and_then(|m| m.as_ref());
-                                                                    response.add_tool_response_with_metadata(request_id, output, metadata);
-                                                                }
-                                                            }
-                                                            ToolStreamItem::Message(msg) => {
-                                                                yield AgentEvent::McpNotification((request_id, msg));
-                                                            }
-                                                        }
-                                                    }
-                                                    None => break,
-                                                }
-                                            }
-
-                                            _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
-                                                // Continue loop to drain elicitation messages
-                                            }
-                                        }
-                                    }
-
-                                    // check for remaining elicitation messages after all tools complete
-                                    for msg in self.drain_elicitation_messages(&session_config.id).await {
-                                        yield AgentEvent::Message(msg);
                                     }
 
                                     pending = tokio::select! {

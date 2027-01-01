@@ -166,7 +166,7 @@ impl McpClientTrait for ToolRouter {
     ) -> Result<Vec<glxy::agents::extension_manager::deferred::DeferredTool>, McpError> {
         use glxy::agents::extension_manager::deferred::DeferredTool;
         self.refresh_mcp_tools().await;
-        let enabled = self.model_filter().await?;
+        let access = self.model_filter().await?;
         let routes = self.connections.routes.read().await;
         let mut tools = Vec::new();
         for mcp in routes
@@ -179,7 +179,11 @@ impl McpClientTrait for ToolRouter {
                 .peer_info()
                 .and_then(|i| i.instructions.as_deref())
                 .map(Arc::from);
-            for source in mcp.tools.values().filter(|t| enabled(&t.name)) {
+            for source in mcp
+                .tools
+                .values()
+                .filter(|t| access(&t.name) != glxy::config::model_settings::ToolAccess::Disabled)
+            {
                 tools.push(DeferredTool {
                     tool: source.clone(),
                     instructions: instructions.clone(),

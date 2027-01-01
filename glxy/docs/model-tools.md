@@ -9,6 +9,24 @@ run Podman, boot QEMU or invoke a launcher built with libkrun. The only
 Galaxy-specific step is attaching a Unix stream socket that speaks the
 executor protocol. There is no sandbox API to implement.
 
+## Keep the prompt prefix stable
+
+For a fixed model, role and configuration, keep the system prompt and
+ordered tool definitions identical across executor connections, disconnects
+and editor changes. Both [OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching)
+and [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+place tool definitions before conversation history. Changing a schema or
+inserting live state into the system prompt can prevent reuse of the
+cached history that follows it.
+
+Use `list_executors` for current IDs, working directories and processes.
+An empty list means no executor is connected. The user must attach the
+first one. Dispatch checks live resources and permissions on each call.
+For example, `transfer` needs two distinct executors and `close_editor`
+needs a pending draft. Keep dynamic MCP tools behind deferred discovery.
+A model switch or a change to a directly advertised MCP schema can still
+change the prefix.
+
 ## Example with rootless Podman
 
 Assume executor `e1` runs on a remote workstation. Only that workstation
@@ -145,8 +163,8 @@ tool definitions. If an executor MCP refresh fails, Galaxy hides that
 attachment's stale tools and retries on the next lookup. Servers that change
 their tools silently still require a reconnect.
 
-`connect_mcp` and `disconnect_mcp` are available while an executor is
-connected. A disconnect, transport failure or loss of the executor route
+`connect_mcp` and `disconnect_mcp` stay in the catalog even when no
+executor is connected. A disconnect, transport failure or loss of the executor route
 removes its MCP tools from discovery and dispatch.
 
 ### Deferred discovery
@@ -178,6 +196,55 @@ without an event loop setup. Arithmetic needs no executor.
 import math
 sum(math.sqrt(x) for x in [9, 16, 25])
 ```
+
+### Background scripts and timers
+
+Start with `code(code="...", background=true)` to return a task ID
+immediately. A foreground script also moves to the background on its
+first bare `yield_to_model(data)`. The model receives the notification
+and task ID in the tool result. The script keeps running without waiting
+for a reply. Use `await yield_to_model(data)` when the script needs
+a decision before continuing.
+
+For example, on a machine with a build status command, this script
+polls up to ten times and asks before retrying a failed build.
+
+```python
+import asyncio
+
+machine = await get_executor("machine1")
+yield_to_model("Monitoring the build")
+for attempt in range(10):
+    status = await machine.shell("build-status")
+    state = status["output"].strip()
+    if state == "failed":
+        if await yield_to_model({"retry": True, "attempt": attempt + 1}):
+            await machine.shell("retry-build")
+        else:
+            break
+    elif state == "passed":
+        break
+    await asyncio.sleep(30)
+state
+```
+
+Timers suspend the worker without calling the model. The session server
+allows up to one hour per sleep. Use `asyncio.sleep` with `await`.
+Blocking `time.sleep` and direct OS access remain disabled.
+
+Notifications, questions, failures and completion wake an idle agent.
+During a turn they queue in order for delivery after the turn ends.
+A notification reports `running`, a question reports `yielded` with a
+single-use resume ID, and a final result reports `completed` or `failed`.
+To resume in the background, pass `background=true` again with `resume`
+and `value`. A saved awaitable can be awaited later. If the notification
+has already gone out, awaiting it sends a question with the same data.
+
+Up to four background scripts can run per agent. Use
+`code(cancel="<task-id>")` to stop one. Cancelling the session's current
+work stops its active monitors. Unloading the session or restarting the
+server ends background scripts. Already issued commands may have effects
+on their executor.
 
 ### Yield to the model
 
@@ -229,11 +296,50 @@ from discovery. Executor tools also accept their short names. Arguments
 can be a JSON-compatible dictionary or keyword arguments.
 
 ```python
-executors = await call("list_executors")
-guest = [e for e in executors if e["name"] == "guest"][0]
-result = await call("shell", executor=guest["executor"], command="wc -l < notes.txt")
+machine = await get_executor("machine1")
+text = await machine.read_file("notes.txt")
+await machine.write_file("summary.txt", text.splitlines()[0])
+result = await machine.shell("wc -l < notes.txt")
 int(result["output"])
 ```
+
+`get_executor` calls `list_executors` and matches an exact name or ID.
+Missing and ambiguous matches fail. The handle exposes `.name` and `.id`
+and uses that ID for subsequent calls, even if a replacement connects
+under the same name. Lookups and methods count toward the tool call limit.
+
+Use `read_file(path, line=…, limit=…)`, `write_file(path, content)`,
+`edit(path, before, after)` or `apply_patch(patch)` as allowed by the
+model's tool settings. Other methods include `list_files`, `search`,
+`cd`, `shell`, `process_read`, `process_write`, `process_stop`,
+`close_editor` and `transfer_to(other, source, destination)`.
+Use `await machine.call("analyze", path="src")` for other single-executor
+tools. All calls still use the live tool catalog and permission checks.
+
+### Hotplugged MCP servers in Python
+
+The first argument to `attach_mcp` is a unique session alias. The second
+is an executable path or an argument list. A path is one literal argument,
+so use a list for flags. For example, given an installed server exposing
+`read_repo` on the selected executor, call it as follows.
+
+```python
+machine = await get_executor("machine1")
+custom_git = await machine.attach_mcp("custom-git", ["/opt/bin/git-mcp", "--stdio"])
+await custom_git.read_repo(path=".")
+```
+
+For HTTP, pass `url=…` instead of a command. An attachment outlives the
+script. Use `custom_git = await get_mcp("custom-git")` to open an existing
+attachment or pick up changed methods after a server notification.
+Inspect the attachment with `custom_git.info` and schemas with
+`tools("mcp_custom-git__")`. Methods use keyword arguments. For names that
+are invalid Python identifiers or conflict with handle attributes, use
+`await custom_git.call("read-repo", path=".")`. Remove the attachment
+with `await custom_git.detach()`. MCP calls resolve by session alias, so
+reusing an alias routes subsequent calls to the current attachment.
+
+### Parallel calls and results
 
 Use `asyncio.gather` for independent requests. Galaxy submits the ready
 calls together and returns results in argument order.
@@ -246,6 +352,7 @@ print(len(executors), len(mcps["attachments"]))
 
 - A call returns structured content when available. A single text block
   becomes a decoded JSON value when possible or a Python string otherwise.
+  File reads always return text, including JSON files.
   Other content is returned as a list of MCP content blocks.
 - Each action goes through normal inspection and permissions, including
   after a resume. A denied, disabled or failed action raises `RuntimeError`
@@ -265,7 +372,7 @@ print(len(executors), len(mcps["attachments"]))
   `provider_name` and `model_name`. The latter two describe the selected
   configuration, not a provider-reported resolution of an alias.
 - Scripts have 3 seconds of interpreter time across resumes and 64 host
-  calls, counting discovery, yields and each tool in a batch. Waiting for
+  calls, counting discovery, notifications, yields, timers and each tool in a batch. Waiting for
   the model does not consume interpreter time. Source, cumulative output
   and individual requests each have a 64 KiB limit. Worker messages allow
   up to 512 KiB per outgoing batch and 4 MiB for incoming results.
@@ -277,7 +384,25 @@ print(len(executors), len(mcps["attachments"]))
 [Configure individual tools](../../docs/config.md#executor-tool-selection)
 by provider and raw model ID. The [router](../backend/crates/glxy-acp/src/tool_router/mod.rs)
 checks the active model when listing tools and again before dispatch.
-By default the model can use tools available on the live connections.
+The table below includes direct and code-only tools. With the
+[built-in settings](../backend/crates/glxy/src/config/tool_defaults.toml),
+`gpt*` models use `apply_patch` and other models use `edit`. The other
+editing interface is disabled even inside `code`. Both can use `write`.
+
+The following operations default to code-only access.
+
+- File and environment discovery uses `list_files`, `search`, `analyze`,
+  `list_skills`, `list_agents`, `list_peers` and `cd`.
+- Process and editor management uses `process_write`, `process_stop`
+  and `close_editor`.
+- Connection management uses `transfer`, `disconnect_executor`,
+  `list_mcp`, `connect_mcp` and `disconnect_mcp`.
+
+Inside `code`, inspect a schema with `tools("list_files")` or run
+`await call("list_files", executor="e1", path=".")` using a live ID.
+These operations still require the same permissions. The MCP wrapper
+`call_tool` cannot invoke code-only executor tools.
+
 `view_image` also checks the model's input capabilities.
 
 | Operation | Tools |
@@ -296,8 +421,8 @@ By default the model can use tools available on the live connections.
 | Discover and invoke deferred MCP tools | `search_tools`, `call_tool` |
 | Manage dynamic MCPs | `list_mcp`, `connect_mcp`, `disconnect_mcp` |
 
-Galaxy always offers `list_executors`. A live executor enables
-`connect_executor`. A detachable target enables `disconnect_executor`.
+Use `list_executors` to find a live parent for `connect_executor` or a
+detachable target for `disconnect_executor`.
 Pass a live ID as `executor` for each single-executor call. Use
 `cd(executor="e1", path="src")` to change one executor's working directory.
 `list_executors` reports its initial `root` and current `cwd`. Relative paths
@@ -306,7 +431,7 @@ files directly. Enforce permissions in the executor environment.
 
 ### Transfer between executors
 
-Galaxy offers `transfer` with at least two live executors. Each endpoint
+`transfer` requires at least two live executors. Each endpoint
 takes either a regular file path or a Bash command. Use distinct live IDs.
 Each endpoint uses its own working directory.
 

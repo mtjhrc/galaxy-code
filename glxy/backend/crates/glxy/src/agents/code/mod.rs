@@ -1,6 +1,8 @@
 //! Monty pauses at each host call. Only the outer code request is recorded in
 //! provider history. Every inner action goes through the agent's inspection and
 //! approval loop under its real name and a fresh confirmation ID.
+mod background;
+pub(super) use background::Scripts;
 mod coroutines;
 pub(super) use coroutines::Coroutines;
 pub mod worker;
@@ -46,11 +48,14 @@ const MAX_CALLS: usize = 64;
 pub struct Script {
     /// Start a fresh async Python script (up to 64 KiB).
     code: Option<String>,
+    /// Return a task ID now and wake the model on notifications, yield or completion.
+    #[serde(default)]
+    background: bool,
     /// Continue a paused script with this single-use ID and the supplied value.
     resume: Option<String>,
     /// JSON sent to the waiting yield_to_model expression. Omit for None.
     value: Option<Value>,
-    /// Discard a paused script by ID.
+    /// Cancel a running task or discard a paused script by ID.
     cancel: Option<String>,
 }
 
@@ -65,6 +70,8 @@ struct Invocation {
 enum Event {
     List(String),
     Calls(Vec<Invocation>),
+    Sleep(Duration),
+    Notify { data: Value, output: String },
     Yield { data: Value, output: String },
     Done(String),
     Error(String),
@@ -79,7 +86,7 @@ enum CallOutcome {
 
 #[derive(Debug, PartialEq)]
 enum PendingCall {
-    Response(String),
+    Response { id: String, name: String },
     Error(String),
 }
 
@@ -137,7 +144,7 @@ impl Worker {
         );
         let event: Event = serde_json::from_slice(&line)?;
         let count = match &event {
-            Event::List(_) | Event::Yield { .. } => 1,
+            Event::List(_) | Event::Yield { .. } | Event::Notify { .. } | Event::Sleep(_) => 1,
             Event::Calls(batch) => {
                 ensure!(!batch.is_empty(), "Empty tool batch");
                 batch.len()
@@ -164,14 +171,19 @@ impl Worker {
             match event {
                 Event::Done(text) => return Ok(Step::Complete(text)),
                 Event::Error(error) => bail!("{error}"),
+                Event::Sleep(delay) => {
+                    ensure!(delay <= Duration::from_secs(3600), "sleep exceeds one hour");
+                    tokio::time::sleep(delay).await;
+                    input = Value::Null;
+                }
+                Event::Notify { data, output } => {
+                    return Ok(Step::Notification(Box::new(self), data, output))
+                }
                 Event::Yield { data, output } => {
                     let resume = agent.coroutines.park(session, self).await?;
-                    return Ok(Step::Complete(
-                        serde_json::json!({
-                            "status":"yielded", "resume":resume, "data":data, "output":output
-                        })
-                        .to_string(),
-                    ));
+                    return Ok(Step::Paused(serde_json::json!({
+                        "status":"yielded", "resume":resume, "data":data, "output":output
+                    })));
                 }
                 Event::List(query) => {
                     let mut catalog = catalog(agent, session).await?;
@@ -185,7 +197,13 @@ impl Worker {
                     input = Value::Array(entries);
                 }
                 Event::Calls(batch) => {
-                    return Ok(Step::Action(Box::new((self, batch))));
+                    let catalog = catalog(agent, session).await?;
+                    let (actions, pending) = resolve_invocations(batch, &catalog);
+                    if actions.is_empty() {
+                        input = collect_results(pending, &mut Responses::new())?;
+                    } else {
+                        return Ok(Step::Action(Box::new((self, actions, pending))));
+                    }
                 }
             }
         }
@@ -197,6 +215,7 @@ async fn catalog(agent: &Agent, session: &str) -> Result<Vec<DeferredTool>> {
         .list_tools(session, None)
         .await?
         .into_iter()
+        .chain(agent.extension_manager.code_only_tools(session).await?)
         .filter(is_tool_visible_to_model)
         .map(|tool| DeferredTool {
             tool,
@@ -230,7 +249,7 @@ fn resolve_invocations(
             metadata: None,
             tool_meta: entry.tool.meta.clone().map(|m| Value::Object(m.0)),
         });
-        calls.push(PendingCall::Response(id));
+        calls.push(PendingCall::Response { id, name });
     }
     (actions, calls)
 }
@@ -242,7 +261,9 @@ pub(super) struct Programs {
 }
 
 enum Step {
-    Action(Box<(Worker, Vec<Invocation>)>),
+    Paused(Value),
+    Notification(Box<Worker>, Value, String),
+    Action(Box<(Worker, Vec<ToolRequest>, Vec<PendingCall>)>),
     Complete(String),
 }
 
@@ -267,6 +288,7 @@ impl Script {
             .clone()
             .context("missing script arguments")?;
         let Script {
+            background,
             code,
             resume,
             value,
@@ -279,11 +301,21 @@ impl Script {
                 value.unwrap_or(Value::Null),
             ),
             (None, None, Some(id), None) => {
+                ensure!(!background, "cancel cannot be run in the background");
+                if agent.scripts.cancel(&id).await {
+                    return Ok(Step::Complete("Cancelled background script".into()));
+                }
                 drop(agent.coroutines.take(session, &id).await?);
                 return Ok(Step::Complete("Cancelled paused script".to_owned()));
             }
             _ => bail!("Use exactly one of code, resume with optional value, or cancel"),
         };
+        if background {
+            let task = agent.scripts.launch(session, worker, input).await?;
+            return Ok(Step::Complete(
+                serde_json::json!({"status":"running","task":task}).to_string(),
+            ));
+        }
         worker.step(input, agent, session).await
     }
 }
@@ -311,26 +343,9 @@ impl Programs {
         responses: &mut Responses,
     ) -> Result<Vec<ToolRequest>> {
         loop {
-            let (outer, result) = if let Some((outer, worker, calls)) = self.suspended.take() {
-                // Drain the entire batch even if one call failed, and preserve
-                // Monty's order regardless of completion order.
-                let outcomes = calls
-                    .into_iter()
-                    .map(|call| match call {
-                        PendingCall::Response(id) => {
-                            let message = responses
-                                .remove(&id)
-                                .context("missing nested tool response")?;
-                            tool_value(message)
-                        }
-                        PendingCall::Error(error) => Ok(CallOutcome::Error(error)),
-                    })
-                    .collect::<Result<Vec<_>>>();
-                let step = match outcomes {
-                    Ok(outcomes) => match serde_json::to_value(outcomes) {
-                        Ok(input) => worker.step(input, agent, session).await,
-                        Err(error) => Err(error.into()),
-                    },
+            let (outer, result) = if let Some((outer, worker, pending)) = self.suspended.take() {
+                let step = match collect_results(pending, responses) {
+                    Ok(input) => worker.step(input, agent, session).await,
                     Err(error) => Err(error),
                 };
                 (outer, step)
@@ -342,28 +357,19 @@ impl Programs {
             };
             let output = match result {
                 Ok(Step::Action(next)) => {
-                    let (worker, invocations) = *next;
-                    let prepared: Result<(Worker, Vec<ToolRequest>, Vec<PendingCall>)> =
-                        async move {
-                            let catalog = catalog(agent, session).await?;
-                            let (actions, calls) = resolve_invocations(invocations, &catalog);
-                            Ok((worker, actions, calls))
-                        }
-                        .await;
-                    match prepared {
-                        Ok((worker, actions, calls)) => {
-                            for action in &actions {
-                                responses
-                                    .insert(action.id.clone(), Message::user().with_generated_id());
-                            }
-                            self.suspended = Some((outer, worker, calls));
-                            if actions.is_empty() {
-                                continue;
-                            }
-                            return Ok(actions);
-                        }
+                    let (worker, actions, pending) = *next;
+                    prepare(&actions, responses);
+                    self.suspended = Some((outer, worker, pending));
+                    return Ok(actions);
+                }
+                Ok(Step::Notification(worker, data, output)) => {
+                    match agent.scripts.launch(session, *worker, Value::Null).await {
+                        Ok(task) => CallToolResult::success(vec![Content::text(serde_json::json!({"status":"running","task":task,"data":data,"output":output}).to_string())]),
                         Err(err) => CallToolResult::error(vec![Content::text(format!("{err:#}"))]),
                     }
+                }
+                Ok(Step::Paused(body)) => {
+                    CallToolResult::success(vec![Content::text(body.to_string())])
                 }
                 Ok(Step::Complete(text)) => CallToolResult::success(vec![Content::text(text)]),
                 Err(err) => CallToolResult::error(vec![Content::text(format!("{err:#}"))]),
@@ -376,7 +382,29 @@ impl Programs {
     }
 }
 
-fn tool_value(response: Message) -> Result<CallOutcome> {
+fn prepare(actions: &[ToolRequest], responses: &mut Responses) {
+    for action in actions {
+        responses.insert(action.id.clone(), Message::user().with_generated_id());
+    }
+}
+
+fn collect_results(pending: Vec<PendingCall>, responses: &mut Responses) -> Result<Value> {
+    let outcomes = pending
+        .into_iter()
+        .map(|call| match call {
+            PendingCall::Response { id, name } => {
+                let message = responses
+                    .remove(&id)
+                    .context("missing nested tool response")?;
+                tool_value(&name, message)
+            }
+            PendingCall::Error(error) => Ok(CallOutcome::Error(error)),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(serde_json::to_value(outcomes)?)
+}
+
+fn tool_value(name: &str, response: Message) -> Result<CallOutcome> {
     let tool_response = response
         .content
         .iter()
@@ -402,6 +430,10 @@ fn tool_value(response: Message) -> Result<CallOutcome> {
     }
     if let [content] = result.content.as_slice() {
         if let Some(text) = content.as_text() {
+            // Preserve the exact contents of files that happen to contain JSON.
+            if name == "read" {
+                return Ok(CallOutcome::Value(Value::String(text.text.clone())));
+            }
             return Ok(CallOutcome::Value(
                 serde_json::from_str(&text.text)
                     .unwrap_or_else(|_| Value::String(text.text.clone())),
@@ -427,7 +459,7 @@ mod tests {
             )])),
         );
         assert_eq!(
-            tool_value(success).unwrap(),
+            tool_value("available", success).unwrap(),
             CallOutcome::Value(json!({"ok": true}))
         );
 
@@ -436,7 +468,7 @@ mod tests {
             Ok(CallToolResult::error(vec![Content::text("boom")])),
         );
         assert_eq!(
-            tool_value(error).unwrap(),
+            tool_value("available", error).unwrap(),
             CallOutcome::Error("boom".to_string())
         );
     }
@@ -472,13 +504,16 @@ mod tests {
                 PendingCall::Error(
                     "Unavailable tool missing. Check tools() for live names.".to_string()
                 ),
-                PendingCall::Response(actions[0].id.clone()),
+                PendingCall::Response {
+                    id: actions[0].id.clone(),
+                    name: "available".into()
+                },
             ]
         );
     }
 
     #[test]
     fn missing_nested_response_remains_a_host_error() {
-        assert!(tool_value(Message::user()).is_err());
+        assert!(tool_value("available", Message::user()).is_err());
     }
 }

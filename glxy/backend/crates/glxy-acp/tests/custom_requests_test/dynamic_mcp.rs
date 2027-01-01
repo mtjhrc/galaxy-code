@@ -66,6 +66,7 @@ impl Provider for McpProvider {
 
         assert!(available("search_tools") && available("call_tool"));
         assert!(!available(ECHO));
+        assert!(!available("connect_mcp") && !available("disconnect_mcp"));
         let direct = if replies.len() < 18 {
             "direct__echo"
         } else {
@@ -93,18 +94,18 @@ impl Provider for McpProvider {
                 matches!(
                     name.as_ref(),
                     "direct__echo"
+                        | "code"
                         | "connect_executor"
-                        | "connect_mcp"
                         | "search_tools"
                         | "call_tool"
                         | "list_mcp"
-                        | "disconnect_mcp"
                         | "disconnect_executor"
                 ),
                 "Unexpected call in history: {name}"
             );
         }
-        if (1..=14).contains(&replies.len()) {
+        // Only the direct MCP schema change at step 18 should alter the prefix.
+        if replies.len() < 18 {
             let prompt_cache = json!([system, tools]);
             assert_eq!(
                 self.prompt_cache.get_or_init(|| prompt_cache.clone()),
@@ -120,13 +121,19 @@ impl Provider for McpProvider {
         let dynamic = ECHO;
         let message = match replies.len() {
             0 => call("connect_executor", self.connect.get().unwrap().clone()),
-            1 | 13 => call(
-                "connect_mcp",
-                json!({
-                    "executor":executor(0), "name":"demo", "transport":"stdio", "command":COMMAND
-                }),
-            ),
-            2 => call("search_tools", json!({"query":"ECHO"})),
+            1 | 13 => {
+                let code = format!(
+                    r#"import json
+machine = await get_executor("guest")
+demo = await machine.attach_mcp("demo", {COMMAND:?})
+print(json.dumps(demo.info))"#
+                );
+                call("code", json!({"code":code}))
+            }
+            2 => {
+                assert!(replies[1].contains("tool_count"), "{replies:?}");
+                call("search_tools", json!({"query":"ECHO"}))
+            }
             3 => {
                 let found: Value = serde_json::from_str(&replies[2]).unwrap();
                 let tools = found["tools"].as_array().unwrap();
@@ -148,10 +155,13 @@ impl Provider for McpProvider {
                         (dynamic, "Echo instructions dynamic"),
                     ]
                 );
-                echo(dynamic)
+                call(
+                    "code",
+                    json!({"code": "demo = await get_mcp('demo')\nprint(await demo.echo(text='from a model'))"}),
+                )
             }
             4 => {
-                assert_eq!(replies[3], "echo: from a model");
+                assert_eq!(replies[3], "echo: from a model\n");
                 echo("lazy__echo")
             }
             5 => {
@@ -182,10 +192,13 @@ impl Provider for McpProvider {
                     names,
                     ["lazy__repeat", "lazy__restricted", "mcp_demo__repeat"]
                 );
-                echo("mcp_demo__repeat")
+                call(
+                    "code",
+                    json!({"code": "demo = await get_mcp('demo')\nprint(await demo.repeat(text='from a model'))"}),
+                )
             }
             8 => {
-                assert_eq!(replies[7], "echo: from a model");
+                assert_eq!(replies[7], "echo: from a model\n");
                 echo("lazy__repeat")
             }
             9 => {
@@ -194,7 +207,10 @@ impl Provider for McpProvider {
             }
             10 => {
                 assert!(replies[9].contains("unavailable"), "{replies:?}");
-                call("disconnect_mcp", json!({"name":"demo"}))
+                call(
+                    "code",
+                    json!({"code":"demo = await get_mcp('demo')\nawait demo.detach()"}),
+                )
             }
             11 => echo(dynamic),
             12 => {
@@ -269,6 +285,9 @@ fn dynamic_mcp_model_and_acp_lifecycle() {
                 r#"
 provider = "openai"
 model = "{model}"
+[tools]
+list_mcp = true
+disconnect_executor = true
 [permissions.user]
 never_allow = ["lazy__restricted"]
 [extensions.direct]

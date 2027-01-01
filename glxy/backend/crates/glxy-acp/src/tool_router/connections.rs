@@ -109,33 +109,26 @@ pub(super) struct Routes {
 }
 
 impl Routes {
-    pub fn tools(&self) -> Vec<Tool> {
+    /// Keep the prompt prefix independent of live routes and editor state.
+    pub fn tools() -> Vec<Tool> {
         let mut tools = vec![Tool::new(
             "list_executors",
             "List executor IDs, routes, roots and current directories for this session.",
             JsonObject::from_iter([("type".into(), json!("object"))]),
         )];
-        if !self.targets.is_empty() {
-            tools.push(Tool::new(
+        tools.push(Tool::new(
                 "connect_executor",
                 "Attach a child through a Unix socket on a live executor. Use a known socket path and the parent ID from list_executors.",
                 tool_schema::<Connect>(),
             ));
-        }
-        if self.targets.iter().any(|target| target.model_attached) {
-            tools.push(Tool::new(
+        tools.push(Tool::new(
                 "disconnect_executor",
                 "Detach a session-owned executor and all descendants. Does not destroy the environment.",
                 tool_schema::<Disconnect>(),
             ));
-        }
-        if !self.targets.is_empty() {
-            tools.extend(super::catalog::build_tools());
-        }
-        if self.targets.len() >= 2 {
-            tools.push(super::transfer::tool());
-        }
-        self.add_mcp_tools(&mut tools);
+        tools.extend(super::catalog::build_tools());
+        tools.push(super::transfer::tool());
+        Self::add_mcp_tools(&mut tools);
         tools
     }
 
@@ -590,17 +583,6 @@ mod tests {
     fn via_and_explicit_targets_are_required() {
         let missing = json!({"uri":"unix:///tmp/sock","root":"/","name":"guest"});
         assert!(serde_json::from_value::<Connect>(missing).is_err());
-        let empty = Routes::default().tools();
-        assert_eq!(
-            empty.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(),
-            vec![
-                "list_executors",
-                "code",
-                "search_tools",
-                "call_tool",
-                "list_mcp"
-            ]
-        );
         for tool in super::super::catalog::build_tools() {
             assert!(tool.input_schema["required"]
                 .as_array()
@@ -659,11 +641,7 @@ mod tests {
             .await?;
         assert_eq!(host["detachable"], false);
         assert_eq!(host["permission"], "ask");
-        let connect = connections
-            .routes
-            .read()
-            .await
-            .tools()
+        let connect = Routes::tools()
             .into_iter()
             .find(|t| t.name == "connect_executor")
             .unwrap();

@@ -17,31 +17,22 @@ use monty_types::ExcType;
 use monty_types::ExtFunctionResult;
 use monty_types::MontyException;
 use monty_types::MontyObject;
+use monty_types::OsFunctionCall;
 use monty_types::OsPolicy;
 use monty_types::PrintWriter;
 use monty_types::ResourceLimits;
 use monty_types::ResourceTracker;
+use monty_types::SleepMode;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::BufRead;
 use std::io::Write;
 use std::time::Duration;
+use std::time::Instant;
 
 pub const WORKER_ARG: &str = "--monty-worker";
 
-const HELPERS: &str = r#"import json as _json
-def tools(query=""):
-    return _json.loads(_tools(query))
-
-async def call(name, arguments=None, **kwargs):
-    if arguments is not None and kwargs:
-        raise TypeError("Pass a dictionary or keyword arguments")
-    payload = {"name": name, "arguments": kwargs if arguments is None else arguments}
-    return _json.loads(await _call(_json.dumps(payload)))
-
-async def yield_to_model(data):
-    return _json.loads(_yield(_json.dumps(data)))
-
-"#;
+const HELPERS: &str = include_str!("helpers.py");
 
 pub fn run_worker() -> Result<()> {
     #[cfg(unix)]
@@ -78,13 +69,14 @@ fn execute(
 ) -> Result<String> {
     let source: String = serde_json::from_str(&input.next().context("missing source")??)?;
     let runner = MontyRun::new(
-        format!("{HELPERS}{source}"),
+        format!("{HELPERS}\n{source}"),
         "code.py",
         vec![],
         CompileOptions::default(),
     )?
     .with_os_policy(OsPolicy {
         datetime: DateTimeSource::System,
+        sleep: SleepMode::CallHost,
         ..OsPolicy::default()
     });
     let limits = ResourceLimits::default()
@@ -92,6 +84,7 @@ fn execute(
         .max_recursion_depth(128);
     let mut output = String::new();
     let mut printed = 0;
+    let mut timers = BTreeMap::new();
     let mut pending = BTreeMap::<u32, Invocation>::new();
     let mut progress = runner.start(
         vec![],
@@ -101,7 +94,11 @@ fn execute(
     loop {
         match progress {
             RunProgress::Complete(value) => {
-                if value != MontyObject::none() || output.len() == printed {
+                // Monty represents an unconsumed coroutine as a repr. Do not
+                // print the helper itself when a bare notification ends a cell.
+                if value != MontyObject::repr("<coroutine object _answer>")
+                    && (value != MontyObject::none() || output.len() == printed)
+                {
                     output.push_str(&value.to_string());
                 }
                 ensure!(output.len() <= MAX_BYTES, "code output too large");
@@ -127,11 +124,35 @@ fn execute(
                         continue;
                     }
                     "_tools" => send(Event::List(payload.to_owned()))?,
-                    "_yield" => {
-                        send(Event::Yield {
-                            data: serde_json::from_str(payload)?,
-                            output: output[printed..].to_owned(),
-                        })?;
+                    "_post_to_model" => {
+                        let data: Value = serde_json::from_str(payload)?;
+                        let chunk = output[printed..].to_owned();
+                        printed = output.len();
+                        // A direct await enters _answer before any other host interaction.
+                        // Coalesce that pair into one question. Otherwise deliver the
+                        // notification and let the Python coroutine be awaited later.
+                        let ticket = serde_json::to_string(&(call.call_id, &data))?;
+                        let next = call.resume(MontyObject::string(ticket.clone()),
+                            PrintWriter::CollectString(&mut output, Some(MAX_BYTES)));
+                        progress = match next {
+                            Ok(RunProgress::FunctionCall(wait)) if wait.function_name == "_wait_for_model"
+                                && wait.args.arg(0).and_then(|v| v.as_str()) == Some(ticket.as_str()) => {
+                                send(Event::Yield { data, output: chunk })?;
+                                let reply = input.next().context("session closed")??;
+                                wait.resume(MontyObject::string(reply),
+                                    PrintWriter::CollectString(&mut output, Some(MAX_BYTES)))?
+                            }
+                            other => {
+                                send(Event::Notify { data, output: chunk })?;
+                                input.next().context("session closed")??;
+                                other?
+                            }
+                        };
+                        continue;
+                    }
+                    "_wait_for_model" => {
+                        let (_, data): (u32, Value) = serde_json::from_str(payload)?;
+                        send(Event::Yield { data, output: output[printed..].to_owned() })?;
                         printed = output.len();
                     }
                     name => bail!("Unknown function {name}. Use tools(), await call() or await yield_to_model()"),
@@ -143,14 +164,42 @@ fn execute(
                 )?;
             }
             RunProgress::NameLookup(lookup) => bail!("Unknown name {}", lookup.name),
-            RunProgress::OsCall(_) => {
-                bail!("OS access is disabled. Use call() for executor tools.")
+            RunProgress::OsCall(call) => {
+                let OsFunctionCall::AsyncSleep(delay) = call.function_call else {
+                    bail!("OS access is disabled. Use call() for executor tools.")
+                };
+                ensure!(delay <= Duration::from_secs(3600), "sleep exceeds one hour");
+                ensure!(timers.len() < MAX_CALLS, "Too many concurrent sleeps");
+                timers.insert(call.call_id, Instant::now() + delay);
+                let result = ExtFunctionResult::Future(call.call_id);
+                progress = call.resume(
+                    result,
+                    PrintWriter::CollectString(&mut output, Some(MAX_BYTES)),
+                )?;
             }
             RunProgress::ResolveFutures(waiting) => {
                 // Monty reports a set of blocked futures in arbitrary order.
                 // Present simultaneous requests in creation order for approvals.
                 let mut ids = waiting.pending_call_ids().to_vec();
                 ids.sort_unstable();
+                let next_timer = ids
+                    .iter()
+                    .filter_map(|id| timers.get(id).map(|time| (*time, *id)))
+                    .min();
+                ids.retain(|id| !timers.contains_key(id));
+                if ids.is_empty() {
+                    let (deadline, id) = next_timer.context("Missing timer")?;
+                    timers.remove(&id);
+                    send(Event::Sleep(
+                        deadline.saturating_duration_since(Instant::now()),
+                    ))?;
+                    input.next().context("session closed")??;
+                    progress = waiting.resume(
+                        vec![(id, ExtFunctionResult::Return(MontyObject::none()))],
+                        PrintWriter::CollectString(&mut output, Some(MAX_BYTES)),
+                    )?;
+                    continue;
+                }
                 let batch = ids
                     .iter()
                     .map(|id| pending.remove(id).context("Unknown pending call"))
@@ -207,6 +256,97 @@ mod tests {
     }
 
     #[test]
+    fn executor_methods_bind_ids_and_preserve_arguments_in_parallel() {
+        let code = r#"import asyncio
+machine = await get_executor("machine1")
+other = await get_executor("e2")
+await asyncio.gather(machine.read_file("data", line=2), other.shell("pwd", yield_ms=0))"#;
+        let inventory =
+            r#"[{"value":[{"name":"machine1","executor":"e1"},{"name":"guest","executor":"e2"}]}]"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok(inventory.into()),
+            Ok(inventory.into()),
+            Ok(r#"[{"value":"text"},{"value":"output"}]"#.into()),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        let lookup = serde_json::json!({"Calls":[{"name":"list_executors","arguments":{}}]});
+        assert_eq!(
+            sent,
+            [
+                lookup.clone(),
+                lookup,
+                serde_json::json!({"Calls":[
+                    {"name":"read","arguments":{"executor":"e1","path":"data","line":2}},
+                    {"name":"shell","arguments":{"executor":"e2","command":"pwd","yield_ms":0}}
+                ]})
+            ]
+        );
+    }
+
+    #[test]
+    fn missing_or_ambiguous_executor_never_dispatches_a_file_call() {
+        for (inventory, expected) in [
+            (r#"[{"value":[]}]"#, "Unknown executor"),
+            (
+                r#"[{"value":[{"name":"host","executor":"e1"},{"name":"e1","executor":"e2"}]}]"#,
+                "Ambiguous executor",
+            ),
+        ] {
+            let code = "machine = await get_executor('e1')\nawait machine.read_file('x')";
+            let mut lines = [
+                Ok(serde_json::to_string(code).unwrap()),
+                Ok(inventory.into()),
+            ]
+            .into_iter();
+            let error = execute(&mut lines, &mut |_| Ok(())).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn http_attachment_exposes_only_its_own_methods_and_preserves_argument_names() {
+        let code = r#"machine = await get_executor("e1")
+git = await machine.attach_mcp("git", url="https://example.test/mcp")
+assert not hasattr(git, "other")
+await git.read_repo(name="project")
+await git.call("detach", name="file")
+await git.detach()"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok(r#"[{"value":[{"name":"host","executor":"e1"}]}]"#.into()),
+            Ok(r#"[{"value":{"name":"git","executor":"e1","tool_count":2}}]"#.into()),
+            Ok(r#"[{"name":"mcp_git__read_repo"},{"name":"mcp_git__detach"},{"name":"mcp_else__other"}]"#.into()),
+            Ok(r#"[{"value":null}]"#.into()),
+            Ok(r#"[{"value":null}]"#.into()),
+            Ok(r#"[{"value":null}]"#.into()),
+        ].into_iter();
+        let mut sent = Vec::new();
+        execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            serde_json::Value::Array(sent),
+            serde_json::json!([
+                {"Calls":[{"name":"list_executors","arguments":{}}]},
+                {"Calls":[{"name":"connect_mcp","arguments":{"executor":"e1","name":"git","transport":"http","url":"https://example.test/mcp"}}]},
+                {"List":"mcp_git__"},
+                {"Calls":[{"name":"mcp_git__read_repo","arguments":{"name":"project"}}]},
+                {"Calls":[{"name":"mcp_git__detach","arguments":{"name":"file"}}]},
+                {"Calls":[{"name":"disconnect_mcp","arguments":{"name":"git"}}]}
+            ])
+        );
+    }
+
+    #[test]
     fn gather_submits_one_batch_and_resumes_in_argument_order() {
         let code = r#"import asyncio
 a, b = await asyncio.gather(call("left", n=1), call("right", n=2))
@@ -258,6 +398,112 @@ else:
             ]})]
         );
         assert_eq!(result, "caught: tool exploded\n");
+    }
+
+    #[test]
+    fn bare_notification_can_end_a_script() {
+        let mut lines = [
+            Ok(serde_json::to_string("yield_to_model('done')").unwrap()),
+            Ok("null".into()),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        let result = execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            sent,
+            [serde_json::json!({"Notify":{"data":"done","output":""}})]
+        );
+        assert_eq!(result, "");
+    }
+
+    #[test]
+    fn delayed_await_still_requires_a_real_reply() {
+        let code = r#"reply = yield_to_model("ready?")
+tools()
+await reply"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok("null".into()),
+            Ok("[]".into()),
+            Ok("7".into()),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        let result = execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            sent,
+            [
+                serde_json::json!({"Notify":{"data":"ready?","output":""}}),
+                serde_json::json!({"List":""}),
+                serde_json::json!({"Yield":{"data":"ready?","output":""}}),
+            ]
+        );
+        assert_eq!(result, "7");
+    }
+
+    #[test]
+    fn concurrent_timers_preserve_gather_order_and_results() {
+        let code = r#"import asyncio
+await asyncio.gather(asyncio.sleep(8, "last"), asyncio.sleep(1, "first"))"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok("null".into()),
+            Ok("null".into()),
+        ]
+        .into_iter();
+        let mut delays = Vec::new();
+        let result = execute(&mut lines, &mut |event| {
+            let Event::Sleep(delay) = event else {
+                bail!("expected a timer")
+            };
+            delays.push(delay);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(delays.len(), 2);
+        assert!(delays[0] <= Duration::from_secs(1) && delays[1] > Duration::from_secs(1));
+        assert_eq!(result, "['last', 'first']");
+    }
+
+    #[test]
+    fn notification_then_sleep_then_question() {
+        let code = r#"import asyncio
+print("starting")
+yield_to_model("started")
+answer = await asyncio.sleep(30, result=42)
+reply = await yield_to_model(answer)
+reply["retry"]"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok("null".into()),
+            Ok("null".into()),
+            Ok(r#"{"retry":true}"#.into()),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        let result = execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            sent[0],
+            serde_json::json!({"Notify":{"data":"started","output":"starting\n"}})
+        );
+        assert!(sent[1]["Sleep"]["secs"].as_u64().unwrap() >= 29);
+        assert_eq!(
+            sent[2],
+            serde_json::json!({"Yield":{"data":42,"output":""}})
+        );
+        assert_eq!(result, "True");
     }
 
     #[test]

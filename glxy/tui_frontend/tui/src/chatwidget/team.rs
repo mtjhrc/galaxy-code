@@ -51,16 +51,13 @@ impl ChatWidget {
         });
     }
 
-    pub(super) fn team_activity(&mut self, update: acp::SubagentUpdate, replay: bool) {
-        match update.state.value() {
+    pub(super) fn team_activity(&mut self, state: Option<&acp::StateUpdate>, replay: bool) {
+        match state {
             Some(acp::StateUpdate::Running(_) | acp::StateUpdate::RequiresAction(_)) => {
                 if !self.agent_turn_running {
                     self.on_task_started();
                 }
-                if matches!(
-                    update.state.value(),
-                    Some(acp::StateUpdate::RequiresAction(_))
-                ) {
+                if matches!(state, Some(acp::StateUpdate::RequiresAction(_))) {
                     self.set_status_header("Needs input".into());
                 } else {
                     self.set_status_header("Working".into());

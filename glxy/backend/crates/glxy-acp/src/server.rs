@@ -160,6 +160,7 @@ struct GlxyAcpSession {
     endpoint: Endpoint,
     broker: Option<Arc<broker::Broker>>,
     backend: Arc<dyn agent_backend::AgentBackend>,
+    scripts: Option<tokio_util::sync::DropGuard>,
     activity: Option<Arc<activity::Activity>>,
     turn: Arc<Mutex<()>>,
     router: std::sync::Weak<crate::tool_router::ToolRouter>,
@@ -731,6 +732,7 @@ impl GlxyAcpAgent {
                             agent.extension_manager.update_working_dir(&dir).await;
                         }
                         session.router = router;
+                        session.scripts = Some(session.backend.clone().bind_scripts(session_id.clone(), &agent, session.turn.clone(), session.activity.clone()));
                         session.agent = AgentHandle::Ready(agent.clone());
                     }
                 }
@@ -1215,6 +1217,7 @@ impl GlxyAcpAgent {
         let session = GlxyAcpSession {
             endpoint: endpoint.clone(),
             activity: None,
+            scripts: None,
             backend: Arc::new(agent_backend::Native {
                 server: Arc::downgrade(self),
                 cx: endpoint.clone(),
@@ -1479,6 +1482,7 @@ impl GlxyAcpAgent {
         let session = GlxyAcpSession {
             endpoint: endpoint.clone(),
             activity: None,
+            scripts: None,
             backend: Arc::new(agent_backend::Native {
                 server: Arc::downgrade(self),
                 cx: endpoint.clone(),
@@ -1588,7 +1592,7 @@ impl GlxyAcpAgent {
             .await?;
 
         // Directed input already has its durable transcript view.
-        if user_message.id.is_none() {
+        if user_message.id.is_none() && user_message.is_user_visible() {
             self.thread_manager
                 .append_message(&thread_id, Some(internal_session_id), &user_message)
                 .await
@@ -1715,6 +1719,9 @@ impl GlxyAcpAgent {
             .get_mut(&thread_id)
             .filter(|s| s.endpoint.owns(client))
         {
+            if let AgentHandle::Ready(agent) = &session.agent {
+                agent.cancel_background_scripts().await;
+            }
             if let Some(ref token) = session.cancel_token {
                 info!(thread_id = %thread_id, "prompt cancelled");
                 token.cancel();
@@ -2050,6 +2057,7 @@ impl GlxyAcpAgent {
         let session = GlxyAcpSession {
             endpoint: endpoint.clone(),
             activity: None,
+            scripts: None,
             backend: Arc::new(agent_backend::Native {
                 server: Arc::downgrade(self),
                 cx: endpoint.clone(),
