@@ -325,7 +325,7 @@ async fn attach_host(
 }
 
 #[test]
-fn user_connection_enables_executor_tools() {
+fn user_connection_preserves_executor_tools() {
     use serde_json::json;
     use std::time::Duration;
 
@@ -360,12 +360,11 @@ fn user_connection_enables_executor_tools() {
         let before = send_custom(conn.cx(), "_glxy/tools", request.clone())
             .await
             .unwrap();
-        assert!(!tool_names(&before).contains(&"shell"), "{before}");
-        assert!(!tool_names(&before).contains(&"connect_executor"));
         attach_host(&conn, &session.session_id().0, &host_uri, tmp.path()).await;
         let after = send_custom(conn.cx(), "_glxy/tools", request.clone())
             .await
             .unwrap();
+        assert_eq!(before["tools"], after["tools"]);
         let after_names = tool_names(&after);
         assert!(after_names.contains(&"connect_executor"));
         assert!(after_names.contains(&"shell"), "{after}");

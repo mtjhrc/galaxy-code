@@ -87,35 +87,33 @@ impl Attachment {
 }
 
 impl Routes {
-    pub(super) fn add_mcp_tools(&self, tools: &mut Vec<Tool>) {
+    pub(super) fn add_mcp_tools(tools: &mut Vec<Tool>) {
         tools.extend(super::discovery::tools());
         tools.push(Tool::new(
             "list_mcp",
             "List dynamic MCP attachments and live executor IDs in this session.",
             JsonObject::from_iter([("type".into(), json!("object"))]),
         ));
-        if !self.targets.is_empty() {
-            // Some providers require a single top-level object with no oneOf.
-            // Deserialize the transport as a tagged enum for strict validation.
-            let schema = json!({
-                "type":"object","additionalProperties":false,
-                "required":["executor","name","transport"],
-                "properties":{
-                    "executor":{"type":"string","description":"Live executor ID from list_mcp"},
-                    "name":{"type":"string","pattern":"^[a-zA-Z0-9-]{1,32}$"},
-                    "transport":{"type":"string","enum":["stdio","http"]},
-                    "command":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Required for stdio. Program and literal arguments."},
-                    "workdir":{"type":"string","description":"Optional stdio working directory on this executor."},
-                    "url":{"type":"string","description":"Required for http. Streamable HTTP(S) URL seen by the executor."}
-                }
-            });
-            tools.push(Tool::new("connect_mcp","Attach MCP on one executor. Find its tools with search_tools. Use transport stdio with command argv and optional workdir, or http with a Streamable HTTP URL.",schema.as_object().expect("MCP schema object").clone()));
-            tools.push(Tool::new(
-                "disconnect_mcp",
-                "Remove a dynamic MCP attachment from this session by name.",
-                tool_schema::<Disconnect>(),
-            ));
-        }
+        // Some providers require a single top-level object with no oneOf.
+        // Deserialize the transport as a tagged enum for strict validation.
+        let schema = json!({
+            "type":"object","additionalProperties":false,
+            "required":["executor","name","transport"],
+            "properties":{
+                "executor":{"type":"string","description":"Live executor ID from list_mcp"},
+                "name":{"type":"string","pattern":"^[a-zA-Z0-9-]{1,32}$"},
+                "transport":{"type":"string","enum":["stdio","http"]},
+                "command":{"type":"array","minItems":1,"items":{"type":"string"},"description":"Required for stdio. Program and literal arguments."},
+                "workdir":{"type":"string","description":"Optional stdio working directory on this executor."},
+                "url":{"type":"string","description":"Required for http. Streamable HTTP(S) URL seen by the executor."}
+            }
+        });
+        tools.push(Tool::new("connect_mcp","Attach MCP on one executor. Find its tools with search_tools. Use transport stdio with command argv and optional workdir, or http with a Streamable HTTP URL.",schema.as_object().expect("MCP schema object").clone()));
+        tools.push(Tool::new(
+            "disconnect_mcp",
+            "Remove a dynamic MCP attachment from this session by name.",
+            tool_schema::<Disconnect>(),
+        ));
     }
 
     fn validate(&self, req: &Connect) -> Result<Arc<super::Target>> {

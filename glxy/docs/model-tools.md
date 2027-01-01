@@ -9,6 +9,24 @@ run Podman, boot QEMU or invoke a launcher built with libkrun. The only
 Galaxy-specific step is attaching a Unix stream socket that speaks the
 executor protocol. There is no sandbox API to implement.
 
+## Keep the prompt prefix stable
+
+For a fixed model, role and configuration, keep the system prompt and
+ordered tool definitions identical across executor connections, disconnects
+and editor changes. Both [OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching)
+and [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+place tool definitions before conversation history. Changing a schema or
+inserting live state into the system prompt can prevent reuse of the
+cached history that follows it.
+
+Use `list_executors` for current IDs, working directories and processes.
+An empty list means no executor is connected. The user must attach the
+first one. Dispatch checks live resources and permissions on each call.
+For example, `transfer` needs two distinct executors and `close_editor`
+needs a pending draft. Keep dynamic MCP tools behind deferred discovery.
+A model switch or a change to a directly advertised MCP schema can still
+change the prefix.
+
 ## Example with rootless Podman
 
 Assume executor `e1` runs on a remote workstation. Only that workstation
@@ -145,8 +163,8 @@ tool definitions. If an executor MCP refresh fails, Galaxy hides that
 attachment's stale tools and retries on the next lookup. Servers that change
 their tools silently still require a reconnect.
 
-`connect_mcp` and `disconnect_mcp` are available while an executor is
-connected. A disconnect, transport failure or loss of the executor route
+`connect_mcp` and `disconnect_mcp` stay in the catalog even when no
+executor is connected. A disconnect, transport failure or loss of the executor route
 removes its MCP tools from discovery and dispatch.
 
 ### Deferred discovery
@@ -267,7 +285,7 @@ print(len(executors), len(mcps["attachments"]))
 [Configure individual tools](../../docs/config.md#executor-tool-selection)
 by provider and raw model ID. The [router](../backend/crates/glxy-acp/src/tool_router/mod.rs)
 checks the active model when listing tools and again before dispatch.
-By default the model can use tools available on the live connections.
+The catalog describes operations. Live connections determine which can run.
 `view_image` also checks the model's input capabilities.
 
 | Operation | Tools |

@@ -12,21 +12,10 @@ pub(crate) struct ToolSelection(ModelSettings);
 impl ToolSelection {
     pub(crate) fn load(config: &Config) -> Result<Self, String> {
         let selection = ModelSettings::load(config).map_err(|e| e.to_string())?;
-        let routes = Routes::default();
-        let mut known = routes.tools();
+        let mut known = Routes::tools();
         known.extend(super::team::tools());
-        known.extend(super::catalog::build_tools(&routes));
         for key in selection.tool_names() {
-            // These tools are present only when the corresponding resource is available.
-            if matches!(
-                key,
-                "connect_mcp"
-                    | "disconnect_mcp"
-                    | "connect_executor"
-                    | "disconnect_executor"
-                    | "transfer"
-                    | "close_editor"
-            ) || known.iter().any(|t| t.name.as_ref() == key)
+            if known.iter().any(|t| t.name.as_ref() == key)
                 || key
                     .strip_prefix("mcp_")
                     .and_then(|s| s.split_once("__"))
@@ -42,7 +31,7 @@ impl ToolSelection {
 
 impl ToolRouter {
     pub(super) async fn available_tools(&self) -> Result<Vec<Tool>, rmcp::ServiceError> {
-        let mut tools = self.connections.routes.read().await.tools();
+        let mut tools = Routes::tools();
         if let Some(team) = &self.broker {
             tools.extend(super::team::tools());
             if self.session_id.0.as_ref() != team.root {

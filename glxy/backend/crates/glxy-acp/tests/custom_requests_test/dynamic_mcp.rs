@@ -104,7 +104,8 @@ impl Provider for McpProvider {
                 "Unexpected call in history: {name}"
             );
         }
-        if (1..=14).contains(&replies.len()) {
+        // Only the direct MCP schema change at step 18 should alter the prefix.
+        if replies.len() < 18 {
             let prompt_cache = json!([system, tools]);
             assert_eq!(
                 self.prompt_cache.get_or_init(|| prompt_cache.clone()),

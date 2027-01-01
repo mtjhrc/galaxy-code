@@ -384,7 +384,9 @@ and independent security checks remain in effect.
 ### Sessions without executors
 
 A session with no executors can still chat and use static MCP tools.
-Attaching an executor makes its tools available without switching modes.
+Configured executor tools remain visible so the [prompt prefix stays
+stable](../glxy/docs/model-tools.md#keep-the-prompt-prefix-stable).
+Calls that require an executor fail until one is attached.
 The server asks before calling each static MCP tool unless the user has
 configured a rule for that action in `backend_config.toml`.
 For example, to allow search and require confirmation for fetching URLs

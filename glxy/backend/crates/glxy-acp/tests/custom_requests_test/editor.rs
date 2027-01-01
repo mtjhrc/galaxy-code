@@ -19,6 +19,7 @@ fn dispatch_editor() {
 
 struct EditorProvider {
     model: ModelConfig,
+    prefix: std::sync::OnceLock<Value>,
 }
 
 #[async_trait::async_trait]
@@ -37,7 +38,7 @@ impl Provider for EditorProvider {
         &self,
         _model: &ModelConfig,
         _session: &str,
-        _system: &str,
+        system: &str,
         messages: &[Message],
         tools: &[rmcp::model::Tool],
     ) -> Result<MessageStream, ProviderError> {
@@ -46,6 +47,8 @@ impl Provider for EditorProvider {
             let message = Message::assistant().with_text("tool summary");
             return Ok(Box::pin(futures::stream::iter([Ok((Some(message), None))])));
         }
+        let prefix = json!([system, tools]);
+        assert_eq!(self.prefix.get_or_init(|| prefix.clone()), &prefix);
         let replies: Vec<_> = messages
             .iter()
             .flat_map(|m| &m.content)
@@ -63,22 +66,16 @@ impl Provider for EditorProvider {
         };
         let message = match replies.len() {
             0 => call("list_executors", json!({})),
-            1 => {
-                assert!(!available("close_editor"));
-                call(
-                    "shell",
-                    json!({"executor":reply(0)[0]["executor"],"command":"\"$EDITOR\" message && cat message","timeout_secs":20}),
-                )
-            }
+            1 => call(
+                "shell",
+                json!({"executor":reply(0)[0]["executor"],"command":"\"$EDITOR\" message && cat message","timeout_secs":20}),
+            ),
             n => {
                 let executor = reply(0)[0]["executor"].clone();
                 let path = reply(1)["path"].as_str().unwrap().to_owned();
                 assert!(path.starts_with("editor://"));
                 match n {
-                    2 => {
-                        assert!(available("close_editor"));
-                        call("read", json!({"executor":executor,"path":path}))
-                    }
+                    2 => call("read", json!({"executor":executor,"path":path})),
                     3 => {
                         assert_eq!(replies[2], "old\n");
                         call(
@@ -99,7 +96,6 @@ impl Provider for EditorProvider {
                             )
                         } else {
                             assert_eq!(status["exit_code"], 0);
-                            assert!(!available("close_editor"));
                             Message::assistant().with_text("Saved")
                         }
                     }
@@ -131,7 +127,12 @@ fn patch_and_save_editor_via_model_tools() {
         .await
         .unwrap();
         let factory: AcpProviderFactory = Arc::new(move |_, model, _| {
-            Box::pin(async move { Ok(Arc::new(EditorProvider { model }) as Arc<dyn Provider>) })
+            Box::pin(async move {
+                Ok(Arc::new(EditorProvider {
+                    model,
+                    prefix: Default::default(),
+                }) as Arc<dyn Provider>)
+            })
         });
         let config = TestConnectionConfig {
             provider_factory: Some(factory),
