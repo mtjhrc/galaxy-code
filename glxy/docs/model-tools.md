@@ -128,27 +128,24 @@ once the relay is listening.
 
 ## Dynamic MCP servers
 
-Use `list_mcp()` to find live executor IDs and dynamic attachments. The
-model and [slash commands](../../docs/config.md#connecting-to-mcp-servers)
-share these attachments. `connect_mcp` appears when a session has an
-executor. The [executor permission](../../docs/config.md#executor-permissions)
-controls approval for model attachments and tool calls. There is no `via` argument
-and `server` is never an executor ID.
+Use `await call("list_mcp")` in Python to find live executor IDs and dynamic
+attachments. The model and [slash commands](../../docs/config.md#connecting-to-mcp-servers)
+share these attachments. Connecting requires a live executor. The
+[executor permission](../../docs/config.md#executor-permissions) controls
+approval for model attachments and tool calls.
 
-```text
-connect_mcp(executor="e2", name="demo", transport="stdio",
-            command=["python3", "echo_mcp.py"], workdir="/work")
-search_tools(query="echo")
-call_tool(name="mcp_demo__echo", arguments={"text":"hello"})
-disconnect_mcp(name="demo")
+```python
+machine = await get_executor("e2")
+demo = await machine.attach_mcp("demo", ["python3", "echo_mcp.py"], workdir="/work")
+await demo.echo(text="hello")
+await demo.detach()
 ```
 
 The example assumes a server that provides an `echo` tool. For a service
 already listening on the executor, use a Streamable HTTP endpoint instead.
 
-```text
-connect_mcp(executor="e2", name="browser", transport="http",
-            url="http://localhost:8931/mcp")
+```python
+browser = await machine.attach_mcp("browser", url="http://localhost:8931/mcp")
 ```
 
 The executor starts the process or opens the HTTP(S) connection. The
@@ -169,8 +166,21 @@ removes its MCP tools from discovery and dispatch.
 
 ### Deferred discovery
 
-`search_tools` and `call_tool` are available even in an empty session.
-They cover all dynamic MCPs and [static servers configured for deferred
+For a hotplugged server, use its generated methods inside `code`.
+For example, to use an existing attachment named `demo`, run the following snippet.
+
+```python
+demo = await get_mcp("demo")
+await demo.echo(text="hello")
+```
+
+For a statically configured deferred server, use `tools("lookup")` and
+`await call("docs__lookup", query="setup")`. Static servers are outside
+the attachment inventory used by `get_mcp`.
+
+The lower-level wrappers `search_tools` and `call_tool` default to
+code-only access. You can [enable direct calls](../../docs/config.md#executor-tool-selection).
+The wrappers cover all dynamic MCPs and [static servers configured for deferred
 discovery](../../docs/config.md#connecting-to-mcp-servers). Attaching or
 detaching an MCP leaves the provider's tool definitions and system prompt
 unchanged. Discovery results enter conversation history as tool responses.
@@ -358,8 +368,7 @@ print(len(executors), len(mcps["attachments"]))
   after a resume. A denied, disabled or failed action raises `RuntimeError`
   at `await call(...)`; scripts can catch it with `try/except`. An uncaught
   error stops the script. Other calls in the same batch can still run. Call
-  deferred actions directly. Recursive `code` and the `call_tool` wrapper are
-  excluded.
+  deferred actions directly or through `call_tool`. Recursive `code` is excluded.
 - Workers start from the Galaxy binary with an empty environment. Direct
   host OS operations are denied at the operation boundary; importing a pure
   module or reading a pure attribute does not itself perform host I/O. Monty
@@ -395,6 +404,7 @@ The following operations default to code-only access.
   `list_skills`, `list_agents`, `list_peers` and `cd`.
 - Process and editor management uses `process_write`, `process_stop`
   and `close_editor`.
+- Deferred MCP discovery and invocation use `search_tools` and `call_tool`.
 - Connection management uses `transfer`, `disconnect_executor`,
   `list_mcp`, `connect_mcp` and `disconnect_mcp`.
 

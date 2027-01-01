@@ -17,9 +17,7 @@ impl ToolSelection {
         let mut known = Routes::tools();
         known.extend(super::team::tools());
         for (key, access) in selection.tool_rules() {
-            if access == ToolAccess::CodeOnly
-                && (matches!(key, "code" | "call_tool") || key.starts_with("mcp_"))
-            {
+            if access == ToolAccess::CodeOnly && (key == "code" || key.starts_with("mcp_")) {
                 return Err(format!("Tool {key} cannot be restricted to code"));
             }
             if known.iter().any(|t| t.name.as_ref() == key)
@@ -212,7 +210,6 @@ read = "code"
     fn reject_unknown_tools_and_invalid_settings() {
         for text in [
             "tools.code = 'code'",
-            "tools.call_tool = 'code'",
             "tools.mcp_lab__lookup = 'code'",
             "tools.shell = 'false'",
             "tools.default.shell = false",

@@ -2,6 +2,7 @@
 [tools]
 apply_patch = false
 analyze = "code"
+call_tool = "code"
 cd = "code"
 close_editor = "code"
 connect_mcp = "code"
@@ -15,6 +16,7 @@ list_skills = "code"
 process_stop = "code"
 process_write = "code"
 search = "code"
+search_tools = "code"
 transfer = "code"
 
 [models."gpt*".tools]

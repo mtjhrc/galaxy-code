@@ -63,6 +63,43 @@ struct Invocation {
     arguments: JsonObject,
 }
 
+/// Resolve an enabled wrapper before inspection so permissions and metadata
+/// belong to the actual deferred action in either calling mode.
+pub(crate) fn resolve_wrapper(
+    request: &mut ToolRequest,
+    deferred: &[DeferredTool],
+    permissions: &PermissionManager,
+) {
+    if permissions.get_user_permission(CALL_TOOL) == Some(PermissionLevel::NeverAllow) {
+        return;
+    }
+    let Some(args) = request
+        .tool_call
+        .as_ref()
+        .ok()
+        .and_then(|call| call.arguments.as_ref())
+    else {
+        return;
+    };
+    let Ok(invocation) =
+        serde_json::from_value::<Invocation>(serde_json::Value::Object(args.clone()))
+    else {
+        return;
+    };
+    if let Some(entry) = deferred
+        .iter()
+        .find(|entry| entry.tool.name == invocation.name)
+    {
+        request.tool_call =
+            Ok(CallToolRequestParams::new(invocation.name).with_arguments(invocation.arguments));
+        request.tool_meta = entry
+            .tool
+            .meta
+            .clone()
+            .map(|meta| serde_json::Value::Object(meta.0));
+    }
+}
+
 impl ExtensionManager {
     pub(crate) async fn code_only_tools(&self, session_id: &str) -> Result<Vec<Tool>> {
         let cached = self.get_all_tools_cached(session_id).await?;
@@ -125,16 +162,11 @@ impl ExtensionManager {
                 resolved.push(request.clone());
                 continue;
             };
-            if call.name != CALL_TOOL {
-                let script_only = cached
-                    .iter()
-                    .any(|tool| tool.name == call.name && code_only(tool));
-                if script_only
-                    || deferred
-                        .iter()
-                        .any(|entry| entry.tool.name.as_ref() == call.name.as_ref())
-                {
-                    responses
+            let script_only = cached
+                .iter()
+                .any(|tool| tool.name == call.name && code_only(tool));
+            if script_only || deferred.iter().any(|entry| entry.tool.name == call.name) {
+                responses
                         .get_mut(&request.id)
                         .ok_or_else(|| anyhow::anyhow!("Missing response for {}", request.id))?
                         .add_tool_response_with_metadata(
@@ -142,39 +174,16 @@ impl ExtensionManager {
                             Ok(CallToolResult::error(vec![Content::text(if script_only {
                                 "Use await call(name, arguments) inside code for this tool."
                             } else {
-                                "Use search_tools and call_tool for deferred MCP tools."
+                                "Use tools() and await call(name, arguments) inside code, or call_tool if directly enabled."
                             })])),
                             request.metadata.as_ref(),
                         );
-                    continue;
-                }
-                resolved.push(request.clone());
                 continue;
             }
-
             // Invalid calls stay wrapped and reach the router's error path.
             let mut execution = request.clone();
-            if permissions.get_user_permission(CALL_TOOL) != Some(PermissionLevel::NeverAllow)
-                && cached.iter().any(|tool| tool.name == CALL_TOOL)
-            {
-                let invocation = call.arguments.as_ref().and_then(|args| {
-                    serde_json::from_value::<Invocation>(serde_json::Value::Object(args.clone()))
-                        .ok()
-                });
-                if let Some(invocation) = invocation {
-                    if let Some(entry) = deferred
-                        .iter()
-                        .find(|entry| entry.tool.name.as_ref() == invocation.name.as_str())
-                    {
-                        execution.tool_call = Ok(CallToolRequestParams::new(invocation.name)
-                            .with_arguments(invocation.arguments));
-                        execution.tool_meta = entry
-                            .tool
-                            .meta
-                            .clone()
-                            .map(|meta| serde_json::Value::Object(meta.0));
-                    }
-                }
+            if call.name == CALL_TOOL && cached.iter().any(|tool| tool.name == CALL_TOOL) {
+                resolve_wrapper(&mut execution, &deferred, permissions);
             }
             resolved.push(execution);
         }
@@ -285,7 +294,7 @@ mod tests {
         assert_eq!(
             response.tool_result,
             Ok(CallToolResult::error(vec![Content::text(
-                "Use search_tools and call_tool for deferred MCP tools."
+                "Use tools() and await call(name, arguments) inside code, or call_tool if directly enabled."
             )]))
         );
     }

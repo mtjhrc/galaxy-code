@@ -10,7 +10,14 @@ use std::time::Duration;
 const ECHO: &str = "mcp_demo__echo";
 const COMMAND: [&str; 2] = ["python3", "echo_mcp.py"];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wrappers {
+    Default,
+    Direct,
+}
+
 struct McpProvider {
+    wrappers: Wrappers,
     model: ModelConfig,
     connect: Arc<std::sync::OnceLock<Value>>,
     prompt_cache: std::sync::OnceLock<Value>,
@@ -64,7 +71,18 @@ impl Provider for McpProvider {
             )
         };
 
-        assert!(available("search_tools") && available("call_tool"));
+        let direct_wrappers = self.wrappers == Wrappers::Direct;
+        assert_eq!(
+            [available("search_tools"), available("call_tool")],
+            [direct_wrappers; 2]
+        );
+        let wrapper = |name: &str, args: Value| {
+            if direct_wrappers {
+                return call(name, args);
+            }
+            let code = format!("import json\nresult = await call({name:?}, {args})\nprint(json.dumps(result) if isinstance(result, dict) else result)");
+            call("code", json!({"code":code}))
+        };
         assert!(!available(ECHO));
         assert!(!available("connect_mcp") && !available("disconnect_mcp"));
         let direct = if replies.len() < 18 {
@@ -113,7 +131,7 @@ impl Provider for McpProvider {
             );
         }
         let echo = |name: &str| {
-            call(
+            wrapper(
                 "call_tool",
                 json!({"name":name,"arguments":{"text":"from a model"}}),
             )
@@ -132,7 +150,7 @@ print(json.dumps(demo.info))"#
             }
             2 => {
                 assert!(replies[1].contains("tool_count"), "{replies:?}");
-                call("search_tools", json!({"query":"ECHO"}))
+                wrapper("search_tools", json!({"query":"ECHO"}))
             }
             3 => {
                 let found: Value = serde_json::from_str(&replies[2]).unwrap();
@@ -165,7 +183,7 @@ print(json.dumps(demo.info))"#
                 echo("lazy__echo")
             }
             5 => {
-                assert_eq!(replies[4], "echo: from a model");
+                assert_eq!(replies[4].trim_end(), "echo: from a model");
                 call("list_mcp", json!({}))
             }
             6 => {
@@ -178,7 +196,7 @@ print(json.dumps(demo.info))"#
                         "attachments":[attached],
                     })
                 );
-                call("search_tools", json!({"query":""}))
+                wrapper("search_tools", json!({"query":""}))
             }
             7 => {
                 let found: Value = serde_json::from_str(&replies[6]).unwrap();
@@ -202,7 +220,7 @@ print(json.dumps(demo.info))"#
                 echo("lazy__repeat")
             }
             9 => {
-                assert_eq!(replies[8], "echo: from a model");
+                assert_eq!(replies[8].trim_end(), "echo: from a model");
                 echo(dynamic)
             }
             10 => {
@@ -244,7 +262,20 @@ print(json.dumps(demo.info))"#
 
 #[test]
 fn dynamic_mcp_model_and_acp_lifecycle() {
-    run_test(async {
+    check_lifecycle(Wrappers::Default);
+}
+
+#[test]
+fn dynamic_mcp_with_direct_wrappers() {
+    check_lifecycle(Wrappers::Direct);
+}
+
+fn check_lifecycle(wrappers: Wrappers) {
+    run_test(async move {
+        let overrides = match wrappers {
+            Wrappers::Default => "",
+            Wrappers::Direct => "search_tools = true\ncall_tool = true",
+        };
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         // Only the executor's working directory contains the relative script.
@@ -272,6 +303,7 @@ fn dynamic_mcp_model_and_acp_lifecycle() {
             let connect = connect.clone();
             Box::pin(async move {
                 Ok(Arc::new(McpProvider {
+                    wrappers,
                     model,
                     connect,
                     prompt_cache: Default::default(),
@@ -286,6 +318,7 @@ fn dynamic_mcp_model_and_acp_lifecycle() {
 provider = "openai"
 model = "{model}"
 [tools]
+{overrides}
 list_mcp = true
 disconnect_executor = true
 [permissions.user]

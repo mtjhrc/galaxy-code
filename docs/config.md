@@ -217,12 +217,10 @@ Choose how each stdio or Streamable HTTP server exposes its tools in
 
 - `"direct"` (default) includes the server's tools in each model request
   and its instructions in the system prompt.
-- `"deferred"` starts the server at the same time but exposes descriptions,
-  schemas and instructions through `search_tools`. The model uses
-  `call_tool` to invoke a result.
-  [Monty snippets](../glxy/docs/model-tools.md#python-tool-calls-with-monty)
-  can also discover and invoke deferred tools directly. The underlying
-  action keeps its own permission rules, such as `docs__lookup`.
+- `"deferred"` starts the server at the same time and exposes schemas
+  and instructions through [Python code mode](../glxy/docs/model-tools.md#python-tool-calls-with-monty).
+  Use `tools("lookup")` and `await call("docs__lookup", query="setup")`.
+  The underlying action keeps its own permission rules.
 
 ```toml
 [extensions.docs]
@@ -432,9 +430,8 @@ edit = true
 ```
 
 If you disable `code`, explicitly set any code-only tools you still need
-to `true`. The wrappers `code` and `call_tool` and individual dynamic
-MCP actions accept booleans only. To call deferred MCPs only through
-Python, disable both discovery wrappers as shown below.
+to `true`. Only `code` itself and individual dynamic MCP actions are
+limited to boolean settings.
 
 Matching is case-sensitive and uses the entire raw ID. If a proxy adds
 an `openai/` prefix, add a separate `[models."openai/gpt*".tools]` rule.
@@ -458,14 +455,13 @@ prefix, such as `"mcp_lab__lookup"`; static MCP tools use their configured
 extension prefix.
 
 The `code` tool is enabled by default, including in sessions without an
-executor. To use Python as the only interface for deferred tools, set
-the following switches globally or in a provider or model tool table.
+executor. Both `search_tools` and `call_tool` default to `"code"`. To expose
+them directly, set these switches globally or in a provider or model table.
 
 ```toml
 [tools]
-code = true
-search_tools = false
-call_tool = false
+search_tools = true
+call_tool = true
 ```
 
 Disabling the wrappers leaves deferred actions callable through `code`.

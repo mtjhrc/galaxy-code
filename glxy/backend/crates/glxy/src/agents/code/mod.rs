@@ -7,6 +7,7 @@ mod coroutines;
 pub(super) use coroutines::Coroutines;
 pub mod worker;
 
+use super::extension_manager::deferred::resolve_wrapper;
 use super::extension_manager::deferred::DeferredTool;
 use super::extension_manager::deferred::CALL_TOOL;
 use super::reply_parts::is_tool_visible_to_model;
@@ -187,6 +188,7 @@ impl Worker {
                 }
                 Event::List(query) => {
                     let mut catalog = catalog(agent, session).await?;
+                    catalog.extend(agent.extension_manager.deferred_tools(session).await?);
                     let query = query.to_lowercase();
                     catalog.sort_by(|a, b| a.tool.name.cmp(&b.tool.name));
                     let entries = catalog
@@ -198,7 +200,17 @@ impl Worker {
                 }
                 Event::Calls(batch) => {
                     let catalog = catalog(agent, session).await?;
-                    let (actions, pending) = resolve_invocations(batch, &catalog);
+                    let deferred = agent.extension_manager.deferred_tools(session).await?;
+                    let (mut actions, pending) = resolve_invocations(batch, &catalog, &deferred);
+                    for action in &mut actions {
+                        if action
+                            .tool_call
+                            .as_ref()
+                            .is_ok_and(|call| call.name == CALL_TOOL)
+                        {
+                            resolve_wrapper(action, &deferred, &agent.config.permission_manager);
+                        }
+                    }
                     if actions.is_empty() {
                         input = collect_results(pending, &mut Responses::new())?;
                     } else {
@@ -222,19 +234,23 @@ async fn catalog(agent: &Agent, session: &str) -> Result<Vec<DeferredTool>> {
             instructions: None,
         })
         .collect();
-    catalog.extend(agent.extension_manager.deferred_tools(session).await?);
-    catalog.retain(|entry| !matches!(entry.tool.name.as_ref(), CODE | CALL_TOOL));
+    catalog.retain(|entry| entry.tool.name != CODE);
     Ok(catalog)
 }
 
 fn resolve_invocations(
     invocations: Vec<Invocation>,
     catalog: &[DeferredTool],
+    deferred: &[DeferredTool],
 ) -> (Vec<ToolRequest>, Vec<PendingCall>) {
     let mut actions = Vec::with_capacity(invocations.len());
     let mut calls = Vec::with_capacity(invocations.len());
     for Invocation { name, arguments } in invocations {
-        let Some(entry) = catalog.iter().find(|entry| entry.tool.name == name) else {
+        let Some(entry) = catalog
+            .iter()
+            .chain(deferred)
+            .find(|entry| entry.tool.name == name)
+        else {
             calls.push(PendingCall::Error(format!(
                 "Unavailable tool {name}. Check tools() for live names."
             )));
@@ -491,6 +507,7 @@ mod tests {
                 },
             ],
             &catalog,
+            &[],
         );
 
         assert_eq!(actions.len(), 1);

@@ -105,6 +105,9 @@ fn test_list_tools() {
 
         let response = result.unwrap();
         let tools = response["tools"].as_array().expect("missing tools array");
+        let names = tool_names(&response);
+        assert!(names.contains(&"code"));
+        assert!(!names.contains(&"search_tools") && !names.contains(&"call_tool"));
         for tool in tools {
             assert!(tool
                 .get("_meta")
