@@ -18,9 +18,6 @@ pub mod connectors;
 
 /// Stub — utility functions.
 pub mod util {
-    use galaxy_code_protocol::ThreadId;
-    use std::path::Path;
-
     pub fn normalize_thread_name(name: &str) -> Option<String> {
         Some(name.trim().to_string()).filter(|s| !s.is_empty())
     }
@@ -28,20 +25,6 @@ pub mod util {
     pub fn resume_command(name: &str) -> String {
         format!("glxy --resume {name}")
     }
-
-    pub async fn find_thread_name_by_id(
-        _home: &Path,
-        _id: &ThreadId,
-    ) -> Result<Option<String>, std::io::Error> {
-        Ok(None)
-    }
-}
-
-/// Stub — windows sandbox removed.
-pub mod windows_sandbox {
-    pub const ELEVATED_SANDBOX_NUX_ENABLED: bool = false;
-
-    pub trait WindowsSandboxLevelExt {}
 }
 
 // Stub re-exports for TUI code that imported via galaxy_code_core::.
@@ -50,13 +33,6 @@ pub async fn find_thread_name_by_id(
     _id: &galaxy_code_protocol::ThreadId,
 ) -> Result<Option<String>, std::io::Error> {
     Ok(None)
-}
-
-pub async fn find_thread_names_by_ids(
-    _home: &std::path::Path,
-    _ids: &std::collections::HashSet<galaxy_code_protocol::ThreadId>,
-) -> Result<std::collections::HashMap<galaxy_code_protocol::ThreadId, String>, std::io::Error> {
-    Ok(std::collections::HashMap::new())
 }
 
 pub type ThreadItem = galaxy_code_acp_protocol::Thread;
@@ -70,35 +46,10 @@ pub struct ThreadsPage {
     pub reached_scan_cap: bool,
 }
 
-pub async fn read_session_meta_line(
-    _path: &std::path::Path,
-) -> Result<SessionMetaLine, std::io::Error> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::NotFound,
-        "not implemented",
-    ))
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct SessionMetaLine {
-    pub meta: SessionMeta,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct SessionMeta {
-    pub cwd: std::path::PathBuf,
-    pub id: galaxy_code_protocol::ThreadId,
-}
 pub use galaxy_code_protocol::config_types::ModelProviderAuthInfo;
 
 pub mod path_utils {
     pub use galaxy_code_utils_path::*;
-}
-
-pub mod message_history {
-    pub fn history_metadata(_config: &crate::config::Config) -> (u64, u64) {
-        (0, 0)
-    }
 }
 
 pub mod project_doc {
@@ -141,14 +92,3 @@ pub mod web_search {
 
 pub use galaxy_code_features::FEATURES;
 pub use galaxy_code_features::Feature;
-pub mod file_watcher {
-    pub struct FileWatcherEvent;
-}
-pub use file_watcher::FileWatcherEvent;
-
-pub mod personality_migration {
-    use std::path::Path;
-    pub async fn maybe_migrate_personality(_home: &Path) -> Result<(), String> {
-        Ok(())
-    }
-}

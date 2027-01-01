@@ -80,10 +80,6 @@ impl<T: Clone> Constrained<T> {
         Ok(())
     }
 
-    pub fn can_set(&self, _candidate: &T) -> Result<(), String> {
-        Ok(())
-    }
-
     pub fn allow_only(value: T) -> Self {
         Self { value }
     }
@@ -106,14 +102,6 @@ impl Features {
         _feature: galaxy_code_features::Feature,
         _enabled: bool,
     ) -> Result<(), String> {
-        Ok(())
-    }
-
-    pub fn get(&self, _feature: &galaxy_code_features::Feature) -> bool {
-        false
-    }
-
-    pub fn can_set(&self, _candidate: &galaxy_code_features::Feature) -> Result<(), String> {
         Ok(())
     }
 }
