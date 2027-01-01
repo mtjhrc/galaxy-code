@@ -11,11 +11,6 @@ use std::time::Duration;
 // invocation before libtest parses the editor's filename as a test filter.
 #[ctor::ctor]
 fn dispatch_editor() {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(glxy::agents::WORKER_ARG))
-    {
-        glxy::agents::run_worker().unwrap();
-        std::process::exit(0);
-    }
     if let Some(result) = galaxy_code_executor::run_editor_if_requested() {
         result.expect("run editor helper");
         std::process::exit(0);
@@ -97,7 +92,16 @@ impl Provider for EditorProvider {
                     }
                     5 => {
                         assert!(replies[4].contains("inside code"), "{replies:?}");
-                        let code = format!("import json\nassert tools('close_editor')\nassert 'edit' not in [t['name'] for t in tools()]\nprint(json.dumps(await call('close_editor', executor={executor}, path={path:?}, action='save')))");
+                        let code = format!(
+                            r#"import json
+assert tools('close_editor')
+assert 'edit' not in [t['name'] for t in tools()]
+host = await get_executor('host')
+assert host.id == {executor}
+assert await host.read_file('number.txt') == '123'
+assert await host.read_file({path:?}) == 'new\n'
+print(json.dumps(await host.close_editor({path:?}, 'save')))"#
+                        );
                         call("code", json!({"code":code}))
                     }
                     _ => {
@@ -124,6 +128,7 @@ fn patch_and_save_editor_via_model_tools() {
     run_test(async {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
+        std::fs::write(root.join("number.txt"), "123").unwrap();
         std::fs::write(root.join("message"), "old\n").unwrap();
         let socket = root.join("executor.sock");
         let uri = format!("unix://{}", socket.display());

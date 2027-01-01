@@ -24,20 +24,7 @@ use std::time::Duration;
 
 pub const WORKER_ARG: &str = "--monty-worker";
 
-const HELPERS: &str = r#"import json as _json
-def tools(query=""):
-    return _json.loads(_tools(query))
-
-async def call(name, arguments=None, **kwargs):
-    if arguments is not None and kwargs:
-        raise TypeError("Pass a dictionary or keyword arguments")
-    payload = {"name": name, "arguments": kwargs if arguments is None else arguments}
-    return _json.loads(await _call(_json.dumps(payload)))
-
-async def yield_to_model(data):
-    return _json.loads(_yield(_json.dumps(data)))
-
-"#;
+const HELPERS: &str = include_str!("helpers.py");
 
 pub fn run_worker() -> Result<()> {
     #[cfg(unix)]
@@ -74,7 +61,7 @@ fn execute(
 ) -> Result<String> {
     let source: String = serde_json::from_str(&input.next().context("missing source")??)?;
     let runner = MontyRun::new(
-        format!("{HELPERS}{source}"),
+        format!("{HELPERS}\n{source}"),
         "code.py",
         vec![],
         CompileOptions::default(),
@@ -191,6 +178,97 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("Unknown name"));
+    }
+
+    #[test]
+    fn executor_methods_bind_ids_and_preserve_arguments_in_parallel() {
+        let code = r#"import asyncio
+machine = await get_executor("machine1")
+other = await get_executor("e2")
+await asyncio.gather(machine.read_file("data", line=2), other.shell("pwd", yield_ms=0))"#;
+        let inventory =
+            r#"[[{"name":"machine1","executor":"e1"},{"name":"guest","executor":"e2"}]]"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok(inventory.into()),
+            Ok(inventory.into()),
+            Ok(r#"["text","output"]"#.into()),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        let lookup = serde_json::json!({"Calls":[{"name":"list_executors","arguments":{}}]});
+        assert_eq!(
+            sent,
+            [
+                lookup.clone(),
+                lookup,
+                serde_json::json!({"Calls":[
+                    {"name":"read","arguments":{"executor":"e1","path":"data","line":2}},
+                    {"name":"shell","arguments":{"executor":"e2","command":"pwd","yield_ms":0}}
+                ]})
+            ]
+        );
+    }
+
+    #[test]
+    fn missing_or_ambiguous_executor_never_dispatches_a_file_call() {
+        for (inventory, expected) in [
+            ("[[]]", "Unknown executor"),
+            (
+                r#"[[{"name":"host","executor":"e1"},{"name":"e1","executor":"e2"}]]"#,
+                "Ambiguous executor",
+            ),
+        ] {
+            let code = "machine = await get_executor('e1')\nawait machine.read_file('x')";
+            let mut lines = [
+                Ok(serde_json::to_string(code).unwrap()),
+                Ok(inventory.into()),
+            ]
+            .into_iter();
+            let error = execute(&mut lines, &mut |_| Ok(())).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn http_attachment_exposes_only_its_own_methods_and_preserves_argument_names() {
+        let code = r#"machine = await get_executor("e1")
+git = await machine.attach_mcp("git", url="https://example.test/mcp")
+assert not hasattr(git, "other")
+await git.read_repo(name="project")
+await git.call("detach", name="file")
+await git.detach()"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok(r#"[[{"name":"host","executor":"e1"}]]"#.into()),
+            Ok(r#"[{"name":"git","executor":"e1","tool_count":2}]"#.into()),
+            Ok(r#"[{"name":"mcp_git__read_repo"},{"name":"mcp_git__detach"},{"name":"mcp_else__other"}]"#.into()),
+            Ok("[null]".into()),
+            Ok("[null]".into()),
+            Ok("[null]".into()),
+        ].into_iter();
+        let mut sent = Vec::new();
+        execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            serde_json::Value::Array(sent),
+            serde_json::json!([
+                {"Calls":[{"name":"list_executors","arguments":{}}]},
+                {"Calls":[{"name":"connect_mcp","arguments":{"executor":"e1","name":"git","transport":"http","url":"https://example.test/mcp"}}]},
+                {"List":"mcp_git__"},
+                {"Calls":[{"name":"mcp_git__read_repo","arguments":{"name":"project"}}]},
+                {"Calls":[{"name":"mcp_git__detach","arguments":{"name":"file"}}]},
+                {"Calls":[{"name":"disconnect_mcp","arguments":{"name":"git"}}]}
+            ])
+        );
     }
 
     #[test]

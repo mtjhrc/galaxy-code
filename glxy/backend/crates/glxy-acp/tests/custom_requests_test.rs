@@ -15,6 +15,17 @@ use std::sync::Arc;
 
 use crate::common_tests::fixtures::OpenAiFixture;
 
+// Code mode launches this test executable as a Monty subprocess.
+#[cfg(unix)]
+#[ctor::ctor]
+fn dispatch_code_worker() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(glxy::agents::WORKER_ARG))
+    {
+        glxy::agents::run_worker().unwrap();
+        std::process::exit(0);
+    }
+}
+
 struct MockProvider {
     name: String,
     model_config: ModelConfig,

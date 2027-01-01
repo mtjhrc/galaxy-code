@@ -221,7 +221,12 @@ async fn catalog(agent: &Agent, session: &str) -> Result<Vec<DeferredTool>> {
 #[derive(Default)]
 pub(super) struct Programs {
     queued: VecDeque<ToolRequest>,
-    suspended: Option<(ToolRequest, Worker, Vec<String>)>,
+    suspended: Option<(ToolRequest, Worker, Vec<PendingAction>)>,
+}
+
+struct PendingAction {
+    id: String,
+    name: String,
 }
 
 enum Step {
@@ -294,16 +299,16 @@ impl Programs {
         responses: &mut Responses,
     ) -> Result<Vec<ToolRequest>> {
         loop {
-            let (outer, result) = if let Some((outer, worker, ids)) = self.suspended.take() {
+            let (outer, result) = if let Some((outer, worker, pending)) = self.suspended.take() {
                 // Drain the entire batch even if one call failed, and preserve
                 // Monty's order regardless of completion order.
-                let results = ids
+                let results = pending
                     .iter()
-                    .map(|id| {
+                    .map(|PendingAction { id, name }| {
                         let message = responses
                             .remove(id)
                             .context("missing nested tool response")?;
-                        tool_value(message)
+                        tool_value(name, message)
                     })
                     .collect::<Vec<_>>();
                 let step = match results.into_iter().collect::<Result<Vec<_>>>() {
@@ -320,15 +325,23 @@ impl Programs {
             let output = match result {
                 Ok(Step::Action(next)) => {
                     let (worker, actions) = *next;
-                    let ids = actions
+                    let pending = actions
                         .iter()
                         .map(|action| {
                             responses
                                 .insert(action.id.clone(), Message::user().with_generated_id());
-                            action.id.clone()
+                            PendingAction {
+                                id: action.id.clone(),
+                                name: action
+                                    .tool_call
+                                    .as_ref()
+                                    .expect("validated script action")
+                                    .name
+                                    .to_string(),
+                            }
                         })
                         .collect();
-                    self.suspended = Some((outer, worker, ids));
+                    self.suspended = Some((outer, worker, pending));
                     return Ok(actions);
                 }
                 Ok(Step::Complete(text)) => CallToolResult::success(vec![Content::text(text)]),
@@ -342,7 +355,7 @@ impl Programs {
     }
 }
 
-fn tool_value(response: Message) -> Result<Value> {
+fn tool_value(name: &str, response: Message) -> Result<Value> {
     let result = response
         .content
         .iter()
@@ -368,6 +381,10 @@ fn tool_value(response: Message) -> Result<Value> {
     }
     if let [content] = result.content.as_slice() {
         if let Some(text) = content.as_text() {
+            // File contents are text even when the entire file parses as JSON.
+            if name == "read" {
+                return Ok(Value::String(text.text.clone()));
+            }
             return Ok(serde_json::from_str(&text.text)
                 .unwrap_or_else(|_| Value::String(text.text.clone())));
         }

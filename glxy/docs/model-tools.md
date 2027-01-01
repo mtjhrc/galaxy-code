@@ -247,11 +247,50 @@ from discovery. Executor tools also accept their short names. Arguments
 can be a JSON-compatible dictionary or keyword arguments.
 
 ```python
-executors = await call("list_executors")
-guest = [e for e in executors if e["name"] == "guest"][0]
-result = await call("shell", executor=guest["executor"], command="wc -l < notes.txt")
+machine = await get_executor("machine1")
+text = await machine.read_file("notes.txt")
+await machine.write_file("summary.txt", text.splitlines()[0])
+result = await machine.shell("wc -l < notes.txt")
 int(result["output"])
 ```
+
+`get_executor` calls `list_executors` and matches an exact name or ID.
+Missing and ambiguous matches fail. The handle exposes `.name` and `.id`
+and uses that ID for subsequent calls, even if a replacement connects
+under the same name. Lookups and methods count toward the tool call limit.
+
+Use `read_file(path, line=…, limit=…)`, `write_file(path, content)`,
+`edit(path, before, after)` or `apply_patch(patch)` as allowed by the
+model's tool settings. Other methods include `list_files`, `search`,
+`cd`, `shell`, `process_read`, `process_write`, `process_stop`,
+`close_editor` and `transfer_to(other, source, destination)`.
+Use `await machine.call("analyze", path="src")` for other single-executor
+tools. All calls still use the live tool catalog and permission checks.
+
+### Hotplugged MCP servers in Python
+
+The first argument to `attach_mcp` is a unique session alias. The second
+is an executable path or an argument list. A path is one literal argument,
+so use a list for flags. For example, given an installed server exposing
+`read_repo` on the selected executor, call it as follows.
+
+```python
+machine = await get_executor("machine1")
+custom_git = await machine.attach_mcp("custom-git", ["/opt/bin/git-mcp", "--stdio"])
+await custom_git.read_repo(path=".")
+```
+
+For HTTP, pass `url=…` instead of a command. An attachment outlives the
+script. Use `custom_git = await get_mcp("custom-git")` to open an existing
+attachment or pick up changed methods after a server notification.
+Inspect the attachment with `custom_git.info` and schemas with
+`tools("mcp_custom-git__")`. Methods use keyword arguments. For names that
+are invalid Python identifiers or conflict with handle attributes, use
+`await custom_git.call("read-repo", path=".")`. Remove the attachment
+with `await custom_git.detach()`. MCP calls resolve by session alias, so
+reusing an alias routes subsequent calls to the current attachment.
+
+### Parallel calls and results
 
 Use `asyncio.gather` for independent requests. Galaxy submits the ready
 calls together and returns results in argument order.
@@ -264,6 +303,7 @@ print(len(executors), len(mcps["attachments"]))
 
 - A call returns structured content when available. A single text block
   becomes a decoded JSON value when possible or a Python string otherwise.
+  File reads always return text, including JSON files.
   Other content is returned as a list of MCP content blocks.
 - Each action goes through normal inspection and permissions, including
   after a resume. A denied, disabled or failed action stops the script.
