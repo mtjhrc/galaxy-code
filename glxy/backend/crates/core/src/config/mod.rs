@@ -85,9 +85,6 @@ impl<T: Clone> Constrained<T> {
     }
 }
 
-/// Constraint result alias.
-pub type ConstraintResult<T> = Result<T, String>;
-
 /// Stub features — checked by the TUI for UI gating.
 #[derive(Debug, Clone, Default)]
 pub struct Features;

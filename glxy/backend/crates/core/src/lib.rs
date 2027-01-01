@@ -35,19 +35,6 @@ pub async fn find_thread_name_by_id(
     Ok(None)
 }
 
-pub type ThreadItem = galaxy_code_acp_protocol::Thread;
-pub use galaxy_code_acp_protocol::ThreadSortKey;
-
-#[derive(Debug, Clone, Default)]
-pub struct ThreadsPage {
-    pub items: Vec<ThreadItem>,
-    pub next_cursor: Option<String>,
-    pub num_scanned_files: usize,
-    pub reached_scan_cap: bool,
-}
-
-pub use galaxy_code_protocol::config_types::ModelProviderAuthInfo;
-
 pub mod path_utils {
     pub use galaxy_code_utils_path::*;
 }
@@ -91,4 +78,3 @@ pub mod web_search {
 }
 
 pub use galaxy_code_features::FEATURES;
-pub use galaxy_code_features::Feature;
