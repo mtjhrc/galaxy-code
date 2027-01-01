@@ -7,7 +7,6 @@ impl GlxyAcpAgent {
         thread_id: &str,
         mail: &HashMap<String, &glxy::session::team::Mail>,
     ) -> Result<HashMap<String, TrackedToolCall>, agent_client_protocol::Error> {
-        let session_id = SessionId::new(thread_id.to_owned());
         // ── REPLAY MESSAGES FIRST ──
         // Stream the thread's human-visible message history back to the client
         // immediately, before the slow agent/provider/extension setup. The
@@ -22,14 +21,31 @@ impl GlxyAcpAgent {
                     .data(format!("Failed to load thread messages: {}", e))
             })?;
 
+        Self::replay_messages(
+            cx,
+            thread_id,
+            &thread_messages,
+            mail,
+            client.capabilities.subagents.is_some(),
+        )
+    }
+
+    pub(super) fn replay_messages(
+        cx: &Endpoint,
+        thread_id: &str,
+        messages: &[Message],
+        mail: &HashMap<String, &glxy::session::team::Mail>,
+        supports_subagents: bool,
+    ) -> Result<HashMap<String, TrackedToolCall>, agent_client_protocol::Error> {
+        let session_id = SessionId::new(thread_id.to_owned());
         // Lightweight tool call map for the replay loop — we only need it so
         // that handle_tool_response can extract file locations from the
         // matching request. No GlxyAcpSession required.
         let mut replay_tool_calls = HashMap::<String, TrackedToolCall>::new();
 
-        for message in &thread_messages {
+        for message in messages {
             if let Some(mail) = message.id.as_ref().and_then(|id| mail.get(id)) {
-                if client.capabilities.subagents.is_some() {
+                if supports_subagents {
                     broker::notify_mail(cx, thread_id, mail)?;
                 }
                 continue;

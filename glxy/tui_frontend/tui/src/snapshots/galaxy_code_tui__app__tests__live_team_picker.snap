@@ -1,14 +1,14 @@
 ---
 source: tui_frontend/tui/src/app.rs
-assertion_line: 4367
-expression: "crate::chatwidget::tests::render_bottom_popup(&app.chat_widget,88)"
+expression: "crate::chatwidget::tests::render_bottom_popup(&app.chat_widget, 88)"
 ---
-  Agents · 1 running · 2 idle
+  Agents · 1 running · 2 idle · 1 stopped
   Open a conversation. ⌥ + ← previous, ⌥ + → next.
 
   1. ○ Main [default] (current)  Idle
 › 2. ● Scout                     Running
   3. ○ Writer                    Idle · 1 new · ↳ Scout
   4. ! Reviewer                  Needs input
+  5. ■ Chapter 1                 Stopped · 1 new
 
   Press enter to confirm or esc to go back

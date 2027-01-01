@@ -54,6 +54,17 @@ replay history and receive child state. Explicit `session/close` releases
 live resources and keeps history. The server also supports `session/delete`
 and `session/fork`.
 
+One-shot `delegate` calls appear in `/agent` alongside teammates. The server
+records the parent thread before running the task. It publishes a read-only
+`SubagentUpdate` while the task runs and replays its saved transcript when it
+stops and on session load. Stopped delegates cannot receive messages.
+Collecting a result with `load` leaves the history intact.
+
+Async `delegate` returns `{"task_id":"…"}`. Pass that ID as the `source` to
+`load` to wait for the result. Built-in `load` and ordinary `delegate` calls
+require no confirmation by default. Explicit model or provider overrides
+still prompt. User permission rules and security checks still apply.
+
 The server opens managed executor stdio streams directly. SSH authentication
 uses an ephemeral askpass helper. Respond to `_glxy/ssh/prompt` with
 `{"answer":"…"}` only for the matching `sessionId` and `destination` while

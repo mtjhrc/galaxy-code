@@ -123,6 +123,11 @@ pub trait McpClientTrait: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Only trusted in-process clients can relax the default confirmation policy.
+    fn allows_by_default(&self, _name: &str, _args: Option<&JsonObject>) -> bool {
+        false
+    }
+
     /// Trusted in-process routers can enforce approval at dispatch, after
     /// resolving the actual target. External MCP servers cannot opt into this.
     fn handles_tool_approval(&self) -> bool {

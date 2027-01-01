@@ -2,6 +2,7 @@ pub(crate) mod activity;
 mod agent_backend;
 pub(crate) mod broker;
 mod connection;
+mod delegates;
 mod endpoint;
 pub(crate) use endpoint::Endpoint;
 mod replay;
@@ -629,12 +630,13 @@ impl GlxyAcpAgent {
         tokio::spawn(async move {
             let result: Result<(), String> = async {
                 let agent = Arc::new(Agent::with_config(AgentConfig::new(
-                    session_manager,
+                    session_manager.clone(),
                     permission_manager,
                     None,
                     disable_session_naming,
                 )));
 
+                cx.observe_delegates(&agent, session_manager);
                 let config_path = glxy::config::paths::Paths::backend_file(config_dir.as_ref());
                 let extensions = Config::new(&config_path, "glxy")
                     .ok()
@@ -1069,7 +1071,20 @@ impl GlxyAcpAgent {
         let agent = agent.clone();
         let session_id = session_id.clone();
 
-        let formatted_name = format_tool_name(&tool_name);
+        let formatted_name = match tool_name.as_str() {
+            "delegate" => "Start a subagent".to_owned(),
+            "load" => match arguments.get("source").and_then(serde_json::Value::as_str) {
+                None => "List available agents and skills".to_owned(),
+                Some(_)
+                    if arguments.get("cancel").and_then(serde_json::Value::as_bool)
+                        == Some(true) =>
+                {
+                    "Cancel a background task".to_owned()
+                }
+                Some(_) => "Load a source or collect a background task result".to_owned(),
+            },
+            _ => format_tool_name(&tool_name),
+        };
 
         let mut fields = ToolCallUpdateFields::new()
             .title(formatted_name)
@@ -1469,6 +1484,24 @@ impl GlxyAcpAgent {
             for member in &children {
                 self.replay(client, &replay_endpoint, &member.child, &mail)
                     .await?;
+            }
+            for (child, session) in self
+                .thread_manager
+                .delegates(&thread_id)
+                .await
+                .map_err(broker::internal)?
+            {
+                if live
+                    .as_ref()
+                    .is_some_and(|endpoint| endpoint.delegate_running(&child.child))
+                {
+                    continue;
+                }
+                broker::announce(&replay_endpoint, &child, None)?;
+                replay_endpoint
+                    .replay_delegate(&self.session_manager, &child, &session)
+                    .await
+                    .map_err(broker::internal)?;
             }
         }
 

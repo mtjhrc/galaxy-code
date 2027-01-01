@@ -282,6 +282,10 @@ impl ThreadManager {
             .execute(&mut *tx)
             .await?;
         for id in &ids {
+            sqlx::query("DELETE FROM messages WHERE session_id IN (SELECT session FROM agent_delegates WHERE parent=?)")
+                .bind(id).execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM sessions WHERE id IN (SELECT session FROM agent_delegates WHERE parent=?)")
+                .bind(id).execute(&mut *tx).await?;
             sqlx::query("DELETE FROM thread_messages WHERE thread_id = ?")
                 .bind(id)
                 .execute(&mut *tx)

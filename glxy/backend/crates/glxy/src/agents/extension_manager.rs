@@ -135,6 +135,7 @@ impl Extension {
 
 /// Manages goose extensions / MCP clients and their interactions
 pub struct ExtensionManager {
+    pub delegate_observer: std::sync::OnceLock<super::subagent_handler::DelegateObserver>,
     extensions: Mutex<HashMap<String, Extension>>,
     context: PlatformExtensionContext,
     provider: SharedProvider,
@@ -250,10 +251,10 @@ pub fn is_hidden_extension(name: &str) -> bool {
 }
 
 /// Result of resolving a tool call to its owning extension
-struct ResolvedTool {
+pub(crate) struct ResolvedTool {
     extension_name: String,
-    actual_tool_name: String,
-    client: McpClientBox,
+    pub(crate) actual_tool_name: String,
+    pub(crate) client: McpClientBox,
 }
 
 async fn child_process_client(
@@ -506,6 +507,7 @@ impl ExtensionManager {
         session_manager: Arc<crate::session::SessionManager>,
     ) -> Self {
         Self {
+            delegate_observer: Default::default(),
             extensions: Mutex::new(HashMap::new()),
             context: PlatformExtensionContext {
                 extension_manager: None,
@@ -1224,7 +1226,7 @@ impl ExtensionManager {
         }
     }
 
-    async fn resolve_tool(
+    pub(crate) async fn resolve_tool(
         &self,
         session_id: &str,
         tool_name: &str,

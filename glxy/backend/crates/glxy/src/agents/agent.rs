@@ -133,6 +133,7 @@ impl AgentConfig {
 
 /// The main goose Agent
 pub struct Agent {
+    pub(super) subagent_turns: Option<Arc<std::sync::atomic::AtomicU32>>,
     pub(super) coroutines: super::code::Coroutines,
     pub(super) provider: SharedProvider,
     pub config: AgentConfig,
@@ -240,6 +241,7 @@ impl Agent {
                 Arc::downgrade(&extension_manager),
                 provider.clone(),
             ),
+            subagent_turns: None,
             tool_output_tx: Mutex::new(None),
         }
     }
@@ -1133,6 +1135,10 @@ impl Agent {
                         )
                     );
                     break;
+                }
+
+                if let Some(turns) = &self.subagent_turns {
+                    turns.store(turns_taken, std::sync::atomic::Ordering::Relaxed);
                 }
 
                 // Steering never splits a provider tool request/response pair.

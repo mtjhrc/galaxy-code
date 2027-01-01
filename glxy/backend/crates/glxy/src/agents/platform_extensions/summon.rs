@@ -1,10 +1,11 @@
+mod delegation;
+
 use super::Source;
 use super::SourceKind;
 use crate::agents::extension::PlatformExtensionContext;
 use crate::agents::mcp_client::Error;
 use crate::agents::mcp_client::McpClientTrait;
 use crate::agents::subagent_handler::run_subagent_task;
-use crate::agents::subagent_handler::OnMessageCallback;
 use crate::agents::subagent_handler::SubagentRunParams;
 use crate::agents::subagent_task_config::TaskConfig;
 use crate::agents::subagent_task_config::DEFAULT_SUBAGENT_MAX_TURNS;
@@ -168,6 +169,14 @@ fn max_background_tasks() -> usize {
         .unwrap_or(5)
 }
 
+fn turn_count(turns: u32) -> String {
+    if turns == 1 {
+        "1 turn".into()
+    } else {
+        format!("{turns} turns")
+    }
+}
+
 fn is_session_id(s: &str) -> bool {
     let parts: Vec<&str> = s.split('_').collect();
     parts.len() == 2 && parts[0].len() == 8 && parts[0].chars().all(|c| c.is_ascii_digit())
@@ -308,10 +317,10 @@ impl SummonClient {
              Effective Delegation:\n\
              - Delegates know only what you tell them in instructions\n\
              - Delegates cannot coordinate. Same-file work = conflicts.\n\
-             - Parallel: async: true, then load(taskId) to wait and get results. Single: sync.\n\n\
+             - Parallel: async: true returns a JSON object with task_id. Pass result['task_id'] as the source argument to load to wait for results. Single: sync.\n\n\
              Research (read-only): parallelize freely - delegates explore and report back.\n\
              Work (writes): partition files strictly - no two delegates touch the same file.\n\n\
-             Decompose → async delegates → load(taskId) for each → synthesize."
+             Decompose → async delegates → load each task_id → synthesize."
                 .to_string(),
             schema.as_object().unwrap().clone(),
         )
@@ -444,13 +453,13 @@ impl SummonClient {
                 "# Background Task Result: {}\n\n\
                  **Task:** {}\n\
                  **Status:** {}\n\
-                 **Duration:** {} ({} turns)\n\n\
+                 **Duration:** {} ({})\n\n\
                  ## Output\n\n{}",
                 task_id,
                 task.description,
                 status,
                 round_duration(task.duration),
-                task.turns_taken,
+                turn_count(task.turns_taken),
                 output
             ))]);
         }
@@ -487,12 +496,12 @@ impl SummonClient {
                     "# Background Task Result: {}\n\n\
                      **Task:** {}\n\
                      **Status:** ⊘ Cancelled\n\
-                     **Duration:** {} ({} turns)\n\n\
+                     **Duration:** {} ({})\n\n\
                      ## Output\n\n{}",
                     task_id,
                     task.description,
                     round_duration(duration),
-                    turns_taken,
+                    turn_count(turns_taken),
                     output
                 ))]);
             }
@@ -517,22 +526,22 @@ impl SummonClient {
 
             tokio::select! {
                 result = &mut task.handle => {
-                    let output = match result {
-                        Ok(Ok(s)) => s,
-                        Ok(Err(e)) => format!("Error: {}", e),
-                        Err(e) => format!("Task panicked: {}", e),
+                    let (status, output) = match result {
+                        Ok(Ok(s)) => ("✓ Completed", s),
+                        Ok(Err(e)) => ("✗ Failed", format!("Error: {e}")),
+                        Err(e) => ("✗ Failed", format!("Task panicked: {e}")),
                     };
 
                     return Ok(vec![Content::text(format!(
                         "# Background Task Result: {}\n\n\
                          **Task:** {}\n\
-                         **Status:** ✓ Completed\n\
-                         **Duration:** {} ({} turns)\n\n\
+                         **Status:** {status}\n\
+                         **Duration:** {} ({})\n\n\
                          ## Output\n\n{}",
                         task_id,
                         task.description,
                         round_duration(task.started_at.elapsed()),
-                        task.turns.load(Ordering::Relaxed),
+                        turn_count(task.turns.load(Ordering::Relaxed)),
                         output
                     ))]);
                 }
@@ -688,77 +697,12 @@ impl SummonClient {
             return Err("Delegated tasks cannot spawn further delegations".to_string());
         }
 
-        if params.r#async {
-            let (content, task_id) = self.handle_async_delegate(session_id, params).await?;
-            let mut meta = Meta::new();
-            meta.0.insert(
-                "subagent_session_id".to_string(),
-                serde_json::Value::String(task_id),
-            );
-            return Ok(CallToolResult::success(content).with_meta(Some(meta)));
-        }
-
-        let working_dir = session.working_dir.clone();
-        let (instructions, task_config) = self.build_delegate_params(&params, &session).await?;
-
-        // Subagents must use Auto until get_agent_messages forwards
-        // ActionRequired messages to the parent. Until then, any mode
-        // that requires approval will hang on the subagent's confirmation_rx.
-        let agent_config = AgentConfig::new(
-            self.context.session_manager.clone(),
-            crate::config::permission::PermissionManager::instance(),
-            None,
-            true, // disable session naming for subagents
-        );
-
-        let subagent_session = self
-            .context
-            .session_manager
-            .create_session(
-                working_dir,
-                "Delegated task".to_string(),
-                SessionType::SubAgent,
-            )
+        let task_config = self
+            .build_task_config(&params, &session)
             .await
-            .map_err(|e| format!("Failed to create subagent session: {}", e))?;
-
-        let (notif_tx, notif_rx) = tokio::sync::mpsc::unbounded_channel::<ServerNotification>();
-        Self::spawn_notification_bridge(
-            notif_rx,
-            Arc::clone(&self.notification_subscribers),
-            Arc::new(Mutex::new(Vec::new())),
-        );
-
-        let subagent_session_id = subagent_session.id.clone();
-
-        let result = run_subagent_task(SubagentRunParams {
-            config: agent_config,
-            instructions,
-            task_config,
-            return_last_only: true,
-            session_id: subagent_session.id,
-            cancellation_token: Some(cancellation_token),
-            on_message: None,
-            notification_tx: Some(notif_tx),
-        })
-        .await;
-
-        let mut meta = Meta::new();
-        meta.0.insert(
-            "subagent_session_id".to_string(),
-            serde_json::Value::String(subagent_session_id),
-        );
-
-        match result {
-            Ok(text) => {
-                Ok(CallToolResult::success(vec![Content::text(text)]).with_meta(Some(meta)))
-            }
-            Err(e) => Ok(CallToolResult::error(vec![Content::text(format!(
-                "Delegation failed: {}",
-                e
-            ))])
-            .with_meta(Some(meta))),
-        }
+            .map_err(|e| format!("Failed to build task config: {e}"))?;
+        self.start_delegate(&session, params, task_config, cancellation_token)
+            .await
     }
 
     fn validate_delegate_params(&self, params: &DelegateParams) -> Result<(), String> {
@@ -766,35 +710,11 @@ impl SummonClient {
             return Err("Must provide 'instructions'".to_string());
         }
 
-        if let Some(max) = params.max_turns {
-            if max < 1 {
-                return Err("'max_turns' must be at least 1".to_string());
-            }
+        if params.max_turns == Some(0) {
+            return Err("'max_turns' must be at least 1".to_string());
         }
 
         Ok(())
-    }
-
-    /// Build the instructions string and task config for a delegate call.
-    async fn build_delegate_params(
-        &self,
-        params: &DelegateParams,
-        session: &crate::session::Session,
-    ) -> Result<(String, TaskConfig), String> {
-        let instructions = params
-            .instructions
-            .clone()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| {
-                "Proceed with your expertise to produce a useful result.".to_string()
-            });
-
-        let task_config = self
-            .build_task_config(params, session)
-            .await
-            .map_err(|e| format!("Failed to build task config: {}", e))?;
-
-        Ok((instructions, task_config))
     }
 
     async fn build_task_config(
@@ -851,16 +771,17 @@ impl SummonClient {
             .or_else(|| session.provider_name.clone())
             .ok_or_else(|| anyhow::anyhow!("No provider configured"))?;
 
-        let mut model_config = session.model_config.clone().map(Ok).unwrap_or_else(|| {
-            crate::model::ModelConfig::new("default")
-                .map(|c| c.with_canonical_limits(&provider_name))
-        })?;
-
-        if let Some(model) = &params.model {
-            model_config.model_name = model.clone();
-        } else if let Ok(model) = Config::global().get_param::<String>("subagent_model") {
-            model_config.model_name = model;
-        }
+        let model = params
+            .model
+            .clone()
+            .or_else(|| Config::global().get_param::<String>("subagent_model").ok());
+        let mut model_config = match (session.model_config.clone(), model) {
+            (Some(config), None) => config,
+            (_, Some(model)) => {
+                crate::model::ModelConfig::new(&model)?.with_canonical_limits(&provider_name)
+            }
+            (None, None) => anyhow::bail!("No model configured for subagent"),
+        };
 
         if let Some(temp) = params.temperature {
             model_config = model_config.with_temperature(Some(temp));
@@ -929,116 +850,20 @@ impl SummonClient {
             "Unknown task".to_string()
         }
     }
-
-    async fn handle_async_delegate(
-        &self,
-        session_id: &str,
-        params: DelegateParams,
-    ) -> Result<(Vec<Content>, String), String> {
-        let task_count = self.background_tasks.lock().await.len();
-        let max_tasks = max_background_tasks();
-        if task_count >= max_tasks {
-            return Err(format!(
-                "Maximum {} background tasks already running. Wait for completion or use sync mode.",
-                max_tasks
-            ));
-        }
-
-        let session = self
-            .context
-            .session_manager
-            .get_session(session_id, false)
-            .await
-            .map_err(|e| format!("Failed to get session: {}", e))?;
-
-        let working_dir = session.working_dir.clone();
-        let (instructions, task_config) = self.build_delegate_params(&params, &session).await?;
-
-        let description = truncate(&Self::get_task_description(&params), 40);
-
-        // Subagents must use Auto until get_agent_messages forwards
-        // ActionRequired messages to the parent. Until then, any mode
-        // that requires approval will hang on the subagent's confirmation_rx.
-        let agent_config = AgentConfig::new(
-            self.context.session_manager.clone(),
-            crate::config::permission::PermissionManager::instance(),
-            None,
-            true, // disable session naming for subagents
-        );
-
-        let subagent_session = self
-            .context
-            .session_manager
-            .create_session(working_dir, description.clone(), SessionType::SubAgent)
-            .await
-            .map_err(|e| format!("Failed to create subagent session: {}", e))?;
-
-        let task_id = subagent_session.id.clone();
-
-        let turns = Arc::new(AtomicU32::new(0));
-        let last_activity = Arc::new(AtomicU64::new(current_epoch_millis()));
-
-        let turns_clone = Arc::clone(&turns);
-        let last_activity_clone = Arc::clone(&last_activity);
-
-        let on_message: OnMessageCallback = Arc::new(move |_msg| {
-            turns_clone.fetch_add(1, Ordering::Relaxed);
-            last_activity_clone.store(current_epoch_millis(), Ordering::Relaxed);
-        });
-
-        let task_token = CancellationToken::new();
-        let task_token_clone = task_token.clone();
-
-        let notification_buffer = Arc::new(Mutex::new(Vec::new()));
-
-        let (notif_tx, notif_rx) = tokio::sync::mpsc::unbounded_channel::<ServerNotification>();
-        Self::spawn_notification_bridge(
-            notif_rx,
-            Arc::clone(&self.notification_subscribers),
-            Arc::clone(&notification_buffer),
-        );
-
-        let handle = tokio::spawn(async move {
-            run_subagent_task(SubagentRunParams {
-                config: agent_config,
-                instructions,
-                task_config,
-                return_last_only: true,
-                session_id: subagent_session.id,
-                cancellation_token: Some(task_token_clone),
-                on_message: Some(on_message),
-                notification_tx: Some(notif_tx),
-            })
-            .await
-        });
-
-        let task = BackgroundTask {
-            id: task_id.clone(),
-            description: description.clone(),
-            started_at: Instant::now(),
-            turns,
-            last_activity,
-            handle,
-            cancellation_token: task_token,
-            notification_buffer,
-        };
-
-        self.background_tasks
-            .lock()
-            .await
-            .insert(task_id.clone(), task);
-
-        let content = vec![Content::text(format!(
-            "Task {} started in background: \"{}\"\n\
-             Continue with other work. When you need the result, use load(source: \"{}\").",
-            task_id, description, task_id
-        ))];
-        Ok((content, task_id))
-    }
 }
 
 #[async_trait]
 impl McpClientTrait for SummonClient {
+    fn allows_by_default(&self, name: &str, args: Option<&JsonObject>) -> bool {
+        match name {
+            "load" => true,
+            "delegate" => {
+                !args.is_some_and(|a| a.contains_key("provider") || a.contains_key("model"))
+            }
+            _ => false,
+        }
+    }
+
     async fn list_tools(
         &self,
         session_id: &str,
@@ -1134,11 +959,11 @@ impl McpClientTrait for SummonClient {
             let idle_ms = now.saturating_sub(task.last_activity.load(Ordering::Relaxed));
 
             lines.push(format!(
-                "• {}: \"{}\" - running {}, {} turns, idle {}",
+                "• {}: \"{}\" - running {}, {}, idle {}",
                 task.id,
                 task.description,
                 round_duration(elapsed),
-                task.turns.load(Ordering::Relaxed),
+                turn_count(task.turns.load(Ordering::Relaxed)),
                 round_duration(Duration::from_millis(idle_ms)),
             ));
         }
@@ -1153,12 +978,12 @@ impl McpClientTrait for SummonClient {
                 "failed"
             };
             lines.push(format!(
-                "• {}: \"{}\" - {} in {} ({} turns) - use load(\"{}\") to get result",
+                "• {}: \"{}\" - {} in {} ({}) - use load(\"{}\") to get result",
                 task.id,
                 task.description,
                 status,
                 round_duration(task.duration),
-                task.turns_taken,
+                turn_count(task.turns_taken),
                 task.id
             ));
         }

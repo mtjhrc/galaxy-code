@@ -23,6 +23,10 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
+/// The observer receives a token cancelled when the task exits, including on abort.
+pub type DelegateObserver =
+    Arc<dyn Fn(crate::session::team::Child, String, CancellationToken) + Send + Sync>;
+
 pub type OnMessageCallback = Arc<dyn Fn(&Message) + Send + Sync>;
 
 #[derive(Serialize)]
@@ -44,6 +48,7 @@ pub struct SubagentRunParams {
     pub return_last_only: bool,
     pub session_id: String,
     pub cancellation_token: Option<CancellationToken>,
+    pub turns: Option<Arc<std::sync::atomic::AtomicU32>>,
     pub on_message: Option<OnMessageCallback>,
     pub notification_tx: Option<tokio::sync::mpsc::UnboundedSender<ServerNotification>>,
 }
@@ -131,7 +136,9 @@ fn get_agent_messages(params: SubagentRunParams) -> AgentMessagesFuture {
             ..
         } = params;
 
-        let agent = Arc::new(Agent::with_config(config));
+        let mut agent = Agent::with_config(config);
+        agent.subagent_turns = params.turns;
+        let agent = Arc::new(agent);
 
         agent
             .update_provider(task_config.provider.clone(), &session_id)

@@ -25,6 +25,21 @@ impl Endpoint {
     pub(super) fn owns(&self, client: &Arc<ConnectedClient>) -> bool {
         self.peer.read().unwrap().ptr_eq(&Arc::downgrade(client))
     }
+    pub(super) fn supports_subagents(&self) -> bool {
+        self.peer
+            .read()
+            .unwrap()
+            .upgrade()
+            .is_some_and(|p| p.capabilities.subagents.is_some())
+    }
+
+    pub(super) fn delegate_running(&self, id: &str) -> bool {
+        self.children.read().unwrap().get(id).is_some_and(|notification| {
+            matches!(&notification.update, SessionUpdate::SubagentUpdate(update)
+                if matches!(update.state.value(), Some(agent_client_protocol::v1::schema::StateUpdate::Running(_))))
+        })
+    }
+
     pub(super) fn attached(&self) -> bool {
         self.peer.read().unwrap().strong_count() != 0
     }

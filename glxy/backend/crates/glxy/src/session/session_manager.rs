@@ -24,7 +24,7 @@ use tracing::info;
 use tracing::warn;
 use utoipa::ToSchema;
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 12;
+pub const CURRENT_SCHEMA_VERSION: i32 = 13;
 pub const SESSIONS_FOLDER: &str = "sessions";
 pub const DB_NAME: &str = "sessions.db";
 
@@ -1004,7 +1004,7 @@ impl SessionStorage {
                     .execute(&mut **tx)
                     .await?;
             }
-            12 => {
+            12 | 13 => {
                 for statement in super::team::SCHEMA {
                     sqlx::query(statement).execute(&mut **tx).await?;
                 }
