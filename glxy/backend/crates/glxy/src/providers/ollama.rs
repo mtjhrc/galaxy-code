@@ -512,7 +512,7 @@ mod tests {
         assert_eq!(payload["stream"], true, "stream field should be preserved");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_stream_ollama_timeout_on_stall() {
         use std::convert::Infallible;
 

@@ -96,7 +96,8 @@ mod tests {
 
         #[tokio::test]
         async fn test_max_turns_limit() -> Result<()> {
-            let agent = Agent::new();
+            let temp_dir = tempfile::tempdir()?;
+            let agent = crate::test_agent(&temp_dir);
             let provider = Arc::new(MockToolProvider::new());
             let user_message = Message::user().with_text("Hello");
 
@@ -176,7 +177,6 @@ mod tests {
         use super::*;
         use async_trait::async_trait;
         use glxy::agents::SessionConfig;
-        use glxy::config::base::Config;
         use glxy::conversation::message::Message;
         use glxy::model::ModelConfig;
         use glxy::providers::base::stream_from_single_message;
@@ -264,7 +264,10 @@ mod tests {
             }
 
             fn get_model_config(&self) -> ModelConfig {
-                ModelConfig::new("mock-model").unwrap()
+                // Keep the computed tool cutoff at its minimum of ten.
+                ModelConfig::new("mock-model")
+                    .unwrap()
+                    .with_context_limit(Some(32_000))
             }
 
             fn get_name(&self) -> &str {
@@ -280,11 +283,8 @@ mod tests {
         /// - The original tool pairs are marked invisible
         #[tokio::test]
         async fn test_batch_summarization_preserves_all_summaries() -> Result<()> {
-            // Set a low cutoff so we don't need hundreds of tool pairs.
-            // cutoff=2 means we need >2+10=12 visible tool pairs to trigger.
-            Config::global().set_param("tool_call_cutoff", 2).unwrap();
-
-            let agent = Agent::new();
+            let temp_dir = tempfile::tempdir()?;
+            let agent = crate::test_agent(&temp_dir);
             let session_manager = agent.config.session_manager.clone();
             let provider = Arc::new(SummarizationTestProvider::new());
 
@@ -298,14 +298,13 @@ mod tests {
 
             agent.update_provider(provider, &session.id).await?;
 
-            // Pre-populate: start with a user message, then 13 tool call/response pairs
-            // (need > cutoff + 10 = 12 to trigger batch summarization)
             let initial_msg = Message::user().with_text("help me read some files");
             session_manager
                 .add_message(&session.id, &initial_msg)
                 .await?;
 
-            for i in 0..13 {
+            // Exceed the cutoff plus the ten protected recent pairs.
+            for i in 0..21 {
                 let call_id = format!("precall_{}", i);
                 let req_msg = Message::assistant()
                     .with_tool_request(&call_id, Ok(CallToolRequestParams::new("read_file")))
@@ -394,9 +393,6 @@ mod tests {
                 "Expected 20 invisible tool messages (10 summarized pairs), got {}",
                 invisible_tool_msgs.len()
             );
-
-            // Clean up the config override
-            Config::global().delete("tool_call_cutoff").unwrap();
 
             Ok(())
         }

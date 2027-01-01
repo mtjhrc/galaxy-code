@@ -3,6 +3,11 @@ name = "galaxy-code-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [[bin]]
 name = "glxy"
@@ -30,6 +35,13 @@ galaxy-code-tui = { workspace = true }
 tokio = { workspace = true, features = ["io-std", "macros", "net", "process", "rt-multi-thread", "signal", "time"] }
 
 [dev-dependencies]
+base64.workspace = true
+futures.workspace = true
+galaxy-code-acp-protocol.workspace = true
+galaxy-code-executor-client.workspace = true
+galaxy-code-executor-protocol.workspace = true
+galaxy-code-utils-absolute-path.workspace = true
+tokio-tungstenite.workspace = true
 serde_json.workspace=true
 insta.workspace = true
 pretty_assertions = { workspace = true }

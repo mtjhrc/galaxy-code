@@ -17,6 +17,21 @@ These examples assume Cargo's default target directory. See
 
 ## Development checks
 
+Run `just test` for the whole Rust workspace, including doctests. It builds
+the debug CLI automatically. For a build before testing, use `just build`.
+This builds `glxy` and the integration targets named `all` together so
+Cargo selects the same dependency features as the full suite. A CLI-only
+build can compile a second set of dependencies with fewer features.
+
+The test profile inherits the incremental development profile. Both omit
+debug symbols by default. To get line numbers in backtraces, export
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only` for both commands. Changing this
+setting causes a rebuild.
+
+To run just the executor integration cases, use
+`cargo test --locked -p galaxy-code-cli --test all executor::`. These tests
+launch the CLI built by Cargo for the same package.
+
 Use a package name from the crate's `Cargo.toml`. For example, to test
 changes to the TUI, run the following from `glxy/`.
 

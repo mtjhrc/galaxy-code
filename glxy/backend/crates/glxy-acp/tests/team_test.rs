@@ -11,11 +11,15 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 use std::time::Duration;
 
+// Tool title requests race with agent turns. Only turns advertise tools,
+// so a title request must not consume the next scripted reply.
+const AGENT_TURN: &str = r#""tools":["#;
 const REPLY: &str = include_str!("test_data/openai_tool_result.txt");
 
 async fn wait_idle(conn: &AcpServerConnection, id: &str, count: usize) {
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
+            let notified = conn.next_update();
             let idle = conn
                 .events()
                 .iter()
@@ -30,7 +34,7 @@ async fn wait_idle(conn: &AcpServerConnection, id: &str, count: usize) {
             if idle >= count {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            notified.await;
         }
     })
     .await
@@ -55,8 +59,8 @@ fn team_roundtrip() {
         let fixture = OpenAiFixture::new(
             vec![
                 ("start team".into(), spawn.leak()),
-                ("messages".into(), REPLY),
-                ("messages".into(), REPLY),
+                (AGENT_TURN.into(), REPLY),
+                (AGENT_TURN.into(), REPLY),
                 ("follow up".into(), REPLY),
             ],
             AcpServerConnection::expected_session_id(),
@@ -231,8 +235,8 @@ fn nested_replay_and_steering_at_tool_boundary() {
                 ("adjust before inference".into(), REPLY),
                 ("new turn only".into(), REPLY),
                 ("contact sibling".into(), peer.leak()),
-                ("messages".into(), REPLY),
-                ("messages".into(), REPLY),
+                (AGENT_TURN.into(), REPLY),
+                (AGENT_TURN.into(), REPLY),
             ],
             AcpServerConnection::expected_session_id(),
         )

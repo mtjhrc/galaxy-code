@@ -37,7 +37,6 @@ use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
 use agent_client_protocol::v1::schema::StopReason;
 use agent_client_protocol::v1::schema::TerminalOutputRequest;
 use agent_client_protocol::v1::schema::TextContent;
-use agent_client_protocol::v1::schema::ToolCallStatus;
 use agent_client_protocol::v1::schema::WaitForTerminalExitRequest;
 use agent_client_protocol::v1::schema::WriteTextFileRequest;
 use agent_client_protocol::v1::ConnectionTo;
@@ -100,25 +99,42 @@ impl AcpServerSession {
 
         assert_eq!(response.stop_reason, StopReason::EndTurn);
 
-        let mut updates_len = self.updates.lock().unwrap().len();
-        while updates_len == 0 {
-            self.notify.notified().await;
-            updates_len = self.updates.lock().unwrap().len();
-        }
-
+        // A text-only turn never sends a tool status. Wait for the first
+        // notification and only wait for a status if a tool actually ran.
+        let tool_status = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let notified = self.notify.notified();
+                {
+                    let updates = self.updates.lock().unwrap();
+                    let status = updates.iter().find_map(|notification| {
+                        if let SessionUpdate::ToolCallUpdate(update) = &notification.update {
+                            return update.fields.status;
+                        }
+                        None
+                    });
+                    if status.is_some()
+                        || (!updates.is_empty()
+                            && !updates
+                                .iter()
+                                .any(|n| matches!(n.update, SessionUpdate::ToolCall(_))))
+                    {
+                        break status;
+                    }
+                }
+                notified.await;
+            }
+        })
+        .await?;
         let text = collect_agent_text(&self.updates);
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
-        let mut tool_status = extract_tool_status(&self.updates);
-        while tool_status.is_none() && tokio::time::Instant::now() < deadline {
-            tokio::task::yield_now().await;
-            tool_status = extract_tool_status(&self.updates);
-        }
-
         Ok(TestOutput { text, tool_status })
     }
 }
 
 impl AcpServerConnection {
+    pub fn next_update(&self) -> impl std::future::Future<Output = ()> + '_ {
+        self.notify.notified()
+    }
+
     pub fn events(&self) -> Vec<SessionNotification> {
         self.updates.lock().unwrap().clone()
     }
@@ -527,14 +543,4 @@ fn collect_agent_text(updates: &Arc<Mutex<Vec<SessionNotification>>>) -> String 
     }
 
     text
-}
-
-fn extract_tool_status(updates: &Arc<Mutex<Vec<SessionNotification>>>) -> Option<ToolCallStatus> {
-    let guard = updates.lock().unwrap();
-    guard.iter().find_map(|notification| {
-        if let SessionUpdate::ToolCallUpdate(update) = &notification.update {
-            return update.fields.status;
-        }
-        None
-    })
 }

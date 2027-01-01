@@ -1,7 +1,3 @@
-#![cfg(unix)]
-
-mod common;
-
 use std::os::unix::fs::symlink;
 use std::process::Command;
 
@@ -22,8 +18,8 @@ use galaxy_code_utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
-use common::exec_server::ExecServerHarness;
-use common::exec_server::exec_server;
+use super::common::exec_server::ExecServerHarness;
+use super::common::exec_server::exec_server;
 
 struct FileSystemContext {
     client: ExecServerClient,

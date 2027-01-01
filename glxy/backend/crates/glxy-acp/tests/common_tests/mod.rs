@@ -242,7 +242,7 @@ pub async fn run_load_permission_denied<C: Connection>() {
                 include_str!("../test_data/openai_tool_call.txt"),
             ),
             (
-                format!(r#""content":"{FAKE_CODE}""#),
+                "The user has declined to run this tool".to_string(),
                 include_str!("../test_data/openai_tool_result.txt"),
             ),
         ],

@@ -57,8 +57,4 @@ tree-sitter-typescript = "0.23"
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
-anyhow = { workspace = true }
-futures = { workspace = true }
-galaxy-code-executor-client = { workspace = true }
-galaxy-code-utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }

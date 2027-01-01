@@ -41,7 +41,6 @@ members = [
     # Utilities
     "utils/absolute-path",
     "utils/cache",
-    "utils/cargo-bin",
     "utils/elapsed",
     "utils/fuzzy-match",
     "utils/home-dir",
@@ -88,7 +87,6 @@ galaxy-code-terminal-detection = { path = "backend/crates/terminal-detection" }
 galaxy-code-tui = { path = "tui_frontend/tui" }
 galaxy-code-utils-absolute-path = { path = "utils/absolute-path" }
 galaxy-code-utils-cache = { path = "utils/cache" }
-galaxy-code-utils-cargo-bin = { path = "utils/cargo-bin" }
 galaxy-code-utils-elapsed = { path = "utils/elapsed" }
 galaxy-code-utils-fuzzy-match = { path = "utils/fuzzy-match" }
 galaxy-code-utils-home-dir = { path = "utils/home-dir" }
@@ -103,7 +101,6 @@ ansi-to-tui = "7.0.0"
 anyhow = "1"
 arboard = { version = "3", features = ["wayland-data-control"] }
 arc-swap = "1.9.0"
-assert_cmd = "2"
 assert_matches = "1.5.0"
 async-trait = "0.1.89"
 base64 = "0.22.1"
@@ -242,14 +239,10 @@ unwrap_used = "deny"
 ignored = ["icu_provider"]
 
 [profile.dev]
-# Avoid full debuginfo in ordinary development builds. Test builds retain
-# their debuginfo so failures remain debuggable.
+# The test profile inherits these settings. Keep incremental builds small
+# and avoid linking debug symbols into every workspace test executable.
 debug = 0
-incremental = false
-
-[profile.test]
-debug = 2
-incremental = false
+incremental = true
 
 [profile.release]
 lto = "fat"
@@ -262,7 +255,9 @@ strip = "symbols"
 codegen-units = 1
 
 [profile.ci-test]
-debug = 1         # Reduce debug symbol size
+# Keep line backtraces while reducing test artifact I/O.
+debug = "line-tables-only"
+incremental = false
 inherits = "test"
 opt-level = 0
 

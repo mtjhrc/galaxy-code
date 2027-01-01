@@ -337,7 +337,7 @@ fn assert_conversation_compacted(conversation: &Conversation) {
 #[tokio::test]
 async fn test_manual_compaction_updates_token_counts_and_conversation() -> Result<()> {
     let temp_dir = TempDir::new()?;
-    let agent = Agent::new();
+    let agent = crate::test_agent(&temp_dir);
 
     // Setup session with initial messages
     // Each message ~100 tokens, so 4 messages = ~400 tokens in conversation
@@ -426,7 +426,7 @@ async fn test_manual_compaction_updates_token_counts_and_conversation() -> Resul
 #[tokio::test]
 async fn test_auto_compaction_during_reply() -> Result<()> {
     let temp_dir = TempDir::new()?;
-    let agent = Agent::new();
+    let agent = crate::test_agent(&temp_dir);
 
     // Setup session with many messages to have substantial context
     // 20 exchanges = 40 messages * 100 tokens = ~4000 tokens in conversation
@@ -583,7 +583,7 @@ async fn test_auto_compaction_during_reply() -> Result<()> {
 #[tokio::test]
 async fn test_context_limit_recovery_compaction() -> Result<()> {
     let temp_dir = TempDir::new()?;
-    let agent = Agent::new();
+    let agent = crate::test_agent(&temp_dir);
 
     // Setup session with messages that will push context over the limit
     // Each message = 100 tokens, but we'll add a large one

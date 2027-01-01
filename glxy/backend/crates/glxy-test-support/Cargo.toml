@@ -16,7 +16,3 @@ rmcp = { version = "=1.2.0", default-features = false, features = [
     "schemars",
 ] }
 tokio = { version = "1.49", features = ["full"] }
-
-[[example]]
-name = "mcp_fixture_server"
-path = "examples/mcp_fixture_server.rs"

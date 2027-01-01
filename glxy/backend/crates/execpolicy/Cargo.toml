@@ -10,6 +10,7 @@ name = "galaxy_code_execpolicy"
 path = "src/lib.rs"
 
 [[bin]]
+test = false
 name = "galaxy-code-execpolicy"
 path = "src/main.rs"
 

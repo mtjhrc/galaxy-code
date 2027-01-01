@@ -2358,20 +2358,12 @@ mod tests {
 
     #[test]
     fn large_update_diff_skips_highlighting() {
-        // Build a patch large enough to exceed MAX_HIGHLIGHT_LINES (10_000).
-        // Without the pre-check this would attempt 10k+ parser initializations.
-        let line_count = 10_500;
-        let original: String = (0..line_count).map(|i| format!("line {i}\n")).collect();
-        let modified: String = (0..line_count)
-            .map(|i| {
-                if i % 2 == 0 {
-                    format!("line {i} changed\n")
-                } else {
-                    format!("line {i}\n")
-                }
-            })
-            .collect();
-        let patch = diffy::create_patch(&original, &modified).to_string();
+        // Supply the unified diff directly. Computing an edit script for
+        // thousands of alternating changes costs more than rendering it.
+        let patch = format!(
+            "--- a/huge.rs\n+++ b/huge.rs\n@@ -1,7000 +1,7000 @@\n{}",
+            "-let a = 1;\n+let a = 2;\n // context\n".repeat(3500),
+        );
 
         let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
         changes.insert(

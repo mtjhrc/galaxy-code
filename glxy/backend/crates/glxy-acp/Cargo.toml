@@ -9,6 +9,7 @@ description = "An AI agent"
 autotests = false
 
 [[bin]]
+test = false
 name = "generate-acp-schema"
 path = "src/bin/generate_acp_schema.rs"
 
@@ -69,4 +70,4 @@ test-case = "3.3.1"
 axum = "0.8"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
 galaxy-code-executor.workspace = true
-galaxy-code-utils-cargo-bin.workspace = true
+ctor = "0.2.9"

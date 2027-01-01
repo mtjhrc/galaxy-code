@@ -1351,7 +1351,7 @@ impl Agent {
                             for msg in matching {
                                 let id = msg.id.as_ref().unwrap();
                                 msg.metadata = msg.metadata.with_agent_invisible();
-                                SessionManager::update_message_metadata(&session_config.id, id, |metadata| {
+                                session_manager.update_message_metadata(&session_config.id, id, |metadata| {
                                     metadata.with_agent_invisible()
                                 }).await?;
                             }

@@ -227,6 +227,15 @@ pub fn load_hint_files(
     hints_filenames: &[String],
     ignore_patterns: &Gitignore,
 ) -> String {
+    load_hint_files_with_root(cwd, find_git_root(cwd), hints_filenames, ignore_patterns)
+}
+
+fn load_hint_files_with_root(
+    cwd: &Path,
+    git_root: Option<&Path>,
+    hints_filenames: &[String],
+    ignore_patterns: &Gitignore,
+) -> String {
     let mut global_hints_contents = Vec::with_capacity(hints_filenames.len());
     let mut local_hints_contents = Vec::with_capacity(hints_filenames.len());
 
@@ -247,7 +256,6 @@ pub fn load_hint_files(
             }
         }
     }
-    let git_root = find_git_root(cwd);
     let local_directories = get_local_directories(git_root, cwd);
 
     let import_boundary = git_root.unwrap_or(cwd);
@@ -409,7 +417,13 @@ mod tests {
         .unwrap();
 
         let gitignore = create_dummy_gitignore();
-        let hints = load_hint_files(&current_dir, &[GLXY_HINTS_FILENAME.to_string()], &gitignore);
+        // The system temp directory can itself be inside a Git worktree.
+        let hints = load_hint_files_with_root(
+            &current_dir,
+            None,
+            &[GLXY_HINTS_FILENAME.to_string()],
+            &gitignore,
+        );
 
         // Without .git, should only find hints in current directory
         assert!(hints.contains("Current dir hints content"));
@@ -584,7 +598,13 @@ End of hints"#;
         fs::write(current_dir.join(GLXY_HINTS_FILENAME), hints_content).unwrap();
 
         let gitignore = create_dummy_gitignore();
-        let hints = load_hint_files(&current_dir, &[GLXY_HINTS_FILENAME.to_string()], &gitignore);
+        // The system temp directory can itself be inside a Git worktree.
+        let hints = load_hint_files_with_root(
+            &current_dir,
+            None,
+            &[GLXY_HINTS_FILENAME.to_string()],
+            &gitignore,
+        );
 
         assert!(hints.contains("Local content"));
         assert!(hints.contains("--- Content from local.md ---"));

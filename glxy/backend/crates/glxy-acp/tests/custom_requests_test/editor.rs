@@ -7,6 +7,16 @@ use serde_json::json;
 use serde_json::Value;
 use std::time::Duration;
 
+// The executor symlinks the current executable as $EDITOR. Dispatch that
+// invocation before libtest parses the editor's filename as a test filter.
+#[ctor::ctor]
+fn dispatch_editor() {
+    if let Some(result) = galaxy_code_executor::run_editor_if_requested() {
+        result.expect("run editor helper");
+        std::process::exit(0);
+    }
+}
+
 struct EditorProvider {
     model: ModelConfig,
     connect: Value,
@@ -109,15 +119,13 @@ fn patch_and_save_editor_via_model_tools() {
         std::fs::write(root.join("message"), "old\n").unwrap();
         let socket = root.join("executor.sock");
         let uri = format!("unix://{}", socket.display());
-        let mut server =
-            tokio::process::Command::new(galaxy_code_utils_cargo_bin::cargo_bin("glxy").unwrap())
-                .args(["executor", "--listen", &uri])
-                .kill_on_drop(true)
-                .spawn()
-                .unwrap();
+        let server_uri = uri.clone();
+        let server = tokio::spawn(async move {
+            galaxy_code_executor::run_main_with_listen_url(&server_uri).await
+        });
         tokio::time::timeout(Duration::from_secs(5), async {
             while !socket.exists() {
-                assert!(server.try_wait().unwrap().is_none());
+                assert!(!server.is_finished());
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
@@ -150,6 +158,7 @@ fn patch_and_save_editor_via_model_tools() {
         .await
         .unwrap()
         .unwrap();
+        server.abort();
         assert_eq!(result.text, "Saved");
         assert_eq!(
             std::fs::read_to_string(root.join("message")).unwrap(),

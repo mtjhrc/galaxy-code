@@ -12,6 +12,10 @@ path = "src/lib.rs"
 [lints]
 workspace = true
 
+[[bin]]
+name = "write_hooks_schema_fixtures"
+test = false
+
 [dependencies]
 galaxy-code-utils-home-dir.workspace = true
 toml.workspace = true

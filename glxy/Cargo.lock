@@ -309,21 +309,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "assert_cmd"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a686bbee5efb88a82df0621b236e74d925f470e5445d3220a5648b892ec99c9"
-dependencies = [
- "anstyle",
- "bstr",
- "libc",
- "predicates",
- "predicates-core",
- "predicates-tree",
- "wait-timeout",
-]
-
-[[package]]
 name = "assert_matches"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1712,12 +1697,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "56254986775e3233ffa9c4d7d3faaf6d36a2c09d30b20687e9f88bc8bafc16c8"
 
 [[package]]
-name = "difflib"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6184e33543162437515c2e2b48714794e37845ec9851711914eec9d308f6ebe8"
-
-[[package]]
 name = "diffy"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2532,12 +2511,18 @@ name = "galaxy-code-cli"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "clap",
+ "futures",
+ "galaxy-code-acp-protocol",
  "galaxy-code-arg0",
  "galaxy-code-executor",
+ "galaxy-code-executor-client",
+ "galaxy-code-executor-protocol",
  "galaxy-code-protocol",
  "galaxy-code-state",
  "galaxy-code-tui",
+ "galaxy-code-utils-absolute-path",
  "galaxy-code-utils-home-dir",
  "glxy-acp",
  "glxy-cli",
@@ -2548,6 +2533,7 @@ dependencies = [
  "sqlx",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -2613,15 +2599,11 @@ dependencies = [
 name = "galaxy-code-executor"
 version = "0.0.0"
 dependencies = [
- "anyhow",
  "base64 0.22.1",
  "dirs",
- "futures",
  "galaxy-code-acp-protocol",
- "galaxy-code-executor-client",
  "galaxy-code-executor-protocol",
  "galaxy-code-utils-absolute-path",
- "galaxy-code-utils-cargo-bin",
  "galaxy-code-utils-pty",
  "ignore",
  "libc",
@@ -2824,7 +2806,6 @@ name = "galaxy-code-stdio-to-uds"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "galaxy-code-utils-cargo-bin",
  "pretty_assertions",
  "tempfile",
  "uds_windows",
@@ -2938,14 +2919,6 @@ dependencies = [
  "lru 0.16.3",
  "sha1 0.10.6",
  "tokio",
-]
-
-[[package]]
-name = "galaxy-code-utils-cargo-bin"
-version = "0.0.0"
-dependencies = [
- "assert_cmd",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -3172,12 +3145,10 @@ dependencies = [
  "ctor 0.2.9",
  "dashmap",
  "dirs",
- "dotenvy",
  "etcetera 0.11.0",
  "fs-err",
  "fs2",
  "futures",
- "galaxy-code-executor",
  "galaxy-code-utils-home-dir",
  "glxy-test-support",
  "http",
@@ -3202,7 +3173,6 @@ dependencies = [
  "pkcs8",
  "pretty_assertions",
  "rand 0.9.2",
- "rayon",
  "regex",
  "reqwest",
  "rlimit",
@@ -3250,6 +3220,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "ctor 0.2.9",
  "fs-err",
  "futures",
  "galaxy-code-acp-protocol",
@@ -3257,7 +3228,6 @@ dependencies = [
  "galaxy-code-executor-client",
  "galaxy-code-executor-protocol",
  "galaxy-code-utils-absolute-path",
- "galaxy-code-utils-cargo-bin",
  "galaxy-code-utils-image",
  "glxy",
  "glxy-acp-macros",
@@ -3321,8 +3291,6 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "serde_json",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -5708,7 +5676,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ada8f2932f28a27ee7b70dd6c1c39ea0675c55a36879ab92f3a715eaa1e63cfe"
 dependencies = [
  "anstyle",
- "difflib",
  "predicates-core",
 ]
 
@@ -8962,15 +8929,6 @@ checksum = "2e369bee1b05d510a7b4ed645f5faa90619e05437111783ea5848f28d97d3c2e"
 dependencies = [
  "proc-macro2",
  "quote",
-]
-
-[[package]]
-name = "wait-timeout"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09ac3b126d3914f9849036f826e054cbabdc8519970b8998ddaf3b5bd3c65f11"
-dependencies = [
- "libc",
 ]
 
 [[package]]

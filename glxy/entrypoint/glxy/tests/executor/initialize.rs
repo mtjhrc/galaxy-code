@@ -1,8 +1,4 @@
-#![cfg(unix)]
-
-mod common;
-
-use common::exec_server::exec_server;
+use super::common::exec_server::exec_server;
 use galaxy_code_acp_protocol::JSONRPCMessage;
 use galaxy_code_acp_protocol::JSONRPCResponse;
 use galaxy_code_executor_protocol::InitializeParams;

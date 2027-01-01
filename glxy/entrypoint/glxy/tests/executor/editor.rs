@@ -1,7 +1,3 @@
-#![cfg(unix)]
-
-mod common;
-
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -18,8 +14,8 @@ use galaxy_code_executor_protocol::editor::EditorAction;
 use galaxy_code_executor_protocol::editor::EditorInfo;
 use pretty_assertions::assert_eq;
 
-use common::exec_server::ExecServerHarness;
-use common::exec_server::exec_server;
+use super::common::exec_server::ExecServerHarness;
+use super::common::exec_server::exec_server;
 
 async fn connect(server: &ExecServerHarness) -> Result<ExecServerClient> {
     Ok(

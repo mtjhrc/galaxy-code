@@ -12,18 +12,6 @@ autotests = false
 name = "all"
 path = "tests/all.rs"
 
-[[test]]
-name = "agent"
-path = "tests/agent.rs"
-
-[[test]]
-name = "compaction"
-path = "tests/compaction.rs"
-
-[[test]]
-name = "subprocess_cleanup"
-path = "tests/subprocess_cleanup.rs"
-
 [features]
 default = ["rustls-tls"]
 rustls-tls = [
@@ -42,7 +30,6 @@ native-tls = [
 ]
 
 [dependencies]
-galaxy-code-executor = { workspace = true }
 rmcp = { version = "=1.2.0", default-features = false, features = [
     "client",
     "macros",
@@ -119,7 +106,6 @@ schemars = { version = "1.0", default-features = false, features = [
 shellexpand = "3.1"
 indexmap = { version = "2.12.0", features = ["serde"] }
 ignore = "0.4.25"
-rayon = "1.10"
 which = "8.0.0"
 paste = "1.0.15"
 shell-words = "1.1.1"
@@ -147,9 +133,8 @@ pretty_assertions.workspace = true
 serial_test = "3.2.0"
 mockall = "0.13.1"
 wiremock = "0.6"
-tokio = { version = "1.49", features = ["full"] }
+tokio = { version = "1.49", features = ["full", "test-util"] }
 tokio-util = { version = "0.7", features = ["compat"] }
-dotenvy = "0.15"
 ctor = "0.2.9"
 test-case = "3.3.1"
 glxy-test-support = { path = "../glxy-test-support" }
@@ -157,14 +142,7 @@ bytes = "1"
 http = "1.0"
 insta = "1.43.2"
 
-[[example]]
-name = "databricks_oauth"
-path = "examples/databricks_oauth.rs"
-
 [[bin]]
-name = "analyze_cli"
-path = "src/bin/analyze_cli.rs"
-
-[[bin]]
+test = false
 name = "build_canonical_models"
 path = "src/providers/canonical/build_canonical_models.rs"

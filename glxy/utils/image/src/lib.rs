@@ -237,11 +237,12 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn downscales_large_image() {
-        for (format, mime) in [
-            (ImageFormat::Png, "image/png"),
-            (ImageFormat::WebP, "image/webp"),
+        // Exercise both limiting dimensions without encoding megapixel fixtures.
+        for (format, mime, width, height) in [
+            (ImageFormat::Png, "image/png", MAX_WIDTH * 2, 32),
+            (ImageFormat::WebP, "image/webp", 32, MAX_HEIGHT * 2),
         ] {
-            let image = ImageBuffer::from_pixel(4096, 2048, Rgba([200u8, 10, 10, 255]));
+            let image = ImageBuffer::from_pixel(width, height, Rgba([200u8, 10, 10, 255]));
             let original_bytes = image_bytes(&image, format);
 
             let processed = load_for_prompt_bytes(
@@ -251,8 +252,7 @@ mod tests {
             )
             .expect("process image");
 
-            assert!(processed.width <= MAX_WIDTH);
-            assert!(processed.height <= MAX_HEIGHT);
+            assert_eq!((processed.width, processed.height), (width / 2, height / 2));
             assert_eq!(processed.mime, mime);
 
             let detected_format =
@@ -267,7 +267,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn preserves_large_image_in_original_mode() {
-        let image = ImageBuffer::from_pixel(4096, 2048, Rgba([180u8, 30, 30, 255]));
+        let image = ImageBuffer::from_pixel(MAX_WIDTH + 1, 32, Rgba([180u8, 30, 30, 255]));
         let original_bytes = image_bytes(&image, ImageFormat::Png);
 
         let processed = load_for_prompt_bytes(
@@ -277,8 +277,7 @@ mod tests {
         )
         .expect("process image");
 
-        assert_eq!(processed.width, 4096);
-        assert_eq!(processed.height, 2048);
+        assert_eq!((processed.width, processed.height), image.dimensions());
         assert_eq!(processed.mime, "image/png");
         assert_eq!(processed.bytes, original_bytes);
     }

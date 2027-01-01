@@ -1,7 +1,3 @@
-#![cfg(unix)]
-
-mod common;
-
 use std::time::Duration;
 
 use anyhow::Context;
@@ -20,8 +16,8 @@ use tokio::io::BufReader;
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
-use common::exec_server::ExecServerHarness;
-use common::exec_server::exec_server;
+use super::common::exec_server::ExecServerHarness;
+use super::common::exec_server::exec_server;
 
 const WAIT: Duration = Duration::from_secs(10);
 

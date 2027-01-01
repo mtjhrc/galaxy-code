@@ -1,7 +1,3 @@
-#![cfg(unix)]
-
-mod common;
-
 use anyhow::Result;
 use galaxy_code_executor_client::ExecServerClient;
 use galaxy_code_executor_client::RemoteExecServerConnectArgs;
@@ -12,8 +8,8 @@ use pretty_assertions::assert_eq;
 use tokio::time::Duration;
 use tokio::time::timeout;
 
-use common::exec_server::ExecServerHarness;
-use common::exec_server::exec_server;
+use super::common::exec_server::ExecServerHarness;
+use super::common::exec_server::exec_server;
 
 struct ProcessContext {
     client: ExecServerClient,

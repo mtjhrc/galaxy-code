@@ -11,6 +11,14 @@ path = "src/lib.rs"
 [lints]
 workspace = true
 
+[[bin]]
+name = "export"
+test = false
+
+[[bin]]
+name = "write_schema_fixtures"
+test = false
+
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive"] }

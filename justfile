@@ -10,10 +10,6 @@ alias c := glxy
 glxy *args:
     cargo run --bin glxy -- "$@"
 
-# Send a prompt to a running session server over a Unix socket.
-acp-test-client socket prompt:
-    cargo run -p glxy-sdk --example acp_client -- "$@"
-
 # Check the lockfile and reject duplicate sources for the same package.
 check-deps:
     cargo tree --locked --workspace --depth 0 > /dev/null
@@ -32,6 +28,10 @@ clippy *args:
 install:
     rustup show active-toolchain
     cargo fetch
+
+# Build the debug CLI and integration suites with the same features as test.
+build:
+    cargo build --locked --workspace --bin glxy --test all
 
 # Run the complete workspace suite without stopping at the first failure.
 # Prefer this for routine local runs. Workspace crate features are banned, so

@@ -10,7 +10,6 @@ use galaxy_code_acp_protocol::JSONRPCMessage;
 use galaxy_code_acp_protocol::JSONRPCNotification;
 use galaxy_code_acp_protocol::JSONRPCRequest;
 use galaxy_code_acp_protocol::RequestId;
-use galaxy_code_utils_cargo_bin::cargo_bin;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::BufReader;
 use tokio::process::Child;
@@ -41,8 +40,7 @@ impl Drop for ExecServerHarness {
 }
 
 pub(crate) async fn exec_server() -> anyhow::Result<ExecServerHarness> {
-    let binary = cargo_bin("glxy")?;
-    let mut child = Command::new(binary);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_glxy"));
     child.args(["executor", "--listen", "ws://127.0.0.1:0"]);
     child.stdin(Stdio::null());
     child.stdout(Stdio::piped());

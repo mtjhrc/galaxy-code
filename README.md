@@ -51,5 +51,5 @@ See [configuration](docs/config.md) for filesystem routing rules.
 
 - [Build and test](docs/install.md)
 - [Rust workspace and crate map](glxy/README.md)
-- [Session commands](docs/slash_commands.md) and [scripted prompts](docs/exec.md)
+- [Session commands](docs/slash_commands.md)
 - [Project instructions](docs/agents_md.md) and [command approval](glxy/docs/command_execution_approval_flow.md)

@@ -10,10 +10,6 @@ autotests = false
 name = "all"
 path = "tests/all.rs"
 
-[[bin]]
-name = "md-events"
-path = "src/bin/md-events.rs"
-
 [lib]
 name = "galaxy_code_tui"
 path = "src/lib.rs"
