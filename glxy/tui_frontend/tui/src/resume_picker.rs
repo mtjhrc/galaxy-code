@@ -19,7 +19,6 @@ use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
 use galaxy_code_acp_client::AcpRequestHandle;
-use galaxy_code_core::config::Config;
 
 use galaxy_code_protocol::ThreadId;
 use ratatui::layout::Constraint;
@@ -108,7 +107,7 @@ struct PageLoadRequest {
 #[derive(Clone)]
 enum ProviderFilter {
     Any,
-    MatchDefault(String),
+    MatchDefault,
 }
 
 type PageLoader = Arc<dyn Fn(PageLoadRequest) + Send + Sync>;
@@ -151,7 +150,6 @@ struct PickerPage {
 /// 2. Working-directory filtering at the picker (unless `--all` is passed).
 pub async fn run_resume_picker_with_acp(
     tui: &mut Tui,
-    config: &Config,
     show_all: bool,
     include_non_interactive: bool,
     handle: AcpRequestHandle,
@@ -166,7 +164,6 @@ pub async fn run_resume_picker_with_acp(
     };
     run_session_picker_with_loader(
         tui,
-        config,
         show_all,
         SessionPickerAction::Resume,
         /*is_remote*/ true,
@@ -179,7 +176,6 @@ pub async fn run_resume_picker_with_acp(
 
 pub async fn run_fork_picker_with_acp(
     tui: &mut Tui,
-    config: &Config,
     show_all: bool,
     handle: AcpRequestHandle,
     remote_cwd_override: Option<&Path>,
@@ -192,7 +188,6 @@ pub async fn run_fork_picker_with_acp(
     };
     run_session_picker_with_loader(
         tui,
-        config,
         show_all,
         SessionPickerAction::Fork,
         /*is_remote*/ true,
@@ -207,7 +202,6 @@ pub async fn run_fork_picker_with_acp(
 
 async fn run_session_picker_with_loader(
     tui: &mut Tui,
-    config: &Config,
     show_all: bool,
     action: SessionPickerAction,
     is_remote: bool,
@@ -219,7 +213,7 @@ async fn run_session_picker_with_loader(
     let provider_filter = if is_remote {
         ProviderFilter::Any
     } else {
-        ProviderFilter::MatchDefault(config.model_provider_id.to_string())
+        ProviderFilter::MatchDefault
     };
     let filter_cwd = if show_all || is_remote {
         // Remote sessions live in the server's filesystem namespace, so the client
@@ -1603,7 +1597,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1684,7 +1678,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1722,7 +1716,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1797,7 +1791,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1885,7 +1879,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1976,7 +1970,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2006,7 +2000,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2055,7 +2049,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2094,7 +2088,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2156,7 +2150,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2204,7 +2198,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("provider-a")),
+            ProviderFilter::MatchDefault,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,

@@ -54,7 +54,7 @@ impl Provider for McpProvider {
             let result: Value = serde_json::from_str(&replies[i]).expect("connect_executor result");
             result["executor"].as_str().unwrap().to_owned()
         };
-        let available = |name: &str| tools.iter().any(|t| t.name == name.to_string());
+        let available = |name: &str| tools.iter().any(|t| t.name == name);
         let call = |name: &str, args: Value| {
             assert!(available(name), "missing {name} after {replies:?}");
             Message::assistant().with_tool_request(

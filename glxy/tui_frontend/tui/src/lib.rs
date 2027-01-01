@@ -365,7 +365,6 @@ async fn run_ratatui_app(
             };
             match resume_picker::run_fork_picker_with_acp(
                 &mut tui,
-                &config,
                 cli.fork_show_all,
                 acp_session.request_handle(),
                 acp_session.remote_cwd_override(),
@@ -425,7 +424,6 @@ async fn run_ratatui_app(
         };
         match resume_picker::run_resume_picker_with_acp(
             &mut tui,
-            &config,
             cli.resume_show_all,
             cli.resume_include_non_interactive,
             acp_session.request_handle(),
@@ -521,15 +519,6 @@ struct TerminalRestoreGuard {
 impl TerminalRestoreGuard {
     fn new() -> Self {
         Self { active: true }
-    }
-
-    #[cfg_attr(debug_assertions, allow(dead_code))]
-    fn restore(&mut self) -> color_eyre::Result<()> {
-        if self.active {
-            crate::tui::restore()?;
-            self.active = false;
-        }
-        Ok(())
     }
 
     fn restore_silently(&mut self) {

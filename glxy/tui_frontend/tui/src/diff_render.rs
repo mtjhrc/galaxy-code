@@ -82,7 +82,6 @@ use crate::render::highlight::DiffScopeBackgroundRgbs;
 use crate::render::highlight::diff_scope_background_rgbs;
 use crate::render::highlight::exceeds_highlight_limits;
 use crate::render::highlight::highlight_code_to_styled_spans;
-use crate::render::line_utils::prefix_lines;
 use crate::render::renderable::ColumnRenderable;
 use crate::render::renderable::InsetRenderable;
 use crate::render::renderable::Renderable;
@@ -342,21 +341,10 @@ impl From<DiffSummary> for Box<dyn Renderable> {
     }
 }
 
-pub(crate) fn create_diff_summary(
-    changes: &HashMap<PathBuf, FileChange>,
-    cwd: &Path,
-    wrap_cols: usize,
-) -> Vec<RtLine<'static>> {
-    let rows = collect_rows(changes);
-    render_changes_block(rows, wrap_cols, cwd)
-}
-
 // Shared row for per-file presentation
 #[derive(Clone)]
 struct Row {
-    #[allow(dead_code)]
     path: PathBuf,
-    move_path: Option<PathBuf>,
     added: usize,
     removed: usize,
     change: FileChange,
@@ -370,16 +358,8 @@ fn collect_rows(changes: &HashMap<PathBuf, FileChange>) -> Vec<Row> {
             FileChange::Delete { content } => (0, content.lines().count()),
             FileChange::Update { unified_diff, .. } => calculate_add_remove_from_diff(unified_diff),
         };
-        let move_path = match change {
-            FileChange::Update {
-                move_path: Some(new),
-                ..
-            } => Some(new.clone()),
-            _ => None,
-        };
         rows.push(Row {
             path: path.clone(),
-            move_path,
             added,
             removed,
             change: change.clone(),
@@ -397,78 +377,6 @@ fn render_line_count_summary(added: usize, removed: usize) -> Vec<RtSpan<'static
     spans.push(format!("-{removed}").red());
     spans.push(")".into());
     spans
-}
-
-fn render_changes_block(rows: Vec<Row>, wrap_cols: usize, cwd: &Path) -> Vec<RtLine<'static>> {
-    let mut out: Vec<RtLine<'static>> = Vec::new();
-
-    let render_path = |row: &Row| -> Vec<RtSpan<'static>> {
-        let mut spans = Vec::new();
-        spans.push(display_path_for(&row.path, cwd).into());
-        if let Some(move_path) = &row.move_path {
-            spans.push(format!(" → {}", display_path_for(move_path, cwd)).into());
-        }
-        spans
-    };
-
-    // Header
-    let total_added: usize = rows.iter().map(|r| r.added).sum();
-    let total_removed: usize = rows.iter().map(|r| r.removed).sum();
-    let file_count = rows.len();
-    let noun = if file_count == 1 { "file" } else { "files" };
-    let mut header_spans: Vec<RtSpan<'static>> = vec!["• ".dim()];
-    if let [row] = &rows[..] {
-        let verb = match &row.change {
-            FileChange::Add { .. } => "Added",
-            FileChange::Delete { .. } => "Deleted",
-            _ => "Edited",
-        };
-        header_spans.push(verb.bold());
-        header_spans.push(" ".into());
-        header_spans.extend(render_path(row));
-        header_spans.push(" ".into());
-        header_spans.extend(render_line_count_summary(row.added, row.removed));
-    } else {
-        header_spans.push("Edited".bold());
-        header_spans.push(format!(" {file_count} {noun} ").into());
-        header_spans.extend(render_line_count_summary(total_added, total_removed));
-    }
-    out.push(RtLine::from(header_spans));
-
-    for (idx, r) in rows.into_iter().enumerate() {
-        // Insert a blank separator between file chunks (except before the first)
-        if idx > 0 {
-            out.push("".into());
-        }
-        // File header line (skip when single-file header already shows the name)
-        let skip_file_header = file_count == 1;
-        if !skip_file_header {
-            let mut header: Vec<RtSpan<'static>> = Vec::new();
-            header.push("  └ ".dim());
-            header.extend(render_path(&r));
-            header.push(" ".into());
-            header.extend(render_line_count_summary(r.added, r.removed));
-            out.push(RtLine::from(header));
-        }
-
-        // For renames, use the destination extension for highlighting — the
-        // diff content reflects the new file, not the old one.
-        let lang_path = r.move_path.as_deref().unwrap_or(&r.path);
-        let lang = detect_lang_for_path(lang_path);
-        let mut lines = vec![];
-        render_change(&r.change, &mut lines, wrap_cols - 4, lang.as_deref());
-        out.extend(prefix_lines(lines, "    ".into(), "    ".into()));
-    }
-
-    out
-}
-
-/// Detect the programming language for a file path by its extension.
-/// Returns the raw extension string for `normalize_lang` / `find_syntax`
-/// to resolve downstream.
-fn detect_lang_for_path(path: &Path) -> Option<String> {
-    let ext = path.extension()?.to_str()?;
-    Some(ext.to_string())
 }
 
 fn render_change(
@@ -1355,10 +1263,6 @@ mod tests {
         assert_eq!(del_sign.fg, Some(Color::Red));
         assert_eq!(del_sign.bg, None);
     }
-    fn diff_summary_for_tests(changes: &HashMap<PathBuf, FileChange>) -> Vec<RtLine<'static>> {
-        create_diff_summary(changes, &PathBuf::from("/"), /*wrap_cols*/ 80)
-    }
-
     fn snapshot_lines(name: &str, lines: Vec<RtLine<'static>>, width: u16, height: u16) {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
         terminal
@@ -1399,71 +1303,6 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert_snapshot!(name, text);
-    }
-
-    fn diff_gallery_changes() -> HashMap<PathBuf, FileChange> {
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-
-        let rust_original =
-            "fn greet(name: &str) {\n    println!(\"hello\");\n    println!(\"bye\");\n}\n";
-        let rust_modified = "fn greet(name: &str) {\n    println!(\"hello {name}\");\n    println!(\"emoji: 🚀✨ and CJK: 你好世界\");\n}\n";
-        let rust_patch = diffy::create_patch(rust_original, rust_modified).to_string();
-        changes.insert(
-            PathBuf::from("src/lib.rs"),
-            FileChange::Update {
-                unified_diff: rust_patch,
-                move_path: None,
-            },
-        );
-
-        let py_original = "def add(a, b):\n\treturn a + b\n\nprint(add(1, 2))\n";
-        let py_modified = "def add(a, b):\n\treturn a + b + 42\n\nprint(add(1, 2))\n";
-        let py_patch = diffy::create_patch(py_original, py_modified).to_string();
-        changes.insert(
-            PathBuf::from("scripts/calc.txt"),
-            FileChange::Update {
-                unified_diff: py_patch,
-                move_path: Some(PathBuf::from("scripts/calc.py")),
-            },
-        );
-
-        changes.insert(
-            PathBuf::from("assets/banner.txt"),
-            FileChange::Add {
-                content: "HEADER\tVALUE\nrocket\t🚀\ncity\t東京\n".to_string(),
-            },
-        );
-        changes.insert(
-            PathBuf::from("examples/new_sample.rs"),
-            FileChange::Add {
-                content: "pub fn greet(name: &str) {\n    println!(\"Hello, {name}!\");\n}\n"
-                    .to_string(),
-            },
-        );
-
-        changes.insert(
-            PathBuf::from("tmp/obsolete.log"),
-            FileChange::Delete {
-                content: "old line 1\nold line 2\nold line 3\n".to_string(),
-            },
-        );
-        changes.insert(
-            PathBuf::from("legacy/old_script.py"),
-            FileChange::Delete {
-                content: "def legacy(x):\n    return x + 1\nprint(legacy(3))\n".to_string(),
-            },
-        );
-
-        changes
-    }
-
-    fn snapshot_diff_gallery(name: &str, width: u16, height: u16) {
-        let lines = create_diff_summary(
-            &diff_gallery_changes(),
-            &PathBuf::from("/"),
-            usize::from(width),
-        );
-        snapshot_lines(name, lines, width, height);
     }
 
     #[test]
@@ -1507,232 +1346,6 @@ mod tests {
             lines,
             /*width*/ 90,
             /*height*/ 8,
-        );
-    }
-
-    #[test]
-    fn ui_snapshot_apply_update_block() {
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        let original = "line one\nline two\nline three\n";
-        let modified = "line one\nline two changed\nline three\n";
-        let patch = diffy::create_patch(original, modified).to_string();
-
-        changes.insert(
-            PathBuf::from("example.txt"),
-            FileChange::Update {
-                unified_diff: patch,
-                move_path: None,
-            },
-        );
-
-        let lines = diff_summary_for_tests(&changes);
-
-        snapshot_lines(
-            "apply_update_block",
-            lines,
-            /*width*/ 80,
-            /*height*/ 12,
-        );
-    }
-
-    #[test]
-    fn ui_snapshot_apply_update_with_rename_block() {
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        let original = "A\nB\nC\n";
-        let modified = "A\nB changed\nC\n";
-        let patch = diffy::create_patch(original, modified).to_string();
-
-        changes.insert(
-            PathBuf::from("old_name.rs"),
-            FileChange::Update {
-                unified_diff: patch,
-                move_path: Some(PathBuf::from("new_name.rs")),
-            },
-        );
-
-        let lines = diff_summary_for_tests(&changes);
-
-        snapshot_lines(
-            "apply_update_with_rename_block",
-            lines,
-            /*width*/ 80,
-            /*height*/ 12,
-        );
-    }
-
-    #[test]
-    fn ui_snapshot_apply_multiple_files_block() {
-        // Two files: one update and one add, to exercise combined header and per-file rows
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-
-        // File a.txt: single-line replacement (one delete, one insert)
-        let patch_a = diffy::create_patch("one\n", "one changed\n").to_string();
-        changes.insert(
-            PathBuf::from("a.txt"),
-            FileChange::Update {
-                unified_diff: patch_a,
-                move_path: None,
-            },
-        );
-
-        // File b.txt: newly added with one line
-        changes.insert(
-            PathBuf::from("b.txt"),
-            FileChange::Add {
-                content: "new\n".to_string(),
-            },
-        );
-
-        let lines = diff_summary_for_tests(&changes);
-
-        snapshot_lines(
-            "apply_multiple_files_block",
-            lines,
-            /*width*/ 80,
-            /*height*/ 14,
-        );
-    }
-
-    #[test]
-    fn ui_snapshot_apply_add_block() {
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("new_file.txt"),
-            FileChange::Add {
-                content: "alpha\nbeta\n".to_string(),
-            },
-        );
-
-        let lines = diff_summary_for_tests(&changes);
-
-        snapshot_lines(
-            "apply_add_block",
-            lines,
-            /*width*/ 80,
-            /*height*/ 10,
-        );
-    }
-
-    #[test]
-    fn ui_snapshot_apply_delete_block() {
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("tmp_delete_example.txt"),
-            FileChange::Delete {
-                content: "first\nsecond\nthird\n".to_string(),
-            },
-        );
-
-        let lines = diff_summary_for_tests(&changes);
-        snapshot_lines(
-            "apply_delete_block",
-            lines,
-            /*width*/ 80,
-            /*height*/ 12,
-        );
-    }
-
-    #[test]
-    fn ui_snapshot_apply_update_block_wraps_long_lines() {
-        // Create a patch with a long modified line to force wrapping
-        let original = "line 1\nshort\nline 3\n";
-        let modified = "line 1\nshort this_is_a_very_long_modified_line_that_should_wrap_across_multiple_terminal_columns_and_continue_even_further_beyond_eighty_columns_to_force_multiple_wraps\nline 3\n";
-        let patch = diffy::create_patch(original, modified).to_string();
-
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("long_example.txt"),
-            FileChange::Update {
-                unified_diff: patch,
-                move_path: None,
-            },
-        );
-
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 72);
-
-        // Render with backend width wider than wrap width to avoid Paragraph auto-wrap.
-        snapshot_lines(
-            "apply_update_block_wraps_long_lines",
-            lines,
-            /*width*/ 80,
-            /*height*/ 12,
-        );
-    }
-
-    #[test]
-    fn ui_snapshot_apply_update_block_wraps_long_lines_text() {
-        // This mirrors the desired layout example: sign only on first inserted line,
-        // subsequent wrapped pieces start aligned under the line number gutter.
-        let original = "1\n2\n3\n4\n";
-        let modified = "1\nadded long line which wraps and_if_there_is_a_long_token_it_will_be_broken\n3\n4 context line which also wraps across\n";
-        let patch = diffy::create_patch(original, modified).to_string();
-
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("wrap_demo.txt"),
-            FileChange::Update {
-                unified_diff: patch,
-                move_path: None,
-            },
-        );
-
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 28);
-        snapshot_lines_text("apply_update_block_wraps_long_lines_text", &lines);
-    }
-
-    #[test]
-    fn ui_snapshot_apply_update_block_line_numbers_three_digits_text() {
-        let original = (1..=110).map(|i| format!("line {i}\n")).collect::<String>();
-        let modified = (1..=110)
-            .map(|i| {
-                if i == 100 {
-                    format!("line {i} changed\n")
-                } else {
-                    format!("line {i}\n")
-                }
-            })
-            .collect::<String>();
-        let patch = diffy::create_patch(&original, &modified).to_string();
-
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("hundreds.txt"),
-            FileChange::Update {
-                unified_diff: patch,
-                move_path: None,
-            },
-        );
-
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
-        snapshot_lines_text("apply_update_block_line_numbers_three_digits_text", &lines);
-    }
-
-    #[test]
-    fn ui_snapshot_apply_update_block_relativizes_path() {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
-        let abs_old = cwd.join("abs_old.rs");
-        let abs_new = cwd.join("abs_new.rs");
-
-        let original = "X\nY\n";
-        let modified = "X changed\nY\n";
-        let patch = diffy::create_patch(original, modified).to_string();
-
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            abs_old,
-            FileChange::Update {
-                unified_diff: patch,
-                move_path: Some(abs_new),
-            },
-        );
-
-        let lines = create_diff_summary(&changes, &cwd, /*wrap_cols*/ 80);
-
-        snapshot_lines(
-            "apply_update_block_relativizes_path",
-            lines,
-            /*width*/ 80,
-            /*height*/ 10,
         );
     }
 
@@ -1789,25 +1402,6 @@ mod tests {
         );
 
         snapshot_lines_text("syntax_highlighted_insert_wraps_text", &lines);
-    }
-
-    #[test]
-    fn ui_snapshot_diff_gallery_80x24() {
-        snapshot_diff_gallery("diff_gallery_80x24", /*width*/ 80, /*height*/ 24);
-    }
-
-    #[test]
-    fn ui_snapshot_diff_gallery_94x35() {
-        snapshot_diff_gallery("diff_gallery_94x35", /*width*/ 94, /*height*/ 35);
-    }
-
-    #[test]
-    fn ui_snapshot_diff_gallery_120x40() {
-        snapshot_diff_gallery(
-            "diff_gallery_120x40",
-            /*width*/ 120,
-            /*height*/ 40,
-        );
     }
 
     #[test]
@@ -2178,62 +1772,6 @@ mod tests {
     }
 
     #[test]
-    fn add_diff_uses_path_extension_for_highlighting() {
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("highlight_add.rs"),
-            FileChange::Add {
-                content: "pub fn sum(a: i32, b: i32) -> i32 { a + b }\n".to_string(),
-            },
-        );
-
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
-        let has_rgb = lines.iter().any(|line| {
-            line.spans
-                .iter()
-                .any(|s| matches!(s.style.fg, Some(ratatui::style::Color::Rgb(..))))
-        });
-        assert!(
-            has_rgb,
-            "add diff for .rs file should produce syntax-highlighted (RGB) spans"
-        );
-    }
-
-    #[test]
-    fn delete_diff_uses_path_extension_for_highlighting() {
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("highlight_delete.py"),
-            FileChange::Delete {
-                content: "def scale(x):\n    return x * 2\n".to_string(),
-            },
-        );
-
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
-        let has_rgb = lines.iter().any(|line| {
-            line.spans
-                .iter()
-                .any(|s| matches!(s.style.fg, Some(ratatui::style::Color::Rgb(..))))
-        });
-        assert!(
-            has_rgb,
-            "delete diff for .py file should produce syntax-highlighted (RGB) spans"
-        );
-    }
-
-    #[test]
-    fn detect_lang_for_common_paths() {
-        // Standard extensions are detected.
-        assert!(detect_lang_for_path(Path::new("foo.rs")).is_some());
-        assert!(detect_lang_for_path(Path::new("bar.py")).is_some());
-        assert!(detect_lang_for_path(Path::new("app.tsx")).is_some());
-
-        // Extensionless files return None.
-        assert!(detect_lang_for_path(Path::new("Makefile")).is_none());
-        assert!(detect_lang_for_path(Path::new("randomfile")).is_none());
-    }
-
-    #[test]
     fn wrap_styled_spans_single_line() {
         // Content that fits in one line should produce exactly one chunk.
         let spans = vec![RtSpan::raw("short")];
@@ -2354,119 +1892,5 @@ mod tests {
                 "fallback wrapped line exceeded width {width}: {line:?}"
             );
         }
-    }
-
-    #[test]
-    fn large_update_diff_skips_highlighting() {
-        // Supply the unified diff directly. Computing an edit script for
-        // thousands of alternating changes costs more than rendering it.
-        let patch = format!(
-            "--- a/huge.rs\n+++ b/huge.rs\n@@ -1,7000 +1,7000 @@\n{}",
-            "-let a = 1;\n+let a = 2;\n // context\n".repeat(3500),
-        );
-
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("huge.rs"),
-            FileChange::Update {
-                unified_diff: patch,
-                move_path: None,
-            },
-        );
-
-        // Should complete quickly (no per-line parser init). If guardrails
-        // are bypassed this would be extremely slow.
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
-
-        // The diff rendered without timing out — the guardrails prevented
-        // thousands of per-line parser initializations.  Verify we actually
-        // got output (the patch is non-empty).
-        assert!(
-            lines.len() > 100,
-            "expected many output lines from large diff, got {}",
-            lines.len(),
-        );
-
-        // No span should contain an RGB foreground color (syntax themes
-        // produce RGB; plain diff styles only use named Color variants).
-        for line in &lines {
-            for span in &line.spans {
-                if let Some(ratatui::style::Color::Rgb(..)) = span.style.fg {
-                    panic!(
-                        "large diff should not have syntax-highlighted spans, \
-                         got RGB color in style {:?} for {:?}",
-                        span.style, span.content,
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn rename_diff_uses_destination_extension_for_highlighting() {
-        // A rename from an unknown extension to .rs should highlight as Rust.
-        // Without the fix, detect_lang_for_path uses the source path (.xyzzy),
-        // which has no syntax definition, so highlighting is skipped.
-        let original = "fn main() {}\n";
-        let modified = "fn main() { println!(\"hi\"); }\n";
-        let patch = diffy::create_patch(original, modified).to_string();
-
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("foo.xyzzy"),
-            FileChange::Update {
-                unified_diff: patch,
-                move_path: Some(PathBuf::from("foo.rs")),
-            },
-        );
-
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
-        let has_rgb = lines.iter().any(|line| {
-            line.spans
-                .iter()
-                .any(|s| matches!(s.style.fg, Some(ratatui::style::Color::Rgb(..))))
-        });
-        assert!(
-            has_rgb,
-            "rename from .xyzzy to .rs should produce syntax-highlighted (RGB) spans"
-        );
-    }
-
-    #[test]
-    fn update_diff_preserves_multiline_highlight_state_within_hunk() {
-        let original = "fn demo() {\n    let s = \"hello\";\n}\n";
-        let modified = "fn demo() {\n    let s = \"hello\nworld\";\n}\n";
-        let patch = diffy::create_patch(original, modified).to_string();
-
-        let mut changes: HashMap<PathBuf, FileChange> = HashMap::new();
-        changes.insert(
-            PathBuf::from("demo.rs"),
-            FileChange::Update {
-                unified_diff: patch,
-                move_path: None,
-            },
-        );
-
-        let expected_multiline =
-            highlight_code_to_styled_spans("    let s = \"hello\nworld\";\n", "rust")
-                .expect("rust highlighting");
-        let expected_style = expected_multiline
-            .get(1)
-            .and_then(|line| {
-                line.iter()
-                    .find(|span| span.content.as_ref().contains("world"))
-            })
-            .map(|span| span.style)
-            .expect("expected highlighted span for second multiline string line");
-
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 120);
-        let actual_style = lines
-            .iter()
-            .flat_map(|line| line.spans.iter())
-            .find(|span| span.content.as_ref().contains("world"))
-            .map(|span| span.style)
-            .expect("expected rendered diff span containing 'world'");
-
-        assert_eq!(actual_style, expected_style);
     }
 }

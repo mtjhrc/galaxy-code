@@ -1,11 +1,9 @@
 use crate::exec_command::relativize_to_home;
-use crate::status::StatusAccountDisplay;
 use crate::text_formatting;
 use chrono::DateTime;
 use chrono::Local;
 use galaxy_code_core::config::Config;
 use galaxy_code_core::project_doc::discover_project_doc_paths;
-use galaxy_code_protocol::account::PlanType;
 use std::path::Path;
 use unicode_width::UnicodeWidthStr;
 
@@ -74,22 +72,6 @@ pub(crate) fn compose_agents_summary(config: &Config) -> String {
         "<none>".to_string()
     } else {
         rels.join(", ")
-    }
-}
-
-pub(crate) fn compose_account_display(
-    account_display: Option<&StatusAccountDisplay>,
-) -> Option<StatusAccountDisplay> {
-    account_display.cloned()
-}
-
-pub(crate) fn plan_type_display_name(plan_type: PlanType) -> String {
-    if plan_type.is_team_like() {
-        "Business".to_string()
-    } else if plan_type.is_business_like() {
-        "Enterprise".to_string()
-    } else {
-        title_case(format!("{plan_type:?}").as_str())
     }
 }
 
@@ -163,44 +145,5 @@ pub(crate) fn format_reset_timestamp(dt: DateTime<Local>, captured_at: DateTime<
         time
     } else {
         format!("{time} on {}", dt.format("%-d %b"))
-    }
-}
-
-fn title_case(s: &str) -> String {
-    if s.is_empty() {
-        return String::new();
-    }
-    let mut chars = s.chars();
-    let Some(first) = chars.next() else {
-        return String::new();
-    };
-    let rest = chars.as_str().to_ascii_lowercase();
-    first.to_uppercase().collect::<String>() + &rest
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use pretty_assertions::assert_eq;
-
-    #[test]
-    fn plan_type_display_name_remaps_display_labels() {
-        let cases = [
-            (PlanType::Free, "Free"),
-            (PlanType::Go, "Go"),
-            (PlanType::Plus, "Plus"),
-            (PlanType::Pro, "Pro"),
-            (PlanType::Team, "Business"),
-            (PlanType::SelfServeBusinessUsageBased, "Business"),
-            (PlanType::Business, "Enterprise"),
-            (PlanType::EnterpriseCbpUsageBased, "Enterprise"),
-            (PlanType::Enterprise, "Enterprise"),
-            (PlanType::Edu, "Edu"),
-            (PlanType::Unknown, "Unknown"),
-        ];
-
-        for (plan_type, expected) in cases {
-            assert_eq!(plan_type_display_name(plan_type), expected);
-        }
     }
 }

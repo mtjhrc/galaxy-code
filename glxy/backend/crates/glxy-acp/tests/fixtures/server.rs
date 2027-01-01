@@ -10,12 +10,10 @@ use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::ClientCapabilities;
 use agent_client_protocol::v1::schema::CloseSessionRequest;
 use agent_client_protocol::v1::schema::ContentBlock;
-use agent_client_protocol::v1::schema::CreateTerminalRequest;
 use agent_client_protocol::v1::schema::DeleteSessionRequest;
 use agent_client_protocol::v1::schema::FileSystemCapabilities;
 use agent_client_protocol::v1::schema::ImageContent;
 use agent_client_protocol::v1::schema::InitializeRequest;
-use agent_client_protocol::v1::schema::KillTerminalRequest;
 use agent_client_protocol::v1::schema::ListSessionsRequest;
 use agent_client_protocol::v1::schema::ListSessionsResponse;
 use agent_client_protocol::v1::schema::LoadSessionRequest;
@@ -23,7 +21,6 @@ use agent_client_protocol::v1::schema::McpServer;
 use agent_client_protocol::v1::schema::NewSessionRequest;
 use agent_client_protocol::v1::schema::PromptRequest;
 use agent_client_protocol::v1::schema::ReadTextFileRequest;
-use agent_client_protocol::v1::schema::ReleaseTerminalRequest;
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
 use agent_client_protocol::v1::schema::SessionConfigKind;
 use agent_client_protocol::v1::schema::SessionConfigOption;
@@ -35,9 +32,7 @@ use agent_client_protocol::v1::schema::SessionNotification;
 use agent_client_protocol::v1::schema::SessionUpdate;
 use agent_client_protocol::v1::schema::SetSessionConfigOptionRequest;
 use agent_client_protocol::v1::schema::StopReason;
-use agent_client_protocol::v1::schema::TerminalOutputRequest;
 use agent_client_protocol::v1::schema::TextContent;
-use agent_client_protocol::v1::schema::WaitForTerminalExitRequest;
 use agent_client_protocol::v1::schema::WriteTextFileRequest;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::Agent;
@@ -138,7 +133,6 @@ impl AcpServerConnection {
     pub fn events(&self) -> Vec<SessionNotification> {
         self.updates.lock().unwrap().clone()
     }
-    #[allow(dead_code)]
     pub fn cx(&self) -> &ConnectionTo<Agent> {
         &self.cx
     }
@@ -190,7 +184,6 @@ impl Connection for AcpServerConnection {
             let permission_clone = permission.clone();
             let read_handler = config.read_text_file;
             let write_handler = config.write_text_file;
-            let terminal = config.terminal;
 
             let cx_holder: Arc<Mutex<Option<ConnectionTo<Agent>>>> = Arc::new(Mutex::new(None));
             let cx_holder_clone = cx_holder.clone();
@@ -246,68 +239,6 @@ impl Connection for AcpServerConnection {
                         },
                         agent_client_protocol::on_receive_request!(),
                     )
-                    .on_receive_request(
-                        {
-                            let t = terminal.clone();
-                            async move |req: CreateTerminalRequest, responder, _cx| match t {
-                                Some(ref f) => responder.respond(f.on_create(&req.command)),
-                                None => responder.respond_with_error(
-                                    agent_client_protocol::Error::method_not_found(),
-                                ),
-                            }
-                        },
-                        agent_client_protocol::on_receive_request!(),
-                    )
-                    .on_receive_request(
-                        {
-                            let t = terminal.clone();
-                            async move |req: WaitForTerminalExitRequest, responder, _cx| match t {
-                                Some(ref f) => {
-                                    responder.respond(f.on_wait_for_exit(&req.terminal_id))
-                                }
-                                None => responder.respond_with_error(
-                                    agent_client_protocol::Error::method_not_found(),
-                                ),
-                            }
-                        },
-                        agent_client_protocol::on_receive_request!(),
-                    )
-                    .on_receive_request(
-                        {
-                            let t = terminal.clone();
-                            async move |req: TerminalOutputRequest, responder, _cx| match t {
-                                Some(ref f) => responder.respond(f.on_output(&req.terminal_id)),
-                                None => responder.respond_with_error(
-                                    agent_client_protocol::Error::method_not_found(),
-                                ),
-                            }
-                        },
-                        agent_client_protocol::on_receive_request!(),
-                    )
-                    .on_receive_request(
-                        {
-                            let t = terminal.clone();
-                            async move |req: ReleaseTerminalRequest, responder, _cx| match t {
-                                Some(ref f) => responder.respond(f.on_release(&req.terminal_id)),
-                                None => responder.respond_with_error(
-                                    agent_client_protocol::Error::method_not_found(),
-                                ),
-                            }
-                        },
-                        agent_client_protocol::on_receive_request!(),
-                    )
-                    .on_receive_request(
-                        {
-                            let t = terminal.clone();
-                            async move |req: KillTerminalRequest, responder, _cx| match t {
-                                Some(ref f) => responder.respond(f.on_kill(&req.terminal_id)),
-                                None => responder.respond_with_error(
-                                    agent_client_protocol::Error::method_not_found(),
-                                ),
-                            }
-                        },
-                        agent_client_protocol::on_receive_request!(),
-                    )
                     .connect_with(transport, {
                         let cx_holder = cx_holder_clone;
                         async move |cx: ConnectionTo<Agent>| {
@@ -318,7 +249,7 @@ impl Connection for AcpServerConnection {
                                             ClientCapabilities::new()
                                                 .subagents(config.subagents.then(agent_client_protocol::v1::schema::SubagentCapabilities::new))
                                                 .fs(fs_cap)
-                                                .terminal(terminal.is_some()),
+                                                .terminal(false),
                                         ),
                                 )
                                 .block_task()

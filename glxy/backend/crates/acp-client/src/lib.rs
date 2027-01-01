@@ -28,7 +28,7 @@ pub enum TurnLifecycleEvent {
 pub enum AcpEvent {
     /// A real ACP notification from the backend (agent message chunks,
     /// tool calls, user message replay, etc.).
-    SessionNotification(agent_client_protocol::v1::schema::SessionNotification),
+    SessionNotification(Box<agent_client_protocol::v1::schema::SessionNotification>),
     /// A TUI-synthesized turn lifecycle event (turn started / completed).
     TurnLifecycle(TurnLifecycleEvent),
     PermissionRequest(AcpPermissionRequest),

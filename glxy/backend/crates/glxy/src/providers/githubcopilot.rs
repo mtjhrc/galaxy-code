@@ -124,10 +124,8 @@ struct CopilotTokenEndpoints {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-#[allow(dead_code)] // useful for debugging
 struct CopilotTokenInfo {
     token: String,
-    expires_at: i64,
     refresh_in: i64,
     endpoints: CopilotTokenEndpoints,
     #[serde(flatten)]

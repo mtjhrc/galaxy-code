@@ -232,7 +232,7 @@ async fn child_process_client(
         Err(error) => {
             let error_task_out = stderr_task.await?;
             Err::<McpClient, ExtensionError>(match error_task_out {
-                Ok(stderr_content) => ProcessExit::new(stderr_content, error).into(),
+                Ok(stderr_content) => ProcessExit::new(stderr_content, *error).into(),
                 Err(e) => e.into(),
             })
         }
@@ -240,11 +240,14 @@ async fn child_process_client(
 }
 
 /// Retry with OAuth for typed auth challenges and wrapped bare HTTP 401 responses.
-fn should_attempt_oauth_fallback(res: &Result<McpClient, ClientInitializeError>) -> bool {
-    let Err(ClientInitializeError::TransportError {
+fn should_attempt_oauth_fallback(res: &Result<McpClient, Box<ClientInitializeError>>) -> bool {
+    let Err(err) = res else {
+        return false;
+    };
+    let ClientInitializeError::TransportError {
         error: DynamicTransportError { error, .. },
         ..
-    }) = res
+    } = err.as_ref()
     else {
         return false;
     };
@@ -792,7 +795,7 @@ impl ExtensionManager {
                         .await
                         .map_err(|source| ExtensionError::ToolList {
                             extension: ext_name.clone(),
-                            source,
+                            source: Box::new(source),
                         })?;
 
                     let expose_unprefixed = matches!(tool_name_style, ToolNameStyle::Unprefixed);
@@ -822,7 +825,7 @@ impl ExtensionManager {
                             .await
                             .map_err(|source| ExtensionError::ToolList {
                                 extension: ext_name.clone(),
-                                source,
+                                source: Box::new(source),
                             })?;
                     }
 
@@ -1294,7 +1297,7 @@ mod tests {
         match error {
             ExtensionError::ToolList { extension, source } => {
                 assert_eq!(extension, "broken");
-                assert!(matches!(source, Error::TransportClosed));
+                assert!(matches!(*source, Error::TransportClosed));
             }
             other => panic!("expected tool-list error, got {other:?}"),
         }
@@ -1828,7 +1831,7 @@ mod tests {
                 },
             ),
         );
-        assert!(should_attempt_oauth_fallback(&Err(err)));
+        assert!(should_attempt_oauth_fallback(&Err(Box::new(err))));
     }
 
     #[test]
@@ -1838,6 +1841,6 @@ mod tests {
                 std::borrow::Cow::Borrowed("HTTP 401 Unauthorized"),
             ),
         );
-        assert!(should_attempt_oauth_fallback(&Err(err)));
+        assert!(should_attempt_oauth_fallback(&Err(Box::new(err))));
     }
 }

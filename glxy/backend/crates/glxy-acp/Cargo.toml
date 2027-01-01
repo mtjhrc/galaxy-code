@@ -65,3 +65,5 @@ test-case = "3.3.1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
 galaxy-code-executor.workspace = true
 ctor = "0.2.9"
+
+[lints]

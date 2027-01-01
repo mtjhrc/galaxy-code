@@ -306,9 +306,6 @@ pub(crate) struct ChatComposer {
     selected_remote_image_index: Option<usize>,
     footer_flash: Option<FooterFlash>,
     context_window_percent: Option<i64>,
-    // Monotonically increasing identifier for textarea elements we insert.
-    #[cfg(not(target_os = "linux"))]
-    next_element_id: u64,
     context_window_used_tokens: Option<i64>,
     connectors_snapshot: Option<ConnectorsSnapshot>,
     dismissed_mention_popup_token: Option<String>,
@@ -416,8 +413,6 @@ impl ChatComposer {
             selected_remote_image_index: None,
             footer_flash: None,
             context_window_percent: None,
-            #[cfg(not(target_os = "linux"))]
-            next_element_id: 0,
             context_window_used_tokens: None,
             connectors_snapshot: None,
             dismissed_mention_popup_token: None,
@@ -437,13 +432,6 @@ impl ChatComposer {
         // Apply configuration via the setter to keep side-effects centralized.
         this.set_disable_paste_burst(disable_paste_burst);
         this
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn next_id(&mut self) -> String {
-        let id = self.next_element_id;
-        self.next_element_id = self.next_element_id.wrapping_add(1);
-        id.to_string()
     }
 
     pub(crate) fn set_frame_requester(&mut self, frame_requester: FrameRequester) {
@@ -2848,7 +2836,6 @@ impl ChatComposer {
         self.has_focus = has_focus;
     }
 
-    #[allow(dead_code)]
     pub(crate) fn set_input_enabled(&mut self, enabled: bool, placeholder: Option<String>) {
         self.input_enabled = enabled;
         self.input_disabled_placeholder = if enabled { None } else { placeholder };
@@ -2908,23 +2895,6 @@ impl ChatComposer {
         }
         self.active_agent_label = active_agent_label;
         true
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-impl ChatComposer {
-    pub fn update_recording_meter_in_place(&mut self, id: &str, text: &str) -> bool {
-        self.textarea.update_named_element_by_id(id, text)
-    }
-
-    pub fn insert_recording_meter_placeholder(&mut self, text: &str) -> String {
-        let id = self.next_id();
-        self.textarea.insert_named_element(text, id.clone());
-        id
-    }
-
-    pub fn remove_recording_meter_placeholder(&mut self, id: &str) {
-        let _ = self.textarea.replace_element_by_id(id, "");
     }
 }
 
@@ -3439,26 +3409,6 @@ mod tests {
             !bottom_row.contains("K label"),
             "expected flash to override hint override, saw: {bottom_row:?}",
         );
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    #[test]
-    fn remove_recording_meter_placeholder_clears_placeholder_text() {
-        let (tx, _rx) = unbounded_channel::<AppEvent>();
-        let sender = AppEventSender::new(tx);
-        let mut composer = ChatComposer::new(
-            /*has_input_focus*/ true,
-            sender,
-            /*enhanced_keys_supported*/ false,
-            "Ask Galaxy Code to do anything".to_string(),
-            /*disable_paste_burst*/ false,
-        );
-
-        let id = composer.insert_recording_meter_placeholder("⠤⠤⠤⠤");
-        composer.remove_recording_meter_placeholder(&id);
-
-        assert_eq!(composer.textarea.text(), "");
-        assert!(composer.textarea.named_element_range(&id).is_none());
     }
 
     #[test]

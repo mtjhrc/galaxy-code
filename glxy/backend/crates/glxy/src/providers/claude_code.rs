@@ -167,7 +167,6 @@ struct CliProcess {
     child: tokio::process::Child,
     stdin: Box<dyn tokio::io::AsyncWrite + Unpin + Send>,
     reader: BufReader<Box<dyn tokio::io::AsyncRead + Unpin + Send>>,
-    #[allow(dead_code)]
     stderr_handle: tokio::task::JoinHandle<String>,
     current_model: String,
     log_model_update: bool,

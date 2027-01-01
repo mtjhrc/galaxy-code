@@ -18,7 +18,6 @@ async fn experimental_mode_plan_is_ignored_on_startup() {
         has_chatgpt_account: false,
         available_models: test_available_models(),
         is_first_run: true,
-        status_account_display: None,
         initial_plan_type: None,
         model: Some(resolved_model.clone()),
         startup_tooltip_override: None,

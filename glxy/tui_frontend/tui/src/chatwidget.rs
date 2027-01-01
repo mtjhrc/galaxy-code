@@ -50,8 +50,6 @@ use crate::bottom_pane::TerminalTitleSetupView;
 
 use crate::multi_agents;
 use crate::status::RateLimitWindowDisplay;
-use crate::status::StatusAccountDisplay;
-use crate::status::StatusHistoryHandle;
 use crate::status::format_directory_display;
 use crate::status::format_tokens_compact;
 use crate::status::rate_limit_snapshot_display_for_limit;
@@ -128,7 +126,6 @@ use galaxy_code_protocol::protocol::CollabAgentRef;
 use galaxy_code_protocol::protocol::CollabAgentSpawnBeginEvent;
 use galaxy_code_protocol::protocol::CollabAgentStatusEntry;
 use galaxy_code_protocol::protocol::CreditsSnapshot;
-use galaxy_code_protocol::protocol::DeprecationNoticeEvent;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::ErrorEvent;
 #[cfg(test)]
@@ -142,32 +139,20 @@ use galaxy_code_protocol::protocol::ExecCommandOutputDeltaEvent;
 use galaxy_code_protocol::protocol::ExecCommandSource;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::ExitedReviewModeEvent;
-use galaxy_code_protocol::protocol::GuardianAssessmentAction;
-use galaxy_code_protocol::protocol::GuardianAssessmentEvent;
-use galaxy_code_protocol::protocol::GuardianAssessmentStatus;
-use galaxy_code_protocol::protocol::ImageGenerationBeginEvent;
 use galaxy_code_protocol::protocol::ImageGenerationEndEvent;
 
-use galaxy_code_protocol::protocol::McpToolCallBeginEvent;
 use galaxy_code_protocol::protocol::McpToolCallEndEvent;
-use galaxy_code_protocol::protocol::Op;
-use galaxy_code_protocol::protocol::PatchApplyBeginEvent;
 use galaxy_code_protocol::protocol::RateLimitSnapshot;
 use galaxy_code_protocol::protocol::ReviewRequest;
 use galaxy_code_protocol::protocol::ReviewTarget;
 
 #[cfg(test)]
-use galaxy_code_protocol::protocol::StreamErrorEvent;
-use galaxy_code_protocol::protocol::TerminalInteractionEvent;
+use galaxy_code_protocol::protocol::Op;
 use galaxy_code_protocol::protocol::TokenUsage;
 use galaxy_code_protocol::protocol::TokenUsageInfo;
 use galaxy_code_protocol::protocol::TurnAbortReason;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::TurnCompleteEvent;
-#[cfg(test)]
-use galaxy_code_protocol::protocol::TurnDiffEvent;
-use galaxy_code_protocol::protocol::UndoCompletedEvent;
-use galaxy_code_protocol::protocol::UndoStartedEvent;
 use galaxy_code_protocol::protocol::UserMessageEvent;
 use galaxy_code_protocol::protocol::ViewImageToolCallEvent;
 #[cfg(test)]
@@ -192,7 +177,7 @@ use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
-use tokio::sync::mpsc::UnboundedSender;
+#[cfg(test)]
 use tracing::debug;
 use tracing::warn;
 
@@ -321,8 +306,6 @@ use chrono::Local;
 use galaxy_code_protocol::openai_models::InputModality;
 use galaxy_code_protocol::openai_models::ModelPreset;
 use galaxy_code_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
-use galaxy_code_protocol::plan_tool::StepStatus;
-use galaxy_code_protocol::plan_tool::UpdatePlanArgs;
 use strum::IntoEnumIterator;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -355,28 +338,6 @@ impl UnifiedExecWaitState {
 
     fn is_duplicate(&self, command_display: &str) -> bool {
         self.command_display == command_display
-    }
-}
-
-#[derive(Clone, Debug)]
-struct UnifiedExecWaitStreak {
-    process_id: String,
-    command_display: Option<String>,
-}
-
-impl UnifiedExecWaitStreak {
-    fn new(process_id: String, command_display: Option<String>) -> Self {
-        Self {
-            process_id,
-            command_display: command_display.filter(|display| !display.is_empty()),
-        }
-    }
-
-    fn update_command_display(&mut self, command_display: Option<String>) {
-        if self.command_display.is_some() {
-            return;
-        }
-        self.command_display = command_display.filter(|display| !display.is_empty());
     }
 }
 
@@ -494,7 +455,6 @@ pub(crate) struct ChatWidgetInit {
     pub(crate) has_chatgpt_account: bool,
     pub(crate) available_models: Vec<ModelPreset>,
     pub(crate) is_first_run: bool,
-    pub(crate) status_account_display: Option<StatusAccountDisplay>,
     pub(crate) initial_plan_type: Option<PlanType>,
     pub(crate) model: Option<String>,
     pub(crate) startup_tooltip_override: Option<String>,
@@ -574,78 +534,6 @@ impl StatusIndicatorState {
             details_max_lines: STATUS_DETAILS_DEFAULT_MAX_LINES,
         }
     }
-
-    fn is_guardian_review(&self) -> bool {
-        self.header == "Reviewing approval request" || self.header.starts_with("Reviewing ")
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct PendingGuardianReviewStatus {
-    entries: Vec<PendingGuardianReviewStatusEntry>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct PendingGuardianReviewStatusEntry {
-    id: String,
-    detail: String,
-}
-
-impl PendingGuardianReviewStatus {
-    fn start_or_update(&mut self, id: String, detail: String) {
-        if let Some(existing) = self.entries.iter_mut().find(|entry| entry.id == id) {
-            existing.detail = detail;
-        } else {
-            self.entries
-                .push(PendingGuardianReviewStatusEntry { id, detail });
-        }
-    }
-
-    fn finish(&mut self, id: &str) -> bool {
-        let original_len = self.entries.len();
-        self.entries.retain(|entry| entry.id != id);
-        self.entries.len() != original_len
-    }
-
-    fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    // Guardian review status is derived from the full set of currently pending
-    // review entries. The generic status cache on `ChatWidget` stores whichever
-    // footer is currently rendered; this helper computes the guardian-specific
-    // footer snapshot that should replace it while reviews remain in flight.
-    fn status_indicator_state(&self) -> Option<StatusIndicatorState> {
-        let details = if self.entries.len() == 1 {
-            self.entries.first().map(|entry| entry.detail.clone())
-        } else if self.entries.is_empty() {
-            None
-        } else {
-            let mut lines = self
-                .entries
-                .iter()
-                .take(3)
-                .map(|entry| format!("• {}", entry.detail))
-                .collect::<Vec<_>>();
-            let remaining = self.entries.len().saturating_sub(3);
-            if remaining > 0 {
-                lines.push(format!("+{remaining} more"));
-            }
-            Some(lines.join("\n"))
-        };
-        let details = details?;
-        let header = if self.entries.len() == 1 {
-            String::from("Reviewing approval request")
-        } else {
-            format!("Reviewing {} approval requests", self.entries.len())
-        };
-        let details_max_lines = if self.entries.len() == 1 { 1 } else { 4 };
-        Some(StatusIndicatorState {
-            header,
-            details: Some(details),
-            details_max_lines,
-        })
-    }
 }
 
 /// Maintains the per-session UI state and interaction state machines for the chat screen.
@@ -687,10 +575,8 @@ pub(crate) struct ChatWidget {
     available_models: Vec<ModelPreset>,
     session_header: SessionHeader,
     initial_user_message: Option<UserMessage>,
-    status_account_display: Option<StatusAccountDisplay>,
     token_info: Option<TokenUsageInfo>,
     rate_limit_snapshots_by_limit_id: BTreeMap<String, RateLimitSnapshotDisplay>,
-    refreshing_status_outputs: Vec<(u64, StatusHistoryHandle)>,
     plan_type: Option<PlanType>,
     rate_limit_warnings: RateLimitWarningState,
     rate_limit_switch_prompt: RateLimitSwitchPromptState,
@@ -711,7 +597,6 @@ pub(crate) struct ChatWidget {
     suppressed_exec_calls: HashSet<String>,
 
     last_unified_wait: Option<UnifiedExecWaitState>,
-    unified_exec_wait_streak: Option<UnifiedExecWaitStreak>,
     turn_sleep_inhibitor: SleepInhibitor,
     task_complete_pending: bool,
     unified_exec_processes: Vec<UnifiedExecProcessSummary>,
@@ -733,7 +618,6 @@ pub(crate) struct ChatWidget {
     current_status: StatusIndicatorState,
     // Guardian review keeps its own pending set so it can derive a single
     // footer summary from one or more in-flight review events.
-    pending_guardian_review_status: PendingGuardianReviewStatus,
     // Semantic status used for terminal-title status rendering.
     terminal_title_status_kind: TerminalTitleStatusKind,
     // Previous status header to restore after a transient stream retry.
@@ -862,9 +746,11 @@ struct CollabAgentMetadata {
     agent_role: Option<String>,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+/// Where `submit_op` forwards core operations: tests use a direct channel so they can
+/// observe emitted `Op`s in isolation; production routes through the app event loop.
 enum GalaxyCodeOpTarget {
-    Direct(UnboundedSender<Op>),
+    #[cfg(test)]
+    Direct(tokio::sync::mpsc::UnboundedSender<Op>),
     AppEvent,
 }
 
@@ -1479,27 +1365,6 @@ impl ChatWidget {
         self.refresh_terminal_title();
     }
 
-    fn restore_reasoning_status_header(&mut self) {
-        if let Some(header) = extract_first_bold(&self.reasoning_buffer) {
-            self.terminal_title_status_kind = TerminalTitleStatusKind::Thinking;
-            self.set_status_header(header);
-        } else if self.bottom_pane.is_task_running() {
-            self.terminal_title_status_kind = TerminalTitleStatusKind::Working;
-            self.set_status_header(String::from("Working"));
-        }
-    }
-
-    fn flush_unified_exec_wait_streak(&mut self) {
-        let Some(wait) = self.unified_exec_wait_streak.take() else {
-            return;
-        };
-        self.needs_final_message_separator = true;
-        let cell = history_cell::new_unified_exec_interaction(wait.command_display, String::new());
-        self.app_event_tx
-            .send(AppEvent::InsertHistoryCell(Box::new(cell)));
-        self.restore_reasoning_status_header();
-    }
-
     fn flush_answer_stream_with_separator(&mut self) {
         if let Some(mut controller) = self.stream_controller.take()
             && let Some(cell) = controller.finalize()
@@ -1684,12 +1549,6 @@ impl ChatWidget {
         self.refresh_status_surfaces();
     }
 
-    fn restore_retry_status_header_if_present(&mut self) {
-        if let Some(header) = self.retry_status_header.take() {
-            self.set_status_header(header);
-        }
-    }
-
     // --- Small event handlers ---
     fn on_session_configured(
         &mut self,
@@ -1844,17 +1703,6 @@ impl ChatWidget {
         });
     }
 
-    fn on_thread_name_updated(
-        &mut self,
-        event: galaxy_code_protocol::protocol::ThreadNameUpdatedEvent,
-    ) {
-        if self.thread_id == Some(event.thread_id) {
-            self.thread_name = event.thread_name;
-            self.refresh_terminal_title();
-            self.request_redraw();
-        }
-    }
-
     pub(crate) fn open_app_link_view(&mut self, params: crate::bottom_pane::AppLinkViewParams) {
         let view = crate::bottom_pane::AppLinkView::new(params, self.app_event_tx.clone());
         self.bottom_pane.show_view(Box::new(view));
@@ -1892,8 +1740,6 @@ impl ChatWidget {
             self.plan_delta_buffer.clear();
         }
         self.plan_delta_buffer.push_str(&delta);
-        // Before streaming plan content, flush any active exec cell group.
-        self.flush_unified_exec_wait_streak();
         self.flush_active_cell();
 
         if self.plan_stream_controller.is_none() {
@@ -1952,12 +1798,6 @@ impl ChatWidget {
         // (between **/**) as the chunk header. Show this header as status.
         self.reasoning_buffer.push_str(&delta);
 
-        if self.unified_exec_wait_streak.is_some() {
-            // Unified exec waiting should take precedence over reasoning-derived status headers.
-            self.request_redraw();
-            return;
-        }
-
         if let Some(header) = extract_first_bold(&self.reasoning_buffer) {
             // Update the shimmer header to the extracted reasoning chunk header.
             self.terminal_title_status_kind = TerminalTitleStatusKind::Thinking;
@@ -1981,13 +1821,6 @@ impl ChatWidget {
         self.reasoning_buffer.clear();
         self.full_reasoning_buffer.clear();
         self.request_redraw();
-    }
-
-    fn on_reasoning_section_break(&mut self) {
-        // Start a new reasoning block for header extraction and accumulate transcript.
-        self.full_reasoning_buffer.push_str(&self.reasoning_buffer);
-        self.full_reasoning_buffer.push_str("\n\n");
-        self.reasoning_buffer.clear();
     }
 
     // Raw reasoning uses the same flow as summarized reasoning
@@ -2034,7 +1867,6 @@ impl ChatWidget {
         {
             self.add_boxed_history(cell);
         }
-        self.flush_unified_exec_wait_streak();
         if !from_replay {
             if self.needs_final_message_separator && self.had_work_activity {
                 let elapsed_seconds = self
@@ -2057,7 +1889,6 @@ impl ChatWidget {
         self.running_commands.clear();
         self.suppressed_exec_calls.clear();
         self.last_unified_wait = None;
-        self.unified_exec_wait_streak = None;
         self.request_redraw();
 
         let had_pending_steers = !self.pending_steers.is_empty();
@@ -2208,6 +2039,7 @@ impl ChatWidget {
         ) && self.enqueue_rejected_steer()
     }
 
+    #[cfg(test)]
     pub(crate) fn set_token_info(&mut self, info: Option<TokenUsageInfo>) {
         match info {
             Some(info) => self.apply_token_info(info),
@@ -2386,7 +2218,6 @@ impl ChatWidget {
         self.running_commands.clear();
         self.suppressed_exec_calls.clear();
         self.last_unified_wait = None;
-        self.unified_exec_wait_streak = None;
         self.adaptive_chunking.reset();
         self.stream_controller = None;
         self.plan_stream_controller = None;
@@ -2648,22 +2479,6 @@ impl ChatWidget {
         self.suppress_queue_autosend = suppressed;
     }
 
-    fn on_plan_update(&mut self, update: UpdatePlanArgs) {
-        self.saw_plan_update_this_turn = true;
-        let total = update.plan.len();
-        let completed = update
-            .plan
-            .iter()
-            .filter(|item| match &item.status {
-                StepStatus::Completed => true,
-                StepStatus::Pending | StepStatus::InProgress => false,
-            })
-            .count();
-        self.last_plan_progress = (total > 0).then_some((completed, total));
-        self.refresh_terminal_title();
-        self.add_to_history(history_cell::new_plan_update(update));
-    }
-
     fn on_exec_approval_request(&mut self, _id: String, ev: ExecApprovalRequestEvent) {
         let ev2 = ev.clone();
         self.defer_or_handle(
@@ -2678,158 +2493,6 @@ impl ChatWidget {
             |q| q.push_apply_patch_approval(ev),
             |s| s.handle_apply_patch_approval_now(ev2),
         );
-    }
-
-    /// Handle guardian review lifecycle events for the current thread.
-    ///
-    /// In-progress assessments temporarily own the live status footer so the
-    /// user can see what is being reviewed, including parallel review
-    /// aggregation. Terminal assessments clear or update that footer state and
-    /// render the final approved/denied history cell when guardian returns a
-    /// decision.
-    fn on_guardian_assessment(&mut self, ev: GuardianAssessmentEvent) {
-        let guardian_action_summary = |action: &GuardianAssessmentAction| match action {
-            GuardianAssessmentAction::Command { command, .. } => Some(command.clone()),
-            GuardianAssessmentAction::Execve { program, argv, .. } => {
-                let command = if argv.is_empty() {
-                    vec![program.clone()]
-                } else {
-                    argv.clone()
-                };
-                shlex::try_join(command.iter().map(String::as_str))
-                    .ok()
-                    .or_else(|| Some(command.join(" ")))
-            }
-            GuardianAssessmentAction::ApplyPatch { files, .. } => Some(if files.len() == 1 {
-                format!("apply_patch touching {}", files[0].display())
-            } else {
-                format!("apply_patch touching {} files", files.len())
-            }),
-            GuardianAssessmentAction::NetworkAccess { target, .. } => {
-                Some(format!("network access to {target}"))
-            }
-            GuardianAssessmentAction::McpToolCall {
-                server,
-                tool_name,
-                connector_name,
-                ..
-            } => {
-                let label = connector_name.as_deref().unwrap_or(server.as_str());
-                Some(format!("MCP {tool_name} on {label}"))
-            }
-        };
-        let guardian_command = |action: &GuardianAssessmentAction| match action {
-            GuardianAssessmentAction::Command { command, .. } => shlex::split(command)
-                .filter(|command| !command.is_empty())
-                .or_else(|| Some(vec![command.clone()])),
-            GuardianAssessmentAction::Execve { program, argv, .. } => Some(if argv.is_empty() {
-                vec![program.clone()]
-            } else {
-                argv.clone()
-            })
-            .filter(|command| !command.is_empty()),
-            GuardianAssessmentAction::ApplyPatch { .. }
-            | GuardianAssessmentAction::NetworkAccess { .. }
-            | GuardianAssessmentAction::McpToolCall { .. } => None,
-        };
-
-        if ev.status == GuardianAssessmentStatus::InProgress
-            && let Some(detail) = guardian_action_summary(&ev.action)
-        {
-            // In-progress assessments own the live footer state while the
-            // review is pending. Parallel reviews are aggregated into one
-            // footer summary by `PendingGuardianReviewStatus`.
-            self.bottom_pane.ensure_status_indicator();
-            self.bottom_pane
-                .set_interrupt_hint_visible(/*visible*/ true);
-            self.pending_guardian_review_status
-                .start_or_update(ev.id.clone(), detail);
-            if let Some(status) = self.pending_guardian_review_status.status_indicator_state() {
-                self.set_status(
-                    status.header,
-                    status.details,
-                    StatusDetailsCapitalization::Preserve,
-                    status.details_max_lines,
-                );
-            }
-            self.request_redraw();
-            return;
-        }
-
-        // Terminal assessments remove the matching pending footer entry first,
-        // then render the final approved/denied history cell below.
-        if self.pending_guardian_review_status.finish(&ev.id) {
-            if let Some(status) = self.pending_guardian_review_status.status_indicator_state() {
-                self.set_status(
-                    status.header,
-                    status.details,
-                    StatusDetailsCapitalization::Preserve,
-                    status.details_max_lines,
-                );
-            } else if self.current_status.is_guardian_review() {
-                self.set_status_header(String::from("Working"));
-            }
-        } else if self.pending_guardian_review_status.is_empty()
-            && self.current_status.is_guardian_review()
-        {
-            self.set_status_header(String::from("Working"));
-        }
-
-        if ev.status == GuardianAssessmentStatus::Approved {
-            let cell = if let Some(command) = guardian_command(&ev.action) {
-                history_cell::new_approval_decision_cell(
-                    history_cell::ApprovalSubject::Command(command),
-                    galaxy_code_protocol::protocol::ReviewDecision::Approved,
-                    history_cell::ApprovalDecisionActor::Guardian,
-                )
-            } else if let Some(summary) = guardian_action_summary(&ev.action) {
-                history_cell::new_guardian_approved_action_request(summary)
-            } else {
-                let summary = serde_json::to_string(&ev.action)
-                    .unwrap_or_else(|_| "<unrenderable guardian action>".to_string());
-                history_cell::new_guardian_approved_action_request(summary)
-            };
-
-            self.add_boxed_history(cell);
-            self.request_redraw();
-            return;
-        }
-
-        if ev.status != GuardianAssessmentStatus::Denied {
-            return;
-        }
-        let cell = if let Some(command) = guardian_command(&ev.action) {
-            history_cell::new_approval_decision_cell(
-                history_cell::ApprovalSubject::Command(command),
-                galaxy_code_protocol::protocol::ReviewDecision::Denied,
-                history_cell::ApprovalDecisionActor::Guardian,
-            )
-        } else {
-            match &ev.action {
-                GuardianAssessmentAction::ApplyPatch { files, .. } => {
-                    let files = files
-                        .iter()
-                        .map(|path| path.display().to_string())
-                        .collect::<Vec<_>>();
-                    history_cell::new_guardian_denied_patch_request(files)
-                }
-                GuardianAssessmentAction::McpToolCall {
-                    server, tool_name, ..
-                } => history_cell::new_guardian_denied_action_request(format!(
-                    "Galaxy Code to call MCP tool {server}.{tool_name}"
-                )),
-                GuardianAssessmentAction::NetworkAccess { target, .. } => {
-                    history_cell::new_guardian_denied_action_request(format!(
-                        "Galaxy Code to access {target}"
-                    ))
-                }
-                GuardianAssessmentAction::Command { .. } => unreachable!(),
-                GuardianAssessmentAction::Execve { .. } => unreachable!(),
-            }
-        };
-
-        self.add_boxed_history(cell);
-        self.request_redraw();
     }
 
     fn on_elicitation_request(&mut self, ev: ElicitationRequestEvent) {
@@ -2893,67 +2556,6 @@ impl ChatWidget {
         }
     }
 
-    fn on_terminal_interaction(&mut self, ev: TerminalInteractionEvent) {
-        if !self.bottom_pane.is_task_running() {
-            return;
-        }
-        self.flush_answer_stream_with_separator();
-        let command_display = self
-            .unified_exec_processes
-            .iter()
-            .find(|process| process.key == ev.process_id)
-            .map(|process| process.command_display.clone());
-        if ev.stdin.is_empty() {
-            // Empty stdin means we are polling for background output.
-            // Surface this in the status indicator (single "waiting" surface) instead of
-            // the transcript. Keep the header short so the interrupt hint remains visible.
-            self.bottom_pane.ensure_status_indicator();
-            self.bottom_pane
-                .set_interrupt_hint_visible(/*visible*/ true);
-            self.terminal_title_status_kind = TerminalTitleStatusKind::WaitingForBackgroundTerminal;
-            self.set_status(
-                "Waiting for background terminal".to_string(),
-                command_display.clone(),
-                StatusDetailsCapitalization::Preserve,
-                /*details_max_lines*/ 1,
-            );
-            match &mut self.unified_exec_wait_streak {
-                Some(wait) if wait.process_id == ev.process_id => {
-                    wait.update_command_display(command_display);
-                }
-                Some(_) => {
-                    self.flush_unified_exec_wait_streak();
-                    self.unified_exec_wait_streak =
-                        Some(UnifiedExecWaitStreak::new(ev.process_id, command_display));
-                }
-                None => {
-                    self.unified_exec_wait_streak =
-                        Some(UnifiedExecWaitStreak::new(ev.process_id, command_display));
-                }
-            }
-            self.request_redraw();
-        } else {
-            if self
-                .unified_exec_wait_streak
-                .as_ref()
-                .is_some_and(|wait| wait.process_id == ev.process_id)
-            {
-                self.flush_unified_exec_wait_streak();
-            }
-            self.add_to_history(history_cell::new_unified_exec_interaction(
-                command_display,
-                ev.stdin,
-            ));
-        }
-    }
-
-    fn on_patch_apply_begin(&mut self, event: PatchApplyBeginEvent) {
-        self.add_to_history(history_cell::new_patch_event(
-            event.changes,
-            &self.config.cwd,
-        ));
-    }
-
     fn on_view_image_tool_call(&mut self, event: ViewImageToolCallEvent) {
         self.flush_answer_stream_with_separator();
         self.add_to_history(history_cell::new_view_image_tool_call(
@@ -2961,10 +2563,6 @@ impl ChatWidget {
             &self.config.cwd,
         ));
         self.request_redraw();
-    }
-
-    fn on_image_generation_begin(&mut self, _event: ImageGenerationBeginEvent) {
-        self.flush_answer_stream_with_separator();
     }
 
     fn on_image_generation_end(&mut self, event: ImageGenerationEndEvent) {
@@ -2992,14 +2590,6 @@ impl ChatWidget {
 
     fn on_exec_command_end(&mut self, ev: ExecCommandEndEvent) {
         if is_unified_exec_source(ev.source) {
-            if let Some(process_id) = ev.process_id.as_deref()
-                && self
-                    .unified_exec_wait_streak
-                    .as_ref()
-                    .is_some_and(|wait| wait.process_id == process_id)
-            {
-                self.flush_unified_exec_wait_streak();
-            }
             self.track_unified_exec_process_end(&ev);
             if !self.bottom_pane.is_task_running() {
                 return;
@@ -3077,11 +2667,6 @@ impl ChatWidget {
             let drop_count = process.recent_chunks.len() - MAX_RECENT_CHUNKS;
             process.recent_chunks.drain(0..drop_count);
         }
-    }
-
-    fn on_mcp_tool_call_begin(&mut self, ev: McpToolCallBeginEvent) {
-        let ev2 = ev.clone();
-        self.defer_or_handle(|q| q.push_mcp_begin(ev), |s| s.handle_mcp_begin_now(ev2));
     }
 
     fn on_mcp_tool_call_end(&mut self, ev: McpToolCallEndEvent) {
@@ -3351,17 +2936,6 @@ impl ChatWidget {
             .on_history_entry_response(log_id, offset, entry.map(|e| e.text));
     }
 
-    fn on_turn_diff(&mut self, unified_diff: String) {
-        debug!("TurnDiffEvent: {unified_diff}");
-        self.refresh_status_line();
-    }
-
-    fn on_deprecation_notice(&mut self, event: DeprecationNoticeEvent) {
-        let DeprecationNoticeEvent { summary, details } = event;
-        self.add_to_history(history_cell::new_deprecation_notice(summary, details));
-        self.request_redraw();
-    }
-
     #[cfg(test)]
     fn on_background_event(&mut self, message: String) {
         debug!("BackgroundEvent: {message}");
@@ -3370,81 +2944,6 @@ impl ChatWidget {
             .set_interrupt_hint_visible(/*visible*/ true);
         self.terminal_title_status_kind = TerminalTitleStatusKind::Thinking;
         self.set_status_header(message);
-    }
-
-    fn on_hook_started(&mut self, event: galaxy_code_protocol::protocol::HookStartedEvent) {
-        let label = hook_event_label(event.run.event_name);
-        let mut message = format!("Running {label} hook");
-        if let Some(status_message) = event.run.status_message
-            && !status_message.is_empty()
-        {
-            message.push_str(": ");
-            message.push_str(&status_message);
-        }
-        self.add_to_history(history_cell::new_info_event(message, /*hint*/ None));
-        self.request_redraw();
-    }
-
-    fn on_hook_completed(&mut self, event: galaxy_code_protocol::protocol::HookCompletedEvent) {
-        let status = format!("{:?}", event.run.status).to_lowercase();
-        let header = format!("{} hook ({status})", hook_event_label(event.run.event_name));
-        let mut lines: Vec<ratatui::text::Line<'static>> = vec![header.into()];
-        for entry in event.run.entries {
-            let prefix = match entry.kind {
-                galaxy_code_protocol::protocol::HookOutputEntryKind::Warning => "warning: ",
-                galaxy_code_protocol::protocol::HookOutputEntryKind::Stop => "stop: ",
-                galaxy_code_protocol::protocol::HookOutputEntryKind::Feedback => "feedback: ",
-                galaxy_code_protocol::protocol::HookOutputEntryKind::Context => "hook context: ",
-                galaxy_code_protocol::protocol::HookOutputEntryKind::Error => "error: ",
-            };
-            lines.push(format!("  {prefix}{}", entry.text).into());
-        }
-        self.add_to_history(PlainHistoryCell::new(lines));
-        self.request_redraw();
-    }
-
-    fn on_undo_started(&mut self, event: UndoStartedEvent) {
-        self.bottom_pane.ensure_status_indicator();
-        self.bottom_pane
-            .set_interrupt_hint_visible(/*visible*/ false);
-        let message = event
-            .message
-            .unwrap_or_else(|| "Undo in progress...".to_string());
-        self.terminal_title_status_kind = TerminalTitleStatusKind::Undoing;
-        self.set_status_header(message);
-    }
-
-    fn on_undo_completed(&mut self, event: UndoCompletedEvent) {
-        let UndoCompletedEvent { success, message } = event;
-        self.bottom_pane.hide_status_indicator();
-        self.terminal_title_status_kind = TerminalTitleStatusKind::Working;
-        self.refresh_terminal_title();
-        let message = message.unwrap_or_else(|| {
-            if success {
-                "Undo completed successfully.".to_string()
-            } else {
-                "Undo failed.".to_string()
-            }
-        });
-        if success {
-            self.add_info_message(message, /*hint*/ None);
-        } else {
-            self.add_error_message(message);
-        }
-    }
-
-    fn on_stream_error(&mut self, message: String, additional_details: Option<String>) {
-        if self.retry_status_header.is_none() {
-            self.retry_status_header = Some(self.current_status.header.clone());
-        }
-        self.bottom_pane.ensure_status_indicator();
-        self.terminal_title_status_kind = TerminalTitleStatusKind::Thinking;
-        self.set_status(
-            message,
-            additional_details,
-            StatusDetailsCapitalization::CapitalizeFirst,
-            STATUS_DETAILS_DEFAULT_MAX_LINES,
-        );
     }
 
     pub(crate) fn pre_draw_tick(&mut self) {
@@ -3555,8 +3054,6 @@ impl ChatWidget {
 
     #[inline]
     fn handle_streaming_delta(&mut self, delta: String) {
-        // Before streaming agent content, flush any active exec cell group.
-        self.flush_unified_exec_wait_streak();
         self.flush_active_cell();
 
         if self.stream_controller.is_none() {
@@ -3907,17 +3404,6 @@ impl ChatWidget {
         self.request_redraw();
     }
 
-    pub(crate) fn handle_mcp_begin_now(&mut self, ev: McpToolCallBeginEvent) {
-        self.flush_answer_stream_with_separator();
-        self.flush_active_cell();
-        self.active_cell = Some(Box::new(history_cell::new_active_mcp_tool_call(
-            ev.call_id,
-            ev.invocation,
-            self.config.animations,
-        )));
-        self.bump_active_cell_revision();
-        self.request_redraw();
-    }
     pub(crate) fn handle_mcp_end_now(&mut self, ev: McpToolCallEndEvent) {
         self.flush_answer_stream_with_separator();
 
@@ -3936,11 +3422,7 @@ impl ChatWidget {
             Some(cell) if cell.call_id() == call_id => cell.complete(duration, result),
             _ => {
                 self.flush_active_cell();
-                let mut cell = history_cell::new_active_mcp_tool_call(
-                    call_id,
-                    invocation,
-                    self.config.animations,
-                );
+                let mut cell = McpToolCallCell::new(call_id, invocation, self.config.animations);
                 let extra_cell = cell.complete(duration, result);
                 self.active_cell = Some(Box::new(cell));
                 extra_cell
@@ -3959,14 +3441,6 @@ impl ChatWidget {
         Self::new_with_op_target(common, GalaxyCodeOpTarget::AppEvent)
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn new_with_op_sender(
-        common: ChatWidgetInit,
-        galaxy_code_op_tx: UnboundedSender<Op>,
-    ) -> Self {
-        Self::new_with_op_target(common, GalaxyCodeOpTarget::Direct(galaxy_code_op_tx))
-    }
-
     fn new_with_op_target(
         common: ChatWidgetInit,
         galaxy_code_op_target: GalaxyCodeOpTarget,
@@ -3980,14 +3454,12 @@ impl ChatWidget {
             has_chatgpt_account,
             available_models,
             is_first_run,
-            status_account_display,
             initial_plan_type,
             model,
             startup_tooltip_override,
             status_line_invalid_items_warned,
             terminal_title_invalid_items_warned,
         } = common;
-        let config = config;
         let prevent_idle_sleep = config.features.enabled(Feature::PreventIdleSleep);
         let mut rng = rand::rng();
         let placeholder = PLACEHOLDERS[rng.random_range(0..PLACEHOLDERS.len())].to_string();
@@ -4042,10 +3514,8 @@ impl ChatWidget {
             available_models,
             session_header: SessionHeader::new(header_model_display),
             initial_user_message,
-            status_account_display,
             token_info: None,
             rate_limit_snapshots_by_limit_id: BTreeMap::new(),
-            refreshing_status_outputs: Vec::new(),
             plan_type: initial_plan_type,
             rate_limit_warnings: RateLimitWarningState::default(),
             rate_limit_switch_prompt: RateLimitSwitchPromptState::default(),
@@ -4059,7 +3529,6 @@ impl ChatWidget {
             pending_collab_spawn_requests: HashMap::new(),
             suppressed_exec_calls: HashSet::new(),
             last_unified_wait: None,
-            unified_exec_wait_streak: None,
             turn_sleep_inhibitor: SleepInhibitor::new(prevent_idle_sleep),
             task_complete_pending: false,
             unified_exec_processes: Vec::new(),
@@ -4073,7 +3542,6 @@ impl ChatWidget {
             reasoning_buffer: String::new(),
             full_reasoning_buffer: String::new(),
             current_status: StatusIndicatorState::working(),
-            pending_guardian_review_status: PendingGuardianReviewStatus::default(),
             terminal_title_status_kind: TerminalTitleStatusKind::Working,
             retry_status_header: None,
             pending_status_indicator_restore: false,
@@ -4531,9 +3999,7 @@ impl ChatWidget {
                 self.insert_str("@");
             }
             SlashCommand::Status => {
-                self.add_status_output(
-                    /*refreshing_rate_limits*/ false, /*request_id*/ None,
-                );
+                self.add_status_output(/*refreshing_rate_limits*/ false);
             }
             SlashCommand::DebugConfig => {
                 self.add_debug_config_output();
@@ -5862,11 +5328,6 @@ impl ChatWidget {
         let from_replay = replay_kind.is_some();
         let is_resume_initial_replay =
             matches!(replay_kind, Some(ReplayKind::ResumeInitialMessages));
-        let is_stream_error = matches!(&msg, EventMsg::StreamError(_));
-        if !is_resume_initial_replay && !is_stream_error {
-            self.restore_retry_status_header_if_present();
-        }
-
         match msg {
             EventMsg::AgentMessageDelta(_)
             | EventMsg::PlanDelta(_)
@@ -5880,7 +5341,7 @@ impl ChatWidget {
 
         match msg {
             EventMsg::SessionConfigured(e) => self.on_session_configured(e),
-            EventMsg::ThreadNameUpdated(e) => self.on_thread_name_updated(e),
+            EventMsg::ThreadNameUpdated(_) => {}
             EventMsg::AgentMessage(AgentMessageEvent { .. })
                 if matches!(replay_kind, Some(ReplayKind::ThreadSnapshot))
                     && !self.is_review_mode => {}
@@ -5906,7 +5367,7 @@ impl ChatWidget {
                 self.on_agent_reasoning_delta(text);
                 self.on_agent_reasoning_final();
             }
-            EventMsg::AgentReasoningSectionBreak(_) => self.on_reasoning_section_break(),
+            EventMsg::AgentReasoningSectionBreak(_) => {}
             EventMsg::TurnStarted(event) => {
                 if !is_resume_initial_replay {
                     self.apply_turn_started_context_window(event.model_context_window);
@@ -5923,7 +5384,7 @@ impl ChatWidget {
                 self.on_rate_limit_snapshot(ev.rate_limits);
             }
             EventMsg::Warning(WarningEvent { message }) => self.on_warning(message),
-            EventMsg::GuardianAssessment(ev) => self.on_guardian_assessment(ev),
+            EventMsg::GuardianAssessment(_) => {}
             EventMsg::ModelReroute(_) => {}
             EventMsg::Error(ErrorEvent {
                 message,
@@ -5963,7 +5424,7 @@ impl ChatWidget {
                     self.on_interrupted_turn(ev.reason);
                 }
             },
-            EventMsg::PlanUpdate(update) => self.on_plan_update(update),
+            EventMsg::PlanUpdate(_) => {}
             EventMsg::ExecApprovalRequest(ev) => {
                 // For replayed events, synthesize an empty id (these should not occur).
                 self.on_exec_approval_request(id.unwrap_or_default(), ev)
@@ -5981,15 +5442,15 @@ impl ChatWidget {
                 self.on_request_permissions(ev);
             }
             EventMsg::ExecCommandBegin(ev) => self.on_exec_command_begin(ev),
-            EventMsg::TerminalInteraction(delta) => self.on_terminal_interaction(delta),
+            EventMsg::TerminalInteraction(_) => {}
             EventMsg::ExecCommandOutputDelta(delta) => self.on_exec_command_output_delta(delta),
-            EventMsg::PatchApplyBegin(ev) => self.on_patch_apply_begin(ev),
+            EventMsg::PatchApplyBegin(_) => {}
             EventMsg::PatchApplyEnd(ev) => self.on_patch_apply_end(ev),
             EventMsg::ExecCommandEnd(ev) => self.on_exec_command_end(ev),
             EventMsg::ViewImageToolCall(ev) => self.on_view_image_tool_call(ev),
-            EventMsg::ImageGenerationBegin(ev) => self.on_image_generation_begin(ev),
+            EventMsg::ImageGenerationBegin(_) => {}
             EventMsg::ImageGenerationEnd(ev) => self.on_image_generation_end(ev),
-            EventMsg::McpToolCallBegin(ev) => self.on_mcp_tool_call_begin(ev),
+            EventMsg::McpToolCallBegin(_) => {}
             EventMsg::McpToolCallEnd(ev) => self.on_mcp_tool_call_end(ev),
             EventMsg::WebSearchBegin(ev) => self.on_web_search_begin(ev),
             EventMsg::WebSearchEnd(ev) => self.on_web_search_end(ev),
@@ -5997,22 +5458,14 @@ impl ChatWidget {
             EventMsg::McpListToolsResponse(_) => panic!("use MCP server status fixtures"),
             EventMsg::ListSkillsResponse(_) => {}
             EventMsg::SkillsUpdateAvailable => {}
-            EventMsg::TurnDiff(TurnDiffEvent { unified_diff }) => self.on_turn_diff(unified_diff),
-            EventMsg::DeprecationNotice(ev) => self.on_deprecation_notice(ev),
+            EventMsg::TurnDiff(_) => {}
+            EventMsg::DeprecationNotice(_) => {}
             EventMsg::BackgroundEvent(BackgroundEventEvent { message }) => {
                 self.on_background_event(message)
             }
-            EventMsg::UndoStarted(ev) => self.on_undo_started(ev),
-            EventMsg::UndoCompleted(ev) => self.on_undo_completed(ev),
-            EventMsg::StreamError(StreamErrorEvent {
-                message,
-                additional_details,
-                ..
-            }) => {
-                if !is_resume_initial_replay {
-                    self.on_stream_error(message, additional_details);
-                }
-            }
+            EventMsg::UndoStarted(_) => {}
+            EventMsg::UndoCompleted(_) => {}
+            EventMsg::StreamError(_) => {}
             EventMsg::UserMessage(ev) => {
                 self.on_user_message_event(ev);
             }
@@ -6070,8 +5523,8 @@ impl ChatWidget {
             | EventMsg::ReasoningRawContentDelta(_)
             | EventMsg::DynamicToolCallRequest(_)
             | EventMsg::DynamicToolCallResponse(_) => {}
-            EventMsg::HookStarted(event) => self.on_hook_started(event),
-            EventMsg::HookCompleted(event) => self.on_hook_completed(event),
+            EventMsg::HookStarted(_) => {}
+            EventMsg::HookCompleted(_) => {}
             EventMsg::RealtimeConversationStarted(_)
             | EventMsg::RealtimeConversationRealtime(_)
             | EventMsg::RealtimeConversationClosed(_) => {}
@@ -6312,11 +5765,7 @@ impl ChatWidget {
         self.request_redraw();
     }
 
-    pub(crate) fn add_status_output(
-        &mut self,
-        refreshing_rate_limits: bool,
-        request_id: Option<u64>,
-    ) {
+    pub(crate) fn add_status_output(&mut self, refreshing_rate_limits: bool) {
         let default_usage = TokenUsage::default();
         let token_info = self.token_info.as_ref();
         let total_usage = token_info
@@ -6329,9 +5778,8 @@ impl ChatWidget {
             .values()
             .cloned()
             .collect();
-        let (cell, handle) = crate::status::new_status_output_with_rate_limits_handle(
+        let cell = crate::status::new_status_output_with_rate_limits(
             &self.config,
-            self.status_account_display.as_ref(),
             token_info,
             total_usage,
             &self.thread_id,
@@ -6345,37 +5793,7 @@ impl ChatWidget {
             reasoning_effort_override,
             refreshing_rate_limits,
         );
-        if let Some(request_id) = request_id {
-            self.refreshing_status_outputs.push((request_id, handle));
-        }
         self.add_to_history(cell);
-    }
-
-    pub(crate) fn finish_status_rate_limit_refresh(&mut self, request_id: u64) {
-        if self.refreshing_status_outputs.is_empty() {
-            return;
-        }
-
-        let rate_limit_snapshots: Vec<RateLimitSnapshotDisplay> = self
-            .rate_limit_snapshots_by_limit_id
-            .values()
-            .cloned()
-            .collect();
-        let now = Local::now();
-        let mut remaining = Vec::with_capacity(self.refreshing_status_outputs.len());
-        let mut updated_any = false;
-        for (pending_request_id, handle) in self.refreshing_status_outputs.drain(..) {
-            if pending_request_id == request_id {
-                updated_any = true;
-                handle.finish_rate_limit_refresh(rate_limit_snapshots.as_slice(), now);
-            } else {
-                remaining.push((pending_request_id, handle));
-            }
-        }
-        self.refreshing_status_outputs = remaining;
-        if updated_any {
-            self.request_redraw();
-        }
     }
 
     pub(crate) fn add_debug_config_output(&mut self) {
@@ -7298,6 +6716,7 @@ impl ChatWidget {
         self.bottom_pane.show_view(Box::new(view));
     }
 
+    #[cfg(test)]
     pub(crate) fn set_feature_enabled(&mut self, feature: Feature, enabled: bool) -> bool {
         if let Err(err) = self.config.features.set_enabled(feature, enabled) {
             tracing::warn!(
@@ -7383,11 +6802,6 @@ impl ChatWidget {
         self.config.service_tier
     }
 
-    pub(crate) fn status_account_display(&self) -> Option<&StatusAccountDisplay> {
-        self.status_account_display.as_ref()
-    }
-
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn available_models(&self) -> &[ModelPreset] {
         &self.available_models
     }
@@ -7506,7 +6920,7 @@ impl ChatWidget {
         )
     }
 
-    #[allow(dead_code)] // Used in tests
+    #[cfg(test)]
     pub(crate) fn current_collaboration_mode(&self) -> &CollaborationMode {
         &self.current_collaboration_mode
     }
@@ -8298,6 +7712,7 @@ impl ChatWidget {
             self.bottom_pane.set_task_running(/*running*/ true);
         }
         match &self.galaxy_code_op_target {
+            #[cfg(test)]
             GalaxyCodeOpTarget::Direct(galaxy_code_op_tx) => {
                 if let Err(e) = galaxy_code_op_tx.send(op.into_core()) {
                     tracing::error!("failed to submit op: {e}");
@@ -8619,23 +8034,6 @@ impl ChatWidget {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-impl ChatWidget {
-    pub(crate) fn update_recording_meter_in_place(&mut self, id: &str, text: &str) -> bool {
-        let updated = self.bottom_pane.update_recording_meter_in_place(id, text);
-        if updated {
-            self.request_redraw();
-        }
-        updated
-    }
-
-    pub(crate) fn remove_recording_meter_placeholder(&mut self, id: &str) {
-        self.bottom_pane.remove_recording_meter_placeholder(id);
-        // Ensure the UI redraws to reflect placeholder removal.
-        self.request_redraw();
-    }
-}
-
 impl Drop for ChatWidget {
     fn drop(&mut self) {
         self.stop_rate_limit_poller();
@@ -8824,16 +8222,6 @@ fn extract_first_bold(s: &str) -> Option<String> {
         i += 1;
     }
     None
-}
-
-fn hook_event_label(event_name: galaxy_code_protocol::protocol::HookEventName) -> &'static str {
-    match event_name {
-        galaxy_code_protocol::protocol::HookEventName::PreToolUse => "PreToolUse",
-        galaxy_code_protocol::protocol::HookEventName::PostToolUse => "PostToolUse",
-        galaxy_code_protocol::protocol::HookEventName::SessionStart => "SessionStart",
-        galaxy_code_protocol::protocol::HookEventName::UserPromptSubmit => "UserPromptSubmit",
-        galaxy_code_protocol::protocol::HookEventName::Stop => "Stop",
-    }
 }
 
 #[cfg(test)]

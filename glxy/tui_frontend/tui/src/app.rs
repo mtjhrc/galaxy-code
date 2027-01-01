@@ -69,7 +69,6 @@ use galaxy_code_protocol::protocol::GetHistoryEntryResponseEvent;
 use galaxy_code_protocol::protocol::McpAuthStatus;
 #[cfg(test)]
 use galaxy_code_protocol::protocol::Op;
-use galaxy_code_protocol::protocol::RateLimitSnapshot;
 
 use galaxy_code_protocol::protocol::TokenUsage;
 use glxy_sdk::custom_requests::DynamicMcpRequest;
@@ -273,9 +272,9 @@ struct ThreadEventSnapshot {
 
 #[derive(Debug, Clone)]
 enum ThreadBufferedEvent {
-    SessionNotification(agent_client_protocol::v1::schema::SessionNotification),
+    SessionNotification(Box<agent_client_protocol::v1::schema::SessionNotification>),
     TurnLifecycle(TurnLifecycleEvent),
-    Request(ServerRequest),
+    Request(Box<ServerRequest>),
     HistoryEntryResponse(GetHistoryEntryResponseEvent),
 }
 
@@ -305,7 +304,7 @@ impl ThreadEventStore {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     fn new_with_session(capacity: usize, session: ThreadSessionState, turns: Vec<Turn>) -> Self {
         let mut store = Self::new(capacity);
         store.session = Some(session);
@@ -344,7 +343,9 @@ impl ThreadEventStore {
         &mut self,
         notification: agent_client_protocol::v1::schema::SessionNotification,
     ) {
-        self.record(ThreadBufferedEvent::SessionNotification(notification));
+        self.record(ThreadBufferedEvent::SessionNotification(Box::new(
+            notification,
+        )));
     }
 
     fn push_turn_lifecycle(&mut self, event: TurnLifecycleEvent) {
@@ -366,7 +367,7 @@ impl ThreadEventStore {
     fn push_request(&mut self, request: ServerRequest) {
         self.pending_interactive_replay
             .note_server_request(&request);
-        self.record(ThreadBufferedEvent::Request(request));
+        self.record(ThreadBufferedEvent::Request(Box::new(request)));
     }
 
     fn apply_thread_rollback(&mut self) {
@@ -441,7 +442,7 @@ impl ThreadEventChannel {
         }
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     fn new_with_session(capacity: usize, session: ThreadSessionState, turns: Vec<Turn>) -> Self {
         let (sender, receiver) = mpsc::channel(capacity);
         Self {
@@ -519,7 +520,6 @@ impl App {
             has_chatgpt_account: self.chat_widget.has_chatgpt_account(),
             available_models: self.chat_widget.available_models().to_vec(),
             is_first_run: false,
-            status_account_display: self.chat_widget.status_account_display().cloned(),
             initial_plan_type: self.chat_widget.current_plan_type(),
             model: None,
             startup_tooltip_override: None,
@@ -1025,17 +1025,6 @@ impl App {
         }
     }
 
-    fn refresh_rate_limits(&mut self, app_server: &AcpSession, request_id: u64) {
-        let request_handle = app_server.request_handle();
-        let app_event_tx = self.app_event_tx.clone();
-        tokio::spawn(async move {
-            let result = fetch_account_rate_limits(request_handle)
-                .await
-                .map_err(|err| err.to_string());
-            app_event_tx.send(AppEvent::RateLimitsLoaded { request_id, result });
-        });
-    }
-
     /// Process the completed MCP inventory fetch: clear the loading spinner, then
     /// render either the full tool/resource listing or an error into chat history.
     ///
@@ -1101,20 +1090,7 @@ impl App {
                 }
                 Ok(true)
             }
-            AppCommandView::UserTurn {
-                items,
-                cwd: _,
-                approval_policy: _,
-                approvals_reviewer: _,
-                sandbox_policy: _,
-                model,
-                effort: _,
-                summary: _,
-                service_tier: _,
-                final_output_json_schema: _,
-                collaboration_mode: _,
-                personality: _,
-            } => {
+            AppCommandView::UserTurn { items, model } => {
                 if self.primary_thread_id.is_some_and(|root| root != thread_id) {
                     color_eyre::eyre::bail!("Child sessions accept directed messages only");
                 }
@@ -1179,7 +1155,7 @@ impl App {
                 app_server.reload_user_config().await?;
                 Ok(true)
             }
-            AppCommandView::OverrideTurnContext { .. } => Ok(true),
+            AppCommandView::OverrideTurnContext => Ok(true),
             _ => Ok(false),
         }
     }
@@ -1288,7 +1264,9 @@ impl App {
         };
 
         if should_send {
-            match sender.try_send(ThreadBufferedEvent::SessionNotification(notification)) {
+            match sender.try_send(ThreadBufferedEvent::SessionNotification(Box::new(
+                notification,
+            ))) {
                 Ok(()) => {}
                 Err(TrySendError::Full(event)) => {
                     tokio::spawn(async move {
@@ -1364,7 +1342,7 @@ impl App {
         };
 
         if should_send {
-            match sender.try_send(ThreadBufferedEvent::Request(request)) {
+            match sender.try_send(ThreadBufferedEvent::Request(Box::new(request))) {
                 Ok(()) => {}
                 Err(TrySendError::Full(event)) => {
                     tokio::spawn(async move {
@@ -1466,14 +1444,14 @@ impl App {
         for pending_event in pending {
             match pending_event {
                 ThreadBufferedEvent::SessionNotification(notification) => {
-                    self.enqueue_session_notification(thread_id, notification)
+                    self.enqueue_session_notification(thread_id, *notification)
                         .await?;
                 }
                 ThreadBufferedEvent::TurnLifecycle(event) => {
                     self.enqueue_turn_lifecycle(thread_id, event).await?;
                 }
                 ThreadBufferedEvent::Request(request) => {
-                    self.enqueue_thread_request(thread_id, request).await?;
+                    self.enqueue_thread_request(thread_id, *request).await?;
                 }
                 ThreadBufferedEvent::HistoryEntryResponse(event) => {
                     self.enqueue_thread_history_entry_response(thread_id, event)
@@ -1497,7 +1475,9 @@ impl App {
                 .await;
         }
         self.pending_primary_events
-            .push_back(ThreadBufferedEvent::SessionNotification(notification));
+            .push_back(ThreadBufferedEvent::SessionNotification(Box::new(
+                notification,
+            )));
         Ok(())
     }
 
@@ -1515,7 +1495,7 @@ impl App {
             return self.enqueue_thread_request(thread_id, request).await;
         }
         self.pending_primary_events
-            .push_back(ThreadBufferedEvent::Request(request));
+            .push_back(ThreadBufferedEvent::Request(Box::new(request)));
         Ok(())
     }
 
@@ -1792,7 +1772,6 @@ impl App {
 
         let is_first_run = false;
         let has_chatgpt_account = false;
-        let status_account_display: Option<crate::status::StatusAccountDisplay> = None;
         let initial_plan_type: Option<galaxy_code_protocol::account::PlanType> = None;
         let startup_rate_limit_snapshots: Vec<galaxy_code_protocol::protocol::RateLimitSnapshot> =
             Vec::new();
@@ -1827,7 +1806,6 @@ impl App {
                     has_chatgpt_account,
                     available_models,
                     is_first_run,
-                    status_account_display: status_account_display.clone(),
                     initial_plan_type,
                     model: Some(started.session.model.clone()),
                     startup_tooltip_override,
@@ -1858,7 +1836,6 @@ impl App {
                     has_chatgpt_account,
                     available_models: resumed.available_models.clone(),
                     is_first_run,
-                    status_account_display: status_account_display.clone(),
                     initial_plan_type,
                     model: Some(resumed.session.model.clone()),
                     startup_tooltip_override: None,
@@ -1889,7 +1866,6 @@ impl App {
                     has_chatgpt_account,
                     available_models: forked.available_models.clone(),
                     is_first_run,
-                    status_account_display: status_account_display.clone(),
                     initial_plan_type,
                     model: Some(forked.session.model.clone()),
                     startup_tooltip_override: None,
@@ -2120,7 +2096,6 @@ impl App {
             AppEvent::OpenResumePicker => {
                 match crate::resume_picker::run_resume_picker_with_acp(
                     tui,
-                    &self.config,
                     /*show_all*/ false,
                     /*include_non_interactive*/ false,
                     app_server.request_handle(),
@@ -2316,10 +2291,6 @@ impl App {
             }
             AppEvent::SubmitThreadOp { thread_id, op } => {
                 self.submit_thread_op(app_server, thread_id, op.into())
-                    .await?;
-            }
-            AppEvent::ThreadHistoryEntryResponse { thread_id, event } => {
-                self.enqueue_thread_history_entry_response(thread_id, event)
                     .await?;
             }
             AppEvent::DiffResult(text) => {
@@ -2571,23 +2542,6 @@ impl App {
             | AppEvent::ExecutorListResult(..) => {
                 tracing::debug!("Executor response for inactive session");
             }
-            AppEvent::RefreshRateLimits { request_id } => {
-                self.refresh_rate_limits(app_server, request_id);
-            }
-            AppEvent::RateLimitsLoaded { request_id, result } => match result {
-                Ok(snapshots) => {
-                    for snapshot in snapshots {
-                        self.chat_widget.on_rate_limit_snapshot(Some(snapshot));
-                    }
-                    self.chat_widget
-                        .finish_status_rate_limit_refresh(request_id);
-                }
-                Err(err) => {
-                    tracing::warn!("account/rateLimits/read failed during TUI refresh: {err}");
-                    self.chat_widget
-                        .finish_status_rate_limit_refresh(request_id);
-                }
-            },
             AppEvent::ConnectorsLoaded { result, is_final } => {
                 self.chat_widget.on_connectors_loaded(result, is_final);
             }
@@ -2870,7 +2824,7 @@ impl App {
         match event {
             ThreadBufferedEvent::SessionNotification(notification) => {
                 self.chat_widget
-                    .handle_session_notification(notification, /*replay_kind*/ None);
+                    .handle_session_notification(*notification, /*replay_kind*/ None);
             }
             ThreadBufferedEvent::TurnLifecycle(event) => {
                 self.chat_widget
@@ -2878,7 +2832,7 @@ impl App {
             }
             ThreadBufferedEvent::Request(request) => {
                 self.chat_widget
-                    .handle_server_request(request, /*replay_kind*/ None);
+                    .handle_server_request(*request, /*replay_kind*/ None);
             }
             ThreadBufferedEvent::HistoryEntryResponse(event) => {
                 self.chat_widget.handle_history_entry_response(event);
@@ -2893,7 +2847,7 @@ impl App {
         match event {
             ThreadBufferedEvent::SessionNotification(notification) => self
                 .chat_widget
-                .handle_session_notification(notification, Some(ReplayKind::ThreadSnapshot)),
+                .handle_session_notification(*notification, Some(ReplayKind::ThreadSnapshot)),
             ThreadBufferedEvent::TurnLifecycle(event) => {
                 if let TurnLifecycleEvent::Started(turn) = &event {
                     self.chat_widget
@@ -2904,7 +2858,7 @@ impl App {
             }
             ThreadBufferedEvent::Request(request) => self
                 .chat_widget
-                .handle_server_request(request, Some(ReplayKind::ThreadSnapshot)),
+                .handle_server_request(*request, Some(ReplayKind::ThreadSnapshot)),
             ThreadBufferedEvent::HistoryEntryResponse(event) => {
                 self.chat_widget.handle_history_entry_response(event)
             }
@@ -3158,13 +3112,6 @@ impl App {
 async fn fetch_all_mcp_server_statuses(
     _request_handle: AcpRequestHandle,
 ) -> Result<Vec<McpServerStatus>> {
-    Ok(Vec::new())
-}
-
-/// TODO: re-implement via ACP once account/rateLimits/read is available.
-async fn fetch_account_rate_limits(
-    _request_handle: AcpRequestHandle,
-) -> Result<Vec<RateLimitSnapshot>> {
     Ok(Vec::new())
 }
 
@@ -3483,10 +3430,12 @@ mod tests {
 
         assert!(matches!(
             &event,
-            ThreadBufferedEvent::Request(ServerRequest::CommandExecutionRequestApproval {
-                params,
-                ..
-            }) if params.turn_id == "turn-1"
+            ThreadBufferedEvent::Request(request)
+                if matches!(
+                    &**request,
+                    ServerRequest::CommandExecutionRequestApproval { params, .. }
+                        if params.turn_id == "turn-1"
+                )
         ));
 
         app.handle_thread_event_now(event);
@@ -3527,7 +3476,6 @@ mod tests {
             has_chatgpt_account: false,
             available_models: Vec::new(),
             is_first_run: false,
-            status_account_display: None,
             initial_plan_type: None,
             model: None,
             startup_tooltip_override: None,

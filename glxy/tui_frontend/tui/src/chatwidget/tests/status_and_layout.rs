@@ -82,9 +82,7 @@ async fn turn_started_uses_runtime_context_window_before_first_token_count() {
     );
     assert_eq!(chat.bottom_pane.context_window_percent(), Some(100));
 
-    chat.add_status_output(
-        /*refreshing_rate_limits*/ false, /*request_id*/ None,
-    );
+    chat.add_status_output(/*refreshing_rate_limits*/ false);
 
     let cells = drain_insert_history(&mut rx);
     let context_line = cells
@@ -123,7 +121,6 @@ async fn helpers_are_available_and_do_not_panic() {
         has_chatgpt_account: false,
         available_models: test_available_models(),
         is_first_run: true,
-        status_account_display: None,
         initial_plan_type: None,
         model: None,
         startup_tooltip_override: None,
@@ -711,62 +708,6 @@ async fn status_widget_active_snapshot() {
 }
 
 #[tokio::test]
-async fn stream_error_updates_status_indicator() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    chat.bottom_pane.set_task_running(/*running*/ true);
-    let msg = "Reconnecting... 2/5";
-    let details = "Idle timeout waiting for SSE";
-    chat.handle_galaxy_code_event(Event {
-        id: "sub-1".into(),
-        msg: EventMsg::StreamError(StreamErrorEvent {
-            message: msg.to_string(),
-            galaxy_code_error_info: Some(CodexErrorInfo::Other),
-            additional_details: Some(details.to_string()),
-        }),
-    });
-
-    let cells = drain_insert_history(&mut rx);
-    assert!(
-        cells.is_empty(),
-        "expected no history cell for StreamError event"
-    );
-    let status = chat
-        .bottom_pane
-        .status_widget()
-        .expect("status indicator should be visible");
-    assert_eq!(status.header(), msg);
-    assert_eq!(status.details(), Some(details));
-}
-
-#[tokio::test]
-async fn stream_error_restores_hidden_status_indicator() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    chat.on_task_started();
-    chat.on_agent_message_delta("Preamble line\n".to_string());
-    chat.on_commit_tick();
-    drain_insert_history(&mut rx);
-    assert!(!chat.bottom_pane.status_indicator_visible());
-
-    let msg = "Reconnecting... 2/5";
-    let details = "Idle timeout waiting for SSE";
-    chat.handle_galaxy_code_event(Event {
-        id: "sub-1".into(),
-        msg: EventMsg::StreamError(StreamErrorEvent {
-            message: msg.to_string(),
-            galaxy_code_error_info: Some(CodexErrorInfo::Other),
-            additional_details: Some(details.to_string()),
-        }),
-    });
-
-    let status = chat
-        .bottom_pane
-        .status_widget()
-        .expect("status indicator should be visible");
-    assert_eq!(status.header(), msg);
-    assert_eq!(status.details(), Some(details));
-}
-
-#[tokio::test]
 async fn warning_event_adds_warning_history_cell() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.handle_galaxy_code_event(Event {
@@ -1185,100 +1126,6 @@ async fn deltas_then_same_final_message_are_rendered_snapshot() {
         "deltas_then_same_final_message_are_rendered_snapshot",
         combined
     );
-}
-
-#[tokio::test]
-async fn user_prompt_submit_app_server_hook_notifications_render_snapshot() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    chat.on_hook_started(galaxy_code_protocol::protocol::HookStartedEvent {
-        turn_id: Some("turn-1".to_string()),
-        run: galaxy_code_protocol::protocol::HookRunSummary {
-            id: "user-prompt-submit:0:/tmp/hooks.toml".to_string(),
-            event_name: galaxy_code_protocol::protocol::HookEventName::UserPromptSubmit,
-            handler_type: galaxy_code_protocol::protocol::HookHandlerType::Command,
-            execution_mode: galaxy_code_protocol::protocol::HookExecutionMode::Sync,
-            scope: galaxy_code_protocol::protocol::HookScope::Turn,
-            source_path: PathBuf::from("/tmp/hooks.toml"),
-            display_order: 0,
-            status: galaxy_code_protocol::protocol::HookRunStatus::Running,
-            status_message: Some("checking go-workflow input policy".to_string()),
-            started_at: 1,
-            completed_at: None,
-            duration_ms: None,
-            entries: Vec::new(),
-        },
-    });
-    chat.on_hook_completed(galaxy_code_protocol::protocol::HookCompletedEvent {
-        turn_id: Some("turn-1".to_string()),
-        run: galaxy_code_protocol::protocol::HookRunSummary {
-            id: "user-prompt-submit:0:/tmp/hooks.toml".to_string(),
-            event_name: galaxy_code_protocol::protocol::HookEventName::UserPromptSubmit,
-            handler_type: galaxy_code_protocol::protocol::HookHandlerType::Command,
-            execution_mode: galaxy_code_protocol::protocol::HookExecutionMode::Sync,
-            scope: galaxy_code_protocol::protocol::HookScope::Turn,
-            source_path: PathBuf::from("/tmp/hooks.toml"),
-            display_order: 0,
-            status: galaxy_code_protocol::protocol::HookRunStatus::Stopped,
-            status_message: Some("checking go-workflow input policy".to_string()),
-            started_at: 1,
-            completed_at: Some(11),
-            duration_ms: Some(10),
-            entries: vec![
-                galaxy_code_protocol::protocol::HookOutputEntry {
-                    kind: galaxy_code_protocol::protocol::HookOutputEntryKind::Warning,
-                    text: "go-workflow must start from PlanMode".to_string(),
-                },
-                galaxy_code_protocol::protocol::HookOutputEntry {
-                    kind: galaxy_code_protocol::protocol::HookOutputEntryKind::Stop,
-                    text: "prompt blocked".to_string(),
-                },
-            ],
-        },
-    });
-
-    let cells = drain_insert_history(&mut rx);
-    let combined = cells
-        .iter()
-        .map(|lines| lines_to_single_string(lines))
-        .collect::<String>();
-    assert_chatwidget_snapshot!(
-        "user_prompt_submit_app_server_hook_notifications_render_snapshot",
-        combined
-    );
-}
-
-#[tokio::test]
-async fn pre_tool_use_hook_events_render_snapshot() {
-    assert_hook_events_snapshot(
-        galaxy_code_protocol::protocol::HookEventName::PreToolUse,
-        "pre-tool-use:0:/tmp/hooks.toml",
-        "warming the shell",
-        "pre_tool_use_hook_events_render_snapshot",
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn post_tool_use_hook_events_render_snapshot() {
-    assert_hook_events_snapshot(
-        galaxy_code_protocol::protocol::HookEventName::PostToolUse,
-        "post-tool-use:0:/tmp/hooks.toml",
-        "warming the shell",
-        "post_tool_use_hook_events_render_snapshot",
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn session_start_hook_events_render_snapshot() {
-    assert_hook_events_snapshot(
-        galaxy_code_protocol::protocol::HookEventName::SessionStart,
-        "session-start:0:/tmp/hooks.toml",
-        "warming the shell",
-        "session_start_hook_events_render_snapshot",
-    )
-    .await;
 }
 
 // Combined visual snapshot using vt100 for history + direct buffer overlay for UI.

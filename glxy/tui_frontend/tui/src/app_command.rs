@@ -23,7 +23,6 @@ use serde_json::Value;
 pub(crate) struct AppCommand(Op);
 
 #[allow(clippy::large_enum_variant)]
-#[allow(dead_code)]
 pub(crate) enum AppCommandView<'a> {
     Interrupt,
     CleanBackgroundTerminals,
@@ -32,30 +31,9 @@ pub(crate) enum AppCommandView<'a> {
     },
     UserTurn {
         items: &'a [UserInput],
-        cwd: &'a PathBuf,
-        approval_policy: AskForApproval,
-        approvals_reviewer: &'a Option<ApprovalsReviewer>,
-        sandbox_policy: &'a SandboxPolicy,
         model: &'a str,
-        effort: Option<ReasoningEffortConfig>,
-        summary: &'a Option<ReasoningSummaryConfig>,
-        service_tier: &'a Option<Option<ServiceTier>>,
-        final_output_json_schema: &'a Option<Value>,
-        collaboration_mode: &'a Option<CollaborationMode>,
-        personality: &'a Option<Personality>,
     },
-    OverrideTurnContext {
-        cwd: &'a Option<PathBuf>,
-        approval_policy: &'a Option<AskForApproval>,
-        approvals_reviewer: &'a Option<ApprovalsReviewer>,
-        sandbox_policy: &'a Option<SandboxPolicy>,
-        model: &'a Option<String>,
-        effort: &'a Option<Option<ReasoningEffortConfig>>,
-        summary: &'a Option<ReasoningSummaryConfig>,
-        service_tier: &'a Option<Option<ServiceTier>>,
-        collaboration_mode: &'a Option<CollaborationMode>,
-        personality: &'a Option<Personality>,
-    },
+    OverrideTurnContext,
     ExecApproval {
         id: &'a str,
         turn_id: &'a Option<String>,
@@ -92,7 +70,7 @@ pub(crate) enum AppCommandView<'a> {
     Review {
         review_request: &'a ReviewRequest,
     },
-    Other(&'a Op),
+    Other,
 }
 
 impl AppCommand {
@@ -209,10 +187,6 @@ impl AppCommand {
         Self(Op::RequestPermissionsResponse { id, response })
     }
 
-    pub(crate) fn reload_user_config() -> Self {
-        Self(Op::ReloadUserConfig)
-    }
-
     pub(crate) fn compact() -> Self {
         Self(Op::Compact)
     }
@@ -229,16 +203,6 @@ impl AppCommand {
         Self(Op::Review { review_request })
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn kind(&self) -> &'static str {
-        self.0.kind()
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn as_core(&self) -> &Op {
-        &self.0
-    }
-
     pub(crate) fn into_core(self) -> Op {
         self.0
     }
@@ -252,57 +216,8 @@ impl AppCommand {
             Op::Interrupt => AppCommandView::Interrupt,
             Op::CleanBackgroundTerminals => AppCommandView::CleanBackgroundTerminals,
             Op::RunUserShellCommand { command } => AppCommandView::RunUserShellCommand { command },
-            Op::UserTurn {
-                items,
-                cwd,
-                approval_policy,
-                approvals_reviewer,
-                sandbox_policy,
-                model,
-                effort,
-                summary,
-                service_tier,
-                final_output_json_schema,
-                collaboration_mode,
-                personality,
-            } => AppCommandView::UserTurn {
-                items,
-                cwd,
-                approval_policy: *approval_policy,
-                approvals_reviewer,
-                sandbox_policy,
-                model,
-                effort: *effort,
-                summary,
-                service_tier,
-                final_output_json_schema,
-                collaboration_mode,
-                personality,
-            },
-            Op::OverrideTurnContext {
-                cwd,
-                approval_policy,
-                approvals_reviewer,
-                sandbox_policy,
-                model,
-                effort,
-                summary,
-                service_tier,
-                collaboration_mode,
-                personality,
-                ..
-            } => AppCommandView::OverrideTurnContext {
-                cwd,
-                approval_policy,
-                approvals_reviewer,
-                sandbox_policy,
-                model,
-                effort,
-                summary,
-                service_tier,
-                collaboration_mode,
-                personality,
-            },
+            Op::UserTurn { items, model, .. } => AppCommandView::UserTurn { items, model },
+            Op::OverrideTurnContext { .. } => AppCommandView::OverrideTurnContext,
             Op::ExecApproval {
                 id,
                 turn_id,
@@ -340,7 +255,7 @@ impl AppCommand {
                 num_turns: *num_turns,
             },
             Op::Review { review_request } => AppCommandView::Review { review_request },
-            op => AppCommandView::Other(op),
+            _ => AppCommandView::Other,
         }
     }
 }

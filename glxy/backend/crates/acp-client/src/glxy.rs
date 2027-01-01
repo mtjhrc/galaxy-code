@@ -84,7 +84,10 @@ type Prompts = Arc<std::sync::Mutex<Option<(String, String, PromptSender)>>>;
 struct PromptGuard(Prompts);
 impl Drop for PromptGuard {
     fn drop(&mut self) {
-        self.0.lock().unwrap().take();
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
     }
 }
 
@@ -168,7 +171,7 @@ impl AcpClient {
                     let event_tx = event_tx.clone();
                     async move |notification: SessionNotification, _cx| {
                         event_tx
-                            .send(AcpEvent::SessionNotification(notification))
+                            .send(AcpEvent::SessionNotification(Box::new(notification)))
                             .await
                             .map_err(Error::into_internal_error)
                     }
@@ -179,14 +182,19 @@ impl AcpClient {
                 {
                     let prompts = prompts.clone();
                     async move |request: SshPromptRequest, responder, cx| {
-                        let target = prompts
-                            .lock()
-                            .unwrap()
-                            .as_ref()
-                            .filter(|(session, dest, _)| {
-                                session == &request.session_id && dest == &request.destination
-                            })
-                            .map(|(_, _, tx)| tx.clone());
+                        let target = match prompts.lock() {
+                            Ok(guard) => guard
+                                .as_ref()
+                                .filter(|(session, dest, _)| {
+                                    session == &request.session_id && dest == &request.destination
+                                })
+                                .map(|(_, _, tx)| tx.clone()),
+                            Err(_) => {
+                                return responder.respond_with_error(
+                                    Error::internal_error().data("SSH prompt lock poisoned"),
+                                );
+                            }
+                        };
                         let Some(tx) = target else {
                             return responder.respond_with_error(
                                 Error::invalid_request().data("no matching SSH operation"),
@@ -400,7 +408,10 @@ impl AcpRequestHandle {
         };
         let (tx, mut rx) = mpsc::channel(1);
         {
-            let mut active = self.prompts.lock().unwrap();
+            let mut active = self
+                .prompts
+                .lock()
+                .map_err(|_| Error::internal_error().data("SSH prompt lock poisoned"))?;
             if active.is_some() {
                 return Err(Error::invalid_request().data("SSH operation already in progress"));
             }

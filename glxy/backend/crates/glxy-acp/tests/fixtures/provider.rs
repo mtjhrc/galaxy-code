@@ -33,7 +33,6 @@ use tokio::sync::Mutex;
 
 pub type NotificationSink = Arc<std::sync::Mutex<Vec<SessionUpdate>>>;
 
-#[allow(dead_code)]
 pub struct AcpProviderConnection {
     /// Option so close_session can trigger session/close via Drop.
     provider: Arc<Mutex<Option<AcpProvider>>>,
@@ -47,7 +46,6 @@ pub struct AcpProviderConnection {
     _cwd: Option<tempfile::TempDir>,
 }
 
-#[allow(dead_code)]
 pub struct AcpProviderSession {
     provider: Arc<Mutex<Option<AcpProvider>>>,
     session_id: agent_client_protocol::v1::schema::SessionId,
@@ -64,7 +62,6 @@ impl std::fmt::Debug for AcpProviderSession {
 }
 
 impl AcpProviderSession {
-    #[allow(dead_code)]
     async fn send_message(
         &mut self,
         message: Message,

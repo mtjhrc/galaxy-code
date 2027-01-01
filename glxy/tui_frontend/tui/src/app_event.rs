@@ -15,9 +15,7 @@ use galaxy_code_acp_protocol::AppInfo;
 use galaxy_code_acp_protocol::McpServerStatus;
 use galaxy_code_protocol::ThreadId;
 use galaxy_code_protocol::openai_models::ModelPreset;
-use galaxy_code_protocol::protocol::GetHistoryEntryResponseEvent;
 use galaxy_code_protocol::protocol::Op;
-use galaxy_code_protocol::protocol::RateLimitSnapshot;
 use glxy_sdk::custom_requests::DynamicMcpAction;
 use glxy_sdk::custom_requests::DynamicMcpResponse;
 use glxy_sdk::custom_requests::ExecutorConnectResponse;
@@ -36,7 +34,6 @@ use galaxy_code_protocol::config_types::ServiceTier;
 use galaxy_code_protocol::openai_models::ReasoningEffort;
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) struct ConnectorsSnapshot {
     pub(crate) connectors: Vec<AppInfo>,
 }
@@ -65,12 +62,6 @@ pub(crate) enum AppEvent {
         op: Op,
     },
 
-    /// Deliver a synthetic history lookup response to a specific thread channel.
-    ThreadHistoryEntryResponse {
-        thread_id: ThreadId,
-        event: GetHistoryEntryResponseEvent,
-    },
-
     /// Start a new session.
     NewSession,
 
@@ -93,17 +84,6 @@ pub(crate) enum AppEvent {
     /// Forward an `Op` to the Agent. Using an `AppEvent` for this avoids
     /// bubbling channels through layers of widgets.
     GalaxyCodeOp(Op),
-
-    /// Refresh account rate limits in the background.
-    RefreshRateLimits {
-        request_id: u64,
-    },
-
-    /// Result of refreshing rate limits.
-    RateLimitsLoaded {
-        request_id: u64,
-        result: Result<Vec<RateLimitSnapshot>, String>,
-    },
 
     /// Result of prefetching connectors.
     ConnectorsLoaded {

@@ -77,7 +77,7 @@ impl App {
     pub(super) async fn handle_acp_event(&mut self, acp_session: &AcpSession, event: AcpEvent) {
         match event {
             AcpEvent::SessionNotification(notification) => {
-                self.handle_session_notification(acp_session, notification)
+                self.handle_session_notification(acp_session, *notification)
                     .await;
             }
             AcpEvent::TurnLifecycle(event) => {

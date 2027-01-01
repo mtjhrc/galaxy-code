@@ -36,7 +36,7 @@ impl ProcessExit {
 #[derive(Error, Debug)]
 pub enum ExtensionError {
     #[error("failed a client call to an MCP server: {0}")]
-    Client(#[from] ClientError),
+    Client(Box<ClientError>),
     #[error("invalid config: {0}")]
     ConfigError(String),
     #[error("error during extension setup: {0}")]
@@ -45,16 +45,40 @@ pub enum ExtensionError {
     ToolList {
         extension: String,
         #[source]
-        source: ClientError,
+        source: Box<ClientError>,
     },
     #[error("join error occurred during task execution: {0}")]
     TaskJoinError(#[from] tokio::task::JoinError),
     #[error("IO error: {0}")]
     IoError(#[from] std::io::Error),
     #[error("failed to initialize MCP client: {0}")]
-    InitializeError(#[from] ClientInitializeError),
+    InitializeError(Box<ClientInitializeError>),
     #[error("{0}")]
-    ProcessExit(#[from] ProcessExit),
+    ProcessExit(Box<ProcessExit>),
+}
+
+impl From<ClientError> for ExtensionError {
+    fn from(e: ClientError) -> Self {
+        Self::Client(Box::new(e))
+    }
+}
+
+impl From<ClientInitializeError> for ExtensionError {
+    fn from(e: ClientInitializeError) -> Self {
+        Self::InitializeError(Box::new(e))
+    }
+}
+
+impl From<Box<ClientInitializeError>> for ExtensionError {
+    fn from(e: Box<ClientInitializeError>) -> Self {
+        Self::InitializeError(e)
+    }
+}
+
+impl From<ProcessExit> for ExtensionError {
+    fn from(e: ProcessExit) -> Self {
+        Self::ProcessExit(Box::new(e))
+    }
 }
 
 pub type ExtensionResult<T> = Result<T, ExtensionError>;

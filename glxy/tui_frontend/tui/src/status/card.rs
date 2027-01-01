@@ -17,12 +17,10 @@ use ratatui::style::Stylize;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use super::account::StatusAccountDisplay;
 use super::format::FieldFormatter;
 use super::format::line_display_width;
 use super::format::push_label;
 use super::format::truncate_line_to_width;
-use super::helpers::compose_account_display;
 use super::helpers::compose_agents_summary;
 use super::helpers::compose_model_display;
 use super::helpers::format_directory_display;
@@ -61,32 +59,6 @@ struct StatusRateLimitState {
     refreshing_rate_limits: bool,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct StatusHistoryHandle {
-    rate_limit_state: Arc<RwLock<StatusRateLimitState>>,
-}
-
-impl StatusHistoryHandle {
-    pub(crate) fn finish_rate_limit_refresh(
-        &self,
-        rate_limits: &[RateLimitSnapshotDisplay],
-        now: DateTime<Local>,
-    ) {
-        let rate_limits = if rate_limits.len() <= 1 {
-            compose_rate_limit_data(rate_limits.first(), now)
-        } else {
-            compose_rate_limit_data_many(rate_limits, now)
-        };
-        #[expect(clippy::expect_used)]
-        let mut state = self
-            .rate_limit_state
-            .write()
-            .expect("status history rate-limit state poisoned");
-        state.rate_limits = rate_limits;
-        state.refreshing_rate_limits = false;
-    }
-}
-
 #[derive(Debug)]
 struct StatusHistoryCell {
     model_name: String,
@@ -95,7 +67,6 @@ struct StatusHistoryCell {
     agents_summary: String,
     collaboration_mode: Option<String>,
     model_provider: Option<String>,
-    account: Option<StatusAccountDisplay>,
     thread_name: Option<String>,
     session_id: Option<String>,
     forked_from: Option<String>,
@@ -107,7 +78,6 @@ struct StatusHistoryCell {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn new_status_output(
     config: &Config,
-    account_display: Option<&StatusAccountDisplay>,
     token_info: Option<&TokenUsageInfo>,
     total_usage: &TokenUsage,
     session_id: &Option<ThreadId>,
@@ -123,7 +93,6 @@ pub(crate) fn new_status_output(
     let snapshots = rate_limits.map(std::slice::from_ref).unwrap_or_default();
     new_status_output_with_rate_limits(
         config,
-        account_display,
         token_info,
         total_usage,
         session_id,
@@ -139,11 +108,9 @@ pub(crate) fn new_status_output(
     )
 }
 
-#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn new_status_output_with_rate_limits(
     config: &Config,
-    account_display: Option<&StatusAccountDisplay>,
     token_info: Option<&TokenUsageInfo>,
     total_usage: &TokenUsage,
     session_id: &Option<ThreadId>,
@@ -157,46 +124,9 @@ pub(crate) fn new_status_output_with_rate_limits(
     reasoning_effort_override: Option<Option<ReasoningEffort>>,
     refreshing_rate_limits: bool,
 ) -> CompositeHistoryCell {
-    new_status_output_with_rate_limits_handle(
-        config,
-        account_display,
-        token_info,
-        total_usage,
-        session_id,
-        thread_name,
-        forked_from,
-        rate_limits,
-        _plan_type,
-        now,
-        model_name,
-        collaboration_mode,
-        reasoning_effort_override,
-        refreshing_rate_limits,
-    )
-    .0
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn new_status_output_with_rate_limits_handle(
-    config: &Config,
-    account_display: Option<&StatusAccountDisplay>,
-    token_info: Option<&TokenUsageInfo>,
-    total_usage: &TokenUsage,
-    session_id: &Option<ThreadId>,
-    thread_name: Option<String>,
-    forked_from: Option<ThreadId>,
-    rate_limits: &[RateLimitSnapshotDisplay],
-    _plan_type: Option<PlanType>,
-    now: DateTime<Local>,
-    model_name: &str,
-    collaboration_mode: Option<&str>,
-    reasoning_effort_override: Option<Option<ReasoningEffort>>,
-    refreshing_rate_limits: bool,
-) -> (CompositeHistoryCell, StatusHistoryHandle) {
     let command = PlainHistoryCell::new(vec!["/status".magenta().into()]);
-    let (card, handle) = StatusHistoryCell::new(
+    let card = StatusHistoryCell::new(
         config,
-        account_display,
         token_info,
         total_usage,
         session_id,
@@ -211,17 +141,13 @@ pub(crate) fn new_status_output_with_rate_limits_handle(
         refreshing_rate_limits,
     );
 
-    (
-        CompositeHistoryCell::new(vec![Box::new(command), Box::new(card)]),
-        handle,
-    )
+    CompositeHistoryCell::new(vec![Box::new(command), Box::new(card)])
 }
 
 impl StatusHistoryCell {
     #[allow(clippy::too_many_arguments)]
     fn new(
         config: &Config,
-        account_display: Option<&StatusAccountDisplay>,
         token_info: Option<&TokenUsageInfo>,
         total_usage: &TokenUsage,
         session_id: &Option<ThreadId>,
@@ -234,7 +160,7 @@ impl StatusHistoryCell {
         collaboration_mode: Option<&str>,
         reasoning_effort_override: Option<Option<ReasoningEffort>>,
         refreshing_rate_limits: bool,
-    ) -> (Self, StatusHistoryHandle) {
+    ) -> Self {
         let mut config_entries = vec![
             ("workdir", config.cwd.display().to_string()),
             ("model", model_name.to_string()),
@@ -257,7 +183,6 @@ impl StatusHistoryCell {
         let (model_name, model_details) = compose_model_display(model_name, &config_entries);
         let agents_summary = compose_agents_summary(config);
         let model_provider = format_model_provider(config);
-        let account = compose_account_display(account_display);
         let session_id = session_id.as_ref().map(std::string::ToString::to_string);
         let forked_from = forked_from.map(|id| id.to_string());
         let default_usage = TokenUsage::default();
@@ -287,23 +212,19 @@ impl StatusHistoryCell {
             refreshing_rate_limits,
         }));
 
-        (
-            Self {
-                model_name,
-                model_details,
-                directory: config.cwd.to_path_buf(),
-                agents_summary,
-                collaboration_mode: collaboration_mode.map(ToString::to_string),
-                model_provider,
-                account,
-                thread_name,
-                session_id,
-                forked_from,
-                token_usage,
-                rate_limit_state: rate_limit_state.clone(),
-            },
-            StatusHistoryHandle { rate_limit_state },
-        )
+        Self {
+            model_name,
+            model_details,
+            directory: config.cwd.to_path_buf(),
+            agents_summary,
+            collaboration_mode: collaboration_mode.map(ToString::to_string),
+            model_provider,
+            thread_name,
+            session_id,
+            forked_from,
+            token_usage,
+            rate_limit_state,
+        }
     }
 
     fn token_usage_spans(&self) -> Vec<Span<'static>> {
@@ -493,18 +414,6 @@ impl HistoryCell for StatusHistoryCell {
             return Vec::new();
         }
 
-        let account_value = self.account.as_ref().map(|account| match account {
-            StatusAccountDisplay::ChatGpt { email, plan } => match (email, plan) {
-                (Some(email), Some(plan)) => format!("{email} ({plan})"),
-                (Some(email), None) => email.clone(),
-                (None, Some(plan)) => plan.clone(),
-                (None, None) => "ChatGPT".to_string(),
-            },
-            StatusAccountDisplay::ApiKey => {
-                "API key configured (run glxy login to use ChatGPT)".to_string()
-            }
-        });
-
         let mut labels: Vec<String> = vec!["Model", "Directory", "Permissions", "Agents.md"]
             .into_iter()
             .map(str::to_string)
@@ -519,9 +428,6 @@ impl HistoryCell for StatusHistoryCell {
 
         if self.model_provider.is_some() {
             push_label(&mut labels, &mut seen, "Model provider");
-        }
-        if account_value.is_some() {
-            push_label(&mut labels, &mut seen, "Account");
         }
         if thread_name.is_some() {
             push_label(&mut labels, &mut seen, "Thread name");
@@ -578,10 +484,6 @@ impl HistoryCell for StatusHistoryCell {
         ));
         lines.push(formatter.line("Agents.md", vec![Span::from(self.agents_summary.clone())]));
 
-        if let Some(account_value) = account_value {
-            lines.push(formatter.line("Account", vec![Span::from(account_value)]));
-        }
-
         if let Some(thread_name) = thread_name {
             lines.push(formatter.line("Thread name", vec![Span::from(thread_name.to_string())]));
         }
@@ -598,10 +500,7 @@ impl HistoryCell for StatusHistoryCell {
         }
 
         lines.push(Line::from(Vec::<Span<'static>>::new()));
-        // Hide token usage only for ChatGPT subscribers
-        if !matches!(self.account, Some(StatusAccountDisplay::ChatGpt { .. })) {
-            lines.push(formatter.line("Token usage", self.token_usage_spans()));
-        }
+        lines.push(formatter.line("Token usage", self.token_usage_spans()));
 
         if let Some(spans) = self.context_window_spans() {
             lines.push(formatter.line("Context window", spans));

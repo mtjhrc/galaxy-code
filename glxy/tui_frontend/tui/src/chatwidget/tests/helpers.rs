@@ -195,17 +195,14 @@ pub(super) async fn make_chatwidget_manual(
         available_models,
         session_header: SessionHeader::new(format!("{session_model_provider_id}/{resolved_model}")),
         initial_user_message: None,
-        status_account_display: None,
         token_info: None,
         rate_limit_snapshots_by_limit_id: BTreeMap::new(),
-        refreshing_status_outputs: Vec::new(),
         plan_type: None,
         rate_limit_warnings: RateLimitWarningState::default(),
         rate_limit_switch_prompt: RateLimitSwitchPromptState::default(),
         adaptive_chunking: crate::streaming::chunking::AdaptiveChunkingPolicy::default(),
         stream_controller: None,
         plan_stream_controller: None,
-        pending_guardian_review_status: PendingGuardianReviewStatus::default(),
         terminal_title_status_kind: TerminalTitleStatusKind::Working,
         last_copyable_output: None,
         pending_turn_copyable_output: None,
@@ -215,7 +212,6 @@ pub(super) async fn make_chatwidget_manual(
         pending_collab_spawn_requests: HashMap::new(),
         suppressed_exec_calls: HashSet::new(),
         last_unified_wait: None,
-        unified_exec_wait_streak: None,
         turn_sleep_inhibitor: SleepInhibitor::new(prevent_idle_sleep),
         task_complete_pending: false,
         unified_exec_processes: Vec::new(),
@@ -426,22 +422,6 @@ pub(super) fn begin_unified_exec_startup(
         msg: EventMsg::ExecCommandBegin(event.clone()),
     });
     event
-}
-
-pub(super) fn terminal_interaction(
-    chat: &mut ChatWidget,
-    call_id: &str,
-    process_id: &str,
-    stdin: &str,
-) {
-    chat.handle_galaxy_code_event(Event {
-        id: call_id.to_string(),
-        msg: EventMsg::TerminalInteraction(TerminalInteractionEvent {
-            call_id: call_id.to_string(),
-            process_id: process_id.to_string(),
-            stdin: stdin.to_string(),
-        }),
-    });
 }
 
 pub(super) fn complete_assistant_message(
@@ -664,73 +644,4 @@ pub(crate) fn render_bottom_popup(chat: &ChatWidget, width: u16) -> String {
     }
 
     lines.join("\n")
-}
-
-pub(super) async fn assert_hook_events_snapshot(
-    event_name: galaxy_code_protocol::protocol::HookEventName,
-    run_id: &str,
-    status_message: &str,
-    snapshot_name: &str,
-) {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-
-    chat.handle_galaxy_code_event(Event {
-        id: "hook-1".into(),
-        msg: EventMsg::HookStarted(galaxy_code_protocol::protocol::HookStartedEvent {
-            turn_id: None,
-            run: galaxy_code_protocol::protocol::HookRunSummary {
-                id: run_id.to_string(),
-                event_name,
-                handler_type: galaxy_code_protocol::protocol::HookHandlerType::Command,
-                execution_mode: galaxy_code_protocol::protocol::HookExecutionMode::Sync,
-                scope: galaxy_code_protocol::protocol::HookScope::Turn,
-                source_path: PathBuf::from("/tmp/hooks.toml"),
-                display_order: 0,
-                status: galaxy_code_protocol::protocol::HookRunStatus::Running,
-                status_message: Some(status_message.to_string()),
-                started_at: 1,
-                completed_at: None,
-                duration_ms: None,
-                entries: vec![],
-            },
-        }),
-    });
-
-    chat.handle_galaxy_code_event(Event {
-        id: "hook-1".into(),
-        msg: EventMsg::HookCompleted(galaxy_code_protocol::protocol::HookCompletedEvent {
-            turn_id: None,
-            run: galaxy_code_protocol::protocol::HookRunSummary {
-                id: run_id.to_string(),
-                event_name,
-                handler_type: galaxy_code_protocol::protocol::HookHandlerType::Command,
-                execution_mode: galaxy_code_protocol::protocol::HookExecutionMode::Sync,
-                scope: galaxy_code_protocol::protocol::HookScope::Turn,
-                source_path: PathBuf::from("/tmp/hooks.toml"),
-                display_order: 0,
-                status: galaxy_code_protocol::protocol::HookRunStatus::Completed,
-                status_message: Some(status_message.to_string()),
-                started_at: 1,
-                completed_at: Some(11),
-                duration_ms: Some(10),
-                entries: vec![
-                    galaxy_code_protocol::protocol::HookOutputEntry {
-                        kind: galaxy_code_protocol::protocol::HookOutputEntryKind::Warning,
-                        text: "Heads up from the hook".to_string(),
-                    },
-                    galaxy_code_protocol::protocol::HookOutputEntry {
-                        kind: galaxy_code_protocol::protocol::HookOutputEntryKind::Context,
-                        text: "Remember the startup checklist.".to_string(),
-                    },
-                ],
-            },
-        }),
-    });
-
-    let cells = drain_insert_history(&mut rx);
-    let combined = cells
-        .iter()
-        .map(|lines| lines_to_single_string(lines))
-        .collect::<String>();
-    assert_chatwidget_snapshot!(snapshot_name, combined);
 }

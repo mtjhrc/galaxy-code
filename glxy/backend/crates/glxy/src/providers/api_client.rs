@@ -28,11 +28,7 @@ pub struct ApiClient {
 pub enum AuthMethod {
     NoAuth,
     BearerToken(String),
-    ApiKey {
-        header_name: String,
-        key: String,
-    },
-    #[allow(dead_code)]
+    ApiKey { header_name: String, key: String },
     OAuth(OAuthConfig),
     Custom(Box<dyn AuthProvider>),
 }
@@ -441,7 +437,6 @@ impl<'a> ApiRequestBuilder<'a> {
         Ok(self)
     }
 
-    #[allow(dead_code)]
     pub fn headers(mut self, headers: HeaderMap) -> Self {
         self.headers.extend(headers);
         self

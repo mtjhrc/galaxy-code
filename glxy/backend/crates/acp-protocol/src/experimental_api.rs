@@ -63,7 +63,6 @@ mod tests {
     use galaxy_code_experimental_api_macros::ExperimentalApi;
     use pretty_assertions::assert_eq;
 
-    #[allow(dead_code)]
     #[derive(ExperimentalApi)]
     enum EnumVariantShapes {
         #[experimental("enum/unit")]
@@ -77,21 +76,18 @@ mod tests {
         StableTuple(u8),
     }
 
-    #[allow(dead_code)]
     #[derive(ExperimentalApi)]
     struct NestedFieldShape {
         #[experimental(nested)]
         inner: Option<EnumVariantShapes>,
     }
 
-    #[allow(dead_code)]
     #[derive(ExperimentalApi)]
     struct NestedCollectionShape {
         #[experimental(nested)]
         inners: Vec<EnumVariantShapes>,
     }
 
-    #[allow(dead_code)]
     #[derive(ExperimentalApi)]
     struct NestedMapShape {
         #[experimental(nested)]
@@ -100,22 +96,29 @@ mod tests {
 
     #[test]
     fn derive_supports_all_enum_variant_shapes() {
+        let unit = EnumVariantShapes::Unit;
         assert_eq!(
-            ExperimentalApiTrait::experimental_reason(&EnumVariantShapes::Unit),
+            ExperimentalApiTrait::experimental_reason(&unit),
             Some("enum/unit")
         );
+
+        let tuple = EnumVariantShapes::Tuple(1);
         assert_eq!(
-            ExperimentalApiTrait::experimental_reason(&EnumVariantShapes::Tuple(1)),
+            ExperimentalApiTrait::experimental_reason(&tuple),
             Some("enum/tuple")
         );
+        assert!(matches!(tuple, EnumVariantShapes::Tuple(1)));
+
+        let named = EnumVariantShapes::Named { value: 1 };
         assert_eq!(
-            ExperimentalApiTrait::experimental_reason(&EnumVariantShapes::Named { value: 1 }),
+            ExperimentalApiTrait::experimental_reason(&named),
             Some("enum/named")
         );
-        assert_eq!(
-            ExperimentalApiTrait::experimental_reason(&EnumVariantShapes::StableTuple(1)),
-            None
-        );
+        assert!(matches!(named, EnumVariantShapes::Named { value: 1 }));
+
+        let stable = EnumVariantShapes::StableTuple(1);
+        assert_eq!(ExperimentalApiTrait::experimental_reason(&stable), None);
+        assert!(matches!(stable, EnumVariantShapes::StableTuple(1)));
     }
 
     #[test]

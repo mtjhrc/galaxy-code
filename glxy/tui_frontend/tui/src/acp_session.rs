@@ -1,6 +1,3 @@
-use crate::status::StatusAccountDisplay;
-use crate::status::plan_type_display_name;
-
 use agent_client_protocol::Error as AcpError;
 use color_eyre::eyre::Result;
 use galaxy_code_acp_client::AcpClient;
@@ -8,7 +5,6 @@ use galaxy_code_acp_client::AcpEvent;
 use galaxy_code_acp_client::AcpPermissionDecision;
 use galaxy_code_acp_client::AcpRequestHandle;
 use galaxy_code_acp_client::TurnLifecycleEvent;
-use galaxy_code_acp_protocol::AuthMode;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
 use galaxy_code_acp_protocol::RequestId;
 use galaxy_code_acp_protocol::Turn;
@@ -612,53 +608,10 @@ fn turn_from_inputs(items: &[galaxy_code_protocol::user_input::UserInput]) -> Tu
     }
 }
 
-pub(crate) fn status_account_display_from_auth_mode(
-    auth_mode: Option<AuthMode>,
-    plan_type: Option<galaxy_code_protocol::account::PlanType>,
-) -> Option<StatusAccountDisplay> {
-    match auth_mode {
-        Some(AuthMode::ApiKey) => Some(StatusAccountDisplay::ApiKey),
-        Some(AuthMode::Chatgpt) | Some(AuthMode::ChatgptAuthTokens) => {
-            Some(StatusAccountDisplay::ChatGpt {
-                email: None,
-                plan: plan_type.map(plan_type_display_name),
-            })
-        }
-        None => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
-
-    #[test]
-    fn status_account_display_from_auth_mode_uses_remapped_plan_labels() {
-        let business = status_account_display_from_auth_mode(
-            Some(AuthMode::Chatgpt),
-            Some(galaxy_code_protocol::account::PlanType::EnterpriseCbpUsageBased),
-        );
-        assert!(matches!(
-            business,
-            Some(StatusAccountDisplay::ChatGpt {
-                email: None,
-                plan: Some(ref plan),
-            }) if plan == "Enterprise"
-        ));
-
-        let team = status_account_display_from_auth_mode(
-            Some(AuthMode::Chatgpt),
-            Some(galaxy_code_protocol::account::PlanType::SelfServeBusinessUsageBased),
-        );
-        assert!(matches!(
-            team,
-            Some(StatusAccountDisplay::ChatGpt {
-                email: None,
-                plan: Some(ref plan),
-            }) if plan == "Business"
-        ));
-    }
 
     #[test]
     fn turn_from_inputs_creates_valid_turn() {

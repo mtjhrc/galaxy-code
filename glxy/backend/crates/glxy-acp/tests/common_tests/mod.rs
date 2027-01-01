@@ -1,5 +1,3 @@
-#![allow(unused_attributes)]
-
 #[path = "../fixtures/mod.rs"]
 pub mod fixtures;
 use agent_client_protocol::v1::schema::ListSessionsResponse;
@@ -456,7 +454,6 @@ pub async fn run_model_list<C: Connection>() {
     assert_eq!(models.current_value, SessionConfigValueId::new(TEST_MODEL));
 }
 
-#[allow(dead_code)]
 pub async fn run_new_session_returns_initial_config<C: Connection>() {
     let expected_session_id = C::expected_session_id();
     let openai = OpenAiFixture::new(vec![], expected_session_id.clone()).await;
@@ -810,5 +807,5 @@ pub async fn run_prompt_model_mismatch<C: Connection>() {
     // Server starts on o4-mini; client is configured with TEST_MODEL.
     // If session_model is seeded from the response, stream() detects the
     // mismatch and selects TEST_MODEL through the model config option before prompting.
-    let BasicSession { conn: _, .. } = new_basic_session::<C>(config).await;
+    let BasicSession { .. } = new_basic_session::<C>(config).await;
 }

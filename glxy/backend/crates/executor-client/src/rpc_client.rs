@@ -158,7 +158,6 @@ impl RpcClient {
     }
 
     #[cfg(test)]
-    #[allow(dead_code)]
     pub async fn pending_request_count(&self) -> usize {
         self.pending.lock().await.len()
     }

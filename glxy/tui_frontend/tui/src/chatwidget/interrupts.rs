@@ -5,7 +5,6 @@ use galaxy_code_protocol::protocol::ApplyPatchApprovalRequestEvent;
 use galaxy_code_protocol::protocol::ExecApprovalRequestEvent;
 use galaxy_code_protocol::protocol::ExecCommandBeginEvent;
 use galaxy_code_protocol::protocol::ExecCommandEndEvent;
-use galaxy_code_protocol::protocol::McpToolCallBeginEvent;
 use galaxy_code_protocol::protocol::McpToolCallEndEvent;
 use galaxy_code_protocol::protocol::PatchApplyEndEvent;
 use galaxy_code_protocol::request_permissions::RequestPermissionsEvent;
@@ -22,7 +21,6 @@ pub(crate) enum QueuedInterrupt {
     RequestUserInput(RequestUserInputEvent),
     ExecBegin(ExecCommandBeginEvent),
     ExecEnd(ExecCommandEndEvent),
-    McpBegin(McpToolCallBeginEvent),
     McpEnd(McpToolCallEndEvent),
     PatchEnd(PatchApplyEndEvent),
 }
@@ -74,10 +72,6 @@ impl InterruptManager {
         self.queue.push_back(QueuedInterrupt::ExecEnd(ev));
     }
 
-    pub(crate) fn push_mcp_begin(&mut self, ev: McpToolCallBeginEvent) {
-        self.queue.push_back(QueuedInterrupt::McpBegin(ev));
-    }
-
     pub(crate) fn push_mcp_end(&mut self, ev: McpToolCallEndEvent) {
         self.queue.push_back(QueuedInterrupt::McpEnd(ev));
     }
@@ -96,7 +90,6 @@ impl InterruptManager {
                 QueuedInterrupt::RequestUserInput(ev) => chat.handle_request_user_input_now(ev),
                 QueuedInterrupt::ExecBegin(ev) => chat.handle_exec_begin_now(ev),
                 QueuedInterrupt::ExecEnd(ev) => chat.handle_exec_end_now(ev),
-                QueuedInterrupt::McpBegin(ev) => chat.handle_mcp_begin_now(ev),
                 QueuedInterrupt::McpEnd(ev) => chat.handle_mcp_end_now(ev),
                 QueuedInterrupt::PatchEnd(ev) => chat.handle_patch_apply_end_now(ev),
             }

@@ -12,7 +12,6 @@
 
 mod format_env_display;
 
-use crate::diff_render::create_diff_summary;
 use crate::diff_render::display_path_for;
 use crate::exec_cell::CommandOutput;
 use crate::exec_cell::OutputLinesParams;
@@ -48,10 +47,6 @@ use galaxy_code_core::web_search::web_search_detail;
 use galaxy_code_protocol::models::WebSearchAction;
 use galaxy_code_protocol::models::local_image_label_text;
 use galaxy_code_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
-use galaxy_code_protocol::plan_tool::PlanItemArg;
-use galaxy_code_protocol::plan_tool::StepStatus;
-use galaxy_code_protocol::plan_tool::UpdatePlanArgs;
-use galaxy_code_protocol::protocol::FileChange;
 use galaxy_code_protocol::protocol::McpAuthStatus;
 use galaxy_code_protocol::protocol::McpInvocation;
 use galaxy_code_protocol::protocol::SessionConfiguredEvent;
@@ -196,7 +191,6 @@ impl dyn HistoryCell {
 pub(crate) struct UserHistoryCell {
     pub message: String,
     pub text_elements: Vec<TextElement>,
-    #[allow(dead_code)]
     pub local_image_paths: Vec<PathBuf>,
     pub remote_image_urls: Vec<String>,
 }
@@ -517,74 +511,6 @@ impl HistoryCell for PrefixedWrappedHistoryCell {
 }
 
 #[derive(Debug)]
-pub(crate) struct UnifiedExecInteractionCell {
-    command_display: Option<String>,
-    stdin: String,
-}
-
-impl UnifiedExecInteractionCell {
-    pub(crate) fn new(command_display: Option<String>, stdin: String) -> Self {
-        Self {
-            command_display,
-            stdin,
-        }
-    }
-}
-
-impl HistoryCell for UnifiedExecInteractionCell {
-    fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
-        if width == 0 {
-            return Vec::new();
-        }
-        let wrap_width = width as usize;
-        let waited_only = self.stdin.is_empty();
-
-        let mut header_spans = if waited_only {
-            vec!["• Waited for background terminal".bold()]
-        } else {
-            vec!["↳ ".dim(), "Interacted with background terminal".bold()]
-        };
-        if let Some(command) = &self.command_display
-            && !command.is_empty()
-        {
-            header_spans.push(" · ".dim());
-            header_spans.push(command.clone().dim());
-        }
-        let header = Line::from(header_spans);
-
-        let mut out: Vec<Line<'static>> = Vec::new();
-        let header_wrapped = adaptive_wrap_line(&header, RtOptions::new(wrap_width));
-        push_owned_lines(&header_wrapped, &mut out);
-
-        if waited_only {
-            return out;
-        }
-
-        let input_lines: Vec<Line<'static>> = self
-            .stdin
-            .lines()
-            .map(|line| Line::from(line.to_string()))
-            .collect();
-
-        let input_wrapped = adaptive_wrap_lines(
-            input_lines,
-            RtOptions::new(wrap_width)
-                .initial_indent(Line::from("  └ ".dim()))
-                .subsequent_indent(Line::from("    ".dim())),
-        );
-        out.extend(input_wrapped);
-        out
-    }
-}
-
-pub(crate) fn new_unified_exec_interaction(
-    command_display: Option<String>,
-    stdin: String,
-) -> UnifiedExecInteractionCell {
-    UnifiedExecInteractionCell::new(command_display, stdin)
-}
-
-#[derive(Debug)]
 struct UnifiedExecProcessesCell {
     processes: Vec<UnifiedExecProcessDetails>,
 }
@@ -832,12 +758,6 @@ pub fn new_approval_decision_cell(
                     format!(" Galaxy Code to {} ", subject.verb()).into(),
                     subject.snippet(),
                 ],
-                ApprovalDecisionActor::Guardian => vec![
-                    "Request ".into(),
-                    "denied".bold(),
-                    format!(" for Galaxy Code to {} ", subject.verb()).into(),
-                    subject.snippet(),
-                ],
             };
             ("✗ ".red(), summary)
         }
@@ -862,76 +782,20 @@ pub fn new_approval_decision_cell(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApprovalDecisionActor {
     User,
-    Guardian,
 }
 
 impl ApprovalDecisionActor {
     fn subject(self) -> &'static str {
         match self {
             Self::User => "You ",
-            Self::Guardian => "Auto-reviewer ",
         }
     }
-}
-
-pub fn new_guardian_denied_patch_request(files: Vec<String>) -> Box<dyn HistoryCell> {
-    let mut summary = vec![
-        "Request ".into(),
-        "denied".bold(),
-        " for Galaxy Code to apply ".into(),
-    ];
-    if files.len() == 1 {
-        summary.push("a patch touching ".into());
-        summary.push(Span::from(files[0].clone()).dim());
-    } else {
-        summary.push("a patch touching ".into());
-        summary.push(Span::from(files.len().to_string()).dim());
-        summary.push(" files".into());
-    }
-
-    Box::new(PrefixedWrappedHistoryCell::new(
-        Line::from(summary),
-        "✗ ".red(),
-        "  ",
-    ))
-}
-
-pub fn new_guardian_denied_action_request(summary: String) -> Box<dyn HistoryCell> {
-    let line = Line::from(vec![
-        "Request ".into(),
-        "denied".bold(),
-        " for ".into(),
-        Span::from(summary).dim(),
-    ]);
-    Box::new(PrefixedWrappedHistoryCell::new(line, "✗ ".red(), "  "))
-}
-
-pub fn new_guardian_approved_action_request(summary: String) -> Box<dyn HistoryCell> {
-    let line = Line::from(vec![
-        "Request ".into(),
-        "approved".bold(),
-        " for ".into(),
-        Span::from(summary).dim(),
-    ]);
-    Box::new(PrefixedWrappedHistoryCell::new(line, "✔ ".green(), "  "))
 }
 
 /// Cyan history cell line showing the current review status.
 pub(crate) fn new_review_status_line(message: String) -> PlainHistoryCell {
     PlainHistoryCell {
         lines: vec![Line::from(message.cyan())],
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct PatchHistoryCell {
-    changes: HashMap<PathBuf, FileChange>,
-    cwd: PathBuf,
-}
-
-impl HistoryCell for PatchHistoryCell {
-    fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
-        create_diff_summary(&self.changes, &self.cwd, width as usize)
     }
 }
 
@@ -1012,13 +876,6 @@ fn with_border_internal(
     out.push(vec![format!("╰{}╯", "─".repeat(border_inner_width)).dim()].into());
 
     out
-}
-
-/// Return the emoji followed by a hair space (U+200A).
-/// Using only the hair space avoids excessive padding after the emoji while
-/// still providing a small visual gap across terminals.
-pub(crate) fn padded_emoji(emoji: &str) -> String {
-    format!("{emoji}\u{200A}")
 }
 
 #[derive(Debug)]
@@ -1536,14 +1393,6 @@ impl HistoryCell for McpToolCallCell {
     }
 }
 
-pub(crate) fn new_active_mcp_tool_call(
-    call_id: String,
-    invocation: McpInvocation,
-    animations_enabled: bool,
-) -> McpToolCallCell {
-    McpToolCallCell::new(call_id, invocation, animations_enabled)
-}
-
 fn web_search_header(completed: bool) -> &'static str {
     if completed {
         "Searched"
@@ -1693,36 +1542,6 @@ fn decode_mcp_image(block: &serde_json::Value) -> Option<DynamicImage> {
 #[allow(clippy::disallowed_methods)]
 pub(crate) fn new_warning_event(message: String) -> PrefixedWrappedHistoryCell {
     PrefixedWrappedHistoryCell::new(message.yellow(), "⚠ ".yellow(), "  ")
-}
-
-#[derive(Debug)]
-pub(crate) struct DeprecationNoticeCell {
-    summary: String,
-    details: Option<String>,
-}
-
-pub(crate) fn new_deprecation_notice(
-    summary: String,
-    details: Option<String>,
-) -> DeprecationNoticeCell {
-    DeprecationNoticeCell { summary, details }
-}
-
-impl HistoryCell for DeprecationNoticeCell {
-    fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
-        let mut lines: Vec<Line<'static>> = Vec::new();
-        lines.push(vec!["⚠ ".red().bold(), self.summary.clone().red()].into());
-
-        let wrap_width = width.saturating_sub(4).max(1) as usize;
-
-        if let Some(details) = &self.details {
-            let detail_line = Line::from(details.clone().dim());
-            let wrapped = adaptive_wrap_line(&detail_line, RtOptions::new(wrap_width));
-            push_owned_lines(&wrapped, &mut lines);
-        }
-
-        lines
-    }
 }
 
 /// Render a summary of configured MCP servers from the current `Config`.
@@ -2121,12 +1940,6 @@ fn split_request_user_input_answer(
     (options, note)
 }
 
-/// Render a user‑friendly plan update styled like a checkbox todo list.
-pub(crate) fn new_plan_update(update: UpdatePlanArgs) -> PlanUpdateCell {
-    let UpdatePlanArgs { explanation, plan } = update;
-    PlanUpdateCell { explanation, plan }
-}
-
 /// Create a proposed-plan cell that snapshots the session cwd for later markdown rendering.
 pub(crate) fn new_proposed_plan(plan_markdown: String, cwd: &Path) -> ProposedPlanCell {
     ProposedPlanCell {
@@ -2192,79 +2005,6 @@ impl HistoryCell for ProposedPlanStreamCell {
 
     fn is_stream_continuation(&self) -> bool {
         self.is_stream_continuation
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct PlanUpdateCell {
-    explanation: Option<String>,
-    plan: Vec<PlanItemArg>,
-}
-
-impl HistoryCell for PlanUpdateCell {
-    fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
-        let render_note = |text: &str| -> Vec<Line<'static>> {
-            let wrap_width = width.saturating_sub(4).max(1) as usize;
-            let note = Line::from(text.to_string().dim().italic());
-            let wrapped = adaptive_wrap_line(&note, RtOptions::new(wrap_width));
-            let mut out = Vec::new();
-            push_owned_lines(&wrapped, &mut out);
-            out
-        };
-
-        let render_step = |status: &StepStatus, text: &str| -> Vec<Line<'static>> {
-            let (box_str, step_style) = match status {
-                StepStatus::Completed => ("✔ ", Style::default().crossed_out().dim()),
-                StepStatus::InProgress => ("□ ", Style::default().cyan().bold()),
-                StepStatus::Pending => ("□ ", Style::default().dim()),
-            };
-
-            let opts = RtOptions::new(width.saturating_sub(4).max(1) as usize)
-                .initial_indent(box_str.into())
-                .subsequent_indent("  ".into());
-            let step = Line::from(text.to_string().set_style(step_style));
-            let wrapped = adaptive_wrap_line(&step, opts);
-            let mut out = Vec::new();
-            push_owned_lines(&wrapped, &mut out);
-            out
-        };
-
-        let mut lines: Vec<Line<'static>> = vec![];
-        lines.push(vec!["• ".dim(), "Updated Plan".bold()].into());
-
-        let mut indented_lines = vec![];
-        let note = self
-            .explanation
-            .as_ref()
-            .map(|s| s.trim())
-            .filter(|t| !t.is_empty());
-        if let Some(expl) = note {
-            indented_lines.extend(render_note(expl));
-        };
-
-        if self.plan.is_empty() {
-            indented_lines.push(Line::from("(no steps provided)".dim().italic()));
-        } else {
-            for PlanItemArg { step, status } in self.plan.iter() {
-                indented_lines.extend(render_step(status, step));
-            }
-        }
-        lines.extend(prefix_lines(indented_lines, "  └ ".dim(), "    ".into()));
-
-        lines
-    }
-}
-
-/// Create a new `PendingPatch` cell that lists the file‑level summary of
-/// a proposed patch. The summary lines should already be formatted (e.g.
-/// "A path/to/file.rs").
-pub(crate) fn new_patch_event(
-    changes: HashMap<PathBuf, FileChange>,
-    cwd: &Path,
-) -> PatchHistoryCell {
-    PatchHistoryCell {
-        changes,
-        cwd: cwd.to_path_buf(),
     }
 }
 
@@ -2596,28 +2336,6 @@ mod tests {
     }
 
     #[test]
-    fn unified_exec_interaction_cell_renders_input() {
-        let cell =
-            new_unified_exec_interaction(Some("echo hello".to_string()), "ls\npwd".to_string());
-        let lines = render_transcript(&cell);
-        assert_eq!(
-            lines,
-            vec![
-                "↳ Interacted with background terminal · echo hello",
-                "  └ ls",
-                "    pwd",
-            ],
-        );
-    }
-
-    #[test]
-    fn unified_exec_interaction_cell_renders_wait() {
-        let cell = new_unified_exec_interaction(/*command_display*/ None, String::new());
-        let lines = render_transcript(&cell);
-        assert_eq!(lines, vec!["• Waited for background terminal"]);
-    }
-
-    #[test]
     fn final_message_separator_includes_worked_label_after_one_minute() {
         let cell = FinalMessageSeparator::new(Some(61));
         let rendered = render_lines(&cell.display_lines(/*width*/ 200));
@@ -2897,23 +2615,6 @@ mod tests {
     }
 
     #[test]
-    fn unified_exec_interaction_cell_does_not_split_url_like_stdin_token() {
-        let url_like =
-            "example.test/api/v1/projects/alpha-team/releases/2026-02-17/builds/1234567890";
-        let cell = UnifiedExecInteractionCell::new(Some("true".to_string()), url_like.to_string());
-        let rendered = render_lines(&cell.display_lines(/*width*/ 24));
-
-        assert_eq!(
-            rendered
-                .iter()
-                .filter(|line| line.contains(url_like))
-                .count(),
-            1,
-            "expected full URL-like token in one rendered line, got: {rendered:?}"
-        );
-    }
-
-    #[test]
     fn prefixed_wrapped_history_cell_height_matches_wrapped_rendering() {
         let url_like = "example.test/api/v1/projects/alpha-team/releases/2026-02-17/builds/1234567890/artifacts/reports/performance/summary/detail/with/a/very/long/path";
         let cell: Box<dyn HistoryCell> = Box::new(PrefixedWrappedHistoryCell::new(
@@ -2947,42 +2648,6 @@ mod tests {
         assert!(
             first_row.contains("✔"),
             "expected first rendered row to keep the prefix visible, got: {first_row:?}"
-        );
-    }
-
-    #[test]
-    fn unified_exec_interaction_cell_height_matches_wrapped_rendering() {
-        let url_like = "example.test/api/v1/projects/alpha-team/releases/2026-02-17/builds/1234567890/artifacts/reports/performance/summary/detail/with/a/very/long/path";
-        let cell: Box<dyn HistoryCell> = Box::new(UnifiedExecInteractionCell::new(
-            Some("true".to_string()),
-            url_like.to_string(),
-        ));
-
-        let width: u16 = 24;
-        let logical_height = cell.display_lines(width).len() as u16;
-        let wrapped_height = cell.desired_height(width);
-        assert!(
-            wrapped_height > logical_height,
-            "expected wrapped height to exceed logical line count ({logical_height}), got {wrapped_height}"
-        );
-
-        let area = Rect::new(0, 0, width, wrapped_height);
-        let mut buf = ratatui::buffer::Buffer::empty(area);
-        cell.render(area, &mut buf);
-
-        let first_row = (0..area.width)
-            .map(|x| {
-                let symbol = buf[(x, 0)].symbol();
-                if symbol.is_empty() {
-                    ' '
-                } else {
-                    symbol.chars().next().unwrap_or(' ')
-                }
-            })
-            .collect::<String>();
-        assert!(
-            first_row.contains("Interacted with"),
-            "expected first rendered row to keep the header visible, got: {first_row:?}"
         );
     }
 
@@ -3070,7 +2735,7 @@ mod tests {
             })),
         };
 
-        let cell = new_active_mcp_tool_call(
+        let cell = McpToolCallCell::new(
             "call-1".into(),
             invocation,
             /*animations_enabled*/ true,
@@ -3106,7 +2771,7 @@ mod tests {
             meta: None,
         };
 
-        let mut cell = new_active_mcp_tool_call(
+        let mut cell = McpToolCallCell::new(
             "call-2".into(),
             invocation,
             /*animations_enabled*/ true,
@@ -3141,7 +2806,7 @@ mod tests {
             meta: None,
         };
 
-        let mut cell = new_active_mcp_tool_call(
+        let mut cell = McpToolCallCell::new(
             "call-image".into(),
             invocation,
             /*animations_enabled*/ true,
@@ -3172,7 +2837,7 @@ mod tests {
             meta: None,
         };
 
-        let mut cell = new_active_mcp_tool_call(
+        let mut cell = McpToolCallCell::new(
             "call-image-data-url".into(),
             invocation,
             /*animations_enabled*/ true,
@@ -3202,7 +2867,7 @@ mod tests {
             meta: None,
         };
 
-        let mut cell = new_active_mcp_tool_call(
+        let mut cell = McpToolCallCell::new(
             "call-image-2".into(),
             invocation,
             /*animations_enabled*/ true,
@@ -3226,7 +2891,7 @@ mod tests {
             })),
         };
 
-        let mut cell = new_active_mcp_tool_call(
+        let mut cell = McpToolCallCell::new(
             "call-3".into(),
             invocation,
             /*animations_enabled*/ true,
@@ -3269,7 +2934,7 @@ mod tests {
             meta: None,
         };
 
-        let mut cell = new_active_mcp_tool_call(
+        let mut cell = McpToolCallCell::new(
             "call-4".into(),
             invocation,
             /*animations_enabled*/ true,
@@ -3304,7 +2969,7 @@ mod tests {
             meta: None,
         };
 
-        let mut cell = new_active_mcp_tool_call(
+        let mut cell = McpToolCallCell::new(
             "call-5".into(),
             invocation,
             /*animations_enabled*/ true,
@@ -3340,7 +3005,7 @@ mod tests {
             meta: None,
         };
 
-        let mut cell = new_active_mcp_tool_call(
+        let mut cell = McpToolCallCell::new(
             "call-6".into(),
             invocation,
             /*animations_enabled*/ true,
@@ -3952,95 +3617,6 @@ mod tests {
     }
 
     #[test]
-    fn plan_update_with_note_and_wrapping_snapshot() {
-        // Long explanation forces wrapping; include long step text to verify step wrapping and alignment.
-        let update = UpdatePlanArgs {
-            explanation: Some(
-                "I’ll update Grafana call error handling by adding retries and clearer messages when the backend is unreachable."
-                    .to_string(),
-            ),
-            plan: vec![
-                PlanItemArg {
-                    step: "Investigate existing error paths and logging around HTTP timeouts".into(),
-                    status: StepStatus::Completed,
-                },
-                PlanItemArg {
-                    step: "Harden Grafana client error handling with retry/backoff and user‑friendly messages".into(),
-                    status: StepStatus::InProgress,
-                },
-                PlanItemArg {
-                    step: "Add tests for transient failure scenarios and surfacing to the UI".into(),
-                    status: StepStatus::Pending,
-                },
-            ],
-        };
-
-        let cell = new_plan_update(update);
-        // Narrow width to force wrapping for both the note and steps
-        let lines = cell.display_lines(/*width*/ 32);
-        let rendered = render_lines(&lines).join("\n");
-        insta::assert_snapshot!(rendered);
-    }
-
-    #[test]
-    fn plan_update_without_note_snapshot() {
-        let update = UpdatePlanArgs {
-            explanation: None,
-            plan: vec![
-                PlanItemArg {
-                    step: "Define error taxonomy".into(),
-                    status: StepStatus::InProgress,
-                },
-                PlanItemArg {
-                    step: "Implement mapping to user messages".into(),
-                    status: StepStatus::Pending,
-                },
-            ],
-        };
-
-        let cell = new_plan_update(update);
-        let lines = cell.display_lines(/*width*/ 40);
-        let rendered = render_lines(&lines).join("\n");
-        insta::assert_snapshot!(rendered);
-    }
-
-    #[test]
-    fn plan_update_does_not_split_url_like_tokens_in_note_or_step() {
-        let note_url =
-            "example.test/api/v1/projects/alpha-team/releases/2026-02-17/builds/1234567890";
-        let step_url = "example.test/api/v1/projects/beta-team/releases/2026-02-17/builds/0987654321/artifacts/reports/performance";
-        let update = UpdatePlanArgs {
-            explanation: Some(format!(
-                "Investigate failures under {note_url} immediately."
-            )),
-            plan: vec![PlanItemArg {
-                step: format!("Validate callbacks under {step_url} before rollout."),
-                status: StepStatus::InProgress,
-            }],
-        };
-
-        let cell = new_plan_update(update);
-        let rendered = render_lines(&cell.display_lines(/*width*/ 30));
-
-        assert_eq!(
-            rendered
-                .iter()
-                .filter(|line| line.contains(note_url))
-                .count(),
-            1,
-            "expected full note URL-like token in one rendered line, got: {rendered:?}"
-        );
-        assert_eq!(
-            rendered
-                .iter()
-                .filter(|line| line.contains(step_url))
-                .count(),
-            1,
-            "expected full step URL-like token in one rendered line, got: {rendered:?}"
-        );
-    }
-
-    #[test]
     fn reasoning_summary_block() {
         let cell = new_reasoning_summary_block(
             "**High level reasoning**\n\nDetailed reasoning goes here.".to_string(),
@@ -4164,22 +3740,5 @@ mod tests {
 
         let rendered_transcript = render_transcript(cell.as_ref());
         assert_eq!(rendered_transcript, vec!["• We should fix the bug next."]);
-    }
-
-    #[test]
-    fn deprecation_notice_renders_summary_with_details() {
-        let cell = new_deprecation_notice(
-            "Feature flag `foo`".to_string(),
-            Some("Use flag `bar` instead.".to_string()),
-        );
-        let lines = cell.display_lines(/*width*/ 80);
-        let rendered = render_lines(&lines);
-        assert_eq!(
-            rendered,
-            vec![
-                "⚠ Feature flag `foo`".to_string(),
-                "Use flag `bar` instead.".to_string(),
-            ]
-        );
     }
 }

@@ -70,14 +70,12 @@ pub fn custom_methods(_attr: TokenStream, item: TokenStream) -> TokenStream {
                 let fn_ident = method.sig.ident.clone();
 
                 let param_type = extract_param_type(&method.sig);
-                let return_type = extract_return_type(&method.sig);
                 let ok_type = extract_result_ok_type(&method.sig);
 
                 routes.push(Route {
                     request_type: req_type,
                     fn_ident,
                     param_type,
-                    return_type,
                     ok_type,
                 });
             }
@@ -221,8 +219,6 @@ struct Route {
     request_type: Type,
     fn_ident: syn::Ident,
     param_type: Option<Type>,
-    #[allow(dead_code)]
-    return_type: Option<Type>,
     ok_type: Option<Type>,
 }
 
@@ -239,15 +235,6 @@ fn extract_param_type(sig: &syn::Signature) -> Option<Type> {
         }
     }
     None
-}
-
-/// Extract the full return type (e.g. `Result<T, E>`).
-fn extract_return_type(sig: &syn::Signature) -> Option<Type> {
-    if let ReturnType::Type(_, ty) = &sig.output {
-        Some((**ty).clone())
-    } else {
-        None
-    }
 }
 
 /// Extract `T` from `Result<T, E>` in the return type.

@@ -402,7 +402,7 @@ impl McpClient {
         timeout: std::time::Duration,
         provider: SharedProvider,
         working_dir: PathBuf,
-    ) -> Result<Self, ClientInitializeError>
+    ) -> Result<Self, Box<ClientInitializeError>>
     where
         T: IntoTransport<RoleClient, E, A>,
         E: std::error::Error + From<std::io::Error> + Send + Sync + 'static,
@@ -412,7 +412,7 @@ impl McpClient {
 
         let client = GlxyClient::new(notification_subscribers.clone(), provider, working_dir);
         let client: rmcp::service::RunningService<rmcp::RoleClient, GlxyClient> =
-            client.serve(transport).await?;
+            client.serve(transport).await.map_err(Box::new)?;
         let server_info = client.peer_info().cloned();
 
         Ok(Self {

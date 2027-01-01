@@ -144,3 +144,5 @@ insta = "1.43.2"
 test = false
 name = "build_canonical_models"
 path = "src/providers/canonical/build_canonical_models.rs"
+
+[lints]

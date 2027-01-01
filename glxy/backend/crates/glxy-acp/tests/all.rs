@@ -1,6 +1,5 @@
 #![recursion_limit = "256"]
 
-#[allow(dead_code)]
 mod common_tests;
 
 #[path = "custom_requests_test.rs"]

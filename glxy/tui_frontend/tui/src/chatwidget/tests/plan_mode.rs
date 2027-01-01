@@ -653,31 +653,6 @@ async fn plan_implementation_popup_skips_when_messages_queued() {
 }
 
 #[tokio::test]
-async fn plan_implementation_popup_skips_without_proposed_plan() {
-    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
-    chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
-        .expect("expected plan collaboration mask");
-    chat.set_collaboration_mask(plan_mask);
-
-    chat.on_task_started();
-    chat.on_plan_update(UpdatePlanArgs {
-        explanation: None,
-        plan: vec![PlanItemArg {
-            step: "First".to_string(),
-            status: StepStatus::Pending,
-        }],
-    });
-    chat.on_task_complete(/*last_agent_message*/ None, /*from_replay*/ false);
-
-    let popup = render_bottom_popup(&chat, /*width*/ 80);
-    assert!(
-        !popup.contains(PLAN_IMPLEMENTATION_TITLE),
-        "expected no plan popup without proposed plan output, got {popup:?}"
-    );
-}
-
-#[tokio::test]
 async fn plan_implementation_popup_shows_after_proposed_plan_output() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
@@ -780,37 +755,6 @@ async fn plan_implementation_popup_shows_after_new_plan_follows_steer() {
     assert!(
         popup.contains(PLAN_IMPLEMENTATION_TITLE),
         "expected plan popup after a newer plan follows the steer, got {popup:?}"
-    );
-}
-
-#[tokio::test]
-async fn plan_implementation_popup_skips_when_rate_limit_prompt_pending() {
-    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5")).await;
-    chat.has_chatgpt_account = true;
-    chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
-    let plan_mask = collaboration_modes::mask_for_kind(&chat.available_models, ModeKind::Plan)
-        .expect("expected plan collaboration mask");
-    chat.set_collaboration_mask(plan_mask);
-
-    chat.on_task_started();
-    chat.on_plan_update(UpdatePlanArgs {
-        explanation: None,
-        plan: vec![PlanItemArg {
-            step: "First".to_string(),
-            status: StepStatus::Pending,
-        }],
-    });
-    chat.on_rate_limit_snapshot(Some(snapshot(/*percent*/ 92.0)));
-    chat.on_task_complete(/*last_agent_message*/ None, /*from_replay*/ false);
-
-    let popup = render_bottom_popup(&chat, /*width*/ 80);
-    assert!(
-        popup.contains("Approaching rate limits"),
-        "expected rate limit popup, got {popup:?}"
-    );
-    assert!(
-        !popup.contains(PLAN_IMPLEMENTATION_TITLE),
-        "expected plan popup to be skipped, got {popup:?}"
     );
 }
 
@@ -1145,7 +1089,6 @@ async fn collaboration_modes_defaults_to_code_on_startup() {
         has_chatgpt_account: false,
         available_models: test_available_models(),
         is_first_run: true,
-        status_account_display: None,
         initial_plan_type: None,
         model: Some(resolved_model),
         startup_tooltip_override: None,
@@ -1253,40 +1196,4 @@ async fn collab_mode_applies_default_preset() {
 
     assert_eq!(chat.active_collaboration_mode_kind(), ModeKind::Default);
     assert_eq!(chat.current_collaboration_mode().mode, ModeKind::Default);
-}
-
-#[tokio::test]
-async fn plan_update_renders_history_cell() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    let update = UpdatePlanArgs {
-        explanation: Some("Adapting plan".to_string()),
-        plan: vec![
-            PlanItemArg {
-                step: "Explore codebase".into(),
-                status: StepStatus::Completed,
-            },
-            PlanItemArg {
-                step: "Implement feature".into(),
-                status: StepStatus::InProgress,
-            },
-            PlanItemArg {
-                step: "Write tests".into(),
-                status: StepStatus::Pending,
-            },
-        ],
-    };
-    chat.handle_galaxy_code_event(Event {
-        id: "sub-1".into(),
-        msg: EventMsg::PlanUpdate(update),
-    });
-    let cells = drain_insert_history(&mut rx);
-    assert!(!cells.is_empty(), "expected plan update cell to be sent");
-    let blob = lines_to_single_string(cells.last().unwrap());
-    assert!(
-        blob.contains("Updated Plan"),
-        "missing plan header: {blob:?}"
-    );
-    assert!(blob.contains("Explore codebase"));
-    assert!(blob.contains("Implement feature"));
-    assert!(blob.contains("Write tests"));
 }
