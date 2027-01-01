@@ -12,8 +12,6 @@ pub type SharedProvider = Arc<Mutex<Option<Arc<dyn Provider>>>>;
 pub struct SessionConfig {
     /// Identifier of the underlying Session
     pub id: String,
-    /// ID of the schedule that triggered this session, if any
-    pub schedule_id: Option<String>,
     /// Maximum number of turns (iterations) allowed without user input
     pub max_turns: Option<u32>,
 }

@@ -459,7 +459,6 @@ async fn test_auto_compaction_during_reply() -> Result<()> {
 
     let session_config = SessionConfig {
         id: session.id.clone(),
-        schedule_id: None,
         max_turns: None,
     };
 
@@ -609,7 +608,6 @@ async fn test_context_limit_recovery_compaction() -> Result<()> {
     // Try to send a message - should trigger context limit, then recover via compaction
     let session_config = SessionConfig {
         id: session.id.clone(),
-        schedule_id: None,
         max_turns: None,
     };
 

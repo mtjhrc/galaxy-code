@@ -46,7 +46,6 @@ pub const DB_NAME: &str = "sessions.db";
 pub enum SessionType {
     #[default]
     User,
-    Scheduled,
     SubAgent,
     Hidden,
     Acp,
@@ -75,7 +74,6 @@ pub struct Session {
     pub accumulated_total_tokens: Option<i32>,
     pub accumulated_input_tokens: Option<i32>,
     pub accumulated_output_tokens: Option<i32>,
-    pub schedule_id: Option<String>,
     pub conversation: Option<Conversation>,
     pub message_count: usize,
     pub provider_name: Option<String>,
@@ -98,7 +96,6 @@ pub struct SessionUpdateBuilder<'a> {
     accumulated_total_tokens: Option<Option<i32>>,
     accumulated_input_tokens: Option<Option<i32>>,
     accumulated_output_tokens: Option<Option<i32>>,
-    schedule_id: Option<Option<String>>,
     provider_name: Option<Option<String>>,
     model_config: Option<Option<ModelConfig>>,
     thread_id: Option<Option<String>>,
@@ -127,7 +124,6 @@ impl<'a> SessionUpdateBuilder<'a> {
             accumulated_total_tokens: None,
             accumulated_input_tokens: None,
             accumulated_output_tokens: None,
-            schedule_id: None,
             provider_name: None,
             model_config: None,
             thread_id: None,
@@ -198,11 +194,6 @@ impl<'a> SessionUpdateBuilder<'a> {
 
     pub fn accumulated_output_tokens(mut self, tokens: Option<i32>) -> Self {
         self.accumulated_output_tokens = Some(tokens);
-        self
-    }
-
-    pub fn schedule_id(mut self, schedule_id: Option<String>) -> Self {
-        self.schedule_id = Some(schedule_id);
         self
     }
 
@@ -296,9 +287,7 @@ impl SessionManager {
     }
 
     pub async fn get_insights(&self) -> Result<SessionInsights> {
-        self.storage
-            .get_insights(&[SessionType::User, SessionType::Scheduled])
-            .await
+        self.storage.get_insights(&[SessionType::User]).await
     }
 
     pub async fn export_session(&self, id: &str) -> Result<String> {
@@ -407,7 +396,6 @@ impl Default for Session {
             accumulated_total_tokens: None,
             accumulated_input_tokens: None,
             accumulated_output_tokens: None,
-            schedule_id: None,
             conversation: None,
             message_count: 0,
             provider_name: None,
@@ -463,7 +451,6 @@ impl sqlx::FromRow<'_, sqlx::sqlite::SqliteRow> for Session {
             accumulated_total_tokens: row.try_get("accumulated_total_tokens")?,
             accumulated_input_tokens: row.try_get("accumulated_input_tokens")?,
             accumulated_output_tokens: row.try_get("accumulated_output_tokens")?,
-            schedule_id: row.try_get("schedule_id")?,
             conversation: None,
             message_count: row.try_get("message_count").unwrap_or(0) as usize,
             provider_name: row.try_get("provider_name").ok().flatten(),
@@ -563,7 +550,6 @@ impl SessionStorage {
                 accumulated_total_tokens INTEGER,
                 accumulated_input_tokens INTEGER,
                 accumulated_output_tokens INTEGER,
-                schedule_id TEXT,
                 provider_name TEXT,
                 model_config_json TEXT,
                 thread_id TEXT
@@ -713,9 +699,8 @@ impl SessionStorage {
             id, name, user_set_name, session_type, working_dir, created_at, updated_at, extension_data,
             total_tokens, input_tokens, output_tokens,
             accumulated_total_tokens, accumulated_input_tokens, accumulated_output_tokens,
-            schedule_id,
             provider_name, model_config_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#,
         )
         .bind(&session.id)
@@ -732,7 +717,6 @@ impl SessionStorage {
         .bind(session.accumulated_total_tokens)
         .bind(session.accumulated_input_tokens)
         .bind(session.accumulated_output_tokens)
-        .bind(&session.schedule_id)
         .bind(&session.provider_name)
         .bind(model_config_json)
         .execute(&mut *tx)
@@ -1054,7 +1038,6 @@ impl SessionStorage {
         SELECT id, working_dir, name, description, user_set_name, session_type, created_at, updated_at, extension_data,
                total_tokens, input_tokens, output_tokens,
                accumulated_total_tokens, accumulated_input_tokens, accumulated_output_tokens,
-               schedule_id,
                provider_name, model_config_json, thread_id
         FROM sessions
         WHERE id = ?
@@ -1113,7 +1096,6 @@ impl SessionStorage {
             builder.accumulated_output_tokens,
             "accumulated_output_tokens"
         );
-        add_update!(builder.schedule_id, "schedule_id");
         add_update!(builder.provider_name, "provider_name");
         add_update!(builder.model_config, "model_config_json");
         add_update!(builder.thread_id, "thread_id");
@@ -1159,9 +1141,6 @@ impl SessionStorage {
         }
         if let Some(aot) = builder.accumulated_output_tokens {
             q = q.bind(aot);
-        }
-        if let Some(sid) = builder.schedule_id {
-            q = q.bind(sid);
         }
         if let Some(provider_name) = builder.provider_name {
             q = q.bind(provider_name);
@@ -1324,7 +1303,6 @@ impl SessionStorage {
             SELECT s.id, s.working_dir, s.name, s.description, s.user_set_name, s.session_type, s.created_at, s.updated_at, s.extension_data,
                    s.total_tokens, s.input_tokens, s.output_tokens,
                    s.accumulated_total_tokens, s.accumulated_input_tokens, s.accumulated_output_tokens,
-                   s.schedule_id,
                    s.provider_name, s.model_config_json, s.thread_id,
                    COUNT(m.id) as message_count
             FROM sessions s
@@ -1346,7 +1324,7 @@ impl SessionStorage {
     }
 
     async fn list_sessions(&self) -> Result<Vec<Session>> {
-        self.list_sessions_by_types(Some(&[SessionType::User, SessionType::Scheduled]))
+        self.list_sessions_by_types(Some(&[SessionType::User]))
             .await
     }
 
@@ -1440,8 +1418,7 @@ impl SessionStorage {
             .output_tokens(import.output_tokens)
             .accumulated_total_tokens(import.accumulated_total_tokens)
             .accumulated_input_tokens(import.accumulated_input_tokens)
-            .accumulated_output_tokens(import.accumulated_output_tokens)
-            .schedule_id(import.schedule_id);
+            .accumulated_output_tokens(import.accumulated_output_tokens);
 
         if import.user_set_name {
             builder = builder.user_provided_name(import.name.clone());
@@ -1475,8 +1452,7 @@ impl SessionStorage {
 
         let mut builder = session_manager
             .update(&new_session.id)
-            .extension_data(original_session.extension_data)
-            .schedule_id(original_session.schedule_id);
+            .extension_data(original_session.extension_data);
 
         if let Some(provider_name) = original_session.provider_name {
             builder = builder.provider_name(provider_name);

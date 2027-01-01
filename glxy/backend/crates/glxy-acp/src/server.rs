@@ -1599,7 +1599,6 @@ impl GlxyAcpAgent {
         }
         let session_config = SessionConfig {
             id: internal_session_id.to_owned(),
-            schedule_id: None,
             max_turns: None,
         };
 

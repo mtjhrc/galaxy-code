@@ -69,7 +69,7 @@ impl Agent {
             .replace_conversation(session_id, &compacted_conversation)
             .await?;
 
-        self.update_session_metrics(session_id, session.schedule_id, &usage, true)
+        self.update_session_metrics(session_id, &usage, true)
             .await?;
 
         Ok(Some(Message::assistant().with_system_notification(

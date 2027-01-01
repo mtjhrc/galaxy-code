@@ -115,7 +115,6 @@ mod tests {
 
             let session_config = SessionConfig {
                 id: session.id,
-                schedule_id: None,
                 max_turns: Some(1),
             };
 
@@ -329,7 +328,6 @@ mod tests {
 
             let session_config = SessionConfig {
                 id: session.id.clone(),
-                schedule_id: None,
                 max_turns: Some(1),
             };
 
@@ -575,7 +573,6 @@ mod tests {
             // with the cancel token so the provider triggers cancellation.
             let session_config = SessionConfig {
                 id: session_id.clone(),
-                schedule_id: None,
                 max_turns: Some(2),
             };
 
@@ -624,7 +621,6 @@ mod tests {
             // ── Reply 2: text stream with provider-triggered cancellation (call 2)
             let session_config2 = SessionConfig {
                 id: session_id.clone(),
-                schedule_id: None,
                 max_turns: Some(2),
             };
 
