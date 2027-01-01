@@ -128,27 +128,6 @@ pub fn get_enabled_extensions_with_config(config: &Config) -> Result<Vec<Extensi
         .collect())
 }
 
-pub fn resolve_extensions_for_new_session(
-    override_extensions: Option<Vec<ExtensionConfig>>,
-) -> Result<Vec<ExtensionConfig>> {
-    let extensions = match override_extensions {
-        Some(extensions) => extensions,
-        None => get_enabled_extensions()?,
-    };
-
-    let mut available = Vec::with_capacity(extensions.len());
-    for extension in extensions {
-        if !is_extension_available(&extension) {
-            bail!(
-                "Extension '{}' has a type that cannot be loaded from user configuration",
-                extension.name()
-            );
-        }
-        available.push(extension);
-    }
-    Ok(available)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

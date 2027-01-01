@@ -21,7 +21,6 @@ pub use extensions::get_all_extensions;
 pub use extensions::get_enabled_extensions;
 pub use extensions::get_extension_by_name;
 pub use extensions::remove_extension;
-pub use extensions::resolve_extensions_for_new_session;
 pub use extensions::set_extension;
 pub use extensions::set_extension_enabled;
 pub use extensions::ExtensionEntry;
