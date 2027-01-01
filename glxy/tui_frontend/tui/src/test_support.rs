@@ -50,7 +50,6 @@ pub(crate) fn session_config(
         realtime_audio: Default::default(),
         permissions: Default::default(),
         features: Default::default(),
-        approvals_reviewer: Default::default(),
         notices: Default::default(),
         config_layer_stack: Default::default(),
         model_availability_nux: Default::default(),

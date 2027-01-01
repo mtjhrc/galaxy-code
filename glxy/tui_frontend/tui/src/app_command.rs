@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use galaxy_code_config::types::ApprovalsReviewer;
 use galaxy_code_protocol::approvals::ElicitationAction;
 use galaxy_code_protocol::config_types::CollaborationMode;
 use galaxy_code_protocol::config_types::Personality;
@@ -104,7 +103,6 @@ impl AppCommand {
             items,
             cwd,
             approval_policy,
-            approvals_reviewer: None,
             sandbox_policy,
             model,
             effort,
@@ -120,7 +118,6 @@ impl AppCommand {
     pub(crate) fn override_turn_context(
         cwd: Option<PathBuf>,
         approval_policy: Option<AskForApproval>,
-        approvals_reviewer: Option<ApprovalsReviewer>,
         sandbox_policy: Option<SandboxPolicy>,
         model: Option<String>,
         effort: Option<Option<ReasoningEffortConfig>>,
@@ -132,7 +129,6 @@ impl AppCommand {
         Self(Op::OverrideTurnContext {
             cwd,
             approval_policy,
-            approvals_reviewer,
             sandbox_policy,
             windows_sandbox_level: None,
             model,

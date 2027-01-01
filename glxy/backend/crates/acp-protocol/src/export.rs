@@ -2446,7 +2446,7 @@ export type Config = { stableField: Keep, unstableField: string | null } & ({ [k
         ] {
             assert_eq!(definitions.contains_key(name), true, "missing {name}");
         }
-        assert_eq!(definitions.len(), 300);
+        assert_eq!(definitions.len(), 291);
         assert_eq!(
             output_dir
                 .join("v2")

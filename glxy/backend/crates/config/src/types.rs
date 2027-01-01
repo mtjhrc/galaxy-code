@@ -10,7 +10,6 @@ pub use crate::mcp_types::McpServerToolConfig;
 pub use crate::mcp_types::McpServerTransportConfig;
 pub use crate::mcp_types::RawMcpServerConfig;
 pub use galaxy_code_protocol::config_types::AltScreenMode;
-pub use galaxy_code_protocol::config_types::ApprovalsReviewer;
 pub use galaxy_code_protocol::config_types::ModeKind;
 pub use galaxy_code_protocol::config_types::Personality;
 pub use galaxy_code_protocol::config_types::ServiceTier;

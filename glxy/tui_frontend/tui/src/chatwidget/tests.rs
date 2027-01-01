@@ -26,11 +26,9 @@ pub(super) use galaxy_code_acp_protocol::PermissionsRequestApprovalParams as App
 pub(super) use galaxy_code_acp_protocol::ThreadItem as AppServerThreadItem;
 pub(super) use galaxy_code_acp_protocol::Turn as AppServerTurn;
 pub(super) use galaxy_code_acp_protocol::TurnStatus as AppServerTurnStatus;
-pub(super) use galaxy_code_config::types::ApprovalsReviewer;
 pub(super) use galaxy_code_config::types::Notifications;
 pub(super) use galaxy_code_core::config::Config;
 
-pub(super) use galaxy_code_features::FEATURES;
 pub(super) use galaxy_code_features::Feature;
 pub(super) use galaxy_code_git_utils::CommitLogEntry;
 pub(super) use galaxy_code_protocol::ThreadId;

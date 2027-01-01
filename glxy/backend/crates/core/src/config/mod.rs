@@ -161,7 +161,6 @@ pub struct Config {
     // TODO: move these to a separate SessionState struct driven by ACP.
     pub permissions: Permissions,
     pub features: Features,
-    pub approvals_reviewer: galaxy_code_protocol::config_types::ApprovalsReviewer,
     pub notices: Notices,
     pub config_layer_stack: ConfigLayerStack,
     pub model_availability_nux: ModelAvailabilityNuxConfig,
@@ -292,7 +291,6 @@ impl Config {
             // Backend-owned fields — defaults, populated from ACP later.
             permissions: Permissions::default(),
             features: Features,
-            approvals_reviewer: galaxy_code_protocol::config_types::ApprovalsReviewer::default(),
             notices: Notices::default(),
             config_layer_stack: ConfigLayerStack,
             model_availability_nux: ModelAvailabilityNuxConfig::default(),

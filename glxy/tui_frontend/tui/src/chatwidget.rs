@@ -632,8 +632,6 @@ pub(crate) struct ChatWidget {
     // details here so transient stream interruptions can restore the footer
     // exactly as it was shown.
     current_status: StatusIndicatorState,
-    // Guardian review keeps its own pending set so it can derive a single
-    // footer summary from one or more in-flight review events.
     // Semantic status used for terminal-title status rendering.
     terminal_title_status_kind: TerminalTitleStatusKind,
     // Previous status header to restore after a transient stream retry.
@@ -1065,7 +1063,6 @@ fn thread_session_state_to_legacy_event(
         model_provider_id: session.model_provider_id,
         service_tier: session.service_tier,
         approval_policy: session.approval_policy,
-        approvals_reviewer: session.approvals_reviewer,
         sandbox_policy: session.sandbox_policy,
         cwd: session.cwd,
         reasoning_effort: session.reasoning_effort,
@@ -1600,7 +1597,6 @@ impl ChatWidget {
             self.config.permissions.sandbox_policy =
                 Constrained::allow_only(event.sandbox_policy.clone());
         }
-        self.config.approvals_reviewer = event.approvals_reviewer;
         self.status_line_project_root_name_cache = None;
         self.last_copyable_output = None;
         self.pending_turn_copyable_output = None;
@@ -5380,7 +5376,6 @@ impl ChatWidget {
                 self.on_rate_limit_snapshot(ev.rate_limits);
             }
             EventMsg::Warning(WarningEvent { message }) => self.on_warning(message),
-            EventMsg::GuardianAssessment(_) => {}
             EventMsg::ModelReroute(_) => {}
             EventMsg::Error(ErrorEvent {
                 message,
@@ -5990,7 +5985,6 @@ impl ChatWidget {
                 AppCommand::override_turn_context(
                     /*cwd*/ None,
                     /*approval_policy*/ None,
-                    /*approvals_reviewer*/ None,
                     /*sandbox_policy*/ None,
                     Some(switch_model_for_events.clone()),
                     Some(Some(default_effort)),
@@ -6124,7 +6118,6 @@ impl ChatWidget {
                         AppCommand::override_turn_context(
                             /*cwd*/ None,
                             /*approval_policy*/ None,
-                            /*approvals_reviewer*/ None,
                             /*sandbox_policy*/ None,
                             /*model*/ None,
                             /*effort*/ None,
@@ -6847,7 +6840,6 @@ impl ChatWidget {
             AppCommand::override_turn_context(
                 /*cwd*/ None,
                 /*approval_policy*/ None,
-                /*approvals_reviewer*/ None,
                 /*sandbox_policy*/ None,
                 /*model*/ None,
                 /*effort*/ None,
