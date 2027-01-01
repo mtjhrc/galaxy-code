@@ -15,6 +15,7 @@ use sha2::Digest;
 use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::oneshot;
@@ -61,15 +62,15 @@ pub fn cleanup_oauth_cache() -> Result<()> {
 }
 
 impl TokenCache {
-    fn new(host: &str, client_id: &str, scopes: &[String]) -> Self {
+    fn new(base_path: &Path, host: &str, client_id: &str, scopes: &[String]) -> Self {
         let mut hasher = sha2::Sha256::new();
         hasher.update(host.as_bytes());
         hasher.update(client_id.as_bytes());
         hasher.update(scopes.join(",").as_bytes());
         let hash = format!("{:x}", hasher.finalize());
 
-        fs::create_dir_all(get_base_path()).unwrap();
-        let cache_path = get_base_path().join(format!("{}.json", hash));
+        fs::create_dir_all(base_path).unwrap();
+        let cache_path = base_path.join(format!("{}.json", hash));
 
         Self { cache_path }
     }
@@ -399,7 +400,7 @@ pub(crate) async fn get_oauth_token_async(
     // Acquire the global mutex to ensure only one OAuth flow runs at a time
     let _guard = OAUTH_MUTEX.lock().await;
 
-    let token_cache = TokenCache::new(host, client_id, scopes);
+    let token_cache = TokenCache::new(&get_base_path(), host, client_id, scopes);
 
     // Try cache first
     if let Some(token) = token_cache.load_token() {
@@ -513,7 +514,9 @@ mod tests {
 
     #[test]
     fn test_token_cache() -> Result<()> {
+        let dir = tempfile::tempdir()?;
         let cache = TokenCache::new(
+            dir.path(),
             "https://example.com",
             "test-client",
             &["scope1".to_string()],

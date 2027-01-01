@@ -172,8 +172,7 @@ fn get_cache_path() -> PathBuf {
 }
 
 impl TokenCache {
-    fn new() -> Self {
-        let cache_path = get_cache_path();
+    fn new(cache_path: PathBuf) -> Self {
         if let Some(parent) = cache_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -738,7 +737,7 @@ struct GeminiOAuthTokenProvider {
 impl GeminiOAuthTokenProvider {
     fn new(state: Arc<GeminiOAuthAuthState>) -> Self {
         Self {
-            cache: TokenCache::new(),
+            cache: TokenCache::new(get_cache_path()),
             state,
         }
     }
@@ -1107,7 +1106,8 @@ mod tests {
 
     #[test]
     fn test_token_cache_roundtrip() {
-        let cache = TokenCache::new();
+        let dir = tempfile::tempdir().unwrap();
+        let cache = TokenCache::new(dir.path().join("tokens.json"));
         let data = SetupData {
             project_id: "test-project".to_string(),
             token: TokenData {
