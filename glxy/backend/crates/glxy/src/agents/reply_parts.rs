@@ -185,10 +185,6 @@ impl Agent {
         Ok((tools, toolshim_tools, system_prompt))
     }
 
-    #[tracing::instrument(
-        skip(provider, session_id, system_prompt, messages, tools, toolshim_tools),
-        fields(session.id = %session_id)
-    )]
     pub(crate) async fn stream_response_from_provider(
         provider: Arc<dyn Provider>,
         session_id: &str,

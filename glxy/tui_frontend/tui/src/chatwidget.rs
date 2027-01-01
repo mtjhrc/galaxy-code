@@ -59,7 +59,7 @@ use crate::terminal_title::SetTerminalTitleResult;
 use crate::terminal_title::clear_terminal_title;
 use crate::terminal_title::set_terminal_title;
 use crate::text_formatting::proper_join;
-use crate::version::CODEX_CLI_VERSION;
+use crate::version::GALAXY_CODE_VERSION;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
@@ -7755,7 +7755,7 @@ impl ChatWidget {
             /*reasoning_effort*/ None,
             /*show_fast_status*/ false,
             config.cwd.to_path_buf(),
-            CODEX_CLI_VERSION,
+            GALAXY_CODE_VERSION,
         ))
     }
 
@@ -7970,9 +7970,9 @@ impl ChatWidget {
             if let Some(install_url) = connector.install_url.clone() {
                 let app_id = connector.id.clone();
                 let is_enabled = connector.is_enabled;
-                let title = connector_title.clone();
+                let title = connector_title;
                 let instructions = instructions.to_string();
-                let description = link_description.clone();
+                let description = link_description;
                 item.actions = vec![Box::new(move |tx| {
                     tx.send(AppEvent::OpenAppLink {
                         app_id: app_id.clone(),
@@ -8478,7 +8478,7 @@ impl ChatWidget {
         let mut items: Vec<SelectionItem> = Vec::with_capacity(commits.len());
         for entry in commits {
             let subject = entry.subject.clone();
-            let sha = entry.sha.clone();
+            let sha = entry.sha;
             let search_val = format!("{subject} {sha}");
 
             items.push(SelectionItem {
@@ -8844,7 +8844,7 @@ pub(crate) fn show_review_commit_picker_with_entries(
     let mut items: Vec<SelectionItem> = Vec::with_capacity(entries.len());
     for entry in entries {
         let subject = entry.subject.clone();
-        let sha = entry.sha.clone();
+        let sha = entry.sha;
         let search_val = format!("{subject} {sha}");
 
         items.push(SelectionItem {

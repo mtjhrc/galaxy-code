@@ -5,7 +5,6 @@ pub use code::Script;
 mod agent;
 pub mod execute_commands;
 pub mod extension;
-pub mod extension_malware_check;
 pub mod extension_manager;
 mod large_response_handler;
 pub mod mcp_client;

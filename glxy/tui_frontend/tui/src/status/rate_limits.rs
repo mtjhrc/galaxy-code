@@ -218,12 +218,12 @@ pub(crate) fn compose_rate_limit_data_many(
                 format!(
                     "{} {} limit",
                     limit_bucket_label,
-                    primary_label.clone().unwrap_or_else(|| "5h".to_string())
+                    primary_label.unwrap_or_else(|| "5h".to_string())
                 )
             } else {
                 format!(
                     "{} limit",
-                    primary_label.clone().unwrap_or_else(|| "5h".to_string())
+                    primary_label.unwrap_or_else(|| "5h".to_string())
                 )
             };
             rows.push(StatusRateLimitRow {
@@ -240,16 +240,12 @@ pub(crate) fn compose_rate_limit_data_many(
                 format!(
                     "{} {} limit",
                     limit_bucket_label,
-                    secondary_label
-                        .clone()
-                        .unwrap_or_else(|| "weekly".to_string())
+                    secondary_label.unwrap_or_else(|| "weekly".to_string())
                 )
             } else {
                 format!(
                     "{} limit",
-                    secondary_label
-                        .clone()
-                        .unwrap_or_else(|| "weekly".to_string())
+                    secondary_label.unwrap_or_else(|| "weekly".to_string())
                 )
             };
             rows.push(StatusRateLimitRow {

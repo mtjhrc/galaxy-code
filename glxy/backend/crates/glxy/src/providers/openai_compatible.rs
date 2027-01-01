@@ -266,6 +266,7 @@ pub fn stream_openai_compat(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pretty_assertions::assert_eq;
     use serde_json::json;
     use test_case::test_case;
 
@@ -323,18 +324,21 @@ mod tests {
         expected_variant: &str,
     ) {
         let err = map_http_error_to_provider_error(status, payload);
-        let actual = err.telemetry_type();
-        let expected_telemetry = match expected_variant {
-            "CreditsExhausted" => "credits_exhausted",
-            "RateLimitExceeded" => "rate_limit",
-            "Authentication" => "auth",
-            "ContextLengthExceeded" => "context_length",
-            "ServerError" => "server",
-            "RequestFailed" => "request",
-            other => panic!("Unknown variant: {other}"),
+        let actual = match &err {
+            ProviderError::Authentication(_) => "Authentication",
+            ProviderError::ContextLengthExceeded(_) => "ContextLengthExceeded",
+            ProviderError::RateLimitExceeded { .. } => "RateLimitExceeded",
+            ProviderError::ServerError(_) => "ServerError",
+            ProviderError::NetworkError(_) => "NetworkError",
+            ProviderError::RequestFailed(_) => "RequestFailed",
+            ProviderError::ExecutionError(_) => "ExecutionError",
+            ProviderError::UsageError(_) => "UsageError",
+            ProviderError::NotImplemented(_) => "NotImplemented",
+            ProviderError::EndpointNotFound(_) => "EndpointNotFound",
+            ProviderError::CreditsExhausted { .. } => "CreditsExhausted",
         };
         assert_eq!(
-            actual, expected_telemetry,
+            actual, expected_variant,
             "Expected {expected_variant}, got error: {err:?}"
         );
     }

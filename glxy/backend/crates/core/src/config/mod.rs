@@ -167,10 +167,6 @@ pub struct Config {
     pub tui_notification_method: NotificationMethod,
     pub animations: bool,
     pub show_tooltips: bool,
-    /// When `true`, checks for GalaxyCode updates on startup and surfaces update prompts.
-    /// Set to `false` only if your GalaxyCode updates are centrally managed.
-    /// Defaults to `true`.
-    pub check_for_update_on_startup: bool,
     pub disable_paste_burst: bool,
     pub realtime_audio: RealtimeAudioConfig,
 
@@ -186,7 +182,6 @@ pub struct Config {
     pub model_availability_nux: ModelAvailabilityNuxConfig,
     pub mcp_servers: std::collections::HashMap<String, galaxy_code_config::types::McpServerConfig>,
     pub active_profile: Option<String>,
-    pub feedback_enabled: bool,
     pub startup_warnings: Vec<String>,
     pub windows_sandbox_mode: Option<String>,
     pub model_reasoning_effort: Option<galaxy_code_protocol::openai_models::ReasoningEffort>,
@@ -212,10 +207,6 @@ pub struct ConfigToml {
     pub tui_alternate_screen: Option<galaxy_code_protocol::config_types::AltScreenMode>,
     pub animations: Option<bool>,
     pub show_tooltips: Option<bool>,
-    /// When `true`, checks for GalaxyCode updates on startup and surfaces update prompts.
-    /// Set to `false` only if your GalaxyCode updates are centrally managed.
-    /// Defaults to `true`.
-    pub check_for_update_on_startup: Option<bool>,
     pub disable_paste_burst: Option<bool>,
 }
 
@@ -311,19 +302,17 @@ impl Config {
             tui_notification_method: NotificationMethod::default(),
             animations: toml.animations.unwrap_or(true),
             show_tooltips: toml.show_tooltips.unwrap_or(true),
-            check_for_update_on_startup: toml.check_for_update_on_startup.unwrap_or(true),
             disable_paste_burst: toml.disable_paste_burst.unwrap_or(false),
             realtime_audio: RealtimeAudioConfig::default(),
             // Backend-owned fields — defaults, populated from ACP later.
             permissions: Permissions::default(),
-            features: Features::default(),
+            features: Features,
             approvals_reviewer: galaxy_code_protocol::config_types::ApprovalsReviewer::default(),
             notices: Notices::default(),
-            config_layer_stack: ConfigLayerStack::default(),
+            config_layer_stack: ConfigLayerStack,
             model_availability_nux: ModelAvailabilityNuxConfig::default(),
             mcp_servers: std::collections::HashMap::new(),
             active_profile: None,
-            feedback_enabled: false,
             startup_warnings: Vec::new(),
             windows_sandbox_mode: None,
             model_reasoning_effort: None,

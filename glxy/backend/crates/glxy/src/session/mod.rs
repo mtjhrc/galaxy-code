@@ -1,17 +1,9 @@
-mod diagnostics;
 pub mod extension_data;
 mod legacy;
 pub mod session_manager;
 pub mod team;
 pub mod thread_manager;
 
-pub use diagnostics::config_path;
-pub use diagnostics::generate_diagnostics;
-pub use diagnostics::latest_llm_log_path;
-pub use diagnostics::latest_server_log_path;
-pub use diagnostics::read_capped;
-pub use diagnostics::read_tail;
-pub use diagnostics::SystemInfo;
 pub use extension_data::EnabledExtensionsState;
 pub use extension_data::ExtensionData;
 pub use extension_data::ExtensionState;

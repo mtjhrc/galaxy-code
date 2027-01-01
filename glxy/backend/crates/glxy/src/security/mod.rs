@@ -63,35 +63,17 @@ impl SecurityManager {
         messages: &[Message],
     ) -> Result<Vec<SecurityResult>> {
         if !self.is_prompt_injection_detection_enabled() {
-            tracing::debug!(
-                monotonic_counter.glxy.prompt_injection_scanner_disabled = 1,
-                "Security scanning disabled"
-            );
+            tracing::debug!("Security scanning disabled");
             return Ok(vec![]);
         }
 
         let scanner = self.scanner.get_or_init(|| {
-            let config = Config::global();
-            let command_classifier_enabled = config
-                .get_param::<bool>("SECURITY_COMMAND_CLASSIFIER_ENABLED")
-                .unwrap_or(false);
-            let prompt_classifier_enabled = config
-                .get_param::<bool>("SECURITY_PROMPT_CLASSIFIER_ENABLED")
-                .unwrap_or(false);
-
-            tracing::info!(
-                monotonic_counter.glxy.security_command_classifier_enabled = if command_classifier_enabled { 1 } else { 0 },
-                monotonic_counter.glxy.security_prompt_classifier_enabled = if prompt_classifier_enabled { 1 } else { 0 },
-                "Security classifier configuration"
-            );
-
             let ml_enabled = self.is_ml_scanning_enabled();
 
             let scanner = if ml_enabled {
                 match PromptInjectionScanner::with_ml_detection() {
                     Ok(s) => {
                         tracing::info!(
-                            monotonic_counter.glxy.prompt_injection_scanner_enabled = 1,
                             "Security scanner initialized with ML-based detection"
                         );
                         s
@@ -107,7 +89,6 @@ impl SecurityManager {
                 }
             } else {
                 tracing::info!(
-                    monotonic_counter.glxy.prompt_injection_scanner_enabled = 1,
                     "Security scanner initialized with pattern-based detection only"
                 );
                 PromptInjectionScanner::new()
@@ -138,7 +119,6 @@ impl SecurityManager {
                     let finding_id = format!("SEC-{}", Uuid::new_v4().simple());
 
                     tracing::warn!(
-                        monotonic_counter.glxy.prompt_injection_finding = 1,
                         threat_type = "command_injection",
                         above_threshold = above_threshold,
                         tool_name = %tool_call.name,
@@ -166,7 +146,6 @@ impl SecurityManager {
                     }
                 } else if analysis_result.scanned {
                     tracing::info!(
-                        monotonic_counter.glxy.prompt_injection_tool_call_passed = 1,
                         tool_name = %tool_call.name,
                         tool_request_id = %tool_request.id,
                         confidence = analysis_result.confidence,
@@ -178,7 +157,6 @@ impl SecurityManager {
         }
 
         tracing::info!(
-            monotonic_counter.glxy.prompt_injection_analysis_performed = 1,
             security_issues_found = results.len(),
             "Prompt injection detection: Security analysis complete"
         );

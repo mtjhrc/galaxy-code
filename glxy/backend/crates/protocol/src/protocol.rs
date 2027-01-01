@@ -106,19 +106,6 @@ pub struct Submission {
     pub id: String,
     /// Payload
     pub op: Op,
-    /// Optional W3C trace carrier propagated across async submission handoffs.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trace: Option<W3cTraceContext>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
-pub struct W3cTraceContext {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub traceparent: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub tracestate: Option<String>,
 }
 
 /// Config payload for refreshing MCP servers.

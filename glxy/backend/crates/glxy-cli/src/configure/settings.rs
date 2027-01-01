@@ -12,22 +12,12 @@ use glxy::config::extensions::get_extension_by_name;
 use glxy::config::paths::Paths;
 use glxy::config::permission::PermissionLevel;
 use glxy::model::ModelConfig;
-#[cfg(feature = "telemetry")]
-use glxy::posthog::TELEMETRY_ENABLED_KEY;
-#[cfg(feature = "telemetry")]
-use glxy::posthog::get_telemetry_choice;
 use glxy::providers::create;
 use glxy::session::SessionType;
 
 use super::MULTISELECT_VISIBILITY_HINT;
 pub async fn configure_settings_dialog() -> anyhow::Result<()> {
     let setting_select = cliclack::select("What setting would you like to configure?");
-    #[cfg(feature = "telemetry")]
-    let setting_select = setting_select.item(
-        "telemetry",
-        "Telemetry",
-        "Enable or disable anonymous usage data collection",
-    );
     let setting_type = setting_select
         .item(
             "tool_permission",
@@ -54,10 +44,6 @@ pub async fn configure_settings_dialog() -> anyhow::Result<()> {
     let mut should_print_config_path = true;
 
     match setting_type {
-        #[cfg(feature = "telemetry")]
-        "telemetry" => {
-            configure_telemetry_dialog()?;
-        }
         "tool_permission" => {
             configure_tool_permissions_dialog().await.and(Ok(()))?;
             // No need to print config file path since it's already handled.
@@ -77,34 +63,6 @@ pub async fn configure_settings_dialog() -> anyhow::Result<()> {
 
     if should_print_config_path {
         print_config_file_saved()?;
-    }
-
-    Ok(())
-}
-
-#[cfg(feature = "telemetry")]
-pub fn configure_telemetry_dialog() -> anyhow::Result<()> {
-    let config = Config::global();
-
-    let current_choice = get_telemetry_choice();
-    let current_status = match current_choice {
-        Some(true) => "Enabled",
-        Some(false) => "Disabled",
-        None => "Not set",
-    };
-
-    let _ = cliclack::log::info(format!("Current telemetry status: {current_status}"));
-
-    let enabled = cliclack::confirm("Share anonymous usage data to help improve glxy?")
-        .initial_value(current_choice.unwrap_or(false))
-        .interact()?;
-
-    config.set_param(TELEMETRY_ENABLED_KEY, enabled)?;
-
-    if enabled {
-        cliclack::outro("Telemetry enabled - thank you for helping improve glxy!")?;
-    } else {
-        cliclack::outro("Telemetry disabled")?;
     }
 
     Ok(())

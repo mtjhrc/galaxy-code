@@ -1134,10 +1134,9 @@ pub enum FunctionCallOutputContentItem {
 /// - only `input_text` items are included
 /// - image items are ignored
 ///
-/// We use this helper where callers still need a string representation (for
-/// example telemetry previews or legacy string-only output paths) while keeping
-/// the original multimodal `content_items` as the authoritative payload sent to
-/// the model.
+/// We use this helper where callers still need a string representation for
+/// legacy string-only output paths, while keeping the original multimodal
+/// `content_items` as the authoritative payload sent to the model.
 pub fn function_call_output_content_items_to_text(
     content_items: &[FunctionCallOutputContentItem],
 ) -> Option<String> {
@@ -2382,9 +2381,9 @@ mod tests {
         {
             let parsed: ResponseItem = serde_json::from_str(json_literal)?;
             let expected = ResponseItem::WebSearchCall {
-                id: expected_id.clone(),
-                status: expected_status.clone(),
-                action: expected_action.clone(),
+                id: expected_id,
+                status: expected_status,
+                action: expected_action,
             };
             assert_eq!(parsed, expected);
 

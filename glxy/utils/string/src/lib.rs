@@ -45,31 +45,6 @@ pub fn take_last_bytes_at_char_boundary(s: &str, maxb: usize) -> &str {
     &s[start..]
 }
 
-/// Sanitize a tag value to comply with metric tag validation rules:
-/// only ASCII alphanumeric, '.', '_', '-', and '/' are allowed.
-pub fn sanitize_metric_tag_value(value: &str) -> String {
-    const MAX_LEN: usize = 256;
-    let sanitized: String = value
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | '/') {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let trimmed = sanitized.trim_matches('_');
-    if trimmed.is_empty() || trimmed.chars().all(|ch| !ch.is_ascii_alphanumeric()) {
-        return "unspecified".to_string();
-    }
-    if trimmed.len() <= MAX_LEN {
-        trimmed.to_string()
-    } else {
-        trimmed[..MAX_LEN].to_string()
-    }
-}
-
 /// Find all UUIDs in a string.
 #[allow(clippy::unwrap_used)]
 pub fn find_uuids(s: &str) -> Vec<String> {
@@ -124,7 +99,6 @@ fn parse_markdown_hash_location_point(point: &str) -> Option<(&str, Option<&str>
 mod tests {
     use super::find_uuids;
     use super::normalize_markdown_hash_location_suffix;
-    use super::sanitize_metric_tag_value;
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -153,18 +127,6 @@ mod tests {
             find_uuids(input),
             vec!["55e5d6f7-8a7f-4d2a-8d88-123456789012".to_string()]
         );
-    }
-
-    #[test]
-    fn sanitize_metric_tag_value_trims_and_fills_unspecified() {
-        let msg = "///";
-        assert_eq!(sanitize_metric_tag_value(msg), "unspecified");
-    }
-
-    #[test]
-    fn sanitize_metric_tag_value_replaces_invalid_chars() {
-        let msg = "bad value!";
-        assert_eq!(sanitize_metric_tag_value(msg), "bad_value");
     }
 
     #[test]

@@ -45,22 +45,6 @@ pub enum ProviderError {
 }
 
 impl ProviderError {
-    pub fn telemetry_type(&self) -> &'static str {
-        match self {
-            ProviderError::Authentication(_) => "auth",
-            ProviderError::ContextLengthExceeded(_) => "context_length",
-            ProviderError::RateLimitExceeded { .. } => "rate_limit",
-            ProviderError::ServerError(_) => "server",
-            ProviderError::NetworkError(_) => "network",
-            ProviderError::RequestFailed(_) => "request",
-            ProviderError::ExecutionError(_) => "execution",
-            ProviderError::UsageError(_) => "usage",
-            ProviderError::NotImplemented(_) => "not_implemented",
-            ProviderError::EndpointNotFound(_) => "endpoint_not_found",
-            ProviderError::CreditsExhausted { .. } => "credits_exhausted",
-        }
-    }
-
     pub fn is_endpoint_not_found(&self) -> bool {
         matches!(self, ProviderError::EndpointNotFound(_))
     }

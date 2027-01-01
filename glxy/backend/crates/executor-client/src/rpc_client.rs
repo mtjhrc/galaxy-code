@@ -133,7 +133,6 @@ impl RpcClient {
                 id: request_id.clone(),
                 method: method.to_string(),
                 params: Some(params),
-                trace: None,
             }))
             .await
             .is_err()

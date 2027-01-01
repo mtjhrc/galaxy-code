@@ -25,8 +25,7 @@ name = "subprocess_cleanup"
 path = "tests/subprocess_cleanup.rs"
 
 [features]
-default = ["telemetry", "rustls-tls"]
-telemetry = []
+default = ["rustls-tls"]
 rustls-tls = [
     "reqwest/rustls",
     "rmcp/reqwest",
@@ -44,7 +43,6 @@ native-tls = [
 
 [dependencies]
 galaxy-code-executor = { workspace = true }
-lru = "0.16"
 rmcp = { version = "=1.2.0", default-features = false, features = [
     "client",
     "macros",
@@ -83,7 +81,6 @@ axum = "0.8"
 webbrowser = "1.0"
 lazy_static = "1.5.0"
 tracing = "0.1"
-tracing-futures = { version = "0.2", features = ["futures-03"] }
 keyring = { version = "3.6.2", default-features = false, features = ["crypto-rust"] }
 serde_yaml = "0.9"
 toml = { workspace = true, features = ["preserve_order"] }
@@ -116,9 +113,6 @@ ahash = "0.8"
 tokio-util = { version = "0.7", features = ["compat"] }
 unicode-normalization = "0.1"
 
-zip = { version = "^8.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-sys-info = "0.9"
-
 schemars = { version = "1.0", default-features = false, features = [
     "derive",
 ] }
@@ -127,7 +121,6 @@ indexmap = { version = "2.12.0", features = ["serde"] }
 ignore = "0.4.25"
 rayon = "1.10"
 which = "8.0.0"
-pulldown-cmark = "0.13.0"
 paste = "1.0.15"
 shell-words = "1.1.1"
 pem = { version = "3", optional = true }

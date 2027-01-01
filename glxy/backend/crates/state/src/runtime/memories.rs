@@ -418,7 +418,7 @@ LIMIT ?
                 && row.try_get::<Option<i64>, _>("selected_for_phase2_source_updated_at")?
                     == Some(source_updated_at)
             {
-                retained_thread_ids.push(ThreadId::try_from(thread_id.clone())?);
+                retained_thread_ids.push(ThreadId::try_from(thread_id)?);
             }
             selected.push(Stage1Output::try_from(Stage1OutputRow::try_from_row(
                 &row,

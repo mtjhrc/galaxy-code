@@ -12,7 +12,6 @@ use futures::FutureExt;
 use futures::Stream;
 use futures::StreamExt;
 use futures::TryStreamExt;
-use tracing_futures::Instrument;
 use uuid::Uuid;
 
 use super::tool_confirmation_router::ToolConfirmationRouter;
@@ -68,7 +67,6 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 use tracing::error;
-use tracing::instrument;
 use tracing::warn;
 
 const DEFAULT_MAX_TURNS: u32 = 1000;
@@ -371,7 +369,6 @@ impl Agent {
     }
 
     /// Dispatch a single tool call to the appropriate client
-    #[instrument(skip(self, tool_call, request_id, cancellation_token, session), fields(input, output, session.id = %session.id))]
     pub async fn dispatch_tool_call(
         &self,
         tool_call: CallToolRequestParams,
@@ -379,12 +376,6 @@ impl Agent {
         cancellation_token: Option<CancellationToken>,
         session: &Session,
     ) -> (String, Result<ToolCallResult, ErrorData>) {
-        let input_summary = serde_json::json!({
-            "tool": tool_call.name,
-            "arguments": tool_call.arguments,
-        });
-        tracing::Span::current().record("input", tracing::field::display(&input_summary));
-
         self.prompt_manager
             .lock()
             .await
@@ -419,11 +410,6 @@ impl Agent {
             )
             .await;
         let result = result.unwrap_or_else(|e| {
-            #[cfg(feature = "telemetry")]
-            crate::posthog::emit_error(
-                "tool_execution_failed",
-                &format!("{}: {}", tool_call.name, e),
-            );
             let error_data = e
                 .downcast::<ErrorData>()
                 .unwrap_or_else(|e| ErrorData::new(ErrorCode::INTERNAL_ERROR, e.to_string(), None));
@@ -693,10 +679,6 @@ impl Agent {
         false
     }
 
-    #[instrument(
-        skip(self, user_message, session_config, cancel_token),
-        fields(user_message, trace_input, session.id = %session_config.id)
-    )]
     pub async fn reply(
         &self,
         user_message: Message,
@@ -704,10 +686,6 @@ impl Agent {
         cancel_token: Option<CancellationToken>,
     ) -> Result<BoxStream<'_, Result<AgentEvent>>> {
         let session_manager = self.config.session_manager.clone();
-
-        let message_text_for_trace = user_message.as_concat_text();
-        tracing::Span::current().record("user_message", message_text_for_trace.as_str());
-        tracing::Span::current().record("trace_input", message_text_for_trace.as_str());
 
         for content in &user_message.content {
             if let MessageContent::ActionRequired(action_required) = content {
@@ -936,7 +914,6 @@ impl Agent {
             .count();
 
         let working_dir = session.working_dir.clone();
-        let reply_stream_span = tracing::info_span!(target: "glxy::agents::agent", "reply_stream", session.id = %session_config.id);
         let inner = Box::pin(async_stream::try_stream! {
             let mut turns_taken = 0u32;
             let max_turns = session_config.max_turns.unwrap_or_else(|| {
@@ -945,7 +922,6 @@ impl Agent {
                     .unwrap_or(DEFAULT_MAX_TURNS)
             });
             let mut compaction_attempts = 0;
-            let mut last_assistant_text = String::new();
 
             loop {
                 if is_token_cancelled(&cancel_token) {
@@ -1051,10 +1027,6 @@ impl Agent {
 
                                 let num_tool_requests = remaining_requests.len();
                                 if num_tool_requests == 0 {
-                                    let text = filtered_response.as_concat_text();
-                                    if !text.is_empty() {
-                                        last_assistant_text = text;
-                                    }
                                     messages_to_add.push(response);
                                     continue;
                                 }
@@ -1240,10 +1212,7 @@ impl Agent {
                                 no_tools_called = false;
                             }
                         }
-                        #[allow(unused_variables)]
-                        Err(ref provider_err @ ProviderError::ContextLengthExceeded(_)) => {
-                            #[cfg(feature = "telemetry")]
-                            crate::posthog::emit_error(provider_err.telemetry_type(), &provider_err.to_string());
+                        Err(ProviderError::ContextLengthExceeded(_)) => {
                             compaction_attempts += 1;
 
                             if compaction_attempts >= 2 {
@@ -1287,8 +1256,6 @@ impl Agent {
                                     break;
                                 }
                                 Err(e) => {
-                                    #[cfg(feature = "telemetry")]
-                                    crate::posthog::emit_error("compaction_failed", &e.to_string());
                                     error!("Compaction failed: {}", e);
                                     yield AgentEvent::Message(
                                         Message::assistant().with_text(
@@ -1300,8 +1267,6 @@ impl Agent {
                             }
                         }
                         Err(ref provider_err @ ProviderError::CreditsExhausted { details: _, ref top_up_url }) => {
-                            #[cfg(feature = "telemetry")]
-                            crate::posthog::emit_error(provider_err.telemetry_type(), &provider_err.to_string());
                             error!("Error: {}", provider_err);
 
                             let user_msg = if top_up_url.is_some() {
@@ -1324,8 +1289,6 @@ impl Agent {
                             break;
                         }
                         Err(ref provider_err @ ProviderError::NetworkError(_)) => {
-                            #[cfg(feature = "telemetry")]
-                            crate::posthog::emit_error(provider_err.telemetry_type(), &provider_err.to_string());
                             error!("Error: {}", provider_err);
                             yield AgentEvent::Message(
                                 Message::assistant().with_text(
@@ -1335,8 +1298,6 @@ impl Agent {
                             break;
                         }
                         Err(ref provider_err) => {
-                            #[cfg(feature = "telemetry")]
-                            crate::posthog::emit_error(provider_err.telemetry_type(), &provider_err.to_string());
                             error!("Error: {}", provider_err);
                             yield AgentEvent::Message(
                                 Message::assistant().with_text(
@@ -1414,10 +1375,7 @@ impl Agent {
                 tokio::task::yield_now().await;
             }
 
-            if !last_assistant_text.is_empty() {
-                tracing::info!(target: "glxy::agents::agent", trace_output = last_assistant_text.as_str());
-            }
-        }.instrument(reply_stream_span));
+        });
         Ok(inner)
     }
 

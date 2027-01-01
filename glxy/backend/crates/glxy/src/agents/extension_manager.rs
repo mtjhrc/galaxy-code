@@ -40,7 +40,6 @@ use super::tool_execution::ToolCallResult;
 use super::types::SharedProvider;
 use crate::agents::extension::Envs;
 use crate::agents::extension::ProcessExit;
-use crate::agents::extension_malware_check;
 use crate::agents::mcp_client::McpClient;
 use crate::agents::mcp_client::McpClientTrait;
 use crate::config::extensions::name_to_key;
@@ -541,9 +540,6 @@ impl ExtensionManager {
                 if let Some(sid) = session_id {
                     all_envs.insert("AGENT_SESSION_ID".to_string(), sid.to_string());
                 }
-
-                // Check for malicious packages before launching the process
-                extension_malware_check::deny_if_malicious_cmd_args(cmd, args).await?;
 
                 let cmd = resolve_command(cmd);
                 let command = Command::new(cmd).configure(|command| {

@@ -119,8 +119,6 @@ pub enum Feature {
     ChildAgentsMd,
     /// Allow the model to request `detail: "original"` image outputs on supported models.
     ImageDetailOriginal,
-    /// Compress request bodies (zstd) when sending streaming requests to galaxy-code-backend.
-    EnableRequestCompression,
     /// Enable collab tools.
     Collab,
     /// Enable task-path-based multi-agent routing.
@@ -597,12 +595,6 @@ pub const FEATURES: &[FeatureSpec] = &[
         key: "remote_models",
         stage: Stage::Removed,
         default_enabled: false,
-    },
-    FeatureSpec {
-        id: Feature::EnableRequestCompression,
-        key: "enable_request_compression",
-        stage: Stage::Stable,
-        default_enabled: true,
     },
     FeatureSpec {
         id: Feature::Collab,

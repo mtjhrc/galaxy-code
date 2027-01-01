@@ -12,42 +12,6 @@ use super::Agent;
 pub const COMPACT_TRIGGERS: &[&str] =
     &["/compact", "Please compact this conversation", "/summarize"];
 
-pub struct CommandDef {
-    pub name: &'static str,
-    pub description: &'static str,
-}
-
-static COMMANDS: &[CommandDef] = &[
-    CommandDef {
-        name: "prompts",
-        description: "List available prompts, optionally filtered by extension",
-    },
-    CommandDef {
-        name: "prompt",
-        description: "Execute a prompt or show its info with --info",
-    },
-    CommandDef {
-        name: "compact",
-        description: "Compact the conversation history",
-    },
-    CommandDef {
-        name: "clear",
-        description: "Clear the conversation history",
-    },
-    CommandDef {
-        name: "skills",
-        description: "List installed skills and other available sources",
-    },
-    CommandDef {
-        name: "doctor",
-        description: "Check that your Galaxy Code setup is working",
-    },
-];
-
-pub fn list_commands() -> &'static [CommandDef] {
-    COMMANDS
-}
-
 impl Agent {
     pub async fn execute_command(
         &self,
@@ -82,7 +46,6 @@ impl Agent {
             "compact" => self.handle_compact_command(session_id).await,
             "clear" => self.handle_clear_command(session_id).await,
             "skills" => self.handle_skills_command(session_id).await,
-            "doctor" => Ok(Some(crate::doctor::run(self, session_id).await?)),
             _ => Ok(None),
         }
     }

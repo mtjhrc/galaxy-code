@@ -652,18 +652,7 @@
         "method": {
           "type": "string"
         },
-        "params": true,
-        "trace": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/W3cTraceContext"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional W3C Trace Context for distributed tracing."
-        }
+        "params": true
       },
       "required": [
         "id",
@@ -1752,23 +1741,6 @@
       "title": "ToolRequestUserInputResponse",
       "type": "object"
     },
-    "W3cTraceContext": {
-      "properties": {
-        "traceparent": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "tracestate": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
     "v2": {
       "AbsolutePathBuf": {
         "description": "A path that is guaranteed to be absolute and normalized (though it is not guaranteed to be canonicalized or exist on the filesystem).\n\nIMPORTANT: When deserializing an `AbsolutePathBuf`, a base path must be set using [AbsolutePathBufGuard::new]. If no base path is set, the deserialization will fail unless the path being deserialized is already absolute.",
@@ -1910,17 +1882,6 @@
       },
       "AgentPath": {
         "type": "string"
-      },
-      "AnalyticsConfig": {
-        "properties": {
-          "enabled": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
       },
       "AppBranding": {
         "description": "EXPERIMENTAL - app metadata returned by app-list APIs.",
@@ -3184,17 +3145,6 @@
       "Config": {
         "additionalProperties": true,
         "properties": {
-          "analytics": {
-            "anyOf": [
-              {
-                "$ref": "#/definitions/v2/AnalyticsConfig"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Deprecated compatibility field. Analytics configuration is ignored."
-          },
           "approval_policy": {
             "anyOf": [
               {
@@ -4325,57 +4275,6 @@
           "MCP_SERVER_CONFIG"
         ],
         "type": "string"
-      },
-      "FeedbackUploadParams": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "properties": {
-          "classification": {
-            "type": "string"
-          },
-          "extraLogFiles": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "includeLogs": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "threadId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "classification",
-          "includeLogs"
-        ],
-        "title": "FeedbackUploadParams",
-        "type": "object"
-      },
-      "FeedbackUploadResponse": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "properties": {
-          "threadId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "threadId"
-        ],
-        "title": "FeedbackUploadResponse",
-        "type": "object"
       },
       "FileChangeOutputDeltaNotification": {
         "$schema": "http://json-schema.org/draft-07/schema#",

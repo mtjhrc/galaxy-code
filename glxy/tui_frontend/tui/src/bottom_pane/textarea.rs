@@ -1421,7 +1421,7 @@ impl TextArea {
             let y = area.y + row as u16;
             let line_range = r.start..r.end - 1;
             buf.set_style(Rect::new(area.x, y, area.width, 1), base_style);
-            let masked = self.text[line_range.clone()]
+            let masked = self.text[line_range]
                 .chars()
                 .map(|_| mask_char)
                 .collect::<String>();

@@ -23,8 +23,6 @@ use crate::exec_command::strip_bash_lc_and_escape;
 use crate::external_editor;
 use crate::history_cell;
 use crate::history_cell::HistoryCell;
-#[cfg(not(debug_assertions))]
-use crate::history_cell::UpdateAvailableHistoryCell;
 
 #[cfg(test)]
 use crate::multi_agents::format_agent_picker_item_name;
@@ -38,8 +36,7 @@ use crate::resume_picker::SessionSelection;
 use crate::test_support::PathBufExt;
 use crate::tui;
 use crate::tui::TuiEvent;
-use crate::update_action::UpdateAction;
-use crate::version::CODEX_CLI_VERSION;
+use crate::version::GALAXY_CODE_VERSION;
 use agent_client_protocol::Error as AcpError;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
@@ -215,7 +212,6 @@ pub struct AppExitInfo {
     pub token_usage: TokenUsage,
     pub thread_id: Option<ThreadId>,
     pub thread_name: Option<String>,
-    pub update_action: Option<UpdateAction>,
     pub exit_reason: ExitReason,
 }
 
@@ -225,7 +221,6 @@ impl AppExitInfo {
             token_usage: TokenUsage::default(),
             thread_id: None,
             thread_name: None,
-            update_action: None,
             exit_reason: ExitReason::Fatal(message.into()),
         }
     }
@@ -497,10 +492,6 @@ pub(crate) struct App {
     /// This is used after a confirmed thread rollback to ensure scrollback reflects the trimmed
     /// transcript cells.
     pub(crate) backtrack_render_pending: bool,
-    /// When set, the TUI uses the glxy session server on this Unix domain socket path.
-    /// Set when the user confirms an update; propagated on exit.
-    pub(crate) pending_update_action: Option<UpdateAction>,
-
     thread_event_channels: HashMap<ThreadId, ThreadEventChannel>,
     thread_event_listener_tasks: HashMap<ThreadId, JoinHandle<()>>,
     agent_navigation: AgentNavigationState,
@@ -620,7 +611,7 @@ impl App {
     }
 
     fn clear_ui_header_lines(&self, width: u16) -> Vec<Line<'static>> {
-        self.clear_ui_header_lines_with_version(width, CODEX_CLI_VERSION)
+        self.clear_ui_header_lines_with_version(width, GALAXY_CODE_VERSION)
     }
 
     fn queue_clear_ui_header(&mut self, tui: &mut tui::Tui) {
@@ -1914,9 +1905,6 @@ impl App {
             chat_widget.on_rate_limit_snapshot(Some(snapshot));
         }
 
-        #[cfg(not(debug_assertions))]
-        let upgrade_version = crate::updates::get_upgrade_version(&config);
-
         let mut app = Self {
             splash: animate_start.then(splash::Splash::new),
             app_event_tx,
@@ -1932,7 +1920,6 @@ impl App {
             terminal_title_invalid_items_warned: terminal_title_invalid_items_warned.clone(),
             backtrack: BacktrackState::default(),
             backtrack_render_pending: false,
-            pending_update_action: None,
             thread_event_channels: HashMap::new(),
             thread_event_listener_tasks: HashMap::new(),
             agent_navigation: AgentNavigationState::default(),
@@ -1977,85 +1964,59 @@ impl App {
         let mut listen_for_app_server_events = true;
         let mut waiting_for_initial_session_configured = wait_for_initial_session_configured;
 
-        #[cfg(not(debug_assertions))]
-        let pre_loop_exit_reason = if let Some(latest_version) = upgrade_version {
-            let control = app
-                .handle_event(
-                    tui,
-                    &mut app_server,
-                    AppEvent::InsertHistoryCell(Box::new(UpdateAvailableHistoryCell::new(
-                        latest_version,
-                        crate::update_action::get_update_action(),
-                    ))),
-                )
-                .await?;
-            match control {
-                AppRunControl::Continue => None,
-                AppRunControl::Exit(exit_reason) => Some(exit_reason),
-            }
-        } else {
-            None
-        };
-        #[cfg(debug_assertions)]
-        let pre_loop_exit_reason: Option<ExitReason> = None;
-
-        let exit_reason_result = if let Some(exit_reason) = pre_loop_exit_reason {
-            Ok(exit_reason)
-        } else {
-            loop {
-                let control = select! {
-                    Some(event) = app_event_rx.recv() => {
-                        match app.handle_event(tui, &mut app_server, event).await {
-                            Ok(control) => control,
-                            Err(err) => break Err(err),
-                        }
+        let exit_reason_result = loop {
+            let control = select! {
+                Some(event) = app_event_rx.recv() => {
+                    match app.handle_event(tui, &mut app_server, event).await {
+                        Ok(control) => control,
+                        Err(err) => break Err(err),
                     }
-                    active = async {
-                        if let Some(rx) = app.active_thread_rx.as_mut() {
-                            rx.recv().await
-                        } else {
-                            None
-                        }
-                    }, if App::should_handle_active_thread_events(
-                        waiting_for_initial_session_configured,
-                        app.active_thread_rx.is_some()
-                    ) => {
-                        if let Some(event) = active {
-                            if let Err(err) = app.handle_active_thread_event(tui, &mut app_server, event).await {
-                                break Err(err);
-                            }
-                        } else {
-                            app.clear_active_thread().await;
-                        }
-                        AppRunControl::Continue
+                }
+                active = async {
+                    if let Some(rx) = app.active_thread_rx.as_mut() {
+                        rx.recv().await
+                    } else {
+                        None
                     }
-                    Some(event) = tui_events.next() => {
-                        match app.handle_tui_event(tui, event).await {
-                            Ok(control) => control,
-                            Err(err) => break Err(err),
-                        }
-                    }
-                    app_server_event = app_server.next_event(), if listen_for_app_server_events => {
-                        match app_server_event {
-                            Some(event) => app.handle_acp_event(&app_server, event).await,
-                            None => {
-                                listen_for_app_server_events = false;
-                                tracing::warn!("app-server event stream closed");
-                            }
-                        }
-                        AppRunControl::Continue
-                    }
-                };
-                if App::should_stop_waiting_for_initial_session(
+                }, if App::should_handle_active_thread_events(
                     waiting_for_initial_session_configured,
-                    app.primary_thread_id,
-                ) {
-                    waiting_for_initial_session_configured = false;
+                    app.active_thread_rx.is_some()
+                ) => {
+                    if let Some(event) = active {
+                        if let Err(err) = app.handle_active_thread_event(tui, &mut app_server, event).await {
+                            break Err(err);
+                        }
+                    } else {
+                        app.clear_active_thread().await;
+                    }
+                    AppRunControl::Continue
                 }
-                match control {
-                    AppRunControl::Continue => {}
-                    AppRunControl::Exit(reason) => break Ok(reason),
+                Some(event) = tui_events.next() => {
+                    match app.handle_tui_event(tui, event).await {
+                        Ok(control) => control,
+                        Err(err) => break Err(err),
+                    }
                 }
+                app_server_event = app_server.next_event(), if listen_for_app_server_events => {
+                    match app_server_event {
+                        Some(event) => app.handle_acp_event(&app_server, event).await,
+                        None => {
+                            listen_for_app_server_events = false;
+                            tracing::warn!("app-server event stream closed");
+                        }
+                    }
+                    AppRunControl::Continue
+                }
+            };
+            if App::should_stop_waiting_for_initial_session(
+                waiting_for_initial_session_configured,
+                app.primary_thread_id,
+            ) {
+                waiting_for_initial_session_configured = false;
+            }
+            match control {
+                AppRunControl::Continue => {}
+                AppRunControl::Exit(reason) => break Ok(reason),
             }
         };
         if let Err(err) = app_server.shutdown().await {
@@ -2078,7 +2039,6 @@ impl App {
             token_usage: app.token_usage(),
             thread_id: app.chat_widget.thread_id(),
             thread_name: app.chat_widget.thread_name(),
-            update_action: app.pending_update_action,
             exit_reason,
         })
     }
@@ -5006,7 +4966,6 @@ mod tests {
             terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
             backtrack: BacktrackState::default(),
             backtrack_render_pending: false,
-            pending_update_action: None,
             thread_event_channels: HashMap::new(),
             thread_event_listener_tasks: HashMap::new(),
             agent_navigation: AgentNavigationState::default(),
@@ -5043,7 +5002,6 @@ mod tests {
                 terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
                 backtrack: BacktrackState::default(),
                 backtrack_render_pending: false,
-                pending_update_action: None,
                 thread_event_channels: HashMap::new(),
                 thread_event_listener_tasks: HashMap::new(),
                 agent_navigation: AgentNavigationState::default(),

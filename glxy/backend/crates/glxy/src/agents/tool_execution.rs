@@ -108,7 +108,6 @@ impl Agent {
 
                 if let Some(finding_id) = get_security_finding_id_from_results(&request.id, inspection_results) {
                     tracing::info!(
-                        monotonic_counter.glxy.prompt_injection_user_decisions = 1,
                         decision = ?confirmation.permission,
                         finding_id = %finding_id,
                         tool_request_id = %request.id,

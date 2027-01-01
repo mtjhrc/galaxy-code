@@ -694,13 +694,6 @@ pub struct AppsConfig {
     pub apps: HashMap<String, AppConfig>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export_to = "v2/")]
-pub struct AnalyticsConfig {
-    pub enabled: Option<bool>,
-}
-
 const fn default_enabled() -> bool {
     true
 }
@@ -741,8 +734,6 @@ pub struct Config {
     pub model_reasoning_summary: Option<ReasoningSummary>,
     pub model_verbosity: Option<Verbosity>,
     pub service_tier: Option<ServiceTier>,
-    /// Deprecated compatibility field. Analytics configuration is ignored.
-    pub analytics: Option<AnalyticsConfig>,
     #[experimental("config/read.apps")]
     #[serde(default)]
     pub apps: Option<AppsConfig>,
@@ -2065,27 +2056,6 @@ pub struct McpServerOauthLoginParams {
 #[ts(export_to = "v2/")]
 pub struct McpServerOauthLoginResponse {
     pub authorization_url: String,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct FeedbackUploadParams {
-    pub classification: String,
-    #[ts(optional = nullable)]
-    pub reason: Option<String>,
-    #[ts(optional = nullable)]
-    pub thread_id: Option<String>,
-    pub include_logs: bool,
-    #[ts(optional = nullable)]
-    pub extra_log_files: Option<Vec<PathBuf>>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "v2/")]
-pub struct FeedbackUploadResponse {
-    pub thread_id: String,
 }
 
 /// Read a file from the host filesystem.
@@ -6732,7 +6702,6 @@ mod tests {
             model_reasoning_summary: None,
             model_verbosity: None,
             service_tier: None,
-            analytics: None,
             apps: None,
             additional: HashMap::new(),
         });
@@ -6765,7 +6734,6 @@ mod tests {
             model_reasoning_summary: None,
             model_verbosity: None,
             service_tier: None,
-            analytics: None,
             apps: None,
             additional: HashMap::new(),
         });
@@ -6820,7 +6788,6 @@ mod tests {
             model_reasoning_summary: None,
             model_verbosity: None,
             service_tier: None,
-            analytics: None,
             apps: None,
             additional: HashMap::new(),
         });
@@ -6869,7 +6836,6 @@ mod tests {
             model_reasoning_summary: None,
             model_verbosity: None,
             service_tier: None,
-            analytics: None,
             apps: None,
             additional: HashMap::new(),
         });

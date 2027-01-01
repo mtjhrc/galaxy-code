@@ -77,8 +77,6 @@ mod theme_picker;
 mod tooltips;
 mod tui;
 mod ui_consts;
-pub mod update_action;
-mod updates;
 mod version;
 
 mod wrapping;
@@ -254,10 +252,6 @@ pub async fn run_main(mut cli: Cli) -> std::io::Result<AppExitInfo> {
         .with_writer(non_blocking)
         .with_target(true)
         .with_ansi(false)
-        .with_span_events(
-            tracing_subscriber::fmt::format::FmtSpan::NEW
-                | tracing_subscriber::fmt::format::FmtSpan::CLOSE,
-        )
         // ACP wire TRACE includes reverse request results (SSH answers).
         .with_filter(tracing_subscriber::filter::filter_fn(|meta| {
             !meta.target().starts_with("agent_client_protocol")
@@ -306,7 +300,6 @@ async fn run_ratatui_app(
             token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
             thread_id: None,
             thread_name: None,
-            update_action: None,
             exit_reason: ExitReason::Fatal(format!(
                 "No saved session found with ID {id_str}. Run `glxy {action}` without an ID to choose from existing sessions."
             )),
@@ -386,7 +379,6 @@ async fn run_ratatui_app(
                         token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
                         thread_id: None,
                         thread_name: None,
-                        update_action: None,
                         exit_reason: ExitReason::UserRequested,
                     });
                 }
@@ -449,7 +441,6 @@ async fn run_ratatui_app(
                     token_usage: galaxy_code_protocol::protocol::TokenUsage::default(),
                     thread_id: None,
                     thread_name: None,
-                    update_action: None,
                     exit_reason: ExitReason::UserRequested,
                 });
             }

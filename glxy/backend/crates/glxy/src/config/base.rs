@@ -798,7 +798,6 @@ config_value!(provider, String);
 config_value!(model, String);
 config_value!(fast_model, String);
 config_value!(prompt_editor, Option<String>);
-config_value!(max_active_agents, usize);
 config_value!(disable_session_naming, bool);
 config_value!(GEMINI3_THINKING_LEVEL, String);
 config_value!(CLAUDE_THINKING_TYPE, String);
