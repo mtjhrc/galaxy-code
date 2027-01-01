@@ -2,7 +2,6 @@
 
 pub use glxy::agents::run_worker;
 pub use glxy::agents::WORKER_ARG;
-mod adapters;
 pub use glxy_sdk::custom_requests;
 pub mod server;
 pub mod server_factory;
