@@ -32,11 +32,8 @@ use crate::pager_overlay::Overlay;
 
 use crate::render::highlight::highlight_bash_to_lines;
 use crate::resume_picker::SessionSelection;
-#[cfg(test)]
-use crate::test_support::PathBufExt;
 use crate::tui;
 use crate::tui::TuiEvent;
-use crate::version::GALAXY_CODE_VERSION;
 use agent_client_protocol::Error as AcpError;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
@@ -103,11 +100,12 @@ pub(crate) mod acp_adapter;
 #[path = "app/acp_requests.rs"]
 pub(crate) mod acp_requests;
 mod agent_navigation;
+mod draw_chat;
 
 mod pending_interactive_replay;
-mod splash;
 mod ssh;
 mod team;
+mod welcome;
 
 use self::acp_requests::PendingAcpRequests;
 use self::agent_navigation::AgentNavigationDirection;
@@ -464,7 +462,9 @@ async fn prepare_startup_tooltip_override(
 }
 
 pub(crate) struct App {
-    splash: Option<splash::Splash>,
+    /// Animated galaxy banner that owns the top of the viewport until the first
+    /// turn is submitted.
+    welcome: Option<welcome::Welcome>,
     pub(crate) app_event_tx: AppEventSender,
     pub(crate) chat_widget: ChatWidget,
     /// Config is stored here so we can recreate ChatWidgets as needed.
@@ -592,38 +592,7 @@ impl App {
             .add_info_message(format!("Opened {url} in your browser."), /*hint*/ None);
     }
 
-    fn clear_ui_header_lines_with_version(
-        &self,
-        width: u16,
-        version: &'static str,
-    ) -> Vec<Line<'static>> {
-        history_cell::SessionHeaderHistoryCell::new(
-            self.chat_widget.current_model().to_string(),
-            self.chat_widget.current_reasoning_effort(),
-            self.chat_widget.should_show_fast_status(
-                self.chat_widget.current_model(),
-                self.chat_widget.current_service_tier(),
-            ),
-            self.config.cwd.to_path_buf(),
-            version,
-        )
-        .display_lines(width)
-    }
-
-    fn clear_ui_header_lines(&self, width: u16) -> Vec<Line<'static>> {
-        self.clear_ui_header_lines_with_version(width, GALAXY_CODE_VERSION)
-    }
-
-    fn queue_clear_ui_header(&mut self, tui: &mut tui::Tui) {
-        let width = tui.terminal.last_known_screen_size.width;
-        let header_lines = self.clear_ui_header_lines(width);
-        if !header_lines.is_empty() {
-            tui.insert_history_lines(header_lines);
-            self.has_emitted_history_lines = true;
-        }
-    }
-
-    fn clear_terminal_ui(&mut self, tui: &mut tui::Tui, redraw_header: bool) -> Result<()> {
+    fn clear_terminal_ui(&mut self, tui: &mut tui::Tui) -> Result<()> {
         let is_alt_screen_active = tui.is_alt_screen_active();
 
         // Drop queued history insertions so stale transcript lines cannot be flushed after /clear.
@@ -645,10 +614,6 @@ impl App {
             tui.terminal.set_viewport_area(area);
         }
         self.has_emitted_history_lines = false;
-
-        if redraw_header {
-            self.queue_clear_ui_header(tui);
-        }
         Ok(())
     }
 
@@ -1580,7 +1545,7 @@ impl App {
         self.replace_chat_widget(ChatWidget::new_with_app_event(init));
 
         self.reset_app_ui_state_after_clear();
-        self.clear_terminal_ui(tui, /*redraw_header*/ false)?;
+        self.clear_terminal_ui(tui)?;
         self.replay_thread_snapshot(snapshot, true);
         self.sync_active_agent_label();
         self.restore_failed(thread_id);
@@ -1782,7 +1747,7 @@ impl App {
         let enhanced_keys_supported = tui.enhanced_keys_supported();
         let wait_for_initial_session_configured =
             Self::should_wait_for_initial_session(&session_selection);
-        let animate_start = config.animations
+        let show_welcome_logo = config.animations
             && matches!(session_selection, SessionSelection::StartFresh)
             && initial_prompt.is_none()
             && initial_images.is_empty();
@@ -1882,7 +1847,7 @@ impl App {
         }
 
         let mut app = Self {
-            splash: animate_start.then(splash::Splash::new),
+            welcome: None,
             app_event_tx,
             chat_widget,
             config,
@@ -1906,6 +1871,9 @@ impl App {
             pending_primary_events: VecDeque::new(),
             pending_acp_requests: PendingAcpRequests::default(),
         };
+        if show_welcome_logo {
+            app.insert_welcome_logo(tui);
+        }
         if let Some(started) = initial_started_thread {
             if let Some(target) = app_server.start_executor.take() {
                 let thread = started.session.thread_id;
@@ -2024,13 +1992,16 @@ impl App {
         tui: &mut tui::Tui,
         event: TuiEvent,
     ) -> Result<AppRunControl> {
-        if !matches!(event, TuiEvent::Draw) && self.splash.take().is_some() {
+        if matches!(event, TuiEvent::Key(_) | TuiEvent::Paste(_)) && self.freeze_welcome() {
             tui.frame_requester().schedule_frame();
         }
         if matches!(event, TuiEvent::Draw) {
             let size = tui.terminal.size()?;
             if size != tui.terminal.last_known_screen_size {
                 self.refresh_status_line();
+                // The logo is repainted at absolute rows, so a resize makes its
+                // position stale: freeze it where it was printed.
+                self.freeze_welcome();
             }
         }
 
@@ -2087,7 +2058,7 @@ impl App {
                     .await;
             }
             AppEvent::ClearUi => {
-                self.clear_terminal_ui(tui, /*redraw_header*/ false)?;
+                self.clear_terminal_ui(tui)?;
                 self.reset_app_ui_state_after_clear();
 
                 self.start_fresh_session_with_summary_hint(tui, app_server)
@@ -2232,6 +2203,8 @@ impl App {
                 if let Some(Overlay::Transcript(t)) = &mut self.overlay {
                     t.insert_cell(cell.clone());
                     tui.frame_requester().schedule_frame();
+                    self.transcript_cells.push(cell);
+                    return Ok(AppRunControl::Continue);
                 }
                 self.transcript_cells.push(cell.clone());
                 let mut display = cell.display_lines(tui.terminal.last_known_screen_size.width);
@@ -2250,6 +2223,7 @@ impl App {
                         self.deferred_history_lines.extend(display);
                     } else {
                         tui.insert_history_lines(display);
+                        self.note_welcome_history_insert();
                     }
                 }
             }
@@ -3028,13 +3002,12 @@ impl App {
                 if !self.chat_widget.can_run_ctrl_l_clear_now() {
                     return;
                 }
-                if let Err(err) = self.clear_terminal_ui(tui, /*redraw_header*/ false) {
+                if let Err(err) = self.clear_terminal_ui(tui) {
                     tracing::warn!(error = %err, "failed to clear terminal UI");
                     self.chat_widget
                         .add_error_message(format!("Failed to clear terminal UI: {err}"));
                 } else {
                     self.reset_app_ui_state_after_clear();
-                    self.queue_clear_ui_header(tui);
                     tui.frame_requester().schedule_frame();
                 }
             }
@@ -3173,7 +3146,6 @@ mod tests {
     use crate::chatwidget::ChatWidgetInit;
     use crate::chatwidget::create_initial_user_message;
     use crate::chatwidget::tests::make_chatwidget_manual_with_sender;
-    use crate::chatwidget::tests::set_chatgpt_auth;
     use crate::history_cell::AgentMessageCell;
     use crate::history_cell::HistoryCell;
     use crate::history_cell::UserHistoryCell;
@@ -4735,172 +4707,12 @@ mod tests {
         assert_snapshot!("agent_picker_item_name", snapshot);
     }
 
-    async fn render_clear_ui_header_after_long_transcript_for_snapshot() -> String {
-        let mut app = make_test_app().await;
-        app.config.cwd = PathBuf::from("/tmp/project");
-        app.chat_widget.set_model("gpt-test");
-        app.chat_widget
-            .set_reasoning_effort(Some(ReasoningEffortConfig::High));
-        let story_part_one = "In the cliffside town of Bracken Ferry, the lighthouse had been dark for \
-            nineteen years, and the children were told it was because the sea no longer wanted a \
-            guide. Mara, who repaired clocks for a living, found that hard to believe. Every dawn she \
-            heard the gulls circling the empty tower, and every dusk she watched ships hesitate at the \
-            mouth of the bay as if listening for a signal that never came. When an old brass key fell \
-            out of a cracked parcel in her workshop, tagged only with the words 'for the lamp room,' \
-            she decided to climb the hill and see what the town had forgotten.";
-        let story_part_two = "Inside the lighthouse she found gears wrapped in oilcloth, logbooks filled \
-            with weather notes, and a lens shrouded beneath salt-stiff canvas. The mechanism was not \
-            broken, only unfinished. Someone had removed the governor spring and hidden it in a false \
-            drawer, along with a letter from the last keeper admitting he had darkened the light on \
-            purpose after smugglers threatened his family. Mara spent the night rebuilding the clockwork \
-            from spare watch parts, her fingers blackened with soot and grease, while a storm gathered \
-            over the water and the harbor bells began to ring.";
-        let story_part_three = "At midnight the first squall hit, and the fishing boats returned early, \
-            blind in sheets of rain. Mara wound the mechanism, set the teeth by hand, and watched the \
-            great lens begin to turn in slow, certain arcs. The beam swept across the bay, caught the \
-            whitecaps, and reached the boats just as they were drifting toward the rocks below the \
-            eastern cliffs. In the morning the town square was crowded with wet sailors, angry elders, \
-            and wide-eyed children, but when the oldest captain placed the keeper's log on the fountain \
-            and thanked Mara for relighting the coast, nobody argued. By sunset, Bracken Ferry had a \
-            lighthouse again, and Mara had more clocks to mend than ever because everyone wanted \
-            something in town to keep better time.";
-
-        let user_cell = |text: &str| -> Arc<dyn HistoryCell> {
-            Arc::new(UserHistoryCell {
-                message: text.to_string(),
-                text_elements: Vec::new(),
-                local_image_paths: Vec::new(),
-                remote_image_urls: Vec::new(),
-            }) as Arc<dyn HistoryCell>
-        };
-        let agent_cell = |text: &str| -> Arc<dyn HistoryCell> {
-            Arc::new(AgentMessageCell::new(
-                vec![Line::from(text.to_string())],
-                /*is_first_line*/ true,
-            )) as Arc<dyn HistoryCell>
-        };
-        let make_header = |is_first| -> Arc<dyn HistoryCell> {
-            let event = SessionConfiguredEvent {
-                session_id: ThreadId::new(),
-                forked_from_id: None,
-                thread_name: None,
-                model: "gpt-test".to_string(),
-                model_provider_id: "test-provider".to_string(),
-                service_tier: None,
-                approval_policy: AskForApproval::Never,
-                approvals_reviewer: ApprovalsReviewer::User,
-                sandbox_policy: SandboxPolicy::new_read_only_policy(),
-                cwd: PathBuf::from("/tmp/project").abs().to_path_buf(),
-                reasoning_effort: Some(ReasoningEffortConfig::High),
-                history_log_id: 0,
-                history_entry_count: 0,
-                initial_messages: None,
-                rollout_path: Some(PathBuf::new()),
-            };
-            Arc::new(new_session_info(
-                app.chat_widget.config_ref(),
-                app.chat_widget.current_model(),
-                event,
-                is_first,
-                /*tooltip_override*/ None,
-                /*show_fast_status*/ false,
-            )) as Arc<dyn HistoryCell>
-        };
-
-        app.transcript_cells = vec![
-            make_header(true),
-            Arc::new(crate::history_cell::new_info_event(
-                "startup tip that used to replay".to_string(),
-                /*hint*/ None,
-            )) as Arc<dyn HistoryCell>,
-            user_cell("Tell me a long story about a town with a dark lighthouse."),
-            agent_cell(story_part_one),
-            user_cell("Continue the story and reveal why the light went out."),
-            agent_cell(story_part_two),
-            user_cell("Finish the story with a storm and a resolution."),
-            agent_cell(story_part_three),
-        ];
-        app.has_emitted_history_lines = true;
-
-        let rendered = app
-            .clear_ui_header_lines_with_version(/*width*/ 80, "<VERSION>")
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-
-        assert!(
-            !rendered.contains("startup tip that used to replay"),
-            "clear header should not replay startup notices"
-        );
-        assert!(
-            !rendered.contains("Bracken Ferry"),
-            "clear header should not replay prior conversation turns"
-        );
-        rendered
-    }
-
-    #[tokio::test]
-    #[cfg_attr(
-        target_os = "windows",
-        ignore = "snapshot path rendering differs on Windows"
-    )]
-    async fn clear_ui_after_long_transcript_snapshots_fresh_header_only() {
-        let rendered = render_clear_ui_header_after_long_transcript_for_snapshot().await;
-        assert_snapshot!("clear_ui_after_long_transcript_fresh_header_only", rendered);
-    }
-
-    #[tokio::test]
-    #[cfg_attr(
-        target_os = "windows",
-        ignore = "snapshot path rendering differs on Windows"
-    )]
-    async fn ctrl_l_clear_ui_after_long_transcript_reuses_clear_header_snapshot() {
-        let rendered = render_clear_ui_header_after_long_transcript_for_snapshot().await;
-        assert_snapshot!("clear_ui_after_long_transcript_fresh_header_only", rendered);
-    }
-
-    #[tokio::test]
-    #[cfg_attr(
-        target_os = "windows",
-        ignore = "snapshot path rendering differs on Windows"
-    )]
-    async fn clear_ui_header_shows_fast_status_only_for_gpt54() {
-        let mut app = make_test_app().await;
-        app.config.cwd = PathBuf::from("/tmp/project");
-        app.chat_widget.set_model("gpt-5.4");
-        app.chat_widget
-            .set_reasoning_effort(Some(ReasoningEffortConfig::XHigh));
-        app.chat_widget
-            .set_service_tier(Some(galaxy_code_protocol::config_types::ServiceTier::Fast));
-        set_chatgpt_auth(&mut app.chat_widget);
-
-        let rendered = app
-            .clear_ui_header_lines_with_version(/*width*/ 80, "<VERSION>")
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-
-        assert_snapshot!("clear_ui_header_fast_status_gpt54_only", rendered);
-    }
-
     async fn make_test_app() -> App {
         let (chat_widget, app_event_tx, _rx, _op_rx) = make_chatwidget_manual_with_sender().await;
         let config = chat_widget.config_ref().clone();
 
         App {
-            splash: None,
+            welcome: None,
             app_event_tx,
             chat_widget,
             config,
@@ -4936,7 +4748,7 @@ mod tests {
 
         (
             App {
-                splash: None,
+                welcome: None,
                 app_event_tx,
                 chat_widget,
                 config,
@@ -5213,7 +5025,6 @@ mod tests {
                 event,
                 is_first,
                 /*tooltip_override*/ None,
-                /*show_fast_status*/ false,
             )) as Arc<dyn HistoryCell>
         };
 

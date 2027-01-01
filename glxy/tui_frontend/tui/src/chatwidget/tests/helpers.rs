@@ -255,7 +255,6 @@ pub(super) async fn make_chatwidget_manual(
         last_separator_elapsed_secs: None,
         last_rendered_width: std::cell::Cell::new(None),
         current_rollout_path: None,
-        current_cwd: None,
         status_line_invalid_items_warned: Arc::new(AtomicBool::new(false)),
         terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
         last_terminal_title: None,
