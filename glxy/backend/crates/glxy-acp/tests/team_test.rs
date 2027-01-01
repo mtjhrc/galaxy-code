@@ -223,18 +223,30 @@ fn nested_replay_and_steering_at_tool_boundary() {
             .replace("mcp-fixture__get_code", "list_peers");
         let arguments =
             json!({"recipient":a.child,"message":"peer reply","mode":"steer"}).to_string();
-        let peer = include_str!("test_data/openai_tool_call.txt")
-            .replace("mcp-fixture__get_code", "send_message")
-            .replace(
-                r#""arguments":"{}""#,
-                &format!(r#""arguments":{}"#, json!(arguments)),
-            );
+        let send_message = |arguments: String| {
+            include_str!("test_data/openai_tool_call.txt")
+                .replace("mcp-fixture__get_code", "send_message")
+                .replace(
+                    r#""arguments":"{}""#,
+                    &format!(r#""arguments":{}"#, json!(arguments)),
+                )
+        };
         let fixture = OpenAiFixture::new(
             vec![
                 ("call the roster".into(), tool.leak()),
                 ("adjust before inference".into(), REPLY),
                 ("new turn only".into(), REPLY),
-                ("contact sibling".into(), peer.leak()),
+                ("contact sibling".into(), send_message(arguments).leak()),
+                (AGENT_TURN.into(), REPLY),
+                (AGENT_TURN.into(), REPLY),
+                (
+                    "contact parent".into(),
+                    send_message(
+                        json!({"recipient":root,"message":"report ready","mode":"queue"})
+                            .to_string(),
+                    )
+                    .leak(),
+                ),
                 (AGENT_TURN.into(), REPLY),
                 (AGENT_TURN.into(), REPLY),
             ],
@@ -309,6 +321,47 @@ fn nested_replay_and_steering_at_tool_boundary() {
                 _ => None,
             })
             .collect();
-        assert_eq!(views, vec![b.child, a.child]);
+        assert_eq!(views, vec![b.child.clone(), a.child]);
+
+        // A message to the idle root triggers a turn without session/prompt.
+        let start = conn.events().len();
+        let request = json!({"sessionId":root,"recipientSessionId":b.child,"clientMessageId":"u4","content":[{"type":"text","text":"contact parent"}]});
+        send_custom(conn.cx(), "_glxy/agent/message", request)
+            .await
+            .unwrap();
+        let sequence = tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                let notified = conn.next_update();
+                let mut sequence = Vec::new();
+                for n in conn
+                    .events()
+                    .into_iter()
+                    .skip(start)
+                    .filter(|n| n.session_id.0.as_ref() == root)
+                {
+                    match n.update {
+                        SessionUpdate::SessionInfoUpdate(info) => {
+                            if let Some(turn) = info
+                                .meta
+                                .as_ref()
+                                .and_then(|meta| meta.get("glxy/mailTurn"))
+                            {
+                                sequence.push(turn["state"].as_str().unwrap().to_owned());
+                            }
+                        }
+                        SessionUpdate::AgentMessageChunk(_) => sequence.push("chunk".to_owned()),
+                        _ => {}
+                    }
+                }
+                if sequence.last().is_some_and(|s| s == "idle") {
+                    sequence.dedup();
+                    break sequence;
+                }
+                notified.await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(sequence, ["running", "chunk", "idle"]);
     });
 }

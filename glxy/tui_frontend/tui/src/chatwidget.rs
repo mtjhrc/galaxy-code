@@ -5033,7 +5033,7 @@ impl ChatWidget {
     ) {
         match notification.update {
             acp::SessionUpdate::SubagentUpdate(update) => {
-                self.team_activity(update, replay_kind.is_some())
+                self.team_activity(update.state.value(), replay_kind.is_some())
             }
             acp::SessionUpdate::SessionMessage(message) => self.peer_message(message),
             acp::SessionUpdate::AgentMessageChunk(chunk) => {
@@ -5188,8 +5188,17 @@ impl ChatWidget {
             }
             acp::SessionUpdate::CurrentModeUpdate(_)
             | acp::SessionUpdate::ConfigOptionUpdate(_)
-            | acp::SessionUpdate::AvailableCommandsUpdate(_)
-            | acp::SessionUpdate::SessionInfoUpdate(_) => {}
+            | acp::SessionUpdate::AvailableCommandsUpdate(_) => {}
+            acp::SessionUpdate::SessionInfoUpdate(info) => {
+                if let Some(state) = info.meta.and_then(|mut meta| meta.remove("glxy/mailTurn")) {
+                    match serde_json::from_value(state) {
+                        Ok(state) => self.team_activity(Some(&state), replay_kind.is_some()),
+                        Err(err) => {
+                            self.add_error_message(format!("Invalid mail turn state: {err}"))
+                        }
+                    }
+                }
+            }
             _ => {}
         }
     }

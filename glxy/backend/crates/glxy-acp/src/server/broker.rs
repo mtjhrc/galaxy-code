@@ -427,32 +427,36 @@ impl Broker {
             else {
                 break;
             };
-            if let Some(m) = &member {
-                announce(
-                    &self.endpoint,
-                    m,
-                    Some(StateUpdate::Running(RunningStateUpdate::new())),
-                )?;
-            }
-            let result = backend.deliver(&mail).await;
-            if let Some(m) = &member {
-                let reason = match &result {
-                    Ok(StopReason::Cancelled) => IdleStopReason::Cancelled,
-                    Ok(StopReason::EndTurn) => IdleStopReason::EndTurn,
-                    Ok(other) => anyhow::bail!("unexpected native stop reason {other:?}"),
-                    Err(e) => IdleStopReason::Error(
-                        ErrorStopReason::new()
-                            .error(SessionError::internal_error().data(e.to_string())),
+            // Mail can wake the root without a client session/prompt.
+            let publish_state = |state: StateUpdate| {
+                if let Some(m) = &member {
+                    return announce(&self.endpoint, m, Some(state));
+                }
+                let meta = Meta::from_iter([(
+                    "glxy/mailTurn".into(),
+                    serde_json::to_value(state).map_err(internal)?,
+                )]);
+                self.endpoint.send_notification(SessionNotification::new(
+                    id.to_owned(),
+                    SessionUpdate::SessionInfoUpdate(
+                        agent_client_protocol::v1::schema::SessionInfoUpdate::new().meta(meta),
                     ),
-                };
-                announce(
-                    &self.endpoint,
-                    m,
-                    Some(StateUpdate::Idle(
-                        IdleStateUpdate::new().stop_reason(reason),
-                    )),
-                )?;
-            }
+                ))
+            };
+            publish_state(StateUpdate::Running(RunningStateUpdate::new()))?;
+            let result = backend.deliver(&mail).await;
+            let reason = match &result {
+                Ok(StopReason::Cancelled) => IdleStopReason::Cancelled,
+                Ok(StopReason::EndTurn) => IdleStopReason::EndTurn,
+                Ok(other) => anyhow::bail!("unexpected native stop reason {other:?}"),
+                Err(e) => IdleStopReason::Error(
+                    ErrorStopReason::new()
+                        .error(SessionError::internal_error().data(e.to_string())),
+                ),
+            };
+            publish_state(StateUpdate::Idle(
+                IdleStateUpdate::new().stop_reason(reason),
+            ))?;
             if let Err(e) = result {
                 warn!(%id,%e,"agent delivery failed");
             }

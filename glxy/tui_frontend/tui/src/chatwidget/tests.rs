@@ -155,6 +155,7 @@ mod review_mode;
 mod slash_commands;
 mod status_and_layout;
 mod status_command_tests;
+mod team;
 
 pub(crate) use helpers::make_chatwidget_manual_with_sender;
 pub(crate) use helpers::render_bottom_popup;
