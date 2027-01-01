@@ -28,6 +28,23 @@ use tokio::time::timeout;
 
 #[tokio::test]
 async fn server_accepts_replacement_clients_until_explicit_shutdown() -> Result<()> {
+    exercise_session(std::path::Path::new(env!("CARGO_BIN_EXE_glxy")), || Ok(())).await
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn here_starts_executor_after_server_binary_is_unlinked() -> Result<()> {
+    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_glxy"));
+    let dir = tempfile::tempdir_in(binary.parent().unwrap())?;
+    let private_binary = dir.path().join("glxy");
+    std::fs::hard_link(binary, &private_binary)?;
+    exercise_session(&private_binary, || std::fs::remove_file(&private_binary)).await
+}
+
+async fn exercise_session(
+    binary: &std::path::Path,
+    before_here: impl FnOnce() -> std::io::Result<()>,
+) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let socket = dir.path().join("session.sock");
     let root = dir.path();
@@ -36,7 +53,7 @@ async fn server_accepts_replacement_clients_until_explicit_shutdown() -> Result<
         root.join("galaxy/backend_config.toml"),
         "provider='openai'\nmodel='test'\nopenai_host='http://127.0.0.1:9'\ndisable_keyring=true\nopenai_api_key='env(MOCK_KEY)'\n",
     )?;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_glxy"))
+    let mut child = Command::new(binary)
         .env("HOME", dir.path())
         .env("XDG_DATA_HOME", root)
         .env("XDG_STATE_HOME", root)
@@ -71,6 +88,7 @@ async fn server_accepts_replacement_clients_until_explicit_shutdown() -> Result<
     )
     .await?;
     let id = &session["sessionId"];
+    before_here()?;
     request(
         &mut laptop,
         "_glxy/executor/start",

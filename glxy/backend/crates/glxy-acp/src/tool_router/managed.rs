@@ -37,7 +37,6 @@ pub(super) async fn start(
     req: &ExecutorStartRequest,
     endpoint: &Endpoint,
 ) -> Result<(ExecServerClient, PathBuf, String)> {
-    let exe = std::env::current_exe()?;
     let mut auth = None;
     let (mut command, uri) = match &req.target {
         ExecutorStart::Here(path) => {
@@ -45,7 +44,12 @@ pub(super) async fn start(
                 path.is_absolute(),
                 "expected absolute server working directory"
             );
-            let mut command = Command::new(&exe);
+            // A rebuild can unlink the running server's executable. Execute
+            // the live image directly without resolving its former pathname.
+            #[cfg(target_os = "linux")]
+            let mut command = Command::new("/proc/self/exe");
+            #[cfg(not(target_os = "linux"))]
+            let mut command = Command::new(std::env::current_exe()?);
             // A persistent server can have provider keys and an SSH agent
             // in its environment. Do not copy those into model commands.
             command.env_clear();
@@ -81,6 +85,7 @@ pub(super) async fn start(
                 glxy_sdk::custom_requests::valid_ssh_destination(destination),
                 "expected [user@]host or OpenSSH alias"
             );
+            let exe = std::env::current_exe()?;
             let binary = tokio::fs::File::open(&exe).await?;
             let size = binary.metadata().await?.len();
             let dir = tempfile::Builder::new().prefix("glxy-ssh-").tempdir()?;
@@ -117,7 +122,10 @@ pub(super) async fn start(
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .context("launching executor transport")?;
+        .with_context(|| match &req.target {
+            ExecutorStart::Here(path) => format!("launching local executor in {}", path.display()),
+            ExecutorStart::Ssh(_) => "launching SSH executor transport".to_owned(),
+        })?;
     let mut input = child.stdin.take().context("missing executor input")?;
     let mut output = BufReader::new(child.stdout.take().context("missing executor output")?);
     let root = if let Some((_dir, listener, mut binary, size, destination)) = auth {
