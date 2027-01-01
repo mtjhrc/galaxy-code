@@ -8,8 +8,11 @@ async def call(name, arguments=None, **kwargs):
     payload = {"name": name, "arguments": kwargs if arguments is None else arguments}
     return _json.loads(await _call(_json.dumps(payload)))
 
-async def yield_to_model(data):
-    return _json.loads(_yield(_json.dumps(data)))
+async def _answer(ticket):
+    return _json.loads(_wait_for_model(ticket))
+
+def yield_to_model(data):
+    return _answer(_post_to_model(_json.dumps(data)))
 
 
 class Executor:

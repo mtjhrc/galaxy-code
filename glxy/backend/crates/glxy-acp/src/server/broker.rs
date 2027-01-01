@@ -191,6 +191,7 @@ impl Broker {
                     member.clone(),
                     self.endpoint.clone(),
                 ))),
+                scripts: None,
                 backend: Arc::new(agent_backend::Native {
                     server: self.server.clone(),
                     cx: self.endpoint.clone(),
@@ -427,36 +428,14 @@ impl Broker {
             else {
                 break;
             };
-            // Mail can wake the root without a client session/prompt.
-            let publish_state = |state: StateUpdate| {
-                if let Some(m) = &member {
-                    return announce(&self.endpoint, m, Some(state));
-                }
-                let meta = Meta::from_iter([(
-                    "glxy/mailTurn".into(),
-                    serde_json::to_value(state).map_err(internal)?,
-                )]);
-                self.endpoint.send_notification(SessionNotification::new(
-                    id.to_owned(),
-                    SessionUpdate::SessionInfoUpdate(
-                        agent_client_protocol::v1::schema::SessionInfoUpdate::new().meta(meta),
-                    ),
-                ))
-            };
-            publish_state(StateUpdate::Running(RunningStateUpdate::new()))?;
-            let result = backend.deliver(&mail).await;
-            let reason = match &result {
-                Ok(StopReason::Cancelled) => IdleStopReason::Cancelled,
-                Ok(StopReason::EndTurn) => IdleStopReason::EndTurn,
-                Ok(other) => anyhow::bail!("unexpected native stop reason {other:?}"),
-                Err(e) => IdleStopReason::Error(
-                    ErrorStopReason::new()
-                        .error(SessionError::internal_error().data(e.to_string())),
-                ),
-            };
-            publish_state(StateUpdate::Idle(
-                IdleStateUpdate::new().stop_reason(reason),
-            ))?;
+            let result = deliver(
+                &self.endpoint,
+                id,
+                member.as_ref(),
+                backend.as_ref(),
+                mail.input(),
+            )
+            .await;
             if let Err(e) = result {
                 warn!(%id,%e,"agent delivery failed");
             }
@@ -494,4 +473,44 @@ impl GlxyAcpAgent {
             drop(turn.lock().await);
         }
     }
+}
+
+/// Serialize state transitions for turns initiated by mail or Python workers.
+pub(super) async fn deliver(
+    endpoint: &Endpoint,
+    id: &str,
+    member: Option<&Child>,
+    backend: &dyn agent_backend::AgentBackend,
+    input: Message,
+) -> Result<()> {
+    // Mail can wake the root without a client session/prompt.
+    let publish_state = |state: StateUpdate| {
+        if let Some(m) = member {
+            return announce(endpoint, m, Some(state));
+        }
+        let meta = Meta::from_iter([(
+            "glxy/mailTurn".into(),
+            serde_json::to_value(state).map_err(internal)?,
+        )]);
+        endpoint.send_notification(SessionNotification::new(
+            id.to_owned(),
+            SessionUpdate::SessionInfoUpdate(
+                agent_client_protocol::v1::schema::SessionInfoUpdate::new().meta(meta),
+            ),
+        ))
+    };
+    publish_state(StateUpdate::Running(RunningStateUpdate::new()))?;
+    let result = backend.deliver(id, input).await;
+    let reason = match &result {
+        Ok(StopReason::Cancelled) => IdleStopReason::Cancelled,
+        Ok(StopReason::EndTurn) => IdleStopReason::EndTurn,
+        Ok(other) => anyhow::bail!("unexpected native stop reason {other:?}"),
+        Err(e) => IdleStopReason::Error(
+            ErrorStopReason::new().error(SessionError::internal_error().data(e.to_string())),
+        ),
+    };
+    publish_state(StateUpdate::Idle(
+        IdleStateUpdate::new().stop_reason(reason),
+    ))?;
+    result.map(|_| ())
 }

@@ -1,6 +1,8 @@
 //! Monty pauses at each host call. Only the outer code request is recorded in
 //! provider history. Every inner action goes through the agent's inspection and
 //! approval loop under its real name and a fresh confirmation ID.
+mod background;
+pub(super) use background::Scripts;
 mod coroutines;
 pub(super) use coroutines::Coroutines;
 pub mod worker;
@@ -46,11 +48,14 @@ const MAX_CALLS: usize = 64;
 pub struct Script {
     /// Start a fresh async Python script (up to 64 KiB).
     code: Option<String>,
+    /// Return a task ID now and wake the model on notifications, yield or completion.
+    #[serde(default)]
+    background: bool,
     /// Continue a paused script with this single-use ID and the supplied value.
     resume: Option<String>,
     /// JSON sent to the waiting yield_to_model expression. Omit for None.
     value: Option<Value>,
-    /// Discard a paused script by ID.
+    /// Cancel a running task or discard a paused script by ID.
     cancel: Option<String>,
 }
 
@@ -65,6 +70,8 @@ struct Invocation {
 enum Event {
     List(String),
     Calls(Vec<Invocation>),
+    Sleep(Duration),
+    Notify { data: Value, output: String },
     Yield { data: Value, output: String },
     Done(String),
     Error(String),
@@ -124,7 +131,7 @@ impl Worker {
         );
         let event: Event = serde_json::from_slice(&line)?;
         let count = match &event {
-            Event::List(_) | Event::Yield { .. } => 1,
+            Event::List(_) | Event::Yield { .. } | Event::Notify { .. } | Event::Sleep(_) => 1,
             Event::Calls(batch) => {
                 ensure!(!batch.is_empty(), "Empty tool batch");
                 batch.len()
@@ -151,14 +158,19 @@ impl Worker {
             match event {
                 Event::Done(text) => return Ok(Step::Complete(text)),
                 Event::Error(error) => bail!("{error}"),
+                Event::Sleep(delay) => {
+                    ensure!(delay <= Duration::from_secs(3600), "sleep exceeds one hour");
+                    tokio::time::sleep(delay).await;
+                    input = Value::Null;
+                }
+                Event::Notify { data, output } => {
+                    return Ok(Step::Notification(Box::new(self), data, output))
+                }
                 Event::Yield { data, output } => {
                     let resume = agent.coroutines.park(session, self).await?;
-                    return Ok(Step::Complete(
-                        serde_json::json!({
-                            "status":"yielded", "resume":resume, "data":data, "output":output
-                        })
-                        .to_string(),
-                    ));
+                    return Ok(Step::Paused(serde_json::json!({
+                        "status":"yielded", "resume":resume, "data":data, "output":output
+                    })));
                 }
                 Event::List(query) => {
                     let mut catalog = catalog(agent, session).await?;
@@ -230,6 +242,8 @@ struct PendingAction {
 }
 
 enum Step {
+    Paused(Value),
+    Notification(Box<Worker>, Value, String),
     Action(Box<(Worker, Vec<ToolRequest>)>),
     Complete(String),
 }
@@ -255,6 +269,7 @@ impl Script {
             .clone()
             .context("missing script arguments")?;
         let Script {
+            background,
             code,
             resume,
             value,
@@ -267,11 +282,21 @@ impl Script {
                 value.unwrap_or(Value::Null),
             ),
             (None, None, Some(id), None) => {
+                ensure!(!background, "cancel cannot be run in the background");
+                if agent.scripts.cancel(&id).await {
+                    return Ok(Step::Complete("Cancelled background script".into()));
+                }
                 drop(agent.coroutines.take(session, &id).await?);
                 return Ok(Step::Complete("Cancelled paused script".to_owned()));
             }
             _ => bail!("Use exactly one of code, resume with optional value, or cancel"),
         };
+        if background {
+            let task = agent.scripts.launch(session, worker, input).await?;
+            return Ok(Step::Complete(
+                serde_json::json!({"status":"running","task":task}).to_string(),
+            ));
+        }
         worker.step(input, agent, session).await
     }
 }
@@ -300,19 +325,8 @@ impl Programs {
     ) -> Result<Vec<ToolRequest>> {
         loop {
             let (outer, result) = if let Some((outer, worker, pending)) = self.suspended.take() {
-                // Drain the entire batch even if one call failed, and preserve
-                // Monty's order regardless of completion order.
-                let results = pending
-                    .iter()
-                    .map(|PendingAction { id, name }| {
-                        let message = responses
-                            .remove(id)
-                            .context("missing nested tool response")?;
-                        tool_value(name, message)
-                    })
-                    .collect::<Vec<_>>();
-                let step = match results.into_iter().collect::<Result<Vec<_>>>() {
-                    Ok(values) => worker.step(Value::Array(values), agent, session).await,
+                let step = match collect_results(pending, responses) {
+                    Ok(input) => worker.step(input, agent, session).await,
                     Err(error) => Err(error),
                 };
                 (outer, step)
@@ -325,24 +339,18 @@ impl Programs {
             let output = match result {
                 Ok(Step::Action(next)) => {
                     let (worker, actions) = *next;
-                    let pending = actions
-                        .iter()
-                        .map(|action| {
-                            responses
-                                .insert(action.id.clone(), Message::user().with_generated_id());
-                            PendingAction {
-                                id: action.id.clone(),
-                                name: action
-                                    .tool_call
-                                    .as_ref()
-                                    .expect("validated script action")
-                                    .name
-                                    .to_string(),
-                            }
-                        })
-                        .collect();
+                    let pending = prepare(&actions, responses);
                     self.suspended = Some((outer, worker, pending));
                     return Ok(actions);
+                }
+                Ok(Step::Notification(worker, data, output)) => {
+                    match agent.scripts.launch(session, *worker, Value::Null).await {
+                        Ok(task) => CallToolResult::success(vec![Content::text(serde_json::json!({"status":"running","task":task,"data":data,"output":output}).to_string())]),
+                        Err(err) => CallToolResult::error(vec![Content::text(format!("{err:#}"))]),
+                    }
+                }
+                Ok(Step::Paused(body)) => {
+                    CallToolResult::success(vec![Content::text(body.to_string())])
                 }
                 Ok(Step::Complete(text)) => CallToolResult::success(vec![Content::text(text)]),
                 Err(err) => CallToolResult::error(vec![Content::text(format!("{err:#}"))]),
@@ -353,6 +361,38 @@ impl Programs {
                 .add_tool_response_with_metadata(outer.id, Ok(output), outer.metadata.as_ref());
         }
     }
+}
+
+fn prepare(actions: &[ToolRequest], responses: &mut Responses) -> Vec<PendingAction> {
+    actions
+        .iter()
+        .map(|action| {
+            responses.insert(action.id.clone(), Message::user().with_generated_id());
+            PendingAction {
+                id: action.id.clone(),
+                name: action
+                    .tool_call
+                    .as_ref()
+                    .expect("validated script action")
+                    .name
+                    .to_string(),
+            }
+        })
+        .collect()
+}
+
+// Drain even failed batches, preserving Monty's argument order.
+fn collect_results(pending: Vec<PendingAction>, responses: &mut Responses) -> Result<Value> {
+    let results = pending
+        .into_iter()
+        .map(|PendingAction { id, name }| {
+            let message = responses
+                .remove(&id)
+                .context("missing nested tool response")?;
+            tool_value(&name, message)
+        })
+        .collect::<Vec<_>>();
+    Ok(Value::Array(results.into_iter().collect::<Result<_>>()?))
 }
 
 fn tool_value(name: &str, response: Message) -> Result<Value> {

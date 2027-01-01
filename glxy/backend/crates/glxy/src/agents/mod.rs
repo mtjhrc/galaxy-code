@@ -1,3 +1,4 @@
+mod batch;
 mod code;
 pub use code::worker::run_worker;
 pub use code::worker::WORKER_ARG;

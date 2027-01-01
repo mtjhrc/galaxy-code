@@ -409,3 +409,7 @@ mod executor_permissions;
 #[cfg(unix)]
 #[path = "custom_requests_test/file_tools.rs"]
 mod file_tools;
+
+#[cfg(unix)]
+#[path = "custom_requests_test/background.rs"]
+mod background;

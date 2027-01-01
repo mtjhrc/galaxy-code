@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 pub(crate) struct Activity {
-    member: Child,
+    pub(super) member: Child,
     cx: crate::server::Endpoint,
     approvals: AtomicUsize,
 }

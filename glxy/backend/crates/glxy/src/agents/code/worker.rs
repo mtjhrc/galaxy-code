@@ -13,14 +13,18 @@ use monty::RunProgress;
 use monty_types::CompileOptions;
 use monty_types::ExtFunctionResult;
 use monty_types::MontyObject;
+use monty_types::OsFunctionCall;
+use monty_types::OsPolicy;
 use monty_types::PrintWriter;
 use monty_types::ResourceLimits;
 use monty_types::ResourceTracker;
+use monty_types::SleepMode;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::BufRead;
 use std::io::Write;
 use std::time::Duration;
+use std::time::Instant;
 
 pub const WORKER_ARG: &str = "--monty-worker";
 
@@ -65,12 +69,17 @@ fn execute(
         "code.py",
         vec![],
         CompileOptions::default(),
-    )?;
+    )?
+    .with_os_policy(OsPolicy {
+        sleep: SleepMode::CallHost,
+        ..Default::default()
+    });
     let limits = ResourceLimits::default()
         .max_feed_duration(Duration::from_secs(3))
         .max_recursion_depth(128);
     let mut output = String::new();
     let mut printed = 0;
+    let mut timers = BTreeMap::new();
     let mut pending = BTreeMap::<u32, Invocation>::new();
     let mut progress = runner.start(
         vec![],
@@ -80,7 +89,11 @@ fn execute(
     loop {
         match progress {
             RunProgress::Complete(value) => {
-                if value != MontyObject::none() || output.len() == printed {
+                // Monty represents an unconsumed coroutine as a repr. Do not
+                // print the helper itself when a bare notification ends a cell.
+                if value != MontyObject::repr("<coroutine object _answer>")
+                    && (value != MontyObject::none() || output.len() == printed)
+                {
                     output.push_str(&value.to_string());
                 }
                 ensure!(output.len() <= MAX_BYTES, "code output too large");
@@ -106,11 +119,35 @@ fn execute(
                         continue;
                     }
                     "_tools" => send(Event::List(payload.to_owned()))?,
-                    "_yield" => {
-                        send(Event::Yield {
-                            data: serde_json::from_str(payload)?,
-                            output: output[printed..].to_owned(),
-                        })?;
+                    "_post_to_model" => {
+                        let data: Value = serde_json::from_str(payload)?;
+                        let chunk = output[printed..].to_owned();
+                        printed = output.len();
+                        // A direct await enters _answer before any other host interaction.
+                        // Coalesce that pair into one question. Otherwise deliver the
+                        // notification and let the Python coroutine be awaited later.
+                        let ticket = serde_json::to_string(&(call.call_id, &data))?;
+                        let next = call.resume(MontyObject::string(ticket.clone()),
+                            PrintWriter::CollectString(&mut output, Some(MAX_BYTES)));
+                        progress = match next {
+                            Ok(RunProgress::FunctionCall(wait)) if wait.function_name == "_wait_for_model"
+                                && wait.args.arg(0).and_then(|v| v.as_str()) == Some(ticket.as_str()) => {
+                                send(Event::Yield { data, output: chunk })?;
+                                let reply = input.next().context("session closed")??;
+                                wait.resume(MontyObject::string(reply),
+                                    PrintWriter::CollectString(&mut output, Some(MAX_BYTES)))?
+                            }
+                            other => {
+                                send(Event::Notify { data, output: chunk })?;
+                                input.next().context("session closed")??;
+                                other?
+                            }
+                        };
+                        continue;
+                    }
+                    "_wait_for_model" => {
+                        let (_, data): (u32, Value) = serde_json::from_str(payload)?;
+                        send(Event::Yield { data, output: output[printed..].to_owned() })?;
                         printed = output.len();
                     }
                     name => bail!("Unknown function {name}. Use tools(), await call() or await yield_to_model()"),
@@ -122,14 +159,42 @@ fn execute(
                 )?;
             }
             RunProgress::NameLookup(lookup) => bail!("Unknown name {}", lookup.name),
-            RunProgress::OsCall(_) => {
-                bail!("OS access is disabled. Use call() for executor tools.")
+            RunProgress::OsCall(call) => {
+                let OsFunctionCall::AsyncSleep(delay) = call.function_call else {
+                    bail!("OS access is disabled. Use call() for executor tools.")
+                };
+                ensure!(delay <= Duration::from_secs(3600), "sleep exceeds one hour");
+                ensure!(timers.len() < MAX_CALLS, "Too many concurrent sleeps");
+                timers.insert(call.call_id, Instant::now() + delay);
+                let result = ExtFunctionResult::Future(call.call_id);
+                progress = call.resume(
+                    result,
+                    PrintWriter::CollectString(&mut output, Some(MAX_BYTES)),
+                )?;
             }
             RunProgress::ResolveFutures(waiting) => {
                 // Monty reports a set of blocked futures in arbitrary order.
                 // Present simultaneous requests in creation order for approvals.
                 let mut ids = waiting.pending_call_ids().to_vec();
                 ids.sort_unstable();
+                let next_timer = ids
+                    .iter()
+                    .filter_map(|id| timers.get(id).map(|time| (*time, *id)))
+                    .min();
+                ids.retain(|id| !timers.contains_key(id));
+                if ids.is_empty() {
+                    let (deadline, id) = next_timer.context("Missing timer")?;
+                    timers.remove(&id);
+                    send(Event::Sleep(
+                        deadline.saturating_duration_since(Instant::now()),
+                    ))?;
+                    input.next().context("session closed")??;
+                    progress = waiting.resume(
+                        vec![(id, ExtFunctionResult::Return(MontyObject::none()))],
+                        PrintWriter::CollectString(&mut output, Some(MAX_BYTES)),
+                    )?;
+                    continue;
+                }
                 let batch = ids
                     .iter()
                     .map(|id| pending.remove(id).context("Unknown pending call"))
@@ -295,6 +360,112 @@ a, b = await asyncio.gather(call("left", n=1), call("right", n=2))
             ]})]
         );
         assert_eq!(result, "[11, 22]");
+    }
+
+    #[test]
+    fn bare_notification_can_end_a_script() {
+        let mut lines = [
+            Ok(serde_json::to_string("yield_to_model('done')").unwrap()),
+            Ok("null".into()),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        let result = execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            sent,
+            [serde_json::json!({"Notify":{"data":"done","output":""}})]
+        );
+        assert_eq!(result, "");
+    }
+
+    #[test]
+    fn delayed_await_still_requires_a_real_reply() {
+        let code = r#"reply = yield_to_model("ready?")
+tools()
+await reply"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok("null".into()),
+            Ok("[]".into()),
+            Ok("7".into()),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        let result = execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            sent,
+            [
+                serde_json::json!({"Notify":{"data":"ready?","output":""}}),
+                serde_json::json!({"List":""}),
+                serde_json::json!({"Yield":{"data":"ready?","output":""}}),
+            ]
+        );
+        assert_eq!(result, "7");
+    }
+
+    #[test]
+    fn concurrent_timers_preserve_gather_order_and_results() {
+        let code = r#"import asyncio
+await asyncio.gather(asyncio.sleep(8, "last"), asyncio.sleep(1, "first"))"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok("null".into()),
+            Ok("null".into()),
+        ]
+        .into_iter();
+        let mut delays = Vec::new();
+        let result = execute(&mut lines, &mut |event| {
+            let Event::Sleep(delay) = event else {
+                bail!("expected a timer")
+            };
+            delays.push(delay);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(delays.len(), 2);
+        assert!(delays[0] <= Duration::from_secs(1) && delays[1] > Duration::from_secs(1));
+        assert_eq!(result, "['last', 'first']");
+    }
+
+    #[test]
+    fn notification_then_sleep_then_question() {
+        let code = r#"import asyncio
+print("starting")
+yield_to_model("started")
+answer = await asyncio.sleep(30, result=42)
+reply = await yield_to_model(answer)
+reply["retry"]"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok("null".into()),
+            Ok("null".into()),
+            Ok(r#"{"retry":true}"#.into()),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        let result = execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            sent[0],
+            serde_json::json!({"Notify":{"data":"started","output":"starting\n"}})
+        );
+        assert!(sent[1]["Sleep"]["secs"].as_u64().unwrap() >= 29);
+        assert_eq!(
+            sent[2],
+            serde_json::json!({"Yield":{"data":42,"output":""}})
+        );
+        assert_eq!(result, "True");
     }
 
     #[test]

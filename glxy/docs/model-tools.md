@@ -197,6 +197,55 @@ import math
 sum(math.sqrt(x) for x in [9, 16, 25])
 ```
 
+### Background scripts and timers
+
+Start with `code(code="...", background=true)` to return a task ID
+immediately. A foreground script also moves to the background on its
+first bare `yield_to_model(data)`. The model receives the notification
+and task ID in the tool result. The script keeps running without waiting
+for a reply. Use `await yield_to_model(data)` when the script needs
+a decision before continuing.
+
+For example, on a machine with a build status command, this script
+polls up to ten times and asks before retrying a failed build.
+
+```python
+import asyncio
+
+machine = await get_executor("machine1")
+yield_to_model("Monitoring the build")
+for attempt in range(10):
+    status = await machine.shell("build-status")
+    state = status["output"].strip()
+    if state == "failed":
+        if await yield_to_model({"retry": True, "attempt": attempt + 1}):
+            await machine.shell("retry-build")
+        else:
+            break
+    elif state == "passed":
+        break
+    await asyncio.sleep(30)
+state
+```
+
+Timers suspend the worker without calling the model. The session server
+allows up to one hour per sleep. Use `asyncio.sleep` with `await`.
+Blocking `time.sleep` and direct OS access remain disabled.
+
+Notifications, questions, failures and completion wake an idle agent.
+During a turn they queue in order for delivery after the turn ends.
+A notification reports `running`, a question reports `yielded` with a
+single-use resume ID, and a final result reports `completed` or `failed`.
+To resume in the background, pass `background=true` again with `resume`
+and `value`. A saved awaitable can be awaited later. If the notification
+has already gone out, awaiting it sends a question with the same data.
+
+Up to four background scripts can run per agent. Use
+`code(cancel="<task-id>")` to stop one. Cancelling the session's current
+work stops its active monitors. Unloading the session or restarting the
+server ends background scripts. Already issued commands may have effects
+on their executor.
+
 ### Yield to the model
 
 `await yield_to_model(data)` pauses the script and returns JSON to the
@@ -313,7 +362,7 @@ print(len(executors), len(mcps["attachments"]))
   host OS operations are unavailable. Monty implements a subset of Python
   and has no access to installed packages.
 - Scripts have 3 seconds of interpreter time across resumes and 64 host
-  calls, counting discovery, yields and each tool in a batch. Waiting for
+  calls, counting discovery, notifications, yields, timers and each tool in a batch. Waiting for
   the model does not consume interpreter time. Source, cumulative output
   and individual requests each have a 64 KiB limit. Worker messages allow
   up to 512 KiB per outgoing batch and 4 MiB for incoming results.
