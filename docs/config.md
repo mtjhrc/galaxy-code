@@ -404,23 +404,37 @@ not grant access to any executor.
 
 ### Executor tool selection
 
-Executor tools are enabled by default when their resources are available.
-The [`view_image` tool](../glxy/docs/model-tools.md#image-inputs) also
-requires detected image support unless explicitly enabled. If a proxy
-omits that information, set `view_image = true` in the relevant model's
-tool table.
-To change what the model can call, set individual booleans in the session
-server's `backend_config.toml`.
-For example, to offer `apply_patch` only to models whose IDs start
-with `gpt` across OpenAI and any proxies, use this configuration.
+The session server reads per-tool settings from `backend_config.toml`.
+The [built-in defaults](../glxy/backend/crates/glxy/src/config/tool_defaults.toml)
+keep common operations direct and move less frequent ones into `code`.
+Raw model IDs matching `gpt*` get `apply_patch` and have `edit` disabled.
+Other models get `edit` and have `apply_patch` disabled. Both keep `write`.
+The [image tool](../glxy/docs/model-tools.md#image-inputs) requires detected
+image support unless explicitly enabled.
+
+| Setting | Effect |
+| --- | --- |
+| `true` | Advertise directly and allow through `code` where supported |
+| `"code"` | Discover with `tools()` and invoke with `await call(...)` inside `code` only |
+| `false` | Disable both routes |
+
+For example, expose `transfer` directly, move `read` into Python and
+enable both editing tools for models behind a particular proxy.
 
 ```toml
 [tools]
-apply_patch = false
+transfer = true
+read = "code"
 
-[models."gpt*".tools]
+[models."office/*".tools]
 apply_patch = true
+edit = true
 ```
+
+If you disable `code`, explicitly set any code-only tools you still need
+to `true`. The wrappers `code` and `call_tool` and individual dynamic
+MCP actions accept booleans only. To call deferred MCPs only through
+Python, disable both discovery wrappers as shown below.
 
 Matching is case-sensitive and uses the entire raw ID. If a proxy adds
 an `openai/` prefix, add a separate `[models."openai/gpt*".tools]` rule.
@@ -435,8 +449,9 @@ sets the tool wins, in this order.
 3. The longest matching prefix, e.g. `[models."team/*".tools]`
 4. The provider default, e.g. `[providers.office.tools]`
 5. The global default, `[tools]`
+6. The built-in defaults
 
-For a temporary override, use `-c 'models."gpt*".tools.apply_patch=true'`.
+For a temporary override, use `-c 'models."gpt*".tools.edit=true'`.
 Use the exact names from the [tool list](../glxy/docs/model-tools.md#choose-the-tool-set).
 Executor tools are unprefixed. Dynamic MCP tools keep their `mcp_<connection>__`
 prefix, such as `"mcp_lab__lookup"`; static MCP tools use their configured

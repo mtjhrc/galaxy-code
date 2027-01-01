@@ -206,6 +206,7 @@ async fn catalog(agent: &Agent, session: &str) -> Result<Vec<DeferredTool>> {
         .list_tools(session, None)
         .await?
         .into_iter()
+        .chain(agent.extension_manager.code_only_tools(session).await?)
         .filter(is_tool_visible_to_model)
         .map(|tool| DeferredTool {
             tool,

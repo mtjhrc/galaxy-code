@@ -718,6 +718,9 @@ impl ExtensionManager {
             {
                 continue;
             }
+            if deferred::code_only(tool) {
+                continue;
+            }
             if exclude_normalized.as_ref() == Some(&tool_owner) {
                 continue;
             }

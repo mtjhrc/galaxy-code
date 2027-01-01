@@ -270,6 +270,11 @@ fn dynamic_mcp_model_and_acp_lifecycle() {
                 r#"
 provider = "openai"
 model = "{model}"
+[tools]
+connect_mcp = true
+disconnect_mcp = true
+list_mcp = true
+disconnect_executor = true
 [permissions.user]
 never_allow = ["lazy__restricted"]
 [extensions.direct]

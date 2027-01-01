@@ -36,7 +36,7 @@ pub(super) fn tools() -> [Tool; 3] {
     [
         Tool::new(
             "code",
-            "Run Monty Python with top-level await. Start with code. tools(query='') lists live tools including deferred MCPs. Use await call(name, arguments) or await call('list_executors'). asyncio.gather runs independent calls together. Normal permissions apply. No host OS access. Use answer = await yield_to_model(data) to ask the model for JSON. On status yielded, call this tool with resume set to the returned single-use ID and value set to your answer, or cancel with that ID. Pauses expire in 10 minutes. 64 host calls per script. Returns prints and final expression.",
+            "Run Monty Python with top-level await. Start with code. tools(query='') lists tools including code-only executor operations and deferred MCPs. Use await call(name, arguments) or await call('list_executors'). asyncio.gather runs independent calls together. Normal permissions apply. No host OS access. Use answer = await yield_to_model(data) to ask the model for JSON. On status yielded, call this tool with resume set to the returned single-use ID and value set to your answer, or cancel with that ID. Pauses expire in 10 minutes. 64 host calls per script. Returns prints and final expression.",
             tool_schema::<glxy::agents::Script>(),
         ),
         Tool::new(

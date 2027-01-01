@@ -11,6 +11,11 @@ use std::time::Duration;
 // invocation before libtest parses the editor's filename as a test filter.
 #[ctor::ctor]
 fn dispatch_editor() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(glxy::agents::WORKER_ARG))
+    {
+        glxy::agents::run_worker().unwrap();
+        std::process::exit(0);
+    }
     if let Some(result) = galaxy_code_executor::run_editor_if_requested() {
         result.expect("run editor helper");
         std::process::exit(0);
@@ -83,10 +88,18 @@ impl Provider for EditorProvider {
                             json!({"executor":executor,"patch":format!("*** Begin Patch\n*** Update File: {path}\n@@\n-old\n+new\n*** End Patch")}),
                         )
                     }
-                    4 => call(
-                        "close_editor",
-                        json!({"executor":executor,"path":path,"action":"save"}),
-                    ),
+                    4 => {
+                        assert!(!available("close_editor"));
+                        Message::assistant().with_tool_request(
+                            "direct-close",
+                            Ok(CallToolRequestParams::new("close_editor")),
+                        )
+                    }
+                    5 => {
+                        assert!(replies[4].contains("inside code"), "{replies:?}");
+                        let code = format!("import json\nassert tools('close_editor')\nassert 'edit' not in [t['name'] for t in tools()]\nprint(json.dumps(await call('close_editor', executor={executor}, path={path:?}, action='save')))");
+                        call("code", json!({"code":code}))
+                    }
                     _ => {
                         let status = reply(n - 1);
                         if status["state"] == "running" && n < 10 {
@@ -141,7 +154,10 @@ fn patch_and_save_editor_via_model_tools() {
         };
         std::fs::write(
             root.join(glxy::config::base::BACKEND_CONFIG_FILE),
-            format!("model = '{}'\nprovider = 'openai'\n", config.current_model),
+            format!(
+                "model = '{}'\nprovider = 'openai'\n[tools]\napply_patch = true\nedit = false\n",
+                config.current_model
+            ),
         )
         .unwrap();
         let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;

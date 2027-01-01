@@ -7,6 +7,12 @@ edits the draft with its usual [file tools](model-tools.md#choose-the-tool-set)
 and explicitly saves or aborts. No separate cled installation or PTY is
 required.
 
+By default, save or abort inside `code` with
+`await call("close_editor", executor="e2", path=path, action="save")`.
+Use the executor ID and path from the job. The example below shows
+logical operations and uses `edit` for replacements. Models configured
+for `apply_patch` can patch the same draft.
+
 ## Example
 
 Assume a user has asked the agent to reword a commit in a checkout on

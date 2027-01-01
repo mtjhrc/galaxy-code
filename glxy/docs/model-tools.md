@@ -285,7 +285,25 @@ print(len(executors), len(mcps["attachments"]))
 [Configure individual tools](../../docs/config.md#executor-tool-selection)
 by provider and raw model ID. The [router](../backend/crates/glxy-acp/src/tool_router/mod.rs)
 checks the active model when listing tools and again before dispatch.
-The catalog describes operations. Live connections determine which can run.
+The table below includes direct and code-only tools. With the
+[built-in settings](../backend/crates/glxy/src/config/tool_defaults.toml),
+`gpt*` models use `apply_patch` and other models use `edit`. The other
+editing interface is disabled even inside `code`. Both can use `write`.
+
+The following operations default to code-only access.
+
+- File and environment discovery uses `list_files`, `search`, `analyze`,
+  `list_skills`, `list_agents`, `list_peers` and `cd`.
+- Process and editor management uses `process_write`, `process_stop`
+  and `close_editor`.
+- Connection management uses `transfer`, `disconnect_executor`,
+  `list_mcp`, `connect_mcp` and `disconnect_mcp`.
+
+Inside `code`, inspect a schema with `tools("list_files")` or run
+`await call("list_files", executor="e1", path=".")` using a live ID.
+These operations still require the same permissions. The MCP wrapper
+`call_tool` cannot invoke code-only executor tools.
+
 `view_image` also checks the model's input capabilities.
 
 | Operation | Tools |
@@ -304,8 +322,8 @@ The catalog describes operations. Live connections determine which can run.
 | Discover and invoke deferred MCP tools | `search_tools`, `call_tool` |
 | Manage dynamic MCPs | `list_mcp`, `connect_mcp`, `disconnect_mcp` |
 
-Galaxy always offers `list_executors`. A live executor enables
-`connect_executor`. A detachable target enables `disconnect_executor`.
+Use `list_executors` to find a live parent for `connect_executor` or a
+detachable target for `disconnect_executor`.
 Pass a live ID as `executor` for each single-executor call. Use
 `cd(executor="e1", path="src")` to change one executor's working directory.
 `list_executors` reports its initial `root` and current `cwd`. Relative paths
@@ -314,7 +332,7 @@ files directly. Enforce permissions in the executor environment.
 
 ### Transfer between executors
 
-Galaxy offers `transfer` with at least two live executors. Each endpoint
+`transfer` requires at least two live executors. Each endpoint
 takes either a regular file path or a Bash command. Use distinct live IDs.
 Each endpoint uses its own working directory.
 

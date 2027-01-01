@@ -5,7 +5,34 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 use std::collections::HashMap;
 
-type Tools = HashMap<String, bool>;
+use std::sync::LazyLock;
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Debug)]
+#[serde(try_from = "toml::Value")]
+pub enum ToolAccess {
+    Direct,
+    CodeOnly,
+    Disabled,
+}
+
+impl TryFrom<toml::Value> for ToolAccess {
+    type Error = &'static str;
+
+    fn try_from(value: toml::Value) -> Result<Self, Self::Error> {
+        match value {
+            toml::Value::Boolean(true) => Ok(Self::Direct),
+            toml::Value::Boolean(false) => Ok(Self::Disabled),
+            toml::Value::String(mode) if mode == "code" => Ok(Self::CodeOnly),
+            _ => Err("expected true, false or 'code'"),
+        }
+    }
+}
+
+type Tools = HashMap<String, ToolAccess>;
+
+static DEFAULTS: LazyLock<ModelSettings> = LazyLock::new(|| {
+    toml::from_str(include_str!("tool_defaults.toml")).expect("valid built-in tool settings")
+});
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -87,7 +114,7 @@ impl ModelSettings {
         Ok(settings)
     }
 
-    pub fn tool_names(&self) -> impl Iterator<Item = &str> {
+    pub fn tool_rules(&self) -> impl Iterator<Item = (&str, ToolAccess)> {
         std::iter::once(&self.tools)
             .chain(self.models.values().map(|m| &m.tools))
             .chain(
@@ -95,13 +122,30 @@ impl ModelSettings {
                     std::iter::once(&p.tools).chain(p.models.values().map(|m| &m.tools))
                 }),
             )
-            .flat_map(HashMap::keys)
-            .map(String::as_str)
+            .flat_map(HashMap::iter)
+            .map(|(name, access)| (name.as_str(), *access))
     }
 
     /// Resolve each tool independently, so a narrow rule can change just one switch.
     pub fn tool_enabled(&self, provider: &str, model: &str, tool: &str) -> bool {
-        let provider_name = provider;
+        self.tool_access(provider, model, tool) != ToolAccess::Disabled
+    }
+
+    pub fn tool_access(&self, provider: &str, model: &str, tool: &str) -> ToolAccess {
+        self.rule(provider, model, tool)
+            .or_else(|| DEFAULTS.rule(provider, model, tool))
+            .unwrap_or_else(|| {
+                if tool == "view_image"
+                    && crate::providers::discovery::image_input(provider, model) != Some(true)
+                {
+                    ToolAccess::Disabled
+                } else {
+                    ToolAccess::Direct
+                }
+            })
+    }
+
+    fn rule(&self, provider: &str, model: &str, tool: &str) -> Option<ToolAccess> {
         let provider = self.providers.get(provider);
         provider
             .and_then(|p| p.models.get(model)?.tools.get(tool))
@@ -122,9 +166,5 @@ impl ModelSettings {
             .or_else(|| provider?.tools.get(tool))
             .or_else(|| self.tools.get(tool))
             .copied()
-            .unwrap_or_else(|| {
-                tool != "view_image"
-                    || crate::providers::discovery::image_input(provider_name, model) == Some(true)
-            })
     }
 }

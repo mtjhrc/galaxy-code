@@ -372,8 +372,11 @@ impl ToolRouter {
     ) -> Result<CallToolResult> {
         ensure!(!cancel.is_cancelled(), "MCP call cancelled");
         if let Some((alias, tool)) = name.strip_prefix("mcp_").and_then(|s| s.split_once("__")) {
-            let enabled = self.model_filter().await?;
-            ensure!(enabled(name), "Tool disabled for this model");
+            let access = self.model_filter().await?;
+            ensure!(
+                access(name) != glxy::config::model_settings::ToolAccess::Disabled,
+                "Tool disabled for this model"
+            );
             let (peer, target, lifetime, changes) = {
                 let routes = self.connections.routes.read().await;
                 let mcp = routes

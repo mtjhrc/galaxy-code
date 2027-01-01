@@ -156,6 +156,18 @@ async fn run_file_tools(
         Box::pin(async move { Ok(Arc::new(provider) as Arc<dyn Provider>) })
     }));
 
+    // This fixture exercises both editing interfaces on the same model.
+    std::fs::create_dir_all(&config.data_root).unwrap();
+    std::fs::write(
+        config
+            .data_root
+            .join(glxy::config::base::BACKEND_CONFIG_FILE),
+        format!(
+            "model = '{}'\nprovider = 'openai'\n[tools]\nedit = true\napply_patch = true\n",
+            config.current_model
+        ),
+    )
+    .unwrap();
     let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
     let mut conn = AcpServerConnection::new(config, openai).await;
     let SessionData { mut session, .. } = conn.new_session().await.unwrap();

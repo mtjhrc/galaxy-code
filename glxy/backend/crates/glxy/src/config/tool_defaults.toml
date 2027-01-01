@@ -1,0 +1,22 @@
+# Built-in policy. Explicit backend_config.toml settings take precedence.
+[tools]
+apply_patch = false
+analyze = "code"
+cd = "code"
+close_editor = "code"
+connect_mcp = "code"
+disconnect_mcp = "code"
+disconnect_executor = "code"
+list_agents = "code"
+list_files = "code"
+list_mcp = "code"
+list_peers = "code"
+list_skills = "code"
+process_stop = "code"
+process_write = "code"
+search = "code"
+transfer = "code"
+
+[models."gpt*".tools]
+apply_patch = true
+edit = false

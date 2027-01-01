@@ -19,6 +19,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const DISCOVERY_ROUTER: &str = "executor-tools";
+pub const CODE_ONLY: &str = "glxy_code_only";
+
+pub(super) fn code_only(tool: &Tool) -> bool {
+    tool.meta.as_ref().is_some_and(|meta| {
+        meta.0.get(CODE_ONLY).and_then(serde_json::Value::as_bool) == Some(true)
+    }) && get_tool_owner(tool).as_deref() == Some(DISCOVERY_ROUTER)
+}
+
 pub const CALL_TOOL: &str = "call_tool";
 
 pub struct DeferredTool {
@@ -56,6 +64,15 @@ struct Invocation {
 }
 
 impl ExtensionManager {
+    pub(crate) async fn code_only_tools(&self, session_id: &str) -> Result<Vec<Tool>> {
+        let cached = self.get_all_tools_cached(session_id).await?;
+        Ok(cached
+            .iter()
+            .filter(|tool| code_only(tool))
+            .cloned()
+            .collect())
+    }
+
     pub async fn deferred_tools(&self, session_id: &str) -> Result<Vec<DeferredTool>> {
         let cached = self.get_all_tools_cached(session_id).await?;
         let extensions = self.extensions.lock().await;
@@ -109,18 +126,24 @@ impl ExtensionManager {
                 continue;
             };
             if call.name != CALL_TOOL {
-                if deferred
+                let script_only = cached
                     .iter()
-                    .any(|entry| entry.tool.name.as_ref() == call.name.as_ref())
+                    .any(|tool| tool.name == call.name && code_only(tool));
+                if script_only
+                    || deferred
+                        .iter()
+                        .any(|entry| entry.tool.name.as_ref() == call.name.as_ref())
                 {
                     responses
                         .get_mut(&request.id)
                         .ok_or_else(|| anyhow::anyhow!("Missing response for {}", request.id))?
                         .add_tool_response_with_metadata(
                             request.id.clone(),
-                            Ok(CallToolResult::error(vec![Content::text(
-                                "Use search_tools and call_tool for deferred MCP tools.",
-                            )])),
+                            Ok(CallToolResult::error(vec![Content::text(if script_only {
+                                "Use await call(name, arguments) inside code for this tool."
+                            } else {
+                                "Use search_tools and call_tool for deferred MCP tools."
+                            })])),
                             request.metadata.as_ref(),
                         );
                     continue;
