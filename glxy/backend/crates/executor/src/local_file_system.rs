@@ -14,6 +14,7 @@ use crate::file_system::ReadDirectoryEntry;
 use crate::file_system::RemoveOptions;
 
 const MAX_READ_FILE_BYTES: u64 = 512 * 1024 * 1024;
+const AGENTS_MD_FILENAME: &str = "AGENTS.md";
 
 #[derive(Clone, Default)]
 pub(crate) struct LocalFileSystem;
@@ -36,6 +37,38 @@ impl LocalFileSystem {
         contents: Vec<u8>,
     ) -> io::Result<()> {
         tokio::fs::write(path.as_path(), contents).await
+    }
+
+    /// Reads the project hints file (`AGENTS.md`) directly below `root`.
+    ///
+    /// Only `Ok(None)` for a missing hints file is accepted; metadata and read
+    /// failures are propagated, and hints contents that are not valid UTF-8
+    /// are an error instead of silently dropped.
+    pub(crate) async fn read_project_hints(&self, root: &Path) -> io::Result<Option<String>> {
+        let metadata = tokio::fs::metadata(root).await?;
+        if !metadata.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("project hints root is not a directory: {}", root.display()),
+            ));
+        }
+        let hints_path = root.join(AGENTS_MD_FILENAME);
+        let bytes = match tokio::fs::read(&hints_path).await {
+            Ok(bytes) => bytes,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        String::from_utf8(bytes)
+            .map_err(|err| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "project hints file {} is not valid UTF-8: {err}",
+                        hints_path.display()
+                    ),
+                )
+            })
+            .map(Some)
     }
 
     pub(crate) async fn create_directory(

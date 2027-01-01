@@ -68,7 +68,9 @@ Both the user request and the agent tool accept `mode`.
 If a turn ends without another inference, outstanding steering messages
 remain in the inbox for the next turn. Steering can pass older queued
 work. It never interrupts a running tool or bypasses permission prompts.
-Use `session/cancel` for explicit interruption when advertised.
+A successful send acknowledges durable queuing, not immediate consumption;
+a busy recipient can receive the message on a later turn. Use
+`session/cancel` for explicit interruption when advertised.
 
 Limit each root to 32 children, each inbox to 32 pending messages and
 each message to 64 KiB of text. The broker allows 64 autonomous spawn

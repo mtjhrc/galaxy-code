@@ -257,9 +257,8 @@ impl Agent {
 
     async fn prepare_reply_context(
         &self,
-        session_id: &str,
+        session: &Session,
         unfixed_conversation: Conversation,
-        working_dir: &std::path::Path,
     ) -> Result<ReplyContext> {
         let unfixed_messages = unfixed_conversation.messages().clone();
         let (conversation, issues) = fix_conversation(unfixed_conversation.clone());
@@ -273,9 +272,7 @@ impl Agent {
                 )
             );
         }
-        let (tools, toolshim_tools, system_prompt) = self
-            .prepare_tools_and_prompt(session_id, working_dir)
-            .await?;
+        let (tools, toolshim_tools, system_prompt) = self.prepare_tools_and_prompt(session).await?;
 
         let tool_call_cut_off = match Config::global().get_param::<usize>("tool_call_cutoff") {
             Ok(v) => v,
@@ -376,11 +373,6 @@ impl Agent {
         cancellation_token: Option<CancellationToken>,
         session: &Session,
     ) -> (String, Result<ToolCallResult, ErrorData>) {
-        self.prompt_manager
-            .lock()
-            .await
-            .record_tool_arguments(&tool_call.arguments, &session.working_dir);
-
         let mut ctx = super::tool_execution::ToolCallContext::new(
             session.id.clone(),
             Some(session.working_dir.clone()),
@@ -878,9 +870,7 @@ impl Agent {
         cancel_token: Option<CancellationToken>,
     ) -> Result<BoxStream<'_, Result<AgentEvent>>> {
         let mut tools_version = self.extension_manager.tools_version();
-        let context = self
-            .prepare_reply_context(&session.id, conversation, session.working_dir.as_path())
-            .await?;
+        let context = self.prepare_reply_context(&session, conversation).await?;
         let ReplyContext {
             mut conversation,
             mut tools,
@@ -913,7 +903,6 @@ impl Agent {
             .filter(|c| matches!(c, MessageContent::ToolRequest(_)))
             .count();
 
-        let working_dir = session.working_dir.clone();
         let inner = Box::pin(async_stream::try_stream! {
             let mut turns_taken = 0u32;
             let max_turns = session_config.max_turns.unwrap_or_else(|| {
@@ -931,7 +920,7 @@ impl Agent {
                 let version = self.extension_manager.tools_version();
                 if version != tools_version {
                     (tools, toolshim_tools, system_prompt) =
-                        self.prepare_tools_and_prompt(&session_config.id, &session.working_dir).await?;
+                        self.prepare_tools_and_prompt(&session).await?;
                     tools_version = version;
                 }
 
@@ -1308,18 +1297,6 @@ impl Agent {
                         }
                     }
                 }
-                {
-                    let has_new_hints = self
-                        .prompt_manager
-                        .lock()
-                        .await
-                        .load_subdirectory_hints(&working_dir);
-                    if has_new_hints {
-                        (tools, toolshim_tools, system_prompt) =
-                            self.prepare_tools_and_prompt(&session_config.id, &session.working_dir).await?;
-                    }
-                }
-
                 if no_tools_called {
                     if did_recovery_compact_this_iteration {
                         // continue from last user message after recovery compact

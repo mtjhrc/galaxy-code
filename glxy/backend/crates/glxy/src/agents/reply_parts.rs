@@ -136,11 +136,10 @@ async fn toolshim_postprocess(
 impl Agent {
     pub async fn prepare_tools_and_prompt(
         &self,
-        session_id: &str,
-        working_dir: &std::path::Path,
+        session: &crate::session::Session,
     ) -> Result<(Vec<Tool>, Vec<Tool>, String)> {
         // Get tools from extension manager
-        let mut tools = self.list_tools(session_id, None).await?;
+        let mut tools = self.list_tools(&session.id, None).await?;
 
         // Filter out tools not visible to the model per MCP Apps visibility spec.
         // Tools with `_meta.ui.visibility` that doesn't include "model" are app-only.
@@ -152,11 +151,11 @@ impl Agent {
         // Prepare system prompt
         let extensions_info = self
             .extension_manager
-            .get_extensions_info(working_dir)
+            .get_extensions_info(&session.working_dir)
             .await;
         let (extension_count, tool_count) = self
             .extension_manager
-            .get_extension_and_tool_counts(session_id)
+            .get_extension_and_tool_counts(&session.id)
             .await?;
 
         // Get model name from provider
@@ -168,7 +167,11 @@ impl Agent {
             .builder()
             .with_extensions(extensions_info.into_iter())
             .with_extension_and_tool_counts(extension_count, tool_count)
-            .with_hints(working_dir)
+            .with_session_context(
+                session.created_at,
+                provider.get_name(),
+                &model_config.model_name,
+            )
             .build()?;
 
         // Handle toolshim if enabled

@@ -1,17 +1,11 @@
-#[cfg(test)]
 use chrono::DateTime;
 use chrono::Utc;
 use indexmap::IndexMap;
 use serde::Serialize;
 
 use crate::agents::extension::ExtensionInfo;
-use crate::hints::get_context_filenames;
-use crate::hints::load_hint_files;
-use crate::hints::load_hints::build_gitignore;
-use crate::hints::SubdirectoryHintTracker;
 use crate::prompt_template;
 use crate::utils::sanitize_unicode_tags;
-use std::path::Path;
 
 const MAX_EXTENSIONS: usize = 5;
 const MAX_TOOLS: usize = 50;
@@ -19,8 +13,6 @@ const MAX_TOOLS: usize = 50;
 pub struct PromptManager {
     system_prompt_override: Option<String>,
     system_prompt_extras: IndexMap<String, String>,
-    current_date_timestamp: String,
-    subdirectory_hint_tracker: SubdirectoryHintTracker,
 }
 
 impl Default for PromptManager {
@@ -32,11 +24,23 @@ impl Default for PromptManager {
 #[derive(Serialize)]
 struct SystemPromptContext {
     extensions: Vec<ExtensionInfo>,
-    current_date_time: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_started_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     extension_tool_limits: Option<(usize, usize)>,
     max_extensions: usize,
     max_tools: usize,
+}
+
+#[derive(Clone)]
+struct SessionPromptContext {
+    session_started_at: String,
+    provider_name: String,
+    model_name: String,
 }
 
 pub struct SystemPromptBuilder<'a, M> {
@@ -44,7 +48,7 @@ pub struct SystemPromptBuilder<'a, M> {
 
     extensions_info: Vec<ExtensionInfo>,
     extension_tool_count: Option<(usize, usize)>,
-    hints: Option<String>,
+    session: Option<SessionPromptContext>,
 }
 
 impl<'a> SystemPromptBuilder<'a, PromptManager> {
@@ -69,15 +73,17 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
         self
     }
 
-    pub fn with_hints(mut self, working_dir: &Path) -> Self {
-        let hints_filenames = get_context_filenames();
-        let ignore_patterns = build_gitignore(working_dir);
-
-        let hints = load_hint_files(working_dir, &hints_filenames, &ignore_patterns);
-
-        if !hints.is_empty() {
-            self.hints = Some(hints);
-        }
+    pub fn with_session_context(
+        mut self,
+        started_at: DateTime<Utc>,
+        provider_name: &str,
+        model_name: &str,
+    ) -> Self {
+        self.session = Some(SessionPromptContext {
+            session_started_at: started_at.to_rfc3339(),
+            provider_name: sanitize_unicode_tags(provider_name),
+            model_name: sanitize_unicode_tags(model_name),
+        });
         self
     }
 
@@ -99,9 +105,16 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
             .extension_tool_count
             .filter(|(extensions, tools)| *extensions > MAX_EXTENSIONS || *tools > MAX_TOOLS);
 
+        let session = self.session.clone();
         let context = SystemPromptContext {
             extensions: sanitized_extensions_info,
-            current_date_time: self.manager.current_date_timestamp.clone(),
+            session_started_at: session
+                .as_ref()
+                .map(|session| session.session_started_at.clone()),
+            provider_name: session
+                .as_ref()
+                .map(|session| session.provider_name.clone()),
+            model_name: session.as_ref().map(|session| session.model_name.clone()),
             extension_tool_limits,
             max_extensions: MAX_EXTENSIONS,
             max_tools: MAX_TOOLS,
@@ -113,13 +126,18 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
         } else {
             prompt_template::render_template("system.md", &context)
         }?;
+        let base_prompt = if let Some(session) = session {
+            format!(
+                "{base_prompt}\n\n# Session Context\n\n- Selected provider: {}\n- Selected model: {}\n- Session started (UTC): {}\n\nThis is only the time when the session started; the current time may have changed. Use the `code` tool to check the session host's current date and time when needed.",
+                session.provider_name, session.model_name, session.session_started_at
+            )
+        } else {
+            format!(
+                "{base_prompt}\n\nUse the `code` tool to check the session host's current date and time when needed."
+            )
+        };
 
-        let mut system_prompt_extras = self.manager.system_prompt_extras.clone();
-
-        // Add hints if provided
-        if let Some(hints) = self.hints {
-            system_prompt_extras.insert("hints".to_string(), hints);
-        }
+        let system_prompt_extras = self.manager.system_prompt_extras.clone();
 
         if system_prompt_extras.is_empty() {
             Ok(base_prompt)
@@ -143,20 +161,6 @@ impl PromptManager {
         PromptManager {
             system_prompt_override: None,
             system_prompt_extras: IndexMap::new(),
-            // Use the fixed current date time so that prompt cache can be used.
-            // Filtering to an hour to balance user time accuracy and multi session prompt cache hits.
-            current_date_timestamp: Utc::now().format("%Y-%m-%d %H:00").to_string(),
-            subdirectory_hint_tracker: SubdirectoryHintTracker::new(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn with_timestamp(dt: DateTime<Utc>) -> Self {
-        PromptManager {
-            system_prompt_override: None,
-            system_prompt_extras: IndexMap::new(),
-            current_date_timestamp: dt.format("%Y-%m-%d %H:%M:%S").to_string(),
-            subdirectory_hint_tracker: SubdirectoryHintTracker::new(),
         }
     }
 
@@ -164,24 +168,6 @@ impl PromptManager {
     /// Using the same key will replace the previous instruction
     pub fn add_system_prompt_extra(&mut self, key: String, instruction: String) {
         self.system_prompt_extras.insert(key, instruction);
-    }
-
-    pub fn record_tool_arguments(
-        &mut self,
-        arguments: &Option<serde_json::Map<String, serde_json::Value>>,
-        working_dir: &Path,
-    ) {
-        self.subdirectory_hint_tracker
-            .record_tool_arguments(arguments, working_dir);
-    }
-
-    pub fn load_subdirectory_hints(&mut self, working_dir: &Path) -> bool {
-        let new_hints = self.subdirectory_hint_tracker.load_new_hints(working_dir);
-        let has_new = !new_hints.is_empty();
-        for (key, content) in new_hints {
-            self.system_prompt_extras.insert(key, content);
-        }
-        has_new
     }
 
     /// Override the system prompt with custom text
@@ -195,7 +181,7 @@ impl PromptManager {
 
             extensions_info: vec![],
             extension_tool_count: None,
-            hints: None,
+            session: None,
         }
     }
 }
@@ -203,8 +189,19 @@ impl PromptManager {
 #[cfg(test)]
 mod tests {
     use insta::assert_snapshot;
+    use pretty_assertions::assert_eq;
 
     use super::*;
+
+    fn test_builder(manager: &PromptManager) -> SystemPromptBuilder<'_, PromptManager> {
+        manager.builder().with_session_context(
+            DateTime::parse_from_rfc3339("2027-01-01T20:03:08+00:00")
+                .unwrap()
+                .with_timezone(&Utc),
+            "test-provider",
+            "test-model",
+        )
+    }
 
     #[test]
     fn invalid_system_prompt_is_reported() {
@@ -301,20 +298,54 @@ mod tests {
     }
 
     #[test]
-    fn test_basic() {
-        let manager = PromptManager::with_timestamp(DateTime::<Utc>::from_timestamp(0, 0).unwrap());
+    fn test_date_time_instruction_applies_to_overrides() {
+        let mut manager = PromptManager::new();
+        manager.set_system_prompt_override("Custom system prompt".to_string());
 
-        let system_prompt = manager.builder().build().unwrap();
+        let result = manager.builder().build().unwrap();
+
+        assert_eq!(
+            result,
+            "Custom system prompt\n\nUse the `code` tool to check the session host's current date and time when needed."
+        );
+    }
+
+    #[test]
+    fn session_context_uses_supplied_start_and_live_identity() {
+        let started_at = DateTime::parse_from_rfc3339("2027-01-01T20:03:08.123456+00:00")
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut manager = PromptManager::new();
+        manager.set_system_prompt_override(
+            "Custom {{session_started_at}} {{provider_name}} {{model_name}}".to_string(),
+        );
+
+        let result = manager
+            .builder()
+            .with_session_context(started_at, "local-test", "model-test")
+            .build()
+            .unwrap();
+
+        assert_eq!(
+            result,
+            "Custom 2027-01-01T20:03:08.123456+00:00 local-test model-test\n\n# Session Context\n\n- Selected provider: local-test\n- Selected model: model-test\n- Session started (UTC): 2027-01-01T20:03:08.123456+00:00\n\nThis is only the time when the session started; the current time may have changed. Use the `code` tool to check the session host's current date and time when needed."
+        );
+    }
+
+    #[test]
+    fn test_basic() {
+        let manager = PromptManager::new();
+
+        let system_prompt = test_builder(&manager).build().unwrap();
 
         assert_snapshot!(system_prompt)
     }
 
     #[test]
     fn test_one_extension() {
-        let manager = PromptManager::with_timestamp(DateTime::<Utc>::from_timestamp(0, 0).unwrap());
+        let manager = PromptManager::new();
 
-        let system_prompt = manager
-            .builder()
+        let system_prompt = test_builder(&manager)
             .with_extension(ExtensionInfo::new("test", "how to use this extension"))
             .build()
             .unwrap();
@@ -324,10 +355,9 @@ mod tests {
 
     #[test]
     fn test_typical_setup() {
-        let manager = PromptManager::with_timestamp(DateTime::<Utc>::from_timestamp(0, 0).unwrap());
+        let manager = PromptManager::new();
 
-        let system_prompt = manager
-            .builder()
+        let system_prompt = test_builder(&manager)
             .with_extension(ExtensionInfo::new(
                 "extension_A",
                 "<instructions on how to use extension A>",

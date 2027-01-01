@@ -21,3 +21,11 @@ how to use this extension
 # Response Guidelines
 
 Use Markdown formatting for all responses.
+
+# Session Context
+
+- Selected provider: test-provider
+- Selected model: test-model
+- Session started (UTC): 2027-01-01T20:03:08+00:00
+
+This is only the time when the session started; the current time may have changed. Use the `code` tool to check the session host's current date and time when needed.

@@ -70,6 +70,19 @@ enum Event {
     Error(String),
 }
 
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum CallOutcome {
+    Value(Value),
+    Error(String),
+}
+
+#[derive(Debug, PartialEq)]
+enum PendingCall {
+    Response(String),
+    Error(String),
+}
+
 struct Worker {
     child: Child,
     reader: BufReader<ChildStdout>,
@@ -172,29 +185,7 @@ impl Worker {
                     input = Value::Array(entries);
                 }
                 Event::Calls(batch) => {
-                    let catalog = catalog(agent, session).await?;
-                    let mut actions = Vec::with_capacity(batch.len());
-                    for Invocation { name, arguments } in batch {
-                        let entry =
-                            catalog
-                                .iter()
-                                .find(|e| e.tool.name == name)
-                                .with_context(|| {
-                                    format!(
-                                        "Unavailable tool {name}. Check tools() for live names."
-                                    )
-                                })?;
-                        let id = Uuid::new_v4().to_string();
-                        let action = ToolRequest {
-                            id,
-                            tool_call: Ok(CallToolRequestParams::new(entry.tool.name.to_string())
-                                .with_arguments(arguments)),
-                            metadata: None,
-                            tool_meta: entry.tool.meta.clone().map(|m| Value::Object(m.0)),
-                        };
-                        actions.push(action);
-                    }
-                    return Ok(Step::Action(Box::new((self, actions))));
+                    return Ok(Step::Action(Box::new((self, batch))));
                 }
             }
         }
@@ -217,14 +208,41 @@ async fn catalog(agent: &Agent, session: &str) -> Result<Vec<DeferredTool>> {
     Ok(catalog)
 }
 
+fn resolve_invocations(
+    invocations: Vec<Invocation>,
+    catalog: &[DeferredTool],
+) -> (Vec<ToolRequest>, Vec<PendingCall>) {
+    let mut actions = Vec::with_capacity(invocations.len());
+    let mut calls = Vec::with_capacity(invocations.len());
+    for Invocation { name, arguments } in invocations {
+        let Some(entry) = catalog.iter().find(|entry| entry.tool.name == name) else {
+            calls.push(PendingCall::Error(format!(
+                "Unavailable tool {name}. Check tools() for live names."
+            )));
+            continue;
+        };
+        let id = Uuid::new_v4().to_string();
+        actions.push(ToolRequest {
+            id: id.clone(),
+            tool_call: Ok(
+                CallToolRequestParams::new(entry.tool.name.to_string()).with_arguments(arguments)
+            ),
+            metadata: None,
+            tool_meta: entry.tool.meta.clone().map(|m| Value::Object(m.0)),
+        });
+        calls.push(PendingCall::Response(id));
+    }
+    (actions, calls)
+}
+
 #[derive(Default)]
 pub(super) struct Programs {
     queued: VecDeque<ToolRequest>,
-    suspended: Option<(ToolRequest, Worker, Vec<String>)>,
+    suspended: Option<(ToolRequest, Worker, Vec<PendingCall>)>,
 }
 
 enum Step {
-    Action(Box<(Worker, Vec<ToolRequest>)>),
+    Action(Box<(Worker, Vec<Invocation>)>),
     Complete(String),
 }
 
@@ -293,20 +311,26 @@ impl Programs {
         responses: &mut Responses,
     ) -> Result<Vec<ToolRequest>> {
         loop {
-            let (outer, result) = if let Some((outer, worker, ids)) = self.suspended.take() {
+            let (outer, result) = if let Some((outer, worker, calls)) = self.suspended.take() {
                 // Drain the entire batch even if one call failed, and preserve
                 // Monty's order regardless of completion order.
-                let results = ids
-                    .iter()
-                    .map(|id| {
-                        let message = responses
-                            .remove(id)
-                            .context("missing nested tool response")?;
-                        tool_value(message)
+                let outcomes = calls
+                    .into_iter()
+                    .map(|call| match call {
+                        PendingCall::Response(id) => {
+                            let message = responses
+                                .remove(&id)
+                                .context("missing nested tool response")?;
+                            tool_value(message)
+                        }
+                        PendingCall::Error(error) => Ok(CallOutcome::Error(error)),
                     })
-                    .collect::<Vec<_>>();
-                let step = match results.into_iter().collect::<Result<Vec<_>>>() {
-                    Ok(values) => worker.step(Value::Array(values), agent, session).await,
+                    .collect::<Result<Vec<_>>>();
+                let step = match outcomes {
+                    Ok(outcomes) => match serde_json::to_value(outcomes) {
+                        Ok(input) => worker.step(input, agent, session).await,
+                        Err(error) => Err(error.into()),
+                    },
                     Err(error) => Err(error),
                 };
                 (outer, step)
@@ -318,17 +342,28 @@ impl Programs {
             };
             let output = match result {
                 Ok(Step::Action(next)) => {
-                    let (worker, actions) = *next;
-                    let ids = actions
-                        .iter()
-                        .map(|action| {
-                            responses
-                                .insert(action.id.clone(), Message::user().with_generated_id());
-                            action.id.clone()
-                        })
-                        .collect();
-                    self.suspended = Some((outer, worker, ids));
-                    return Ok(actions);
+                    let (worker, invocations) = *next;
+                    let prepared: Result<(Worker, Vec<ToolRequest>, Vec<PendingCall>)> =
+                        async move {
+                            let catalog = catalog(agent, session).await?;
+                            let (actions, calls) = resolve_invocations(invocations, &catalog);
+                            Ok((worker, actions, calls))
+                        }
+                        .await;
+                    match prepared {
+                        Ok((worker, actions, calls)) => {
+                            for action in &actions {
+                                responses
+                                    .insert(action.id.clone(), Message::user().with_generated_id());
+                            }
+                            self.suspended = Some((outer, worker, calls));
+                            if actions.is_empty() {
+                                continue;
+                            }
+                            return Ok(actions);
+                        }
+                        Err(err) => CallToolResult::error(vec![Content::text(format!("{err:#}"))]),
+                    }
                 }
                 Ok(Step::Complete(text)) => CallToolResult::success(vec![Content::text(text)]),
                 Err(err) => CallToolResult::error(vec![Content::text(format!("{err:#}"))]),
@@ -341,35 +376,109 @@ impl Programs {
     }
 }
 
-fn tool_value(response: Message) -> Result<Value> {
-    let result = response
+fn tool_value(response: Message) -> Result<CallOutcome> {
+    let tool_response = response
         .content
         .iter()
         .find_map(|c| c.as_tool_response())
-        .context("nested tool returned no response")?
-        .tool_result
-        .as_ref()
-        .map_err(|err| anyhow::anyhow!("{err}"))?;
+        .context("nested tool returned no response")?;
+    let result = match tool_response.tool_result.as_ref() {
+        Ok(result) => result,
+        Err(error) => return Ok(CallOutcome::Error(error.to_string())),
+    };
     if result.is_error == Some(true) {
-        bail!(
-            "{}",
+        return Ok(CallOutcome::Error(
             result
                 .content
                 .iter()
                 .filter_map(|c| c.as_text())
                 .map(|t| t.text.as_str())
                 .collect::<Vec<_>>()
-                .join("\n")
-        );
+                .join("\n"),
+        ));
     }
     if let Some(value) = &result.structured_content {
-        return Ok(value.clone());
+        return Ok(CallOutcome::Value(value.clone()));
     }
     if let [content] = result.content.as_slice() {
         if let Some(text) = content.as_text() {
-            return Ok(serde_json::from_str(&text.text)
-                .unwrap_or_else(|_| Value::String(text.text.clone())));
+            return Ok(CallOutcome::Value(
+                serde_json::from_str(&text.text)
+                    .unwrap_or_else(|_| Value::String(text.text.clone())),
+            ));
         }
     }
-    Ok(serde_json::to_value(&result.content)?)
+    Ok(CallOutcome::Value(serde_json::to_value(&result.content)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+    use rmcp::model::Tool;
+    use serde_json::json;
+
+    #[test]
+    fn tool_results_preserve_success_and_error_outcomes() {
+        let success = Message::user().with_tool_response(
+            "call",
+            Ok(CallToolResult::success(vec![Content::text(
+                r#"{"ok":true}"#,
+            )])),
+        );
+        assert_eq!(
+            tool_value(success).unwrap(),
+            CallOutcome::Value(json!({"ok": true}))
+        );
+
+        let error = Message::user().with_tool_response(
+            "call",
+            Ok(CallToolResult::error(vec![Content::text("boom")])),
+        );
+        assert_eq!(
+            tool_value(error).unwrap(),
+            CallOutcome::Error("boom".to_string())
+        );
+    }
+
+    #[test]
+    fn unavailable_tools_become_errors_without_blocking_valid_batch_calls() {
+        let catalog = vec![DeferredTool {
+            tool: Tool::new("available", "Available tool", JsonObject::new()),
+            instructions: None,
+        }];
+        let (actions, calls) = resolve_invocations(
+            vec![
+                Invocation {
+                    name: "missing".to_string(),
+                    arguments: JsonObject::new(),
+                },
+                Invocation {
+                    name: "available".to_string(),
+                    arguments: JsonObject::new(),
+                },
+            ],
+            &catalog,
+        );
+
+        assert_eq!(actions.len(), 1);
+        assert_eq!(
+            actions[0].tool_call.as_ref().unwrap(),
+            &CallToolRequestParams::new("available").with_arguments(JsonObject::new())
+        );
+        assert_eq!(
+            calls,
+            vec![
+                PendingCall::Error(
+                    "Unavailable tool missing. Check tools() for live names.".to_string()
+                ),
+                PendingCall::Response(actions[0].id.clone()),
+            ]
+        );
+    }
+
+    #[test]
+    fn missing_nested_response_remains_a_host_error() {
+        assert!(tool_value(Message::user()).is_err());
+    }
 }

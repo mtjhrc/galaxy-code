@@ -248,12 +248,22 @@ print(len(executors), len(mcps["attachments"]))
   becomes a decoded JSON value when possible or a Python string otherwise.
   Other content is returned as a list of MCP content blocks.
 - Each action goes through normal inspection and permissions, including
-  after a resume. A denied, disabled or failed action stops the script.
-  Other calls in the same batch can still run. Call deferred actions
-  directly. Recursive `code` and the `call_tool` wrapper are excluded.
+  after a resume. A denied, disabled or failed action raises `RuntimeError`
+  at `await call(...)`; scripts can catch it with `try/except`. An uncaught
+  error stops the script. Other calls in the same batch can still run. Call
+  deferred actions directly. Recursive `code` and the `call_tool` wrapper are
+  excluded.
 - Workers start from the Galaxy binary with an empty environment. Direct
-  host OS operations are unavailable. Monty implements a subset of Python
-  and has no access to installed packages.
+  host OS operations are denied at the operation boundary; importing a pure
+  module or reading a pure attribute does not itself perform host I/O. Monty
+  implements a subset of Python and has no access to installed packages.
+- The `datetime` clock intentionally uses the session server's system clock
+  in UTC. The system prompt's RFC 3339 `session_started_at` value is the
+  persisted session start, not a live clock; it is labeled as potentially
+  stale and the prompt directs the agent to use `code` for the session host's
+  current time. Custom prompt templates receive `session_started_at`,
+  `provider_name` and `model_name`. The latter two describe the selected
+  configuration, not a provider-reported resolution of an alias.
 - Scripts have 3 seconds of interpreter time across resumes and 64 host
   calls, counting discovery, yields and each tool in a batch. Waiting for
   the model does not consume interpreter time. Source, cumulative output

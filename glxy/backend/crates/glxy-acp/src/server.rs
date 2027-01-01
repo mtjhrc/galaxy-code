@@ -686,7 +686,7 @@ impl GlxyAcpAgent {
                     let mut tool_router = ToolRouter::new(
                         acp_backend,
                         glxy_session.working_dir.clone(),
-                        Arc::downgrade(&agent.extension_manager),
+                        &agent,
                         crate::tool_router::selection::ToolSelection::load(&config)?,
                         cx.clone(),
                         session_id.clone(),

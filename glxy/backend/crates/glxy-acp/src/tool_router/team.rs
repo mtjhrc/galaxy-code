@@ -44,12 +44,13 @@ impl ToolRouter {
     ) {
         self.activity = activity;
         if let Some(root) = root {
+            let agent = self.agent.clone();
             let connections = Arc::get_mut(&mut self.connections).expect("unpublished router");
             connections.routes = root.connections.routes.clone();
             connections.observers = root.connections.observers.clone();
             let mut observers = connections.observers.lock().unwrap();
-            observers.retain(|m| m.strong_count() > 0);
-            observers.push(connections.manager.clone());
+            observers.retain(|agent| agent.strong_count() > 0);
+            observers.push(agent);
         }
         self.broker = Some(broker);
     }

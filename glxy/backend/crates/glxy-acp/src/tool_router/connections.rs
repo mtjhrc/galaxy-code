@@ -16,9 +16,10 @@ use anyhow::bail;
 use anyhow::ensure;
 use anyhow::Context;
 use anyhow::Result;
-use galaxy_code_acp_protocol::FsGetMetadataParams;
 use galaxy_code_executor_client::ExecServerClient;
 use galaxy_code_executor_client::UnixExecServerConnectArgs;
+use galaxy_code_executor_protocol::ReadProjectHintsParams;
+use glxy::agents::Agent;
 use glxy::agents::ExtensionManager;
 use glxy::agents::ToolCallContext;
 use glxy_sdk::custom_requests::ExecutorPermission;
@@ -202,7 +203,7 @@ impl Routes {
 
 pub(super) struct Connections {
     pub routes: Arc<RwLock<Routes>>,
-    pub observers: Arc<std::sync::Mutex<Vec<Weak<ExtensionManager>>>>,
+    pub observers: Arc<std::sync::Mutex<Vec<Weak<Agent>>>>,
     pub manager: Weak<ExtensionManager>,
     pub shutdown: tokio_util::sync::CancellationToken,
 }
@@ -249,8 +250,11 @@ impl Connections {
 
     pub(super) async fn refresh(&self) {
         let observers = self.observers.lock().unwrap().clone();
-        for manager in observers.into_iter().filter_map(|m| m.upgrade()) {
-            manager.invalidate_tools_cache_and_bump_version().await;
+        for agent in observers.into_iter().filter_map(|agent| agent.upgrade()) {
+            agent
+                .extension_manager
+                .invalidate_tools_cache_and_bump_version()
+                .await;
         }
     }
 
@@ -273,12 +277,14 @@ impl Connections {
                 parent.handle.client.connect_via(req.socket_args()?).await?
             }
         };
-        let metadata = timeout(
+        let hints = timeout(
             TIMEOUT,
-            client.fs_get_metadata(FsGetMetadataParams { path: root }),
+            client.fs_read_project_hints(ReadProjectHintsParams {
+                root: root.to_path_buf(),
+            }),
         )
-        .await??;
-        ensure!(metadata.is_directory, "executor root is not a directory");
+        .await??
+        .content;
         let mut routes = self.routes.write().await;
         if !matches!(source, Attachment::Model(_)) {
             routes.validate_attachment(&req.name)?;
@@ -309,8 +315,21 @@ impl Connections {
         });
         let result = target.info();
         self.watch(&target);
-        routes.targets.push(target);
+        routes.targets.push(target.clone());
         drop(routes);
+        // Injection must precede the refresh so the next inference includes the hints.
+        if let Some(content) = hints {
+            let observers = self.observers.lock().unwrap().clone();
+            let executor_id = &target.id;
+            let key = format!("executor_hints:{executor_id}");
+            let root = target.root.display();
+            let instruction = format!("### Project Hints ({root})\n{content}");
+            for agent in observers.into_iter().filter_map(|agent| agent.upgrade()) {
+                agent
+                    .extend_system_prompt(key.clone(), instruction.clone())
+                    .await;
+            }
+        }
         self.refresh().await;
         Ok(result)
     }

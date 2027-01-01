@@ -1,5 +1,6 @@
 mod editor;
 mod inspect;
+mod project_hints;
 mod relay;
 use std::collections::HashMap;
 use std::sync::Arc;

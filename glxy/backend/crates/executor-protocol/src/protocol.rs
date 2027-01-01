@@ -23,6 +23,7 @@ pub const FS_GET_METADATA_METHOD: &str = "fs/getMetadata";
 pub const FS_READ_DIRECTORY_METHOD: &str = "fs/readDirectory";
 pub const FS_REMOVE_METHOD: &str = "fs/remove";
 pub const FS_COPY_METHOD: &str = "fs/copy";
+pub const FS_READ_PROJECT_HINTS_METHOD: &str = "fs/readProjectHints";
 
 // Tool methods — high-level analysis and discovery tools executed by the executor.
 pub const ANALYZE_METHOD: &str = "tools/analyze";
@@ -170,6 +171,24 @@ pub struct ExecExitedNotification {
 pub struct ExecClosedNotification {
     pub process_id: ProcessId,
     pub seq: u64,
+}
+
+// ---------------------------------------------------------------------------
+// fs/readProjectHints
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadProjectHintsParams {
+    /// Absolute root directory whose `AGENTS.md` contents are requested.
+    pub root: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadProjectHintsResponse {
+    /// Contents of `<root>/AGENTS.md`; `None` when that file does not exist.
+    pub content: Option<String>,
 }
 
 // ---------------------------------------------------------------------------

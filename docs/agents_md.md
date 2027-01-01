@@ -1,11 +1,12 @@
 # Project instructions
 
-Place project guidance in `AGENTS.md`. The [backend hint loader](../glxy/backend/crates/glxy/src/hints/load_hints.rs)
-checks the backend config directory and the directories from the Git root
-to the working directory. Outside Git it checks the working directory for
-local hints. By default it looks for `.goosehints` and `AGENTS.md`. Set
-`CONTEXT_FILE_NAMES` in the [backend configuration](config.md#session-server)
-to change the list.
+Place project guidance in `AGENTS.md` at the executor root. The session
+server never reads project hint files from its own filesystem.
 
-The session server currently reads hints from its own filesystem. Files
-available only inside an executor may be absent from the prompt.
+When an executor attaches, the executor reads its root `AGENTS.md` through
+`fs/readProjectHints` and returns the contents to the session server. The
+session server adds those contents to the agent's system prompt and refreshes
+the prompt for the next inference, including when attachment happens during
+an active session. Without an attached executor, no project hints are loaded.
+Only the root file is read; parent directories and subdirectories are not
+scanned.

@@ -1,5 +1,6 @@
 //! Run Monty in a fresh copy of the Galaxy executable. The worker has no
 //! session state. Its JSON requests are untrusted input to the agent loop.
+use super::CallOutcome;
 use super::Event;
 use super::Invocation;
 use super::MAX_BYTES;
@@ -11,12 +12,15 @@ use anyhow::Result;
 use monty::MontyRun;
 use monty::RunProgress;
 use monty_types::CompileOptions;
+use monty_types::DateTimeSource;
+use monty_types::ExcType;
 use monty_types::ExtFunctionResult;
+use monty_types::MontyException;
 use monty_types::MontyObject;
+use monty_types::OsPolicy;
 use monty_types::PrintWriter;
 use monty_types::ResourceLimits;
 use monty_types::ResourceTracker;
-use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::BufRead;
 use std::io::Write;
@@ -78,7 +82,11 @@ fn execute(
         "code.py",
         vec![],
         CompileOptions::default(),
-    )?;
+    )?
+    .with_os_policy(OsPolicy {
+        datetime: DateTimeSource::System,
+        ..OsPolicy::default()
+    });
     let limits = ResourceLimits::default()
         .max_feed_duration(Duration::from_secs(3))
         .max_recursion_depth(128);
@@ -148,18 +156,23 @@ fn execute(
                     .map(|id| pending.remove(id).context("Unknown pending call"))
                     .collect::<Result<Vec<_>>>()?;
                 send(Event::Calls(batch))?;
-                let values: Vec<Value> =
+                let outcomes: Vec<CallOutcome> =
                     serde_json::from_str(&input.next().context("session closed")??)?;
-                ensure!(values.len() == ids.len(), "Mismatched tool results");
+                ensure!(outcomes.len() == ids.len(), "Mismatched tool results");
                 let results = ids
                     .iter()
                     .copied()
-                    .zip(values)
-                    .map(|(id, value)| {
-                        (
-                            id,
-                            ExtFunctionResult::Return(MontyObject::string(value.to_string())),
-                        )
+                    .zip(outcomes)
+                    .map(|(id, outcome)| {
+                        let result = match outcome {
+                            CallOutcome::Value(value) => {
+                                ExtFunctionResult::Return(MontyObject::string(value.to_string()))
+                            }
+                            CallOutcome::Error(error) => ExtFunctionResult::Error(
+                                MontyException::new(ExcType::RuntimeError, Some(error)),
+                            ),
+                        };
+                        (id, result)
                     })
                     .collect();
                 progress = waiting.resume(
@@ -200,7 +213,7 @@ a, b = await asyncio.gather(call("left", n=1), call("right", n=2))
 [a,b]"#;
         let mut lines = [
             Ok(serde_json::to_string(code).unwrap()),
-            Ok("[11,22]".into()),
+            Ok(r#"[{"value":11},{"value":22}]"#.into()),
         ]
         .into_iter();
         let mut sent = Vec::new();
@@ -217,6 +230,34 @@ a, b = await asyncio.gather(call("left", n=1), call("right", n=2))
             ]})]
         );
         assert_eq!(result, "[11, 22]");
+    }
+
+    #[test]
+    fn tool_errors_are_catchable_python_exceptions() {
+        let code = r#"try:
+    await call("broken")
+except RuntimeError as error:
+    print(f"caught: {error}")
+else:
+    print("not caught")"#;
+        let mut lines = [
+            Ok(serde_json::to_string(code).unwrap()),
+            Ok(r#"[{"error":"tool exploded"}]"#.into()),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        let result = execute(&mut lines, &mut |event| {
+            sent.push(serde_json::to_value(event)?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            sent,
+            [serde_json::json!({"Calls":[
+                {"name":"broken","arguments":{}}
+            ]})]
+        );
+        assert_eq!(result, "caught: tool exploded\n");
     }
 
     #[test]

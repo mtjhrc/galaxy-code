@@ -180,6 +180,44 @@ If the process is already unknown or already removed, the server responds with:
 }
 ```
 
+### `fs/readProjectHints`
+
+Reads the project hints file for a workspace root. The executor performs the
+filesystem read; the session server never reads the workspace filesystem
+directly.
+
+Request params:
+
+```json
+{
+  "root": "/absolute/project/root"
+}
+```
+
+Field definitions:
+
+- `root`: absolute path of the project root directory. Relative paths are
+  rejected, and the directory must already exist.
+
+Response:
+
+```json
+{
+  "content": "# AGENTS.md contents\n"
+}
+```
+
+- `content`: contents of `<root>/AGENTS.md`, or `null` when that file does
+  not exist.
+
+Behavior notes:
+
+- Only `<root>/AGENTS.md` is read. Global hints, import expansion, and
+  subdirectory scanning are not performed.
+- Metadata and read failures are propagated as JSON-RPC errors; only a
+  missing `AGENTS.md` maps to `content: null`.
+- `AGENTS.md` contents that are not valid UTF-8 are an error.
+
 ## Notifications
 
 ### `command/exec/outputDelta`

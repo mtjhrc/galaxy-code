@@ -399,3 +399,7 @@ mod executor_permissions;
 #[cfg(unix)]
 #[path = "custom_requests_test/file_tools.rs"]
 mod file_tools;
+
+#[cfg(unix)]
+#[path = "custom_requests_test/project_hints.rs"]
+mod project_hints;

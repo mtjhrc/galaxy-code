@@ -24,6 +24,8 @@ use galaxy_code_executor_protocol::ListAgentsResponse;
 use galaxy_code_executor_protocol::ListSkillsParams;
 use galaxy_code_executor_protocol::ListSkillsResponse;
 use galaxy_code_executor_protocol::ReadParams;
+use galaxy_code_executor_protocol::ReadProjectHintsParams;
+use galaxy_code_executor_protocol::ReadProjectHintsResponse;
 use galaxy_code_executor_protocol::ReadResponse;
 use galaxy_code_executor_protocol::TerminateParams;
 use galaxy_code_executor_protocol::TerminateResponse;
@@ -159,6 +161,14 @@ impl ExecServerHandler {
     ) -> Result<FsCopyResponse, JSONRPCErrorError> {
         self.process.require_initialized_for("filesystem")?;
         self.file_system.copy(params).await
+    }
+
+    pub(crate) async fn fs_read_project_hints(
+        &self,
+        params: ReadProjectHintsParams,
+    ) -> Result<ReadProjectHintsResponse, JSONRPCErrorError> {
+        self.process.require_initialized_for("filesystem")?;
+        self.file_system.read_project_hints(params).await
     }
 
     pub(crate) async fn tools_analyze(

@@ -18,6 +18,8 @@ use galaxy_code_acp_protocol::FsRemoveResponse;
 use galaxy_code_acp_protocol::FsWriteFileParams;
 use galaxy_code_acp_protocol::FsWriteFileResponse;
 use galaxy_code_acp_protocol::JSONRPCErrorError;
+use galaxy_code_executor_protocol::ReadProjectHintsParams;
+use galaxy_code_executor_protocol::ReadProjectHintsResponse;
 
 use crate::file_system::CopyOptions;
 use crate::file_system::CreateDirectoryOptions;
@@ -149,6 +151,24 @@ impl FileSystemHandler {
             .map_err(map_fs_error)?;
         Ok(FsCopyResponse {})
     }
+
+    pub(crate) async fn read_project_hints(
+        &self,
+        params: ReadProjectHintsParams,
+    ) -> Result<ReadProjectHintsResponse, JSONRPCErrorError> {
+        if !params.root.is_absolute() {
+            return Err(invalid_request(format!(
+                "fs/readProjectHints requires an absolute root path: {}",
+                params.root.display()
+            )));
+        }
+        let content = self
+            .file_system
+            .read_project_hints(&params.root)
+            .await
+            .map_err(map_fs_error)?;
+        Ok(ReadProjectHintsResponse { content })
+    }
 }
 
 fn map_fs_error(err: io::Error) -> JSONRPCErrorError {
@@ -158,3 +178,6 @@ fn map_fs_error(err: io::Error) -> JSONRPCErrorError {
         internal_error(err.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests;

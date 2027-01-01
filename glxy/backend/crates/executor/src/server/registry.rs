@@ -19,6 +19,7 @@ use galaxy_code_executor_protocol::FS_CREATE_DIRECTORY_METHOD;
 use galaxy_code_executor_protocol::FS_GET_METADATA_METHOD;
 use galaxy_code_executor_protocol::FS_READ_DIRECTORY_METHOD;
 use galaxy_code_executor_protocol::FS_READ_FILE_METHOD;
+use galaxy_code_executor_protocol::FS_READ_PROJECT_HINTS_METHOD;
 use galaxy_code_executor_protocol::FS_REMOVE_METHOD;
 use galaxy_code_executor_protocol::FS_WRITE_FILE_METHOD;
 use galaxy_code_executor_protocol::INITIALIZE_METHOD;
@@ -29,6 +30,7 @@ use galaxy_code_executor_protocol::LIST_SKILLS_METHOD;
 use galaxy_code_executor_protocol::ListAgentsParams;
 use galaxy_code_executor_protocol::ListSkillsParams;
 use galaxy_code_executor_protocol::ReadParams;
+use galaxy_code_executor_protocol::ReadProjectHintsParams;
 use galaxy_code_executor_protocol::TerminateParams;
 use galaxy_code_executor_protocol::WriteParams;
 
@@ -123,6 +125,12 @@ pub(crate) fn build_router() -> RpcRouter<ExecServerHandler> {
         FS_COPY_METHOD,
         |handler: Arc<ExecServerHandler>, params: FsCopyParams| async move {
             handler.fs_copy(params).await
+        },
+    );
+    router.request(
+        FS_READ_PROJECT_HINTS_METHOD,
+        |handler: Arc<ExecServerHandler>, params: ReadProjectHintsParams| async move {
+            handler.fs_read_project_hints(params).await
         },
     );
     router.request(

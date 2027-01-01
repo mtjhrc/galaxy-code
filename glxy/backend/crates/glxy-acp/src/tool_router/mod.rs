@@ -61,6 +61,7 @@ pub(crate) use glxy::agents::extension_manager::deferred::DISCOVERY_ROUTER as EX
 pub(crate) struct ToolRouter {
     broker: Option<Arc<crate::server::broker::Broker>>,
     activity: Option<Arc<crate::server::activity::Activity>>,
+    agent: std::sync::Weak<glxy::agents::Agent>,
     connections: Arc<Connections>,
     root: std::path::PathBuf,
     acp_backend: Option<Arc<backend::AcpFsBackend>>,
@@ -74,7 +75,7 @@ impl ToolRouter {
     pub fn new(
         acp_backend: Option<Arc<backend::AcpFsBackend>>,
         root: std::path::PathBuf,
-        manager: std::sync::Weak<glxy::agents::ExtensionManager>,
+        agent: &Arc<glxy::agents::Agent>,
         selection: selection::ToolSelection,
         cx: crate::server::Endpoint,
         session_id: SessionId,
@@ -83,8 +84,10 @@ impl ToolRouter {
             .with_server_info(
                 Implementation::new(EXTENSION_NAME, "1.0.0").with_title("Executor Tools"),
             );
+        let manager = Arc::downgrade(&agent.extension_manager);
+        let agent = Arc::downgrade(agent);
         let connections = Arc::new(Connections {
-            observers: Arc::new(std::sync::Mutex::new(vec![manager.clone()])),
+            observers: Arc::new(std::sync::Mutex::new(vec![agent.clone()])),
             routes: Arc::new(RwLock::new(Routes::default())),
             manager,
             shutdown: CancellationToken::new(),
@@ -92,6 +95,7 @@ impl ToolRouter {
         Self {
             broker: None,
             activity: None,
+            agent,
             root,
             acp_backend,
             connections,
