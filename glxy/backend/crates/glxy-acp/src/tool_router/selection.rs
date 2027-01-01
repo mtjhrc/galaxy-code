@@ -22,6 +22,7 @@ impl ToolSelection {
                 key,
                 "connect_mcp"
                     | "disconnect_mcp"
+                    | "connect_executor"
                     | "disconnect_executor"
                     | "transfer"
                     | "close_editor"

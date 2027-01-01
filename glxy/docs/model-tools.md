@@ -53,11 +53,10 @@ A fresh image checkout does not contain uncommitted changes from `e1`.
 
 ## Required routing through `via`
 
-Every `connect_executor` call names the host that opens the socket. Use
-`via="server"` for the session server itself, including the first connection
-from an empty session. Server-managed local and SSH executors also
-appear with `via="server"`. Only a user can request managed startup.
-Use a live executor ID for any other host. Missing, stale, unauthorized or
+Only users can attach or start executors on the session server. Those
+routes appear with `via="server"` in the inventory. For `connect_executor`,
+pass a live executor ID as `via`. That executor opens the socket.
+Missing, stale, unauthorized or
 unsupported routes fail before dialing. Never try the same path on another
 host. The `uri` belongs to the dialer and `root` belongs to the new child.
 
@@ -287,8 +286,8 @@ By default the model can use tools available on the live connections.
 | Discover and invoke deferred MCP tools | `search_tools`, `call_tool` |
 | Manage dynamic MCPs | `list_mcp`, `connect_mcp`, `disconnect_mcp` |
 
-Galaxy offers `list_executors` and `connect_executor` even with no
-executor connected. A detachable target enables `disconnect_executor`.
+Galaxy always offers `list_executors`. A live executor enables
+`connect_executor`. A detachable target enables `disconnect_executor`.
 Pass a live ID as `executor` for each single-executor call. Use
 `cd(executor="e1", path="src")` to change one executor's working directory.
 `list_executors` reports its initial `root` and current `cwd`. Relative paths

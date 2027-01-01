@@ -302,10 +302,30 @@ fn test_custom_unknown_method() {
     });
 }
 
+async fn attach_host(
+    conn: &AcpServerConnection,
+    id: &str,
+    uri: &str,
+    root: &std::path::Path,
+) -> serde_json::Value {
+    use serde_json::json;
+    send_custom(
+        conn.cx(),
+        "_glxy/executor/connect",
+        json!({
+            "sessionId":id,"name":"host","uri":uri,"root":root,"mounts":[]
+        }),
+    )
+    .await
+    .unwrap();
+    let listed = send_custom(conn.cx(), "_glxy/executor/list", json!({"sessionId":id}))
+        .await
+        .unwrap();
+    listed["executors"][0]["executor"].clone()
+}
+
 #[test]
-fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
-    use crate::common_tests::fixtures::PermissionDecision;
-    use pretty_assertions::assert_eq;
+fn user_connection_enables_executor_tools() {
     use serde_json::json;
     use std::time::Duration;
 
@@ -313,7 +333,7 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
         let tmp = tempfile::tempdir().unwrap();
         let socket = tmp.path().join("executor.sock");
         let uri = format!("unix://{}", socket.display());
-        let args = json!({"via":"server","name":"guest","uri":uri,"root":tmp.path()});
+        let host_uri = uri.clone();
         let server =
             tokio::spawn(async move { galaxy_code_executor::run_main_with_listen_url(&uri).await });
         tokio::time::timeout(Duration::from_secs(3), async {
@@ -324,26 +344,7 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
         })
         .await
         .unwrap();
-        let chunk = json!({
-            "id":"chatcmpl-connect","object":"chat.completion.chunk","created":1773623503,
-            "model":glxy_test_support::TEST_MODEL,
-            "choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{
-                "index":0,"id":"call_connect","type":"function",
-                "function":{"name":"connect_executor","arguments":args.to_string()}
-            }]},"finish_reason":"tool_calls"}]
-        });
-        let response = format!("data: {chunk}\n\ndata: [DONE]\n\n");
-        let openai = OpenAiFixture::new(
-            vec![
-                ("connect_executor".into(), response.leak()),
-                (
-                    "shell".into(),
-                    include_str!("test_data/openai_tool_result.txt"),
-                ),
-            ],
-            AcpServerConnection::expected_session_id(),
-        )
-        .await;
+        let openai = OpenAiFixture::new(vec![], AcpServerConnection::expected_session_id()).await;
         let data_root = tmp.path().join("config");
         std::fs::create_dir(&data_root).unwrap();
         let model = glxy_test_support::TEST_MODEL;
@@ -354,21 +355,19 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
             ..Default::default()
         };
         let mut conn = AcpServerConnection::new(config, openai).await;
-        let SessionData { mut session, .. } = conn.new_session().await.unwrap();
+        let SessionData { session, .. } = conn.new_session().await.unwrap();
         let request = json!({"sessionId":session.session_id().0});
         let before = send_custom(conn.cx(), "_glxy/tools", request.clone())
             .await
             .unwrap();
         assert!(!tool_names(&before).contains(&"shell"), "{before}");
-        let output = session
-            .prompt("Connect the guest.", PermissionDecision::AllowOnce)
-            .await
-            .unwrap();
-        assert_eq!(output.text, glxy_test_support::FAKE_CODE);
+        assert!(!tool_names(&before).contains(&"connect_executor"));
+        attach_host(&conn, &session.session_id().0, &host_uri, tmp.path()).await;
         let after = send_custom(conn.cx(), "_glxy/tools", request.clone())
             .await
             .unwrap();
         let after_names = tool_names(&after);
+        assert!(after_names.contains(&"connect_executor"));
         assert!(after_names.contains(&"shell"), "{after}");
         assert!(after_names.contains(&"apply_patch"), "{after}");
         assert!(!after_names.contains(&"edit"), "{after}");

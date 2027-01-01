@@ -19,7 +19,6 @@ fn dispatch_editor() {
 
 struct EditorProvider {
     model: ModelConfig,
-    connect: Value,
 }
 
 #[async_trait::async_trait]
@@ -63,16 +62,16 @@ impl Provider for EditorProvider {
             )
         };
         let message = match replies.len() {
-            0 => call("connect_executor", self.connect.clone()),
+            0 => call("list_executors", json!({})),
             1 => {
                 assert!(!available("close_editor"));
                 call(
                     "shell",
-                    json!({"executor":reply(0)["executor"],"command":"\"$EDITOR\" message && cat message","timeout_secs":20}),
+                    json!({"executor":reply(0)[0]["executor"],"command":"\"$EDITOR\" message && cat message","timeout_secs":20}),
                 )
             }
             n => {
-                let executor = reply(0)["executor"].clone();
+                let executor = reply(0)[0]["executor"].clone();
                 let path = reply(1)["path"].as_str().unwrap().to_owned();
                 assert!(path.starts_with("editor://"));
                 match n {
@@ -131,12 +130,8 @@ fn patch_and_save_editor_via_model_tools() {
         })
         .await
         .unwrap();
-        let connect = json!({"name":"editor","uri":uri,"root":root,"via":"server"});
         let factory: AcpProviderFactory = Arc::new(move |_, model, _| {
-            let connect = connect.clone();
-            Box::pin(
-                async move { Ok(Arc::new(EditorProvider { model, connect }) as Arc<dyn Provider>) },
-            )
+            Box::pin(async move { Ok(Arc::new(EditorProvider { model }) as Arc<dyn Provider>) })
         });
         let config = TestConnectionConfig {
             provider_factory: Some(factory),
@@ -151,6 +146,7 @@ fn patch_and_save_editor_via_model_tools() {
         let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
         let mut conn = AcpServerConnection::new(config, openai).await;
         let SessionData { mut session, .. } = conn.new_session().await.unwrap();
+        attach_host(&conn, &session.session_id().0, &uri, root).await;
         let result = tokio::time::timeout(
             Duration::from_secs(40),
             session.prompt("Edit message", PermissionDecision::AllowOnce),

@@ -47,7 +47,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Connect {
-    /// Dial on "server" or on this live executor ID.
+    /// Live executor ID from list_executors that will open the socket.
     via: String,
     /// Unique display label for the child.
     name: String,
@@ -109,18 +109,18 @@ pub(super) struct Routes {
 
 impl Routes {
     pub fn tools(&self) -> Vec<Tool> {
-        let mut tools = vec![
-            Tool::new(
-                "list_executors",
-                "List executor IDs, routes, roots and current directories for this session.",
-                JsonObject::from_iter([("type".into(), json!("object"))]),
-            ),
-            Tool::new(
+        let mut tools = vec![Tool::new(
+            "list_executors",
+            "List executor IDs, routes, roots and current directories for this session.",
+            JsonObject::from_iter([("type".into(), json!("object"))]),
+        )];
+        if !self.targets.is_empty() {
+            tools.push(Tool::new(
                 "connect_executor",
-                "Attach a running glxy executor through a Unix socket on the server or an existing executor. Returns a new executor ID.",
+                "Attach a child through a Unix socket on a live executor. Use a known socket path and the parent ID from list_executors.",
                 tool_schema::<Connect>(),
-            ),
-        ];
+            ));
+        }
         if self.targets.iter().any(|target| target.model_attached) {
             tools.push(Tool::new(
                 "disconnect_executor",
@@ -158,11 +158,8 @@ impl Routes {
         Ok(())
     }
 
-    fn parent(&self, req: &Connect) -> Result<Option<Arc<Target>>> {
+    fn parent(&self, req: &Connect) -> Result<Arc<Target>> {
         self.validate_attachment(&req.name)?;
-        if req.via == SERVER {
-            return Ok(None);
-        }
         let parent = self
             .get(&req.via)
             .ok_or_else(|| anyhow::anyhow!("unknown executor route {}", req.via))?;
@@ -178,7 +175,7 @@ impl Routes {
                 "executor disconnected"
             );
             if current.via == SERVER {
-                return Ok(Some(parent));
+                return Ok(parent);
             }
             current = self
                 .get(&current.via)
@@ -267,13 +264,13 @@ impl Connections {
         let root = super::to_absolute(&req.root).map_err(anyhow::Error::msg)?;
         let client = match &source {
             Attachment::Managed(client) => client.clone(),
-            Attachment::User(_) | Attachment::Model(_) => {
+            Attachment::User(_) => {
+                self.routes.read().await.validate_attachment(&req.name)?;
+                ExecServerClient::connect_unix(req.socket_args()?).await?
+            }
+            Attachment::Model(_) => {
                 let parent = self.routes.read().await.parent(&req)?;
-                let args = req.socket_args()?;
-                match parent {
-                    Some(target) => target.handle.client.connect_via(args).await?,
-                    None => ExecServerClient::connect_unix(args).await?,
-                }
+                parent.handle.client.connect_via(req.socket_args()?).await?
             }
         };
         let metadata = timeout(
@@ -283,7 +280,7 @@ impl Connections {
         .await??;
         ensure!(metadata.is_directory, "executor root is not a directory");
         let mut routes = self.routes.write().await;
-        if matches!(source, Attachment::Managed(_)) {
+        if !matches!(source, Attachment::Model(_)) {
             routes.validate_attachment(&req.name)?;
         } else {
             routes.parent(&req)?;
@@ -471,13 +468,8 @@ impl ToolRouter {
                 let req: Connect = serde_json::from_value(args.clone())?;
                 req.socket_args()?;
                 let parent = self.connections.routes.read().await.parent(&req)?;
-                let default = parent.as_ref().map_or(ExecutorPermission::Ask, |target| {
-                    *target.permission.read().unwrap()
-                });
-                let via = parent.as_ref().map_or_else(
-                    || SERVER.to_owned(),
-                    |t| format!("{:?} ({})", t.handle.name, t.id),
-                );
+                let default = *parent.permission.read().unwrap();
+                let via = format!("{:?} ({})", parent.handle.name, parent.id);
                 let title = format!(
                     "Connect {:?} via {} to {:?} (root {:?})",
                     req.name, via, req.uri, req.root
@@ -584,20 +576,11 @@ mod tests {
             empty.iter().map(|t| t.name.as_ref()).collect::<Vec<_>>(),
             vec![
                 "list_executors",
-                "connect_executor",
                 "code",
                 "search_tools",
                 "call_tool",
                 "list_mcp"
             ]
-        );
-        let connect = empty
-            .into_iter()
-            .find(|t| t.name == "connect_executor")
-            .unwrap();
-        assert_eq!(
-            connect.input_schema["required"],
-            json!(["via", "name", "uri", "root"])
         );
         for tool in super::super::catalog::build_tools(&Routes::default()) {
             assert!(tool.input_schema["required"]
@@ -636,9 +619,16 @@ mod tests {
             uri: uri.clone(),
             root: tmp.path().into(),
         };
+        assert!(connections
+            .attach(request("forbidden", SERVER))
+            .await
+            .is_err());
         let mut bad = request("bad", SERVER);
         bad.root.push("absent");
-        assert!(connections.attach(bad).await.is_err());
+        assert!(connections
+            .attach_from(bad, Attachment::User(FsRouter::executor_only()))
+            .await
+            .is_err());
         assert!(connections.attach(request("bad", "stale")).await.is_err());
         assert!(connections.attach(request("bad", "client")).await.is_err());
         assert_eq!(connections.routes.read().await.inventory(), json!([]));
@@ -650,6 +640,18 @@ mod tests {
             .await?;
         assert_eq!(host["detachable"], false);
         assert_eq!(host["permission"], "ask");
+        let connect = connections
+            .routes
+            .read()
+            .await
+            .tools()
+            .into_iter()
+            .find(|t| t.name == "connect_executor")
+            .unwrap();
+        assert_eq!(
+            connect.input_schema["required"],
+            json!(["via", "name", "uri", "root"])
+        );
         let parent = host["executor"].as_str().unwrap();
         assert!(connections.attach(request("host", SERVER)).await.is_err());
         let child = connections

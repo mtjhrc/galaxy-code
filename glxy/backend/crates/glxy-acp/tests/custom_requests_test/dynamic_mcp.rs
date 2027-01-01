@@ -12,7 +12,7 @@ const COMMAND: [&str; 2] = ["python3", "echo_mcp.py"];
 
 struct McpProvider {
     model: ModelConfig,
-    connect: Value,
+    connect: Arc<std::sync::OnceLock<Value>>,
     prompt_cache: std::sync::OnceLock<Value>,
 }
 
@@ -119,7 +119,7 @@ impl Provider for McpProvider {
         };
         let dynamic = ECHO;
         let message = match replies.len() {
-            0 => call("connect_executor", self.connect.clone()),
+            0 => call("connect_executor", self.connect.get().unwrap().clone()),
             1 | 13 => call(
                 "connect_mcp",
                 json!({
@@ -164,7 +164,7 @@ impl Provider for McpProvider {
                 assert_eq!(
                     inventory,
                     json!({
-                        "executors":[{"executor":executor(0), "name":"guest"}],
+                        "executors":[{"executor":self.connect.get().unwrap()["via"],"name":"host"},{"executor":executor(0), "name":"guest"}],
                         "attachments":[attached],
                     })
                 );
@@ -205,7 +205,7 @@ impl Provider for McpProvider {
                 assert!(replies[12].contains("unavailable"));
                 call("disconnect_executor", json!({"executor":executor(0)}))
             }
-            15 => call("connect_executor", self.connect.clone()),
+            15 => call("connect_executor", self.connect.get().unwrap().clone()),
             16 => echo("lazy__restricted"),
             17 => {
                 assert!(replies[16].contains("declined"), "{replies:?}");
@@ -239,7 +239,9 @@ fn dynamic_mcp_model_and_acp_lifecycle() {
         .unwrap();
         let socket = root.join("executor.sock");
         let uri = format!("unix://{}", socket.display());
-        let connect = json!({"name":"guest","uri":uri,"root":root,"via":"server"});
+        let host_uri = uri.clone();
+        let guest = Arc::new(std::sync::OnceLock::new());
+        let connect = guest.clone();
         let server =
             tokio::spawn(async move { galaxy_code_executor::run_main_with_listen_url(&uri).await });
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -296,6 +298,10 @@ args = ["{script}", "lazy"]
         let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
         let mut conn = AcpServerConnection::new(config, openai).await;
         let SessionData { mut session, .. } = conn.new_session().await.unwrap();
+        let host = attach_host(&conn, &session.session_id().0, &host_uri, root).await;
+        guest
+            .set(json!({"name":"guest","uri":host_uri,"root":root,"via":host}))
+            .unwrap();
         let result = tokio::time::timeout(
             Duration::from_secs(40),
             session.prompt("Exercise the echo tool", PermissionDecision::AllowOnce),

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 struct PolicyProvider {
     config: ModelConfig,
-    targets: [Value; 2],
+    guest: Value,
 }
 
 #[async_trait::async_trait]
@@ -46,13 +46,26 @@ impl Provider for PolicyProvider {
         };
         let message = if tools.is_empty() {
             Message::assistant().with_text("Permissions")
-        } else if replies.len() < 2 {
-            call("connect_executor", self.targets[replies.len()].clone())
+        } else if replies.is_empty() {
+            let mut forbidden = self.guest.clone();
+            forbidden["via"] = json!("server");
+            call("connect_executor", forbidden)
+        } else if replies.len() == 1 {
+            assert!(
+                replies[0].contains("unknown executor route server"),
+                "{replies:?}"
+            );
+            call("list_executors", json!({}))
+        } else if replies.len() == 2 {
+            let mut guest = self.guest.clone();
+            guest["via"] =
+                serde_json::from_str::<Value>(&replies[1]).unwrap()[0]["executor"].clone();
+            call("connect_executor", guest)
         } else {
-            let ids: Vec<_> = replies[..2]
-                .iter()
-                .map(|text| serde_json::from_str::<Value>(text).unwrap()["executor"].clone())
-                .collect();
+            let ids = [
+                serde_json::from_str::<Value>(&replies[1]).unwrap()[0]["executor"].clone(),
+                serde_json::from_str::<Value>(&replies[2]).unwrap()["executor"].clone(),
+            ];
             let last = messages.last().unwrap().as_concat_text();
             match last.as_str() {
                 "write both" => call(
@@ -63,7 +76,7 @@ impl Provider for PolicyProvider {
                     "write",
                     json!({"executor":ids[1],"path":"second","content":"disallowed"}),
                 ),
-                _ if replies.len() == 3 => call(
+                _ if replies.len() == 4 => call(
                     "write",
                     json!({"executor":ids[1],"path":"proof","content":"sandbox"}),
                 ),
@@ -80,11 +93,12 @@ fn executor_grants_are_isolated_and_revocable() {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("test.sock");
         let uri = format!("unix://{}", socket.display());
-        let targets = ["host", "guest"].map(|name| {
-            let root = dir.path().join(name);
-            std::fs::create_dir(&root).unwrap();
-            json!({"via":"server","name":name,"root":root,"uri":uri})
-        });
+        let host_uri = uri.clone();
+        let host = dir.path().join("host");
+        let root = dir.path().join("guest");
+        std::fs::create_dir(&host).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        let guest = json!({"name":"guest","root":root,"uri":uri});
         let server =
             tokio::spawn(async move { galaxy_code_executor::run_main_with_listen_url(&uri).await });
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -96,10 +110,10 @@ fn executor_grants_are_isolated_and_revocable() {
         .await
         .unwrap();
         let factory: AcpProviderFactory = Arc::new(move |_, config, _| {
-            let targets = targets.clone();
-            Box::pin(async move {
-                Ok(Arc::new(PolicyProvider { config, targets }) as Arc<dyn Provider>)
-            })
+            let guest = guest.clone();
+            Box::pin(
+                async move { Ok(Arc::new(PolicyProvider { config, guest }) as Arc<dyn Provider>) },
+            )
         });
         let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
         let mut conn = AcpServerConnection::new(
@@ -111,6 +125,7 @@ fn executor_grants_are_isolated_and_revocable() {
         )
         .await;
         let SessionData { mut session, .. } = conn.new_session().await.unwrap();
+        attach_host(&conn, &session.session_id().0, &host_uri, &host).await;
         let id = session.session_id().0.clone();
         let permissions = |change: Value| {
             send_custom(
@@ -120,7 +135,7 @@ fn executor_grants_are_isolated_and_revocable() {
             )
         };
         session
-            .prompt("attach both", PermissionDecision::AllowOnce)
+            .prompt("attach guest", PermissionDecision::AllowOnce)
             .await
             .unwrap();
         let before = permissions(Value::Null).await.unwrap();
