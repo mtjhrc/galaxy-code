@@ -30,6 +30,17 @@ The launcher uses `$XDG_RUNTIME_DIR/glxy/session.sock` or a private
 its environment at launch. Restart it to pick up changed credentials.
 Stop it with SIGTERM to release its socket and all live sessions.
 
+## Recover from startup errors
+
+If the session server returns no model, run `./target/debug/glxy setup`
+on the server host and select a provider and model. If the server uses
+`--config`, pass the same file to setup. Reopen the TUI after saving.
+
+If the session database moved or disappeared, close the clients and stop
+the affected `glxy session` process before restoring any files. To keep
+your history, restore the session directory from a consistent backup.
+Launching `./target/debug/glxy` with no database starts a fresh history.
+
 ## Explicit sockets
 
 Create a private directory for the sockets.

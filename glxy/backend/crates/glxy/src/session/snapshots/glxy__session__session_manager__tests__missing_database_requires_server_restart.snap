@@ -1,0 +1,5 @@
+---
+source: backend/crates/glxy/src/session/session_manager.rs
+expression: error.to_string()
+---
+The session database was moved or deleted while Galaxy Code was running. Stop the Galaxy session server, restore the database if needed, then relaunch Galaxy Code.

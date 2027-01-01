@@ -124,7 +124,7 @@ impl AcpSession {
         let provider = normalized_provider_id(
             session_config_select_value(&config_options, "provider").unwrap_or_default(),
         );
-        let model = session_config_select_value(&config_options, "model").unwrap_or_default();
+        let model = session_model(&config_options)?;
 
         let thread_id = ThreadId::from_string(&session_id)
             .map_err(|e| color_eyre::eyre::eyre!("invalid session id: {e}"))?;
@@ -185,7 +185,7 @@ impl AcpSession {
         let provider = normalized_provider_id(
             session_config_select_value(config_options, "provider").unwrap_or_default(),
         );
-        let model = session_config_select_value(config_options, "model").unwrap_or_default();
+        let model = session_model(config_options)?;
 
         let thread_id = ThreadId::from_string(&session_id)
             .map_err(|e| color_eyre::eyre::eyre!("invalid session id: {e}"))?;
@@ -497,6 +497,17 @@ fn normalized_provider_id(provider_id: String) -> String {
     }
 }
 
+fn session_model(config_options: &[SessionConfigOption]) -> Result<String> {
+    session_config_select_value(config_options, "model")
+        .filter(|model| !model.trim().is_empty())
+        .ok_or_else(|| {
+            color_eyre::eyre::eyre!(
+                "The session server returned no model. Run the Galaxy Code binary with `setup` \
+                 (e.g. `glxy setup`) on the server host, select a provider and model, then reopen Galaxy Code."
+            )
+        })
+}
+
 fn session_config_select_value(config_options: &[SessionConfigOption], id: &str) -> Option<String> {
     config_options.iter().find_map(|option| {
         if option.id.to_string() != id {
@@ -612,6 +623,30 @@ fn turn_from_inputs(items: &[galaxy_code_protocol::user_input::UserInput]) -> Tu
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn missing_session_model_explains_setup() {
+        let error = session_model(&[]).unwrap_err().to_string();
+        insta::assert_snapshot!(error);
+        let blank = SessionConfigOption::select(
+            "model",
+            "Model",
+            " ",
+            Vec::<SessionConfigSelectOption>::new(),
+        );
+        assert_eq!(session_model(&[blank]).unwrap_err().to_string(), error);
+    }
+
+    #[test]
+    fn session_model_accepts_a_selection_without_a_catalog() {
+        let selected = SessionConfigOption::select(
+            "model",
+            "Model",
+            "local-model",
+            Vec::<SessionConfigSelectOption>::new(),
+        );
+        assert_eq!(session_model(&[selected]).unwrap(), "local-model");
+    }
 
     #[test]
     fn turn_from_inputs_creates_valid_turn() {

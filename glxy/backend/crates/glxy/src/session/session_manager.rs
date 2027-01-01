@@ -492,8 +492,7 @@ impl SessionStorage {
                     r#"SELECT EXISTS (SELECT name FROM sqlite_master WHERE type='table' AND name='schema_version')"#,
                 )
                 .fetch_one(&self.pool)
-                .await
-                .unwrap_or(false);
+                .await?;
 
                 if schema_exists {
                     Self::run_migrations(&self.pool).await?;
@@ -506,6 +505,13 @@ impl SessionStorage {
                 Ok::<(), anyhow::Error>(())
             })
             .await?;
+        // A server can outlive its data directory. Opening another pooled
+        // connection would create an empty database alongside the unlinked one.
+        anyhow::ensure!(
+            self.session_dir.join(DB_NAME).try_exists()?,
+            "The session database was moved or deleted while Galaxy Code was running. \
+             Stop the Galaxy session server, restore the database if needed, then relaunch Galaxy Code."
+        );
         Ok(&self.pool)
     }
 
@@ -1625,6 +1631,21 @@ mod tests {
                 .filter_map(|r| r.as_ref().err().map(ToString::to_string))
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn missing_database_requires_server_restart() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let storage = SessionStorage::new(temp_dir.path().to_path_buf());
+        storage.pool().await?;
+        let path = storage.session_dir.join(DB_NAME);
+        std::fs::rename(&path, temp_dir.path().join("moved.db"))?;
+
+        let error = storage.pool().await.unwrap_err();
+        insta::assert_snapshot!(error.to_string());
+        assert!(!path.try_exists()?);
+        Ok(())
     }
 
     #[tokio::test]

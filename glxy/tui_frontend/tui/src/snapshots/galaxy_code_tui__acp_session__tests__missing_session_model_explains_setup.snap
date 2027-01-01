@@ -1,0 +1,5 @@
+---
+source: tui_frontend/tui/src/acp_session.rs
+expression: error
+---
+The session server returned no model. Run the Galaxy Code binary with `setup` (e.g. `glxy setup`) on the server host, select a provider and model, then reopen Galaxy Code.
