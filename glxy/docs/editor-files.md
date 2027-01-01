@@ -81,7 +81,10 @@ the process ID and pending editor path after a model switch.
 On Unix, the [executor](../backend/crates/executor/src/editor.rs) sets
 `EDITOR`, `VISUAL`, `GIT_EDITOR` and `GIT_SEQUENCE_EDITOR` in the command's
 environment. They point to a `glxy-editor` symlink to the running binary
-in a private temporary directory. A command can override them.
+in a private temporary directory. A command can override them. The
+[shell tool](../backend/crates/glxy-acp/src/tool_router/editor_env.rs)
+appends a warning to the result when the command text assigns one of
+these variables, pointing the model back to the managed workflow.
 
 The [helper](../backend/crates/executor/src/editor/helper.rs) accepts
 one file argument and connects to the command's private Unix socket.

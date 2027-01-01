@@ -4,6 +4,7 @@ mod config;
 mod connections;
 mod discovery;
 mod dynamic_mcp;
+mod editor_env;
 mod files;
 pub(crate) mod fs_router;
 mod jobs;
@@ -301,7 +302,6 @@ impl McpClientTrait for ToolRouter {
             Err(err) => return Ok(error_result(err)),
         };
         let handle = &target.handle;
-        let had_editor = target.jobs.has_editor();
         let result = match name {
             "cd" => {
                 let args: working_dir::Change = match parse_args(arguments) {
@@ -483,10 +483,6 @@ impl McpClientTrait for ToolRouter {
 
             _ => error_result(format!("Unknown tool: {name}")),
         };
-
-        if had_editor != target.jobs.has_editor() {
-            self.connections.refresh().await;
-        }
         Ok(result)
     }
 

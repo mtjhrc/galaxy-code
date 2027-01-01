@@ -15,7 +15,7 @@ impl ToolSelection {
         let routes = Routes::default();
         let mut known = routes.tools();
         known.extend(super::team::tools());
-        known.extend(super::catalog::build_tools(&routes));
+        known.extend(super::catalog::build_tools());
         for key in selection.tool_names() {
             // These tools are present only when the corresponding resource is available.
             if matches!(
@@ -25,7 +25,6 @@ impl ToolSelection {
                     | "connect_executor"
                     | "disconnect_executor"
                     | "transfer"
-                    | "close_editor"
             ) || known.iter().any(|t| t.name.as_ref() == key)
                 || key
                     .strip_prefix("mcp_")

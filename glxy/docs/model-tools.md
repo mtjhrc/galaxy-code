@@ -286,7 +286,7 @@ By default the model can use tools available on the live connections.
 | Modify | `edit` for one exact replacement, `write` for a whole file, `apply_patch` for one existing file |
 | Run | `shell` with optional `yield_ms` and `tty` |
 | Manage processes | `process_read`, `process_write`, `process_stop` |
-| [Editor drafts](editor-files.md) | `close_editor` while a draft is open |
+| [Editor drafts](editor-files.md) | `close_editor` to save or abort an open draft |
 | Discover | `list_skills`, `list_agents` |
 | Change directory | `cd` |
 | Copy or pipe | `transfer` with two or more executors |

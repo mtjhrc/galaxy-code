@@ -7,7 +7,6 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::Weak;
 use std::time::Duration;
 
 use anyhow::bail;
@@ -21,7 +20,6 @@ use galaxy_code_executor_protocol::editor::EditorInfo;
 use galaxy_code_executor_protocol::ExecParams;
 use galaxy_code_executor_protocol::ProcessId;
 use galaxy_code_executor_protocol::WriteStatus;
-use glxy::agents::ExtensionManager;
 use glxy::agents::ToolCallContext;
 use rmcp::model::CallToolResult;
 use rmcp::model::Content;
@@ -36,6 +34,7 @@ use tokio::time::sleep;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use super::editor_env::override_warning;
 use super::params::parse_args;
 use super::params::ShellParams;
 use crate::tools::AcpAwareToolMeta;
@@ -78,12 +77,10 @@ fn action_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 
 #[derive(Default)]
 pub(crate) struct Jobs {
-    manager: Weak<ExtensionManager>,
     entries: Mutex<BTreeMap<ProcessId, Arc<Job>>>,
 }
 
 struct Job {
-    manager: Weak<ExtensionManager>,
     client: ExecServerClient,
     session: Session,
     state: Mutex<State>,
@@ -155,21 +152,6 @@ impl Drop for Jobs {
 }
 
 impl Jobs {
-    pub(crate) fn new(manager: Weak<ExtensionManager>) -> Self {
-        Self {
-            manager,
-            entries: Mutex::default(),
-        }
-    }
-
-    pub(crate) fn has_editor(&self) -> bool {
-        self.entries
-            .lock()
-            .unwrap()
-            .values()
-            .any(|job| job.state.lock().unwrap().editor.is_some())
-    }
-
     pub(crate) fn inventory(&self) -> Value {
         Value::Array(
             self.entries
@@ -215,6 +197,7 @@ impl Jobs {
         cancel: CancellationToken,
     ) -> Result<CallToolResult> {
         ensure!(!cancel.is_cancelled(), "Shell call cancelled");
+        let warning = override_warning(&params.command);
         let id = ProcessId::new(format!("shell-{}", uuid::Uuid::now_v7()));
         let request = ExecParams {
             process_id: id.clone(),
@@ -233,7 +216,6 @@ impl Jobs {
             editor: true,
         };
         let job = Arc::new(Job {
-            manager: self.manager.clone(),
             client: client.clone(),
             session: client.register_session(&id).await?,
             state: Mutex::default(),
@@ -264,8 +246,11 @@ impl Jobs {
             .await
             .context("Shell worker exited during startup")?;
         let wait_ms = launched.then_some(params.yield_ms.unwrap_or(10_000));
-        let result = self.wait(&job, wait_ms, ctx, cancel).await?;
+        let mut result = self.wait(&job, wait_ms, ctx, cancel).await?;
         guard.disarm();
+        if let Some(warning) = warning {
+            result.content.push(Content::text(warning));
+        }
         Ok(result)
     }
 
@@ -309,7 +294,6 @@ impl Jobs {
                 job.client.editor_close(&id, &p.path, p.action).await?;
                 job.state.lock().unwrap().editor = None;
                 drop(io);
-                job.refresh_tools().await;
                 (job, 1000)
             }
             _ => bail!("Unknown process tool {name}"),
@@ -406,12 +390,6 @@ impl Jobs {
 }
 
 impl Job {
-    async fn refresh_tools(&self) {
-        if let Some(manager) = self.manager.upgrade() {
-            manager.invalidate_tools_cache_and_bump_version().await;
-        }
-    }
-
     async fn run(
         self: Arc<Self>,
         request: ExecParams,
@@ -437,20 +415,15 @@ impl Job {
                 .await
                 .context("Executor read timed out. Command outcome unknown")??;
                 let editing = response.editor.is_some();
-                let editor_changed = {
+                {
                     let mut state = self.state.lock().unwrap();
-                    let was_editing = state.editor.is_some();
                     for chunk in response.chunks {
                         state.output.append(&chunk.chunk.0);
                         cursor = chunk.seq;
                     }
                     state.editor = response.editor;
-                    was_editing != editing
-                };
-                drop(io);
-                if editor_changed {
-                    self.refresh_tools().await;
                 }
+                drop(io);
                 self.changed.notify_one();
                 if let Some(message) = response.failure {
                     bail!("Executor failure: {message}. Command outcome unknown.");
@@ -492,13 +465,10 @@ impl Job {
             }
         }
         self.session.unregister().await;
-        let editor_closed = {
+        {
             let mut state = self.state.lock().unwrap();
             state.result = Some(result.map_err(|err| format!("{err:#}")));
-            state.editor.take().is_some()
-        };
-        if editor_closed {
-            self.refresh_tools().await;
+            state.editor = None;
         }
         self.changed.notify_one();
     }

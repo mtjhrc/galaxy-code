@@ -64,7 +64,7 @@ impl Provider for EditorProvider {
         let message = match replies.len() {
             0 => call("list_executors", json!({})),
             1 => {
-                assert!(!available("close_editor"));
+                assert!(available("close_editor"));
                 call(
                     "shell",
                     json!({"executor":reply(0)[0]["executor"],"command":"\"$EDITOR\" message && cat message","timeout_secs":20}),
@@ -99,7 +99,7 @@ impl Provider for EditorProvider {
                             )
                         } else {
                             assert_eq!(status["exit_code"], 0);
-                            assert!(!available("close_editor"));
+                            assert!(available("close_editor"));
                             Message::assistant().with_text("Saved")
                         }
                     }

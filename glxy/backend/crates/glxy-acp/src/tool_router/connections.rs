@@ -130,7 +130,7 @@ impl Routes {
             ));
         }
         if !self.targets.is_empty() {
-            tools.extend(super::catalog::build_tools(self));
+            tools.extend(super::catalog::build_tools());
         }
         if self.targets.len() >= 2 {
             tools.push(super::transfer::tool());
@@ -293,7 +293,7 @@ impl Connections {
         }
         let target = Arc::new(Target {
             id: uuid::Uuid::now_v7().to_string(),
-            jobs: super::jobs::Jobs::new(self.manager.clone()),
+            jobs: super::jobs::Jobs::default(),
             file_lock: Default::default(),
             via: req.via,
             cwd: std::sync::RwLock::new(req.root.clone()),
@@ -601,7 +601,7 @@ mod tests {
                 "list_mcp"
             ]
         );
-        for tool in super::super::catalog::build_tools(&Routes::default()) {
+        for tool in super::super::catalog::build_tools() {
             assert!(tool.input_schema["required"]
                 .as_array()
                 .unwrap()
