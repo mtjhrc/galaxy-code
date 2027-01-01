@@ -166,17 +166,22 @@ removes its MCP tools from discovery and dispatch.
 
 ### Deferred discovery
 
-For a hotplugged server, use its generated methods inside `code`.
-For example, to use an existing attachment named `demo`, run the following snippet.
+Use the same Python methods for configured servers (direct or deferred)
+and executor attachments. Configured servers work without an executor.
 
 ```python
+inventory = await call("list_mcp")
+print(inventory["configured"], inventory["attachments"])
+docs = await get_mcp("docs")
+await docs.lookup(query="setup")
 demo = await get_mcp("demo")
 await demo.echo(text="hello")
 ```
 
-For a statically configured deferred server, use `tools("lookup")` and
-`await call("docs__lookup", query="setup")`. Static servers are outside
-the attachment inventory used by `get_mcp`.
+Use the server key from `configured` or the attachment's `name`.
+An attachment named `demo` is rejected if a configured server already
+uses `demo` or the tool namespace `mcp_demo`. Only attachments support
+`detach()`. Reopen a handle with `get_mcp` to discover changed methods.
 
 The lower-level wrappers `search_tools` and `call_tool` default to
 code-only access. You can [enable direct calls](../../docs/config.md#executor-tool-selection).

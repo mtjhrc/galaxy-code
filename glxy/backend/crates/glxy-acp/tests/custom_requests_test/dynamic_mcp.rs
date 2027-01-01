@@ -193,6 +193,7 @@ print(json.dumps(demo.info))"#
                     inventory,
                     json!({
                         "executors":[{"executor":self.connect.get().unwrap()["via"],"name":"host"},{"executor":executor(0), "name":"guest"}],
+                        "configured":["direct","lazy"],
                         "attachments":[attached],
                     })
                 );
@@ -217,7 +218,10 @@ print(json.dumps(demo.info))"#
             }
             8 => {
                 assert_eq!(replies[7], "echo: from a model\n");
-                echo("lazy__repeat")
+                call(
+                    "code",
+                    json!({"code":"lazy = await get_mcp('lazy')\nprint(await lazy.repeat(text='from a model'))"}),
+                )
             }
             9 => {
                 assert_eq!(replies[8].trim_end(), "echo: from a model");
@@ -252,6 +256,13 @@ print(json.dumps(demo.info))"#
             }
             18 => {
                 assert_eq!(replies[17], "echo: direct");
+                call(
+                    "code",
+                    json!({"code":"direct = await get_mcp('direct')\nprint(await direct.repeat(text='configured'))"}),
+                )
+            }
+            19 => {
+                assert_eq!(replies[18], "echo: configured\n");
                 Message::assistant().with_text(executor(15))
             }
             _ => panic!("unexpected replies: {replies:?}"),
@@ -393,6 +404,17 @@ args = ["{script}", "lazy"]
         assert!(mcp(attach("server")).await.is_err());
         assert!(!tools().await.unwrap().to_string().contains(ECHO));
 
+        for name in ["direct", "lazy"] {
+            let mut conflict = attach(&result.text);
+            conflict["name"] = json!(name);
+            let error = mcp(conflict).await.unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("conflicts with a configured server"),
+                "{error}"
+            );
+        }
         mcp(attach(&result.text)).await.unwrap();
         let connected = list().await.unwrap();
         assert!(

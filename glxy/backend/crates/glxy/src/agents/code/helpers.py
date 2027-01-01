@@ -75,7 +75,7 @@ class Executor:
         endpoint["executor"] = self.id
         endpoint["name"] = name
         info = await call("connect_mcp", endpoint)
-        return MCP(info)
+        return MCP(info, "attached")
 
     async def transfer_to(self, other, source, destination, overwrite=False):
         return await call("transfer", from_executor=self.id, to_executor=other.id,
@@ -100,26 +100,38 @@ def _mcp_method(full_name):
 
 
 class MCP:
-    def __init__(self, info):
+    def __init__(self, info, source):
         self.info = info
-        self._prefix = "mcp_" + info["name"] + "__"
+        self.source = source
+        configured = info["name"] if source == "configured" else None
+        self._prefix = ("" if configured else "mcp_") + info["name"] + "__"
+        self._tools = []
         for tool in tools(self._prefix):
+            if tool.get("configured_server") != configured:
+                continue
             full_name = tool["name"]
             if full_name.startswith(self._prefix):
                 method = full_name[len(self._prefix):]
+                self._tools.append(method)
                 if not method.startswith("_") and not hasattr(self, method):
                     setattr(self, method, _mcp_method(full_name))
 
     async def call(self, tool, **kwargs):
+        if tool not in self._tools:
+            raise ValueError(f"Unknown MCP tool: {tool}")
         return await call(self._prefix + tool, kwargs)
 
     async def detach(self):
+        if self.source != "attached":
+            raise ValueError("Configured MCP servers cannot be detached")
         return await call("disconnect_mcp", {"name": self.info["name"]})
 
 
 async def get_mcp(name):
     inventory = await call("list_mcp")
+    if name in inventory["configured"]:
+        return MCP({"name": name}, "configured")
     for item in inventory["attachments"]:
         if item["name"] == name:
-            return MCP(item)
-    raise ValueError(f"Unknown MCP attachment: {name}")
+            return MCP(item, "attached")
+    raise ValueError(f"Unknown MCP server: {name}")

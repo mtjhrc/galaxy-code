@@ -219,8 +219,11 @@ Choose how each stdio or Streamable HTTP server exposes its tools in
   and its instructions in the system prompt.
 - `"deferred"` starts the server at the same time and exposes schemas
   and instructions through [Python code mode](../glxy/docs/model-tools.md#python-tool-calls-with-monty).
-  Use `tools("lookup")` and `await call("docs__lookup", query="setup")`.
-  The underlying action keeps its own permission rules.
+
+Both modes support `docs = await get_mcp("docs")` followed by
+`await docs.lookup(query="setup")` in Python. Use `tools("lookup")` to
+inspect the schema. Each action keeps its own permission rules.
+Choose distinct names for configured servers and executor attachments.
 
 ```toml
 [extensions.docs]

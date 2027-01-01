@@ -194,7 +194,18 @@ impl Worker {
                     let entries = catalog
                         .iter()
                         .filter(|entry| entry.matches(&query))
-                        .map(DeferredTool::definition)
+                        .map(|entry| {
+                            let mut definition = entry.definition();
+                            if let Some(owner) = super::extension_manager::get_tool_owner(
+                                &entry.tool,
+                            )
+                            .filter(|owner| {
+                                owner != super::extension_manager::deferred::DISCOVERY_ROUTER
+                            }) {
+                                definition["configured_server"] = owner.into();
+                            }
+                            definition
+                        })
                         .collect();
                     input = Value::Array(entries);
                 }

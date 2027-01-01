@@ -91,7 +91,7 @@ impl Routes {
         tools.extend(super::discovery::tools());
         tools.push(Tool::new(
             "list_mcp",
-            "List dynamic MCP attachments and live executor IDs in this session.",
+            "List configured MCP server keys, dynamic MCP attachments and live executor IDs in this session.",
             JsonObject::from_iter([("type".into(), json!("object"))]),
         ));
         // Some providers require a single top-level object with no oneOf.
@@ -224,6 +224,17 @@ impl ToolRouter {
         req: Connect,
         approval: Option<(&ToolCallContext, Value, &CancellationToken)>,
     ) -> Result<Value> {
+        let manager = self
+            .connections
+            .manager
+            .upgrade()
+            .context("Session closed")?;
+        ensure!(
+            !manager.is_static_mcp(&req.name).await
+                && !manager.is_static_mcp(&format!("mcp_{}", req.name)).await,
+            "MCP name '{}' conflicts with a configured server",
+            req.name
+        );
         let target = self.connections.routes.read().await.validate(&req)?;
         let endpoint = match &req.endpoint {
             DynamicMcpEndpoint::Stdio { command, workdir } => {
@@ -433,8 +444,16 @@ impl ToolRouter {
             "list_mcp" => {
                 self.refresh_mcp_tools().await;
 
+                let mut configured = self
+                    .connections
+                    .manager
+                    .upgrade()
+                    .context("Session closed")?
+                    .list_extensions()
+                    .await?;
+                configured.sort_unstable();
                 let routes = self.connections.routes.read().await;
-                json!({"executors":routes.targets.iter().map(|t|json!({"executor":t.id,"name":t.handle.name})).collect::<Vec<_>>(),
+                json!({"configured":configured,"executors":routes.targets.iter().map(|t|json!({"executor":t.id,"name":t.handle.name})).collect::<Vec<_>>(),
                 "attachments":routes.mcps.iter().map(|(name,mcp)|mcp.info(name)).collect::<Vec<_>>()})
             }
             "connect_mcp" => {
