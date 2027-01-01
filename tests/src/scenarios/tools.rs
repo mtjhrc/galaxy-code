@@ -12,8 +12,8 @@ use crate::llm::Provider;
 use crate::llm::Reply;
 use crate::llm::Script;
 
-const SHELL: &str = "executor-tools__shell";
-const WRITE: &str = "executor-tools__write";
+const SHELL: &str = "shell";
+const WRITE: &str = "write";
 
 fn shell_outputs(request: &crate::request::ModelRequest) -> Result<Vec<String>> {
     request
@@ -277,15 +277,15 @@ pub async fn tool_selection(ctx: Ctx, provider: Provider) -> Result<()> {
         "cd",
     ] {
         assert!(
-            tools.contains(&format!("executor-tools__{name}")),
+            tools.contains(&name.to_string()),
             "missing {name}"
         );
     }
     for name in [
         WRITE,
-        "executor-tools__code",
-        "executor-tools__connect_executor",
-        "executor-tools__connect_mcp",
+        "code",
+        "connect_executor",
+        "connect_mcp",
     ] {
         assert!(!tools.iter().any(|tool| tool == name), "unexpected {name}");
     }
@@ -319,7 +319,7 @@ pub async fn disconnect(ctx: Ctx, provider: Provider) -> Result<()> {
     assert!(
         tools
             .iter()
-            .any(|name| name == "executor-tools__connect_executor")
+            .any(|name| name == "connect_executor")
     );
     assert!(!tools.iter().any(|name| name == SHELL || name == WRITE));
     glxy.shutdown().await
@@ -327,7 +327,7 @@ pub async fn disconnect(ctx: Ctx, provider: Provider) -> Result<()> {
 
 /// Only an explicit selection can grant a model attachment unrestricted access.
 pub async fn connect_policy(ctx: Ctx, provider: Provider) -> Result<()> {
-    const CONNECT: &str = "executor-tools__connect_executor";
+    const CONNECT: &str = "connect_executor";
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
     let parent = local_executor(&glxy).await?;
     let dir = glxy.workspace.parent().context("missing test directory")?;
@@ -489,7 +489,7 @@ pub async fn managed(ctx: Ctx, provider: Provider) -> Result<()> {
     glxy.shutdown().await
 }
 
-const TRANSFER: &str = "executor-tools__transfer";
+const TRANSFER: &str = "transfer";
 
 async fn transfer_pair(ctx: Ctx, provider: Provider) -> Result<(Galaxy, String, String)> {
     let glxy = Galaxy::start(ctx, provider, Executor::Local).await?;
@@ -509,7 +509,7 @@ async fn transfer_pair(ctx: Ctx, provider: Provider) -> Result<(Galaxy, String, 
 }
 
 pub async fn transfer(ctx: Ctx, provider: Provider) -> Result<()> {
-    const CD: &str = "executor-tools__cd";
+    const CD: &str = "cd";
     let (glxy, first, other) = transfer_pair(ctx, provider).await?;
     let src = glxy.workspace.join("source");
     let dst = glxy.workspace.join("other folder");

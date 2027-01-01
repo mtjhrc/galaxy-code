@@ -1,6 +1,6 @@
 //! `galaxy-code-core` — minimal TUI configuration and utilities.
 //!
-//! The agent/session engine lives in the goose backend. This crate only
+//! The agent/session engine lives in the glxy backend. This crate only
 //! provides the config loader and small helpers the TUI needs.
 //!
 //! Many modules were deleted during the architecture cleanup. Stub

@@ -2,7 +2,6 @@ pub(crate) mod activity;
 mod agent_backend;
 pub(crate) mod broker;
 mod connection;
-mod delegates;
 mod endpoint;
 pub(crate) use endpoint::Endpoint;
 mod replay;
@@ -136,26 +135,20 @@ pub type AcpProviderFactory = Arc<
 >;
 
 const DEFAULT_PROVIDER_ID: &str = "glxy";
-const DEFAULT_PROVIDER_LABEL: &str = "Goose (Default)";
+const DEFAULT_PROVIDER_LABEL: &str = "Galaxy Code (Default)";
 
 /// In-memory state for an active ACP session.
 ///
-/// ## Terminology (temporary, until all clients migrate to ACP)
+/// ## Session terminology
 ///
-/// The ACP protocol uses "session" to mean the conversation as the human sees it —
-/// a durable, append-only exchange of messages. Internally, goose also has a concept
-/// called "Session" (the `sessions` DB table) which represents the agent's working
-/// state: the message list the LLM sees, compaction state, provider binding, etc.
-///
-/// To bridge these two worlds without rewriting the existing Session model:
 /// - **Thread** (`threads` table) = the ACP session. The `sessionId` that ACP clients
-///   see is actually a thread ID. Threads own the human-visible message log.
-/// - **Session** (`sessions` table) = an internal execution context. A thread may have
-///   many sessions over its lifetime (e.g. when the provider or persona changes).
-///   Clients never see or manage these directly.
+///   see is a thread ID. Threads own the human-visible message log.
+/// - **Session** (`sessions` table) = an internal execution context containing the
+///   model-visible messages, compaction state and provider binding. A thread may have
+///   many sessions over its lifetime. Clients never manage these directly.
 ///
 /// The `sessions` HashMap below is keyed by **thread ID** (= ACP session ID).
-/// The `internal_session_id` field tracks which goose Session is currently active.
+/// The `internal_session_id` field tracks which internal Session is active.
 /// Tracks an in-flight tool call: the original request plus the wall-clock
 /// time execution started.
 struct TrackedToolCall {
@@ -190,7 +183,7 @@ enum AgentHandle {
 
 struct AgentSetupRequest {
     session_id: SessionId,
-    goose_session: Session,
+    glxy_session: Session,
     mcp_servers: Vec<McpServer>,
     /// Pre-resolved provider name + model config (from config, no network).
     /// When present the spawn skips re-deriving these from config.
@@ -419,10 +412,10 @@ async fn build_provider_options(current_provider: Option<&str>) -> Vec<SessionCo
 /// already-loaded `Config`.
 async fn resolve_provider_and_model_from_config(
     config: &Config,
-    goose_session: &Session,
+    glxy_session: &Session,
 ) -> Result<(String, glxy::model::ModelConfig), String> {
     let global_provider = config.get_provider().ok();
-    let provider_override = goose_session
+    let provider_override = glxy_session
         .provider_name
         .as_deref()
         .filter(|p| *p != DEFAULT_PROVIDER_ID);
@@ -432,7 +425,7 @@ async fn resolve_provider_and_model_from_config(
         .ok_or_else(|| "Missing provider".to_string())?;
     let explicitly_switched =
         provider_override.is_some() && provider_override != global_provider.as_deref();
-    let model_config = match &goose_session.model_config {
+    let model_config = match &glxy_session.model_config {
         Some(mc) => mc.clone(),
         None if explicitly_switched => {
             let entry = glxy::providers::get_from_registry(&provider_name)
@@ -457,11 +450,11 @@ async fn resolve_provider_and_model_from_config(
 /// Cheap enough to call from `on_new_session` (file + registry reads, no network).
 async fn resolve_provider_and_model(
     config_dir: &std::path::Path,
-    goose_session: &Session,
+    glxy_session: &Session,
 ) -> Result<(String, glxy::model::ModelConfig), String> {
     let config = Config::new(glxy::config::paths::Paths::backend_file(config_dir), "glxy")
         .map_err(|e| e.to_string())?;
-    resolve_provider_and_model_from_config(&config, goose_session).await
+    resolve_provider_and_model_from_config(&config, glxy_session).await
 }
 
 /// Build model state and config options eagerly from the canonical registry.
@@ -492,20 +485,15 @@ async fn build_live_config(
     provider_factory: &AcpProviderFactory,
     config_dir: &std::path::Path,
     resolved: &Result<(String, glxy::model::ModelConfig), String>,
-) -> Option<Vec<SessionConfigOption>> {
+) -> Result<Option<Vec<SessionConfigOption>>, String> {
     let Ok((provider_name, model_config)) = resolved.as_ref() else {
-        return None;
+        return Ok(None);
     };
 
     let config_path = glxy::config::paths::Paths::backend_file(config_dir);
-    let config = match Config::new(&config_path, "glxy") {
-        Ok(config) => config,
-        Err(error) => {
-            warn!(%error, "Cannot load session settings for discovery");
-            return None;
-        }
-    };
-    let extensions = get_enabled_extensions_with_config(&config);
+    let config = Config::new(&config_path, "glxy").map_err(|error| error.to_string())?;
+    let extensions =
+        get_enabled_extensions_with_config(&config).map_err(|error| error.to_string())?;
 
     match provider_factory(provider_name.clone(), model_config.clone(), extensions).await {
         Ok(provider) => match build_model_state(&config, &*provider).await {
@@ -513,7 +501,7 @@ async fn build_live_config(
                 let provider_options = build_provider_options(Some(provider_name.as_str())).await;
                 let config_options =
                     build_config_options(model_state, provider_name.as_str(), provider_options);
-                Some(config_options)
+                Ok(Some(config_options))
             }
             Err(err) => {
                 warn!(
@@ -521,7 +509,7 @@ async fn build_live_config(
                     error = %err,
                     "failed to build live ACP model state; falling back to eager config"
                 );
-                build_eager_config(resolved).await
+                Ok(build_eager_config(resolved).await)
             }
         },
         Err(err) => {
@@ -530,7 +518,7 @@ async fn build_live_config(
                 error = %err,
                 "failed to create provider for live ACP model state; falling back to eager config"
             );
-            build_eager_config(resolved).await
+            Ok(build_eager_config(resolved).await)
         }
     }
 }
@@ -562,7 +550,7 @@ impl GlxyAcpAgent {
         Arc::clone(&self.permission_manager)
     }
 
-    // TODO: goose reads Paths::in_state_dir globally (e.g. RequestLog), ignoring this data_dir.
+    // TODO: glxy reads Paths::in_state_dir globally (e.g. RequestLog), ignoring this data_dir.
     pub async fn new(
         provider_factory: AcpProviderFactory,
         data_dir: std::path::PathBuf,
@@ -612,12 +600,12 @@ impl GlxyAcpAgent {
     ) {
         let AgentSetupRequest {
             session_id,
-            goose_session,
+            glxy_session,
             mcp_servers,
             resolved_provider,
         } = req;
 
-        let internal_session_id = goose_session.id.clone();
+        let internal_session_id = glxy_session.id.clone();
         let agent_session_id = SessionId::new(internal_session_id.clone());
 
         let cx = cx.clone();
@@ -630,30 +618,27 @@ impl GlxyAcpAgent {
         tokio::spawn(async move {
             let result: Result<(), String> = async {
                 let agent = Arc::new(Agent::with_config(AgentConfig::new(
-                    session_manager.clone(),
+                    session_manager,
                     permission_manager,
-                    None,
                     disable_session_naming,
                 )));
 
-                cx.observe_delegates(&agent, session_manager);
                 let config_path = glxy::config::paths::Paths::backend_file(config_dir.as_ref());
-                let extensions = Config::new(&config_path, "glxy")
-                    .ok()
-                    .map(|c| get_enabled_extensions_with_config(&c))
-                    .unwrap_or_default();
+                let config = Config::new(&config_path, "glxy").map_err(|e| e.to_string())?;
+                let extensions =
+                    get_enabled_extensions_with_config(&config).map_err(|error| error.to_string())?;
 
                 let sid_str = Some(agent_session_id.0.to_string());
 
-                let ext_manager = &agent.extension_manager;
+                let extension_manager = &agent.extension_manager;
                 let extension_futures = extensions
                     .into_iter()
                     .map(|ext| {
-                        let ext_manager = Arc::clone(ext_manager);
+                        let extension_manager = Arc::clone(extension_manager);
                         let sid = sid_str.clone();
                         async move {
                             let name = ext.name().to_string();
-                            match ext_manager.add_extension(ext, None, sid.as_deref()).await {
+                            match extension_manager.add_extension(ext, None, sid.as_deref()).await {
                                 Ok(_) => info!(extension = %name, "extension loaded"),
                                 Err(e) => {
                                     warn!(extension = %name, error = %e, "extension load failed")
@@ -667,24 +652,20 @@ impl GlxyAcpAgent {
                 // Init provider — reuse the pre-resolved name + model when
                 // available (already computed in on_new_session), otherwise
                 // fall back to reading config (e.g. load_session path).
-                let config = Config::new(
-                    glxy::config::paths::Paths::backend_file(config_dir.as_ref()),
-                    "glxy",
-                )
-                .map_err(|e| e.to_string())?;
                 let (provider_name, model_config) = match resolved_provider {
                     Some(resolved) => resolved,
-                    None => resolve_provider_and_model_from_config(&config, &goose_session).await?,
+                    None => resolve_provider_and_model_from_config(&config, &glxy_session).await?,
                 };
                 let ext_state = EnabledExtensionsState::extensions_or_default(
-                    Some(&goose_session.extension_data),
+                    Some(&glxy_session.extension_data),
                     &config,
-                );
+                )
+                .map_err(|error| error.to_string())?;
                 let provider = provider_factory(provider_name.to_string(), model_config, ext_state)
                     .await
                     .map_err(|e| e.to_string())?;
                 agent
-                    .update_provider(provider.clone(), &goose_session.id)
+                    .update_provider(provider.clone(), &glxy_session.id)
                     .await
                     .map_err(|e| e.to_string())?;
 
@@ -704,7 +685,7 @@ impl GlxyAcpAgent {
 
                     let mut tool_router = ToolRouter::new(
                         acp_backend,
-                        goose_session.working_dir.clone(),
+                        glxy_session.working_dir.clone(),
                         Arc::downgrade(&agent.extension_manager),
                         crate::tool_router::selection::ToolSelection::load(&config)?,
                         cx.clone(),
@@ -718,7 +699,7 @@ impl GlxyAcpAgent {
                        tool_router.join_team(team,root,activity);
                     }
                     let tool_router=Arc::new(tool_router);
-                    let ext_config = ExtensionConfig::Platform {
+                    let ext_config = ExtensionConfig::Internal {
                         name: crate::tool_router::EXTENSION_NAME.to_string(),
                         description: "Shell and filesystem tools routed to executor(s)".to_string(),
                         display_name: Some("Executor Tools".to_string()),
@@ -736,6 +717,7 @@ impl GlxyAcpAgent {
                             tool_router_mcp,
                             None,
                             None,
+                            glxy::agents::ToolNameStyle::Unprefixed,
                         )
                         .await;
                     router
@@ -1071,20 +1053,7 @@ impl GlxyAcpAgent {
         let agent = agent.clone();
         let session_id = session_id.clone();
 
-        let formatted_name = match tool_name.as_str() {
-            "delegate" => "Start a subagent".to_owned(),
-            "load" => match arguments.get("source").and_then(serde_json::Value::as_str) {
-                None => "List available agents and skills".to_owned(),
-                Some(_)
-                    if arguments.get("cancel").and_then(serde_json::Value::as_bool)
-                        == Some(true) =>
-                {
-                    "Cancel a background task".to_owned()
-                }
-                Some(_) => "Load a source or collect a background task result".to_owned(),
-            },
-            _ => format_tool_name(&tool_name),
-        };
+        let formatted_name = format_tool_name(&tool_name);
 
         let mut fields = ToolCallUpdateFields::new()
             .title(formatted_name)
@@ -1228,7 +1197,7 @@ impl GlxyAcpAgent {
         let thread_id = thread.id.clone();
 
         // Create the first internal Session linked to this thread.
-        let goose_session = self
+        let glxy_session = self
             .create_internal_session(
                 &thread_id,
                 args.cwd.clone(),
@@ -1237,7 +1206,7 @@ impl GlxyAcpAgent {
             )
             .await?;
 
-        let internal_session_id = goose_session.id.clone();
+        let internal_session_id = glxy_session.id.clone();
 
         let (agent_tx, agent_rx) =
             tokio::sync::watch::channel::<Option<Result<Arc<Agent>, String>>>(None);
@@ -1267,16 +1236,17 @@ impl GlxyAcpAgent {
 
         // Resolve provider + model from config so we can include the current
         // model in the response without waiting for the full agent setup.
-        let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let config_options =
-            build_live_config(&self.provider_factory, &self.config_dir, &resolved).await;
+        let resolved = resolve_provider_and_model(&self.config_dir, &glxy_session).await;
+        let config_options = build_live_config(&self.provider_factory, &self.config_dir, &resolved)
+            .await
+            .map_err(|error| agent_client_protocol::Error::internal_error().data(error))?;
 
         self.spawn_agent_setup(
             &endpoint,
             agent_tx,
             AgentSetupRequest {
                 session_id: SessionId::new(thread_id.clone()),
-                goose_session,
+                glxy_session,
                 mcp_servers: args.mcp_servers,
                 resolved_provider: resolved.ok(),
             },
@@ -1289,7 +1259,7 @@ impl GlxyAcpAgent {
         Ok(response)
     }
 
-    /// Create a new internal goose Session linked to a thread.
+    /// Create a new internal Session linked to a thread.
     /// This is the agent's working state — invisible to ACP clients.
     async fn create_internal_session(
         &self,
@@ -1298,7 +1268,7 @@ impl GlxyAcpAgent {
         provider_name: Option<&str>,
         model_name: Option<&str>,
     ) -> Result<Session, agent_client_protocol::Error> {
-        let goose_session = self
+        let glxy_session = self
             .session_manager
             .create_session(cwd, "ACP Session".to_string(), SessionType::Acp)
             .await
@@ -1307,7 +1277,7 @@ impl GlxyAcpAgent {
                     .data(format!("Failed to create session: {}", e))
             })?;
 
-        let mut builder = self.session_manager.update(&goose_session.id);
+        let mut builder = self.session_manager.update(&glxy_session.id);
         builder = builder.thread_id(Some(thread_id.to_string()));
         if let Some(provider) = provider_name {
             builder = builder.provider_name(provider);
@@ -1323,7 +1293,7 @@ impl GlxyAcpAgent {
         })?;
 
         self.session_manager
-            .get_session(&goose_session.id, false)
+            .get_session(&glxy_session.id, false)
             .await
             .map_err(|e| {
                 agent_client_protocol::Error::internal_error()
@@ -1431,7 +1401,7 @@ impl GlxyAcpAgent {
             agent_client_protocol::Error::internal_error()
                 .data(format!("Thread {} has no internal session", thread_id))
         })?;
-        let goose_session = self
+        let glxy_session = self
             .session_manager
             .get_session(&internal_session_id, false)
             .await
@@ -1485,31 +1455,15 @@ impl GlxyAcpAgent {
                 self.replay(client, &replay_endpoint, &member.child, &mail)
                     .await?;
             }
-            for (child, session) in self
-                .thread_manager
-                .delegates(&thread_id)
-                .await
-                .map_err(broker::internal)?
-            {
-                if live
-                    .as_ref()
-                    .is_some_and(|endpoint| endpoint.delegate_running(&child.child))
-                {
-                    continue;
-                }
-                broker::announce(&replay_endpoint, &child, None)?;
-                replay_endpoint
-                    .replay_delegate(&self.session_manager, &child, &session)
-                    .await
-                    .map_err(broker::internal)?;
-            }
         }
 
         if let Some(endpoint) = live {
             let mut response = LoadSessionResponse::new();
-            let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
+            let resolved = resolve_provider_and_model(&self.config_dir, &glxy_session).await;
             if let Some(options) =
-                build_live_config(&self.provider_factory, &self.config_dir, &resolved).await
+                build_live_config(&self.provider_factory, &self.config_dir, &resolved)
+                    .await
+                    .map_err(|error| agent_client_protocol::Error::internal_error().data(error))?
             {
                 response = response.config_options(options);
             }
@@ -1544,16 +1498,17 @@ impl GlxyAcpAgent {
             .await
             .insert(thread_id.clone(), session);
 
-        let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let config_options =
-            build_live_config(&self.provider_factory, &self.config_dir, &resolved).await;
+        let resolved = resolve_provider_and_model(&self.config_dir, &glxy_session).await;
+        let config_options = build_live_config(&self.provider_factory, &self.config_dir, &resolved)
+            .await
+            .map_err(|error| agent_client_protocol::Error::internal_error().data(error))?;
 
         self.spawn_agent_setup(
             &endpoint,
             agent_tx,
             AgentSetupRequest {
                 session_id: args.session_id.clone(),
-                goose_session,
+                glxy_session,
                 mcp_servers: args.mcp_servers,
                 resolved_provider: None,
             },
@@ -1789,7 +1744,11 @@ impl GlxyAcpAgent {
         })?;
         let provider_name = current_provider.get_name().to_string();
         let extensions =
-            EnabledExtensionsState::for_session(&self.session_manager, &internal_id, &config).await;
+            EnabledExtensionsState::for_session(&self.session_manager, &internal_id, &config)
+                .await
+                .map_err(|error| {
+                    agent_client_protocol::Error::internal_error().data(error.to_string())
+                })?;
         let model_config = glxy::model::ModelConfig::new(model_id)
             .map_err(|e| {
                 agent_client_protocol::Error::invalid_params()
@@ -1952,7 +1911,11 @@ impl GlxyAcpAgent {
             .with_context_limit(context_limit)
             .with_request_params(request_params);
         let extensions =
-            EnabledExtensionsState::for_session(&self.session_manager, &internal_id, &config).await;
+            EnabledExtensionsState::for_session(&self.session_manager, &internal_id, &config)
+                .await
+                .map_err(|error| {
+                    agent_client_protocol::Error::internal_error().data(error.to_string())
+                })?;
         let new_provider = self
             .create_provider(&resolved_provider_name, model_config, extensions)
             .await
@@ -2017,7 +1980,7 @@ impl GlxyAcpAgent {
         &self,
         req: ListSessionsRequest,
     ) -> Result<ListSessionsResponse, agent_client_protocol::Error> {
-        // Return threads (= ACP sessions), not internal goose sessions.
+        // Return threads (= ACP sessions), not internal sessions.
         let threads = self
             .thread_manager
             .list_threads(false)
@@ -2075,11 +2038,11 @@ impl GlxyAcpAgent {
         let new_thread_id = new_thread.id.clone();
 
         // Create an internal session for the new thread.
-        let goose_session = self
+        let glxy_session = self
             .create_internal_session(&new_thread_id, args.cwd, None, None)
             .await?;
 
-        let internal_session_id = goose_session.id.clone();
+        let internal_session_id = glxy_session.id.clone();
 
         let (agent_tx, agent_rx) =
             tokio::sync::watch::channel::<Option<Result<Arc<Agent>, String>>>(None);
@@ -2106,16 +2069,17 @@ impl GlxyAcpAgent {
             .await
             .insert(new_thread_id.clone(), session);
 
-        let resolved = resolve_provider_and_model(&self.config_dir, &goose_session).await;
-        let config_options =
-            build_live_config(&self.provider_factory, &self.config_dir, &resolved).await;
+        let resolved = resolve_provider_and_model(&self.config_dir, &glxy_session).await;
+        let config_options = build_live_config(&self.provider_factory, &self.config_dir, &resolved)
+            .await
+            .map_err(|error| agent_client_protocol::Error::internal_error().data(error))?;
 
         self.spawn_agent_setup(
             &endpoint,
             agent_tx,
             AgentSetupRequest {
                 session_id: SessionId::new(new_thread_id.clone()),
-                goose_session,
+                glxy_session,
                 mcp_servers: args.mcp_servers,
                 resolved_provider: resolved.ok(),
             },
@@ -2147,45 +2111,6 @@ impl GlxyAcpAgent {
 
 #[custom_methods]
 impl GlxyAcpAgent {
-    #[custom_method(AddExtensionRequest)]
-    async fn on_add_extension(
-        &self,
-        req: AddExtensionRequest,
-    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
-        let internal_id = self.internal_session_id(&req.session_id).await?;
-        let config: ExtensionConfig = serde_json::from_value(req.config).map_err(|e| {
-            agent_client_protocol::Error::invalid_params().data(format!("bad config: {e}"))
-        })?;
-        let agent = self.get_session_agent(&req.session_id, None).await?;
-        if config.is_static_mcp() || agent.extension_manager.is_static_mcp(&config.name()).await {
-            return Err(agent_client_protocol::Error::invalid_params()
-                .data("Session server MCPs are static. Use _glxy/mcp with an executor."));
-        }
-        agent
-            .add_extension(config, &internal_id)
-            .await
-            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-        Ok(EmptyResponse {})
-    }
-
-    #[custom_method(RemoveExtensionRequest)]
-    async fn on_remove_extension(
-        &self,
-        req: RemoveExtensionRequest,
-    ) -> Result<EmptyResponse, agent_client_protocol::Error> {
-        let internal_id = self.internal_session_id(&req.session_id).await?;
-        let agent = self.get_session_agent(&req.session_id, None).await?;
-        if agent.extension_manager.is_static_mcp(&req.name).await {
-            return Err(agent_client_protocol::Error::invalid_params()
-                .data("Session server MCPs are static."));
-        }
-        agent
-            .remove_extension(&req.name, &internal_id)
-            .await
-            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-        Ok(EmptyResponse {})
-    }
-
     #[custom_method(GetToolsRequest)]
     async fn on_get_tools(
         &self,
@@ -2193,33 +2118,25 @@ impl GlxyAcpAgent {
     ) -> Result<GetToolsResponse, agent_client_protocol::Error> {
         let internal_id = self.internal_session_id(&req.session_id).await?;
         let agent = self.get_session_agent(&req.session_id, None).await?;
-        let tools = agent.list_tools(&internal_id, None).await;
+        let tools = agent
+            .list_tools(&internal_id, None)
+            .await
+            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         let tools_json = tools
             .into_iter()
-            .map(|t| serde_json::to_value(&t))
+            .map(|tool| -> Result<serde_json::Value, serde_json::Error> {
+                let mut value = serde_json::to_value(&tool)?;
+                if let Some(meta) = value
+                    .get_mut("_meta")
+                    .and_then(serde_json::Value::as_object_mut)
+                {
+                    meta.remove(glxy::conversation::message::TOOL_META_EXTENSION_OWNER_KEY);
+                }
+                Ok(value)
+            })
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
         Ok(GetToolsResponse { tools: tools_json })
-    }
-
-    #[custom_method(ReadResourceRequest)]
-    async fn on_read_resource(
-        &self,
-        req: ReadResourceRequest,
-    ) -> Result<ReadResourceResponse, agent_client_protocol::Error> {
-        let internal_id = self.internal_session_id(&req.session_id).await?;
-        let agent = self.get_session_agent(&req.session_id, None).await?;
-        let cancel_token = CancellationToken::new();
-        let result = agent
-            .extension_manager
-            .read_resource(&internal_id, &req.uri, &req.extension_name, cancel_token)
-            .await
-            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-        let result_json = serde_json::to_value(&result)
-            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-        Ok(ReadResourceResponse {
-            result: result_json,
-        })
     }
 
     #[custom_method(UpdateWorkingDirRequest)]
@@ -2277,23 +2194,6 @@ impl GlxyAcpAgent {
             .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
         Ok(DeleteSessionResponse::new())
-    }
-
-    #[custom_method(GetExtensionsRequest)]
-    async fn on_get_extensions(
-        &self,
-    ) -> Result<GetExtensionsResponse, agent_client_protocol::Error> {
-        let extensions = glxy::config::extensions::get_all_extensions();
-        let warnings = glxy::config::extensions::get_warnings();
-        let extensions_json = extensions
-            .into_iter()
-            .map(|e| serde_json::to_value(&e))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-        Ok(GetExtensionsResponse {
-            extensions: extensions_json,
-            warnings,
-        })
     }
 
     #[custom_method(ListModelsRequest)]
@@ -2411,7 +2311,13 @@ impl GlxyAcpAgent {
             agent_client_protocol::Error::internal_error()
                 .data(format!("Failed to read config: {}", e))
         })?;
-        let exists = config.get_secret::<serde_json::Value>(&req.key).is_ok();
+        let exists = match config.get_secret::<serde_json::Value>(&req.key) {
+            Ok(_) => true,
+            Err(glxy::config::ConfigError::NotFound(_)) => false,
+            Err(e) => {
+                return Err(agent_client_protocol::Error::internal_error().data(e.to_string()))
+            }
+        };
         Ok(CheckSecretResponse { exists })
     }
 
@@ -2813,13 +2719,13 @@ print(\"hello, world\")
     }
 
     #[test]
-    fn test_format_tool_name_with_extension() {
-        assert_eq!(format_tool_name("developer__edit"), "developer: edit");
+    fn test_format_tool_name_with_mcp_prefix() {
+        assert_eq!(format_tool_name("mcp_demo__edit"), "mcp demo: edit");
         assert_eq!(
-            format_tool_name("platform__manage_extensions"),
-            "platform: manage extensions"
+            format_tool_name("mcp_demo__custom_tool"),
+            "mcp demo: custom tool"
         );
-        assert_eq!(format_tool_name("todo__write"), "todo: write");
+        assert_eq!(format_tool_name("mcp_demo__write"), "mcp demo: write");
     }
 
     #[test]
@@ -2831,18 +2737,15 @@ print(\"hello, world\")
 
     #[test]
     fn test_summarize_tool_call_no_args() {
-        assert_eq!(
-            summarize_tool_call("developer__shell", None),
-            "developer: shell"
-        );
+        assert_eq!(summarize_tool_call("shell", None), "shell");
     }
 
     #[test]
     fn test_summarize_tool_call_with_path() {
         let args = serde_json::json!({"path": "/src/main.rs", "content": "fn main() {}"});
         assert_eq!(
-            summarize_tool_call("developer__edit", Some(&args)),
-            "developer: edit · /src/main.rs"
+            summarize_tool_call("edit", Some(&args)),
+            "edit · /src/main.rs"
         );
     }
 
@@ -2850,8 +2753,8 @@ print(\"hello, world\")
     fn test_summarize_tool_call_with_command() {
         let args = serde_json::json!({"command": "cargo build"});
         assert_eq!(
-            summarize_tool_call("developer__shell", Some(&args)),
-            "developer: shell · cargo build"
+            summarize_tool_call("shell", Some(&args)),
+            "shell · cargo build"
         );
     }
 
@@ -2859,7 +2762,7 @@ print(\"hello, world\")
     fn test_summarize_tool_call_long_value_truncated() {
         let long_path = "a".repeat(80);
         let args = serde_json::json!({"path": long_path});
-        let result = summarize_tool_call("developer__read_file", Some(&args));
+        let result = summarize_tool_call("read_file", Some(&args));
         assert!(result.ends_with('…'));
         assert!(result.len() < 90);
     }

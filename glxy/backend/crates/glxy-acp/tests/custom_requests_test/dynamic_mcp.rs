@@ -13,7 +13,7 @@ const COMMAND: [&str; 2] = ["python3", "echo_mcp.py"];
 struct McpProvider {
     model: ModelConfig,
     connect: Value,
-    prefix: std::sync::OnceLock<Value>,
+    prompt_cache: std::sync::OnceLock<Value>,
 }
 
 #[async_trait::async_trait]
@@ -54,19 +54,13 @@ impl Provider for McpProvider {
             let result: Value = serde_json::from_str(&replies[i]).expect("connect_executor result");
             result["executor"].as_str().unwrap().to_owned()
         };
-        let available = |name: &str| {
-            tools
-                .iter()
-                .any(|t| t.name == format!("executor-tools__{name}"))
-        };
+        let available = |name: &str| tools.iter().any(|t| t.name == name.to_string());
         let call = |name: &str, args: Value| {
             assert!(available(name), "missing {name} after {replies:?}");
             Message::assistant().with_tool_request(
                 format!("step{}", replies.len()),
-                Ok(
-                    CallToolRequestParams::new(format!("executor-tools__{name}"))
-                        .with_arguments(args.as_object().unwrap().clone()),
-                ),
+                Ok(CallToolRequestParams::new(name.to_string())
+                    .with_arguments(args.as_object().unwrap().clone())),
             )
         };
 
@@ -96,15 +90,26 @@ impl Provider for McpProvider {
         {
             let name = &request.tool_call.as_ref().unwrap().name;
             assert!(
-                name == "direct__echo"
-                    || (name.starts_with("executor-tools__")
-                        && !name.starts_with("executor-tools__mcp_")),
+                matches!(
+                    name.as_ref(),
+                    "direct__echo"
+                        | "connect_executor"
+                        | "connect_mcp"
+                        | "search_tools"
+                        | "call_tool"
+                        | "list_mcp"
+                        | "disconnect_mcp"
+                        | "disconnect_executor"
+                ),
                 "Unexpected call in history: {name}"
             );
         }
         if (1..=14).contains(&replies.len()) {
-            let prefix = json!([system, tools]);
-            assert_eq!(self.prefix.get_or_init(|| prefix.clone()), &prefix);
+            let prompt_cache = json!([system, tools]);
+            assert_eq!(
+                self.prompt_cache.get_or_init(|| prompt_cache.clone()),
+                &prompt_cache
+            );
         }
         let echo = |name: &str| {
             call(
@@ -112,7 +117,7 @@ impl Provider for McpProvider {
                 json!({"name":name,"arguments":{"text":"from a model"}}),
             )
         };
-        let dynamic = "executor-tools__mcp_demo__echo";
+        let dynamic = ECHO;
         let message = match replies.len() {
             0 => call("connect_executor", self.connect.clone()),
             1 | 13 => call(
@@ -126,14 +131,23 @@ impl Provider for McpProvider {
                 let found: Value = serde_json::from_str(&replies[2]).unwrap();
                 let tools = found["tools"].as_array().unwrap();
                 assert_eq!(tools.len(), 2);
-                for (entry, name, source) in [
-                    (&tools[0], dynamic, "dynamic"),
-                    (&tools[1], "lazy__echo", "lazy"),
-                ] {
-                    assert_eq!(entry["name"], name);
-                    assert_eq!(entry["instructions"], format!("Echo instructions {source}"));
-                    assert_eq!(entry["inputSchema"]["required"], json!(["text"]));
-                }
+                let entries: Vec<_> = tools
+                    .iter()
+                    .map(|entry| {
+                        assert_eq!(entry["inputSchema"]["required"], json!(["text"]));
+                        (
+                            entry["name"].as_str().unwrap(),
+                            entry["instructions"].as_str().unwrap(),
+                        )
+                    })
+                    .collect();
+                assert_eq!(
+                    entries,
+                    [
+                        ("lazy__echo", "Echo instructions lazy"),
+                        (dynamic, "Echo instructions dynamic"),
+                    ]
+                );
                 echo(dynamic)
             }
             4 => {
@@ -166,13 +180,9 @@ impl Provider for McpProvider {
                     .collect();
                 assert_eq!(
                     names,
-                    [
-                        "executor-tools__mcp_demo__repeat",
-                        "lazy__repeat",
-                        "lazy__restricted"
-                    ]
+                    ["lazy__repeat", "lazy__restricted", "mcp_demo__repeat"]
                 );
-                echo("executor-tools__mcp_demo__repeat")
+                echo("mcp_demo__repeat")
             }
             8 => {
                 assert_eq!(replies[7], "echo: from a model");
@@ -246,7 +256,7 @@ fn dynamic_mcp_model_and_acp_lifecycle() {
                 Ok(Arc::new(McpProvider {
                     model,
                     connect,
-                    prefix: Default::default(),
+                    prompt_cache: Default::default(),
                 }) as Arc<dyn Provider>)
             })
         });
@@ -307,7 +317,7 @@ args = ["{script}", "lazy"]
                 json!({"sessionId":id, "action":action}),
             )
         };
-        let tools = || send_custom(conn.cx(), "_goose/tools", json!({"sessionId":id}));
+        let tools = || send_custom(conn.cx(), "_glxy/tools", json!({"sessionId":id}));
         let attach = |executor: &str| {
             json!({
                 "op":"connect", "name":"demo", "executor":executor,
@@ -323,13 +333,6 @@ args = ["{script}", "lazy"]
         );
         assert!(!message.contains("demo"), "{before}");
         assert!(mcp(attach("server")).await.is_err());
-        let host = send_custom(
-            conn.cx(),
-            "_goose/extensions/add",
-            json!({"sessionId":id,"config":{"type":"stdio","name":"demo","cmd":"echo","args":[]}}),
-        )
-        .await;
-        assert!(host.unwrap_err().to_string().contains("static"));
         assert!(!tools().await.unwrap().to_string().contains(ECHO));
 
         mcp(attach(&result.text)).await.unwrap();
@@ -338,14 +341,10 @@ args = ["{script}", "lazy"]
             connected["message"].as_str().unwrap().contains("demo"),
             "{connected}"
         );
-        assert!(!tools()
-            .await
-            .unwrap()
-            .to_string()
-            .contains("executor-tools__mcp_demo__echo"));
+        assert!(!tools().await.unwrap().to_string().contains(ECHO));
         let other_tools = send_custom(
             other_conn.cx(),
-            "_goose/tools",
+            "_glxy/tools",
             json!({
                 "sessionId":other.session_id().0,
             }),

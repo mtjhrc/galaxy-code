@@ -228,7 +228,7 @@ impl TelegramGateway {
 
     /// Save voice bytes to a temporary file and return the path.
     ///
-    /// Files are stored under `<tmp>/goose_voice/voice_<uuid>.<ext>` so Goose
+    /// Files are stored under `<tmp>/glxy_voice/voice_<uuid>.<ext>` so Galaxy Code
     /// can access them via its shell tools.  The extension is derived from the
     /// MIME type when available, falling back to `.ogg` for voice notes.
     ///
@@ -238,7 +238,7 @@ impl TelegramGateway {
         bytes: &[u8],
         mime_type: Option<&str>,
     ) -> anyhow::Result<std::path::PathBuf> {
-        let dir = std::env::temp_dir().join("goose_voice");
+        let dir = std::env::temp_dir().join("glxy_voice");
         std::fs::create_dir_all(&dir)?;
 
         // Restrict directory permissions to owner-only on Unix.
@@ -276,7 +276,7 @@ impl TelegramGateway {
         Ok(path)
     }
 
-    /// Build the text prompt that tells Goose about a voice message file.
+    /// Build the text prompt that tells Galaxy Code about a voice message file.
     fn voice_prompt(
         path: &std::path::Path,
         duration: Option<i32>,
@@ -386,7 +386,7 @@ impl Gateway for TelegramGateway {
                                 // Determine the text to send to the handler.
                                 // Voice/audio messages are downloaded, saved to
                                 // disk, and converted into a prompt that asks
-                                // Goose to transcribe the file using CLI tools.
+                                // Galaxy Code to transcribe the file using CLI tools.
                                 let text = if let Some(voice) = Self::voice_info(&tg_msg) {
                                     // Reject files that exceed the Telegram bot
                                     // download limit.
@@ -502,7 +502,7 @@ impl Gateway for TelegramGateway {
 
 /// Remove voice files from the temp directory that are older than `max_age`.
 fn cleanup_voice_files(max_age: std::time::Duration) {
-    let dir = std::env::temp_dir().join("goose_voice");
+    let dir = std::env::temp_dir().join("glxy_voice");
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return;
     };
@@ -732,9 +732,9 @@ mod tests {
 
     #[test]
     fn voice_prompt_includes_path_and_duration() {
-        let path = std::path::PathBuf::from("/tmp/goose_voice/voice_test.ogg");
+        let path = std::path::PathBuf::from("/tmp/glxy_voice/voice_test.ogg");
         let prompt = TelegramGateway::voice_prompt(&path, Some(10), Some("audio/ogg"));
-        assert!(prompt.contains("/tmp/goose_voice/voice_test.ogg"));
+        assert!(prompt.contains("/tmp/glxy_voice/voice_test.ogg"));
         assert!(prompt.contains("(duration: 10s)"));
         assert!(prompt.contains("audio/ogg"));
         assert!(prompt.contains("transcribe"));
@@ -742,15 +742,15 @@ mod tests {
 
     #[test]
     fn voice_prompt_without_duration() {
-        let path = std::path::PathBuf::from("/tmp/goose_voice/voice_test.ogg");
+        let path = std::path::PathBuf::from("/tmp/glxy_voice/voice_test.ogg");
         let prompt = TelegramGateway::voice_prompt(&path, None, None);
         assert!(!prompt.contains("duration"));
-        assert!(prompt.contains("/tmp/goose_voice/voice_test.ogg"));
+        assert!(prompt.contains("/tmp/glxy_voice/voice_test.ogg"));
     }
 
     #[test]
     fn voice_prompt_with_mp3_mime() {
-        let path = std::path::PathBuf::from("/tmp/goose_voice/voice_test.mp3");
+        let path = std::path::PathBuf::from("/tmp/glxy_voice/voice_test.mp3");
         let prompt = TelegramGateway::voice_prompt(&path, Some(60), Some("audio/mpeg"));
         assert!(prompt.contains("audio/mpeg"));
         assert!(!prompt.contains("OGG"));
@@ -785,7 +785,7 @@ mod tests {
 
     #[test]
     fn cleanup_preserves_recent_files() {
-        let dir = std::env::temp_dir().join("goose_voice");
+        let dir = std::env::temp_dir().join("glxy_voice");
         std::fs::create_dir_all(&dir).unwrap();
         let recent_file = dir.join("voice_cleanup_recent_test.ogg");
         std::fs::write(&recent_file, b"recent").unwrap();

@@ -4,9 +4,9 @@ use rmcp::transport::auth::StoredCredentials;
 
 use crate::config::Config;
 
-/// Goose-specific credential store that uses the Config system
+/// Glxy credential store that uses the Config system
 ///
-/// This implementation stores OAuth credentials in the goose configuration
+/// This implementation stores OAuth credentials in the glxy configuration
 /// system, which handles secure storage (e.g., keychain integration).
 
 #[derive(Clone)]

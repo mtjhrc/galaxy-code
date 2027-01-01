@@ -859,7 +859,7 @@ mod tests {
     fn test_prepare_input_tool_request() {
         use rmcp::model::CallToolRequestParams;
         let dir = tempfile::tempdir().unwrap();
-        let tool_call = Ok(CallToolRequestParams::new("developer__shell")
+        let tool_call = Ok(CallToolRequestParams::new("shell")
             .with_arguments(serde_json::from_value(json!({"cmd": "ls"})).unwrap()));
         let messages = vec![Message::new(
             Role::Assistant,
@@ -867,7 +867,7 @@ mod tests {
             vec![MessageContent::tool_request("call_123", tool_call)],
         )];
         let (prompt, temp_files) = prepare_input("", &messages, dir.path()).unwrap();
-        assert!(prompt.contains("[tool_use: developer__shell id=call_123]"));
+        assert!(prompt.contains("[tool_use: shell id=call_123]"));
         assert!(temp_files.is_empty());
     }
 

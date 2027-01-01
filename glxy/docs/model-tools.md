@@ -122,7 +122,7 @@ and `server` is never an executor ID.
 connect_mcp(executor="e2", name="demo", transport="stdio",
             command=["python3", "echo_mcp.py"], workdir="/work")
 search_tools(query="echo")
-call_tool(name="executor-tools__mcp_demo__echo", arguments={"text":"hello"})
+call_tool(name="mcp_demo__echo", arguments={"text":"hello"})
 disconnect_mcp(name="demo")
 ```
 

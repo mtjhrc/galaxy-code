@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn test_parse_xml_tool_calls_single() {
-        let content = r#"<function=developer__text_editor>
+        let content = r#"<function=text_editor>
 <parameter=command>write</parameter>
 <parameter=path>/tmp/test.txt</parameter>
 <parameter=file_text>hello world</parameter>
@@ -254,7 +254,7 @@ mod tests {
 
         if let MessageContent::ToolRequest(request) = &tool_calls[0] {
             let tool_call = request.tool_call.as_ref().unwrap();
-            assert_eq!(tool_call.name, "developer__text_editor");
+            assert_eq!(tool_call.name, "text_editor");
             let args = tool_call.arguments.as_ref().unwrap();
             assert_eq!(args.get("command").unwrap(), "write");
             assert_eq!(args.get("path").unwrap(), "/tmp/test.txt");
@@ -268,7 +268,7 @@ mod tests {
     fn test_parse_xml_tool_calls_with_prefix() {
         let content = r#"I'll create the file for you.
 
-<function=developer__text_editor>
+<function=text_editor>
 <parameter=command>write</parameter>
 <parameter=path>/tmp/test.txt</parameter>
 </function>"#;
@@ -285,10 +285,10 @@ mod tests {
 
     #[test]
     fn test_parse_xml_tool_calls_multiple() {
-        let content = r#"<function=developer__shell>
+        let content = r#"<function=shell>
 <parameter=command>ls -la</parameter>
 </function>
-<function=developer__text_editor>
+<function=text_editor>
 <parameter=command>view</parameter>
 <parameter=path>/tmp/test.txt</parameter>
 </function>"#;
@@ -300,14 +300,14 @@ mod tests {
 
         if let MessageContent::ToolRequest(request) = &tool_calls[0] {
             let tool_call = request.tool_call.as_ref().unwrap();
-            assert_eq!(tool_call.name, "developer__shell");
+            assert_eq!(tool_call.name, "shell");
         } else {
             panic!("Expected ToolRequest content");
         }
 
         if let MessageContent::ToolRequest(request) = &tool_calls[1] {
             let tool_call = request.tool_call.as_ref().unwrap();
-            assert_eq!(tool_call.name, "developer__text_editor");
+            assert_eq!(tool_call.name, "text_editor");
         } else {
             panic!("Expected ToolRequest content");
         }
@@ -328,7 +328,7 @@ mod tests {
         // Test the exact format observed from Qwen3-coder via Ollama
         let content = r#"I'll create a file at /tmp/hello.txt with the content "hello".
 
-<function=developer__text_editor>
+<function=text_editor>
 <parameter=command>
 write
 </parameter>
@@ -348,7 +348,7 @@ hello
 
         if let MessageContent::ToolRequest(request) = &tool_calls[0] {
             let tool_call = request.tool_call.as_ref().unwrap();
-            assert_eq!(tool_call.name, "developer__text_editor");
+            assert_eq!(tool_call.name, "text_editor");
             let args = tool_call.arguments.as_ref().unwrap();
             assert_eq!(args.get("command").unwrap(), "write");
             assert_eq!(args.get("path").unwrap(), "/tmp/hello.txt");
@@ -365,7 +365,7 @@ hello
             "choices": [{
                 "message": {
                     "role": "assistant",
-                    "content": "<function=developer__shell>\n<parameter=command>ls</parameter>\n</function>"
+                    "content": "<function=shell>\n<parameter=command>ls</parameter>\n</function>"
                 }
             }]
         });
@@ -375,7 +375,7 @@ hello
         assert_eq!(message.content.len(), 1);
         if let MessageContent::ToolRequest(request) = &message.content[0] {
             let tool_call = request.tool_call.as_ref().unwrap();
-            assert_eq!(tool_call.name, "developer__shell");
+            assert_eq!(tool_call.name, "shell");
         } else {
             panic!("Expected ToolRequest content from XML parsing");
         }

@@ -722,7 +722,7 @@ async fn execute_job(
         )
         .await?;
 
-    let extensions = resolve_extensions_for_new_session(None);
+    let extensions = resolve_extensions_for_new_session(None)?;
     for ext in &extensions {
         agent.add_extension(ext.clone(), &session.id).await?;
     }

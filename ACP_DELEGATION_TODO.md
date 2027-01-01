@@ -25,16 +25,6 @@ for session routing and socket attachment details.
 - [x] Route [editor drafts](glxy/docs/editor-files.md) through file tools
   with explicit save and abort.
 
-## Protocol cleanup
-
-- [ ] Audit the 18 inherited `_goose/*` methods in the
-  [SDK](glxy/backend/crates/glxy-sdk/src/custom_requests.rs) for callers
-  outside the TUI. The TUI uses the `_glxy/executor/*` extensions and `_glxy/mcp`.
-  Check config, secret and session management callers before deleting handlers.
-- [ ] Separate the UI and executor types that still depend on
-  `galaxy-code-acp-protocol` from the old app-server fixtures. Keep fixtures
-  while schema tests still use them.
-
 ## Prompts and commands
 
 - [ ] Preserve supported non-text prompt content in

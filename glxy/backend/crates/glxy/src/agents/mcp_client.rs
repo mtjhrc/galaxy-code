@@ -4,98 +4,54 @@ use crate::agents::tool_execution::ToolCallContext;
 use crate::agents::types::SharedProvider;
 use crate::session_context::SESSION_ID_HEADER;
 use crate::session_context::WORKING_DIR_HEADER;
-/// MCP client implementation for Goose
 use rmcp::model::CallToolRequestParams;
-/// MCP client implementation for Goose
 use rmcp::model::CallToolResult;
-/// MCP client implementation for Goose
 use rmcp::model::CancelledNotificationParam;
-/// MCP client implementation for Goose
 use rmcp::model::ClientCapabilities;
-/// MCP client implementation for Goose
 use rmcp::model::ClientInfo;
-/// MCP client implementation for Goose
 use rmcp::model::ClientRequest;
 use rmcp::model::CreateElicitationRequestParams;
 use rmcp::model::CreateElicitationResult;
-/// MCP client implementation for Goose
 use rmcp::model::CreateMessageRequestParams;
-/// MCP client implementation for Goose
 use rmcp::model::CreateMessageResult;
 use rmcp::model::ElicitationAction;
 use rmcp::model::ErrorCode;
 use rmcp::model::Extensions;
-/// MCP client implementation for Goose
 use rmcp::model::GetPromptRequestParams;
-/// MCP client implementation for Goose
 use rmcp::model::GetPromptResult;
-/// MCP client implementation for Goose
 use rmcp::model::Implementation;
-/// MCP client implementation for Goose
 use rmcp::model::InitializeRequestParams;
-/// MCP client implementation for Goose
 use rmcp::model::InitializeResult;
 use rmcp::model::JsonObject;
-/// MCP client implementation for Goose
 use rmcp::model::ListPromptsResult;
-/// MCP client implementation for Goose
-use rmcp::model::ListResourcesResult;
 use rmcp::model::ListRootsResult;
-/// MCP client implementation for Goose
 use rmcp::model::ListToolsResult;
 use rmcp::model::LoggingMessageNotification;
 use rmcp::model::Meta;
-/// MCP client implementation for Goose
 use rmcp::model::Notification;
-/// MCP client implementation for Goose
 use rmcp::model::PaginatedRequestParams;
-/// MCP client implementation for Goose
 use rmcp::model::ProtocolVersion;
-/// MCP client implementation for Goose
-use rmcp::model::ReadResourceRequestParams;
-/// MCP client implementation for Goose
-use rmcp::model::ReadResourceResult;
-/// MCP client implementation for Goose
 use rmcp::model::Request;
-/// MCP client implementation for Goose
 use rmcp::model::RequestId;
-/// MCP client implementation for Goose
 use rmcp::model::RequestOptionalParam;
-/// MCP client implementation for Goose
 use rmcp::model::Role;
 use rmcp::model::Root;
-/// MCP client implementation for Goose
 use rmcp::model::SamplingMessage;
 use rmcp::model::SamplingMessageContent;
-/// MCP client implementation for Goose
 use rmcp::model::ServerNotification;
-/// MCP client implementation for Goose
 use rmcp::model::ServerResult;
-/// MCP client implementation for Goose
 use rmcp::service::ClientInitializeError;
-/// MCP client implementation for Goose
 use rmcp::service::PeerRequestOptions;
-/// MCP client implementation for Goose
 use rmcp::service::RequestContext;
-/// MCP client implementation for Goose
 use rmcp::service::RequestHandle;
-/// MCP client implementation for Goose
 use rmcp::service::RunningService;
-/// MCP client implementation for Goose
 use rmcp::service::ServiceRole;
-/// MCP client implementation for Goose
 use rmcp::transport::IntoTransport;
-/// MCP client implementation for Goose
 use rmcp::ClientHandler;
-/// MCP client implementation for Goose
 use rmcp::ErrorData;
-/// MCP client implementation for Goose
 use rmcp::Peer;
-/// MCP client implementation for Goose
 use rmcp::RoleClient;
-/// MCP client implementation for Goose
 use rmcp::ServiceError;
-/// MCP client implementation for Goose
 use rmcp::ServiceExt;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -123,11 +79,6 @@ pub trait McpClientTrait: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Only trusted in-process clients can relax the default confirmation policy.
-    fn allows_by_default(&self, _name: &str, _args: Option<&JsonObject>) -> bool {
-        false
-    }
-
     /// Trusted in-process routers can enforce approval at dispatch, after
     /// resolving the actual target. External MCP servers cannot opt into this.
     fn handles_tool_approval(&self) -> bool {
@@ -151,24 +102,6 @@ pub trait McpClientTrait: Send + Sync {
 
     fn get_info(&self) -> Option<&InitializeResult>;
 
-    async fn list_resources(
-        &self,
-        _session_id: &str,
-        _next_cursor: Option<String>,
-        _cancel_token: CancellationToken,
-    ) -> Result<ListResourcesResult, Error> {
-        Err(Error::TransportClosed)
-    }
-
-    async fn read_resource(
-        &self,
-        _session_id: &str,
-        _uri: &str,
-        _cancel_token: CancellationToken,
-    ) -> Result<ReadResourceResult, Error> {
-        Err(Error::TransportClosed)
-    }
-
     async fn list_prompts(
         &self,
         _session_id: &str,
@@ -190,10 +123,6 @@ pub trait McpClientTrait: Send + Sync {
 
     async fn subscribe(&self) -> mpsc::Receiver<ServerNotification> {
         mpsc::channel(1).1
-    }
-
-    async fn get_moim(&self, _session_id: &str) -> Option<String> {
-        None
     }
 
     async fn update_working_dir(&self, _new_dir: PathBuf) -> Result<(), Error> {
@@ -568,52 +497,6 @@ impl McpClientTrait for McpClient {
         self.server_info.as_ref()
     }
 
-    async fn list_resources(
-        &self,
-        session_id: &str,
-        cursor: Option<String>,
-        cancel_token: CancellationToken,
-    ) -> Result<ListResourcesResult, Error> {
-        let res = self
-            .send_request_with_context(
-                session_id,
-                None,
-                ClientRequest::ListResourcesRequest(RequestOptionalParam::with_param(
-                    PaginatedRequestParams::default().with_cursor(cursor),
-                )),
-                cancel_token,
-            )
-            .await?;
-
-        match res {
-            ServerResult::ListResourcesResult(result) => Ok(result),
-            _ => Err(ServiceError::UnexpectedResponse),
-        }
-    }
-
-    async fn read_resource(
-        &self,
-        session_id: &str,
-        uri: &str,
-        cancel_token: CancellationToken,
-    ) -> Result<ReadResourceResult, Error> {
-        let res = self
-            .send_request_with_context(
-                session_id,
-                None,
-                ClientRequest::ReadResourceRequest(Request::new(ReadResourceRequestParams::new(
-                    uri.to_string(),
-                ))),
-                cancel_token,
-            )
-            .await?;
-
-        match res {
-            ServerResult::ReadResourceResult(result) => Ok(result),
-            _ => Err(ServiceError::UnexpectedResponse),
-        }
-    }
-
     async fn list_tools(
         &self,
         session_id: &str,
@@ -772,16 +655,6 @@ fn inject_session_context_into_request(
     working_dir: Option<&str>,
 ) -> ClientRequest {
     match request {
-        ClientRequest::ListResourcesRequest(mut req) => {
-            req.extensions =
-                inject_session_context_into_extensions(req.extensions, session_id, working_dir);
-            ClientRequest::ListResourcesRequest(req)
-        }
-        ClientRequest::ReadResourceRequest(mut req) => {
-            req.extensions =
-                inject_session_context_into_extensions(req.extensions, session_id, working_dir);
-            ClientRequest::ReadResourceRequest(req)
-        }
         ClientRequest::ListToolsRequest(mut req) => {
             req.extensions =
                 inject_session_context_into_extensions(req.extensions, session_id, working_dir);
@@ -822,28 +695,12 @@ mod tests {
 
     fn request_extensions(request: &ClientRequest) -> Option<&Extensions> {
         match request {
-            ClientRequest::ListResourcesRequest(req) => Some(&req.extensions),
-            ClientRequest::ReadResourceRequest(req) => Some(&req.extensions),
             ClientRequest::ListToolsRequest(req) => Some(&req.extensions),
             ClientRequest::CallToolRequest(req) => Some(&req.extensions),
             ClientRequest::ListPromptsRequest(req) => Some(&req.extensions),
             ClientRequest::GetPromptRequest(req) => Some(&req.extensions),
             _ => None,
         }
-    }
-
-    fn list_resources_request(extensions: Extensions) -> ClientRequest {
-        let mut req = RequestOptionalParam::with_param(PaginatedRequestParams::default());
-        req.extensions = extensions;
-        ClientRequest::ListResourcesRequest(req)
-    }
-
-    fn read_resource_request(extensions: Extensions) -> ClientRequest {
-        let mut req = Request::new(ReadResourceRequestParams::new(
-            "test://resource".to_string(),
-        ));
-        req.extensions = extensions;
-        ClientRequest::ReadResourceRequest(req)
     }
 
     fn list_tools_request(extensions: Extensions) -> ClientRequest {
@@ -910,8 +767,6 @@ mod tests {
         });
     }
 
-    #[test_case(list_resources_request; "list_resources")]
-    #[test_case(read_resource_request; "read_resource")]
     #[test_case(list_tools_request; "list_tools")]
     #[test_case(call_tool_request; "call_tool")]
     #[test_case(list_prompts_request; "list_prompts")]
@@ -921,7 +776,7 @@ mod tests {
         let mut extensions = Extensions::new();
         extensions.insert(
             serde_json::from_value::<Meta>(json!({
-                "Goose-Session-Id": "old-session-id",
+                "AGENT-SESSION-ID": "old-session-id",
                 "other-key": "preserve-me"
             }))
             .unwrap(),

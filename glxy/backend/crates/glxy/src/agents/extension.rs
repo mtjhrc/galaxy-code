@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use crate::config::extensions::name_to_key;
 use crate::config::permission::PermissionLevel;
 use crate::config::Config;
-use rmcp::model::Tool;
 use rmcp::service::ClientInitializeError;
 use rmcp::ServiceError as ClientError;
 use serde::Deserialize;
@@ -12,10 +11,6 @@ use serde::Serialize;
 use thiserror::Error;
 use tracing::warn;
 use utoipa::ToSchema;
-
-pub use crate::agents::platform_extensions::PlatformExtensionContext;
-pub use crate::agents::platform_extensions::PlatformExtensionDef;
-pub use crate::agents::platform_extensions::PLATFORM_EXTENSIONS;
 
 #[derive(Error, Debug)]
 #[error("process quit before initialization: stderr = {stderr}")]
@@ -46,6 +41,12 @@ pub enum ExtensionError {
     ConfigError(String),
     #[error("error during extension setup: {0}")]
     SetupError(String),
+    #[error("failed to list tools for extension '{extension}': {source}")]
+    ToolList {
+        extension: String,
+        #[source]
+        source: ClientError,
+    },
     #[error("join error occurred during task execution: {0}")]
     TaskJoinError(#[from] tokio::task::JoinError),
     #[error("IO error: {0}")]
@@ -183,9 +184,9 @@ pub enum ExtensionConfig {
         #[serde(default)]
         available_tools: Vec<String>,
     },
-    /// Platform extensions that have direct access to the agent etc and run in the agent process
-    #[serde(rename = "platform")]
-    Platform {
+    /// Internal client registered directly by the session server, not loaded from user configuration.
+    #[serde(rename = "internal")]
+    Internal {
         /// The name used to identify this extension
         name: String,
         #[serde(default)]
@@ -219,24 +220,6 @@ pub enum ExtensionConfig {
         // NOTE: set timeout to be optional for compatibility.
         // However, new configurations should include this field.
         timeout: Option<u64>,
-        #[serde(default)]
-        bundled: Option<bool>,
-        #[serde(default)]
-        available_tools: Vec<String>,
-    },
-    /// Frontend-provided tools that will be called through the frontend
-    #[serde(rename = "frontend")]
-    Frontend {
-        /// The name used to identify this extension
-        name: String,
-        #[serde(default)]
-        #[serde(deserialize_with = "deserialize_null_with_default")]
-        #[schema(required)]
-        description: String,
-        /// The tools provided by the frontend
-        tools: Vec<Tool>,
-        /// Instructions for how to use these tools
-        instructions: Option<String>,
         #[serde(default)]
         bundled: Option<bool>,
         #[serde(default)]
@@ -322,8 +305,7 @@ impl ExtensionConfig {
         match self {
             Self::StreamableHttp { name, .. } => name,
             Self::Stdio { name, .. } => name,
-            Self::Platform { name, .. } => name,
-            Self::Frontend { name, .. } => name,
+            Self::Internal { name, .. } => name,
         }
         .to_string()
     }
@@ -337,10 +319,7 @@ impl ExtensionConfig {
             | Self::Stdio {
                 available_tools, ..
             }
-            | Self::Platform {
-                available_tools, ..
-            }
-            | Self::Frontend {
+            | Self::Internal {
                 available_tools, ..
             } => available_tools,
         };
@@ -430,28 +409,23 @@ impl std::fmt::Display for ExtensionConfig {
             } => {
                 write!(f, "Stdio({}: {} {})", name, cmd, args.join(" "))
             }
-            ExtensionConfig::Platform { name, .. } => write!(f, "Platform({})", name),
-            ExtensionConfig::Frontend { name, tools, .. } => {
-                write!(f, "Frontend({}: {} tools)", name, tools.len())
-            }
+            ExtensionConfig::Internal { name, .. } => write!(f, "Internal({})", name),
         }
     }
 }
 
 /// Information about the extension used for building prompts
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct ExtensionInfo {
     pub name: String,
     pub instructions: String,
-    pub has_resources: bool,
 }
 
 impl ExtensionInfo {
-    pub fn new(name: &str, instructions: &str, has_resources: bool) -> Self {
+    pub fn new(name: &str, instructions: &str) -> Self {
         Self {
             name: name.to_string(),
             instructions: instructions.to_string(),
-            has_resources,
         }
     }
 }
@@ -505,62 +479,6 @@ mod tests {
     use crate::config;
     use test_case::test_case;
 
-    #[test]
-    fn test_deserialize_missing_description() {
-        let config: ExtensionConfig = serde_yaml::from_str(
-            "enabled: true\ntype: platform\nname: developer\ndisplay_name: Developer\nbundled: true\navailable_tools: []",
-        )
-        .unwrap();
-        if let ExtensionConfig::Platform { description, .. } = config {
-            assert_eq!(description, "")
-        } else {
-            panic!("unexpected result of deserialization: {}", config)
-        }
-    }
-
-    #[test]
-    fn test_deserialize_null_description() {
-        let config: ExtensionConfig = serde_yaml::from_str(
-            "enabled: true\ntype: platform\nname: developer\ndisplay_name: Developer\ndescription: null\nbundled: true\navailable_tools: []\n",
-        )
-        .unwrap();
-        if let ExtensionConfig::Platform { description, .. } = config {
-            assert_eq!(description, "")
-        } else {
-            panic!("unexpected result of deserialization: {}", config)
-        }
-    }
-
-    #[test]
-    fn test_deserialize_normal_description() {
-        let config: ExtensionConfig = serde_yaml::from_str(
-            "enabled: true\ntype: platform\nname: developer\ndisplay_name: Developer\ndescription: description goes here\nbundled: true\navailable_tools: []\n    ",
-        )
-        .unwrap();
-        if let ExtensionConfig::Platform { description, .. } = config {
-            assert_eq!(description, "description goes here")
-        } else {
-            panic!("unexpected result of deserialization: {}", config)
-        }
-    }
-
-    #[test_case(
-        ExtensionConfig::Platform {
-            name: "todo".into(),
-            description: "dev".into(),
-            display_name: None,
-            bundled: None,
-            available_tools: vec![],
-        },
-        ExtensionConfig::Platform {
-            name: "todo".into(),
-            description: "dev".into(),
-            display_name: None,
-            bundled: None,
-            available_tools: vec![],
-        }
-        ; "platform_unchanged"
-    )]
     #[test_case(
         ExtensionConfig::StreamableHttp {
             discovery: Default::default(),

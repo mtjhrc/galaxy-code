@@ -7,14 +7,7 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde::Serialize;
 
-pub(super) const SCHEMA: [&str; 5] = [
-    "CREATE TABLE IF NOT EXISTS agent_delegates (
-     child TEXT PRIMARY KEY,
-     parent TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-     session TEXT UNIQUE NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-     title TEXT NOT NULL
- )",
-    "CREATE INDEX IF NOT EXISTS delegates_by_parent ON agent_delegates(parent)",
+pub(super) const SCHEMA: [&str; 3] = [
     "CREATE TABLE IF NOT EXISTS agent_children (
      child TEXT PRIMARY KEY REFERENCES threads(id),
      root TEXT NOT NULL REFERENCES threads(id),
@@ -71,43 +64,6 @@ impl Mail {
 }
 
 impl ThreadManager {
-    /// One-shot delegates have a transcript but no inbox or resumable runtime.
-    pub async fn record_delegate(&self, parent: &str, session: &str, title: &str) -> Result<Child> {
-        let child = uuid::Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO agent_delegates(child,parent,session,title) VALUES (?,?,?,?)")
-            .bind(&child)
-            .bind(parent)
-            .bind(session)
-            .bind(title)
-            .execute(self.storage.pool().await?)
-            .await?;
-        Ok(Child {
-            child,
-            parent: parent.into(),
-            title: title.into(),
-        })
-    }
-
-    pub async fn delegates(&self, root: &str) -> Result<Vec<(Child, String)>> {
-        let rows = sqlx::query_as::<_, (String,String,String,String)>(
-            "SELECT child,parent,title,session FROM agent_delegates
-             WHERE parent=? OR parent IN (SELECT child FROM agent_children WHERE root=?) ORDER BY rowid",
-        ).bind(root).bind(root).fetch_all(self.storage.pool().await?).await?;
-        Ok(rows
-            .into_iter()
-            .map(|(child, parent, title, session)| {
-                (
-                    Child {
-                        child,
-                        parent,
-                        title,
-                    },
-                    session,
-                )
-            })
-            .collect())
-    }
-
     pub async fn children(&self, root: &str) -> Result<Vec<Child>> {
         let rows = sqlx::query_as::<_, (String, String, String)>(
             "SELECT child,parent,title FROM agent_children WHERE root=? ORDER BY rowid",
@@ -332,40 +288,6 @@ mod tests {
     use super::*;
     use crate::session::SessionManager;
     use pretty_assertions::assert_eq;
-
-    #[tokio::test]
-    async fn delegates_survive_reopen_until_their_team_is_deleted() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let sessions = SessionManager::new(dir.path().into());
-        let db = ThreadManager::new(sessions.storage().clone());
-        let root = db.create_thread(None, None, None).await?.id;
-        let other = db.create_thread(None, None, None).await?.id;
-        let mut history = vec![];
-        for _ in 0..2 {
-            let session = sessions
-                .create_session(
-                    dir.path().into(),
-                    "Chapter".into(),
-                    crate::session::SessionType::SubAgent,
-                )
-                .await?;
-            sessions
-                .add_message(&session.id, &Message::assistant().with_text("Done"))
-                .await?;
-            let child = db.record_delegate(&root, &session.id, "Chapter").await?;
-            history.push((child, session.id));
-        }
-        let reopened = ThreadManager::new(SessionManager::new(dir.path().into()).storage().clone());
-        assert_eq!(reopened.delegates(&root).await?, history);
-        assert!(reopened.delegates(&other).await?.is_empty());
-        assert!(reopened.children(&root).await?.is_empty());
-        reopened.delete_thread(&root).await?;
-        assert!(db.delegates(&root).await?.is_empty());
-        for (_, session) in history {
-            assert!(sessions.get_session(&session, true).await.is_err());
-        }
-        Ok(())
-    }
 
     #[tokio::test]
     async fn delayed_input_resumes_after_the_tool_turn() -> Result<()> {

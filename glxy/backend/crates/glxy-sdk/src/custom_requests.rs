@@ -23,29 +23,9 @@ pub struct CustomMethodSchema {
     pub response_type_name: Option<String>,
 }
 
-/// Add an extension to an active session.
-#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/extensions/add", response = EmptyResponse)]
-#[serde(rename_all = "camelCase")]
-pub struct AddExtensionRequest {
-    pub session_id: String,
-    /// Extension configuration (Stdio, StreamableHttp, Platform, or Frontend).
-    #[serde(default)]
-    pub config: serde_json::Value,
-}
-
-/// Remove an extension from an active session.
-#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/extensions/remove", response = EmptyResponse)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoveExtensionRequest {
-    pub session_id: String,
-    pub name: String,
-}
-
 /// List all tools available in a session.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/tools", response = GetToolsResponse)]
+#[request(method = "_glxy/tools", response = GetToolsResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct GetToolsRequest {
     pub session_id: String,
@@ -58,44 +38,13 @@ pub struct GetToolsResponse {
     pub tools: Vec<serde_json::Value>,
 }
 
-/// Read a resource from an extension.
-#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/resource/read", response = ReadResourceResponse)]
-#[serde(rename_all = "camelCase")]
-pub struct ReadResourceRequest {
-    pub session_id: String,
-    pub uri: String,
-    pub extension_name: String,
-}
-
-/// Resource read response.
-#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
-pub struct ReadResourceResponse {
-    /// The resource result from the extension (MCP ReadResourceResult).
-    #[serde(default)]
-    pub result: serde_json::Value,
-}
-
 /// Update the working directory for a session.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/working_dir/update", response = EmptyResponse)]
+#[request(method = "_glxy/working_dir/update", response = EmptyResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateWorkingDirRequest {
     pub session_id: String,
     pub working_dir: String,
-}
-
-/// List configured extensions and any warnings.
-#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/config/extensions", response = GetExtensionsResponse)]
-pub struct GetExtensionsRequest {}
-
-/// List configured extensions and any warnings.
-#[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
-pub struct GetExtensionsResponse {
-    /// Array of ExtensionEntry objects with `enabled` flag and config details.
-    pub extensions: Vec<serde_json::Value>,
-    pub warnings: Vec<String>,
 }
 
 /// Refresh the active provider's model list without changing the session.
@@ -116,7 +65,7 @@ pub struct ListModelsResponse {
 
 /// Atomically update the provider for a live session.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/session/provider/update", response = UpdateProviderResponse)]
+#[request(method = "_glxy/session/provider/update", response = UpdateProviderResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateProviderRequest {
     pub session_id: String,
@@ -136,7 +85,7 @@ pub struct UpdateProviderResponse {
 
 /// Read a single non-secret config value.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/config/read", response = ReadConfigResponse)]
+#[request(method = "_glxy/config/read", response = ReadConfigResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadConfigRequest {
     pub key: String,
@@ -152,7 +101,7 @@ pub struct ReadConfigResponse {
 
 /// Upsert a single non-secret config value.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/config/upsert", response = EmptyResponse)]
+#[request(method = "_glxy/config/upsert", response = EmptyResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct UpsertConfigRequest {
     pub key: String,
@@ -161,7 +110,7 @@ pub struct UpsertConfigRequest {
 
 /// Remove a single non-secret config value.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/config/remove", response = EmptyResponse)]
+#[request(method = "_glxy/config/remove", response = EmptyResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoveConfigRequest {
     pub key: String,
@@ -169,7 +118,7 @@ pub struct RemoveConfigRequest {
 
 /// Check whether a secret exists. Never returns the actual value.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/secret/check", response = CheckSecretResponse)]
+#[request(method = "_glxy/secret/check", response = CheckSecretResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckSecretRequest {
     pub key: String,
@@ -184,7 +133,7 @@ pub struct CheckSecretResponse {
 
 /// Set a secret value (write-only).
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/secret/upsert", response = EmptyResponse)]
+#[request(method = "_glxy/secret/upsert", response = EmptyResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct UpsertSecretRequest {
     pub key: String,
@@ -193,15 +142,15 @@ pub struct UpsertSecretRequest {
 
 /// Remove a secret.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/secret/remove", response = EmptyResponse)]
+#[request(method = "_glxy/secret/remove", response = EmptyResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoveSecretRequest {
     pub key: String,
 }
 
-/// List providers available through goose, including the config-default sentinel.
+/// List providers available through glxy, including the config-default sentinel.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/providers/list", response = ListProvidersResponse)]
+#[request(method = "_glxy/providers/list", response = ListProvidersResponse)]
 pub struct ListProvidersRequest {}
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema)]
@@ -219,7 +168,7 @@ pub struct ListProvidersResponse {
 
 /// Archive a session (soft delete).
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/session/archive", response = EmptyResponse)]
+#[request(method = "_glxy/session/archive", response = EmptyResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveSessionRequest {
     pub session_id: String,
@@ -227,7 +176,7 @@ pub struct ArchiveSessionRequest {
 
 /// Unarchive a previously archived session.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/session/unarchive", response = EmptyResponse)]
+#[request(method = "_glxy/session/unarchive", response = EmptyResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct UnarchiveSessionRequest {
     pub session_id: String,
@@ -235,13 +184,13 @@ pub struct UnarchiveSessionRequest {
 
 /// Export a session as a JSON string.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/session/export", response = ExportSessionResponse)]
+#[request(method = "_glxy/session/export", response = ExportSessionResponse)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportSessionRequest {
     pub session_id: String,
 }
 
-/// Export session response — raw JSON of the goose session with `conversation`.
+/// Export session response — raw JSON of the glxy session with `conversation`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcResponse)]
 pub struct ExportSessionResponse {
     pub data: String,
@@ -249,7 +198,7 @@ pub struct ExportSessionResponse {
 
 /// Import a session from a JSON string.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema, JsonRpcRequest)]
-#[request(method = "_goose/session/import", response = ImportSessionResponse)]
+#[request(method = "_glxy/session/import", response = ImportSessionResponse)]
 pub struct ImportSessionRequest {
     pub data: String,
 }

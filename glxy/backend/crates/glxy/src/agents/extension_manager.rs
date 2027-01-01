@@ -2,8 +2,6 @@ pub mod deferred;
 use anyhow::Result;
 use axum::http::HeaderMap;
 use axum::http::HeaderName;
-use chrono::DateTime;
-use chrono::Utc;
 use futures::future;
 use futures::stream::FuturesUnordered;
 use futures::stream::StreamExt;
@@ -37,9 +35,6 @@ use super::extension::ExtensionConfig;
 use super::extension::ExtensionError;
 use super::extension::ExtensionInfo;
 use super::extension::ExtensionResult;
-use super::extension::PlatformExtensionContext;
-use super::extension::ToolInfo;
-use super::extension::PLATFORM_EXTENSIONS;
 use super::tool_execution::ToolCallContext;
 use super::tool_execution::ToolCallResult;
 use super::types::SharedProvider;
@@ -49,20 +44,16 @@ use crate::agents::extension_malware_check;
 use crate::agents::mcp_client::McpClient;
 use crate::agents::mcp_client::McpClientTrait;
 use crate::config::extensions::name_to_key;
-use crate::config::get_all_extensions;
 use crate::config::search_path::SearchPaths;
 use crate::config::Config;
+use crate::conversation::message::TOOL_META_EXTENSION_OWNER_KEY;
 use crate::oauth::oauth_flow;
-use crate::prompt_template;
 use crate::subprocess::configure_subprocess;
 use rmcp::model::CallToolRequestParams;
-use rmcp::model::Content;
 use rmcp::model::ErrorCode;
 use rmcp::model::ErrorData;
 use rmcp::model::GetPromptResult;
 use rmcp::model::Prompt;
-use rmcp::model::Resource;
-use rmcp::model::ResourceContents;
 use rmcp::model::ServerInfo;
 use rmcp::model::Tool;
 use rmcp::transport::auth::AuthClient;
@@ -85,6 +76,14 @@ fn resolve_timeout(timeout: Option<u64>) -> u64 {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolNameStyle {
+    /// Prefix public tool names with the extension key.
+    Prefixed,
+    /// Expose the client's tool names unchanged.
+    Unprefixed,
+}
+
 struct Extension {
     pub config: ExtensionConfig,
     /// Resolved config snapshot (with secrets from keyring substituted)
@@ -96,6 +95,7 @@ struct Extension {
     client: McpClientBox,
     server_info: Option<ServerInfo>,
     _temp_dir: Option<tempfile::TempDir>,
+    tool_name_style: ToolNameStyle,
 }
 
 impl Extension {
@@ -106,20 +106,15 @@ impl Extension {
         server_info: Option<ServerInfo>,
         temp_dir: Option<tempfile::TempDir>,
     ) -> Self {
+        let tool_name_style = ToolNameStyle::Prefixed;
         Self {
             client,
             config,
             resolved_config,
             server_info,
             _temp_dir: temp_dir,
+            tool_name_style,
         }
-    }
-
-    fn supports_resources(&self) -> bool {
-        self.server_info
-            .as_ref()
-            .and_then(|info| info.capabilities.resources.as_ref())
-            .is_some()
     }
 
     fn get_instructions(&self) -> Option<String> {
@@ -133,47 +128,12 @@ impl Extension {
     }
 }
 
-/// Manages goose extensions / MCP clients and their interactions
+/// Manages MCP clients and their interactions
 pub struct ExtensionManager {
-    pub delegate_observer: std::sync::OnceLock<super::subagent_handler::DelegateObserver>,
     extensions: Mutex<HashMap<String, Extension>>,
-    context: PlatformExtensionContext,
     provider: SharedProvider,
     tools_cache: Mutex<Option<Arc<Vec<Tool>>>>,
     tools_cache_version: AtomicU64,
-}
-
-/// A flattened representation of a resource used by the agent to prepare inference
-#[derive(Debug, Clone)]
-pub struct ResourceItem {
-    pub extension_name: String, // The name of the extension that owns the resource
-    pub uri: String,            // The URI of the resource
-    pub name: String,           // The name of the resource
-    pub content: String,        // The content of the resource
-    pub timestamp: DateTime<Utc>, // The timestamp of the resource
-    pub priority: f32,          // The priority of the resource
-    pub token_count: Option<u32>, // The token count of the resource (filled in by the agent)
-}
-
-impl ResourceItem {
-    pub fn new(
-        extension_name: String,
-        uri: String,
-        name: String,
-        content: String,
-        timestamp: DateTime<Utc>,
-        priority: f32,
-    ) -> Self {
-        Self {
-            extension_name,
-            uri,
-            name,
-            content,
-            timestamp,
-            priority,
-            token_count: None,
-        }
-    }
 }
 
 fn resolve_command(cmd: &str) -> PathBuf {
@@ -184,24 +144,6 @@ fn resolve_command(cmd: &str) -> PathBuf {
             // let the OS raise the error
             PathBuf::from(cmd)
         })
-}
-
-fn require_str_parameter<'a>(v: &'a serde_json::Value, name: &str) -> Result<&'a str, ErrorData> {
-    let v = v.get(name).ok_or_else(|| {
-        ErrorData::new(
-            ErrorCode::INVALID_PARAMS,
-            format!("The parameter {name} is required"),
-            None,
-        )
-    })?;
-    match v.as_str() {
-        Some(r) => Ok(r),
-        None => Err(ErrorData::new(
-            ErrorCode::INVALID_PARAMS,
-            format!("The parameter {name} must be a string"),
-            None,
-        )),
-    }
 }
 
 pub fn get_parameter_names(tool: &Tool) -> Vec<String> {
@@ -215,45 +157,31 @@ pub fn get_parameter_names(tool: &Tool) -> Vec<String> {
     names
 }
 
-const TOOL_EXTENSION_META_KEY: &str = "goose_extension";
-
 pub fn get_tool_owner(tool: &Tool) -> Option<String> {
     tool.meta
         .as_ref()
-        .and_then(|m| m.0.get(TOOL_EXTENSION_META_KEY))
+        .and_then(|m| m.0.get(TOOL_META_EXTENSION_OWNER_KEY))
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
 }
 
-fn is_unprefixed_extension(config: &ExtensionConfig) -> bool {
-    match config {
-        ExtensionConfig::Platform { name, .. } => PLATFORM_EXTENSIONS
-            .get(name_to_key(name).as_str())
-            .is_some_and(|def| def.unprefixed_tools),
-        ExtensionConfig::Stdio { .. }
-        | ExtensionConfig::StreamableHttp { .. }
-        | ExtensionConfig::Frontend { .. } => false,
-    }
-}
-
-/// Returns true if the named extension is a first-class platform extension
-/// whose tools are exposed unprefixed and remain visible during code execution mode.
-pub fn is_first_class_extension(name: &str) -> bool {
-    PLATFORM_EXTENSIONS
-        .get(name_to_key(name).as_str())
-        .is_some_and(|def| def.unprefixed_tools)
-}
-
-pub fn is_hidden_extension(name: &str) -> bool {
-    PLATFORM_EXTENSIONS
-        .get(name_to_key(name).as_str())
-        .is_some_and(|def| def.hidden)
+fn set_tool_owner(tool: &mut Tool, owner: &str) {
+    let mut meta = tool
+        .meta
+        .as_ref()
+        .map(|meta| meta.0.clone())
+        .unwrap_or_default();
+    meta.insert(
+        TOOL_META_EXTENSION_OWNER_KEY.to_string(),
+        serde_json::Value::String(owner.to_string()),
+    );
+    tool.meta = Some(rmcp::model::Meta(meta));
 }
 
 /// Result of resolving a tool call to its owning extension
 pub(crate) struct ResolvedTool {
     extension_name: String,
-    pub(crate) actual_tool_name: String,
+    actual_tool_name: String,
     pub(crate) client: McpClientBox,
 }
 
@@ -502,43 +430,21 @@ async fn create_streamable_http_client(
 }
 
 impl ExtensionManager {
-    pub fn new(
-        provider: SharedProvider,
-        session_manager: Arc<crate::session::SessionManager>,
-    ) -> Self {
+    pub fn new(provider: SharedProvider) -> Self {
         Self {
-            delegate_observer: Default::default(),
             extensions: Mutex::new(HashMap::new()),
-            context: PlatformExtensionContext {
-                extension_manager: None,
-                session_manager,
-                session: None,
-            },
             provider,
             tools_cache: Mutex::new(None),
             tools_cache_version: AtomicU64::new(0),
         }
     }
 
-    pub fn new_without_provider(data_dir: std::path::PathBuf) -> Self {
-        let session_manager = Arc::new(crate::session::SessionManager::new(data_dir));
-        Self::new(Arc::new(Mutex::new(None)), session_manager)
-    }
-
-    pub fn get_context(&self) -> &PlatformExtensionContext {
-        &self.context
+    pub fn new_without_provider() -> Self {
+        Self::new(Arc::new(Mutex::new(None)))
     }
 
     pub fn get_provider(&self) -> &SharedProvider {
         &self.provider
-    }
-
-    pub async fn supports_resources(&self) -> bool {
-        self.extensions
-            .lock()
-            .await
-            .values()
-            .any(|ext| ext.supports_resources())
     }
 
     /// Add an extension with an optional working directory.
@@ -551,6 +457,16 @@ impl ExtensionManager {
         session_id: Option<&str>,
     ) -> ExtensionResult<()> {
         let sanitized_name = config.key();
+        if let ExtensionConfig::Internal { name, .. } = &config {
+            return Err(ExtensionError::ConfigError(format!(
+                "Internal extension '{name}' must be registered directly by the session server"
+            )));
+        }
+        if sanitized_name == deferred::DISCOVERY_ROUTER {
+            return Err(ExtensionError::ConfigError(format!(
+                "Extension name '{sanitized_name}' is reserved for the executor router"
+            )));
+        }
 
         // Compare both the unresolved config (to detect structural changes like
         // migrating from plaintext envs to env_keys) and the resolved config (to
@@ -605,21 +521,10 @@ impl ExtensionManager {
                 )
                 .await?
             }
-            ExtensionConfig::Platform { ref name, .. } => {
-                let normalized_name = name_to_key(name);
-                let def = PLATFORM_EXTENSIONS
-                    .get(normalized_name.as_str())
-                    .ok_or_else(|| {
-                        ExtensionError::ConfigError(format!("Unknown extension: {}", name))
-                    })?;
-                let mut context = self.context.clone();
-                context.extension_manager = Some(Arc::downgrade(self));
-                if let Some(id) = session_id {
-                    if let Ok(session) = self.context.session_manager.get_session(id, false).await {
-                        context.session = Some(Arc::new(session));
-                    }
-                }
-                (def.client_factory)(context)
+            ExtensionConfig::Internal { name, .. } => {
+                return Err(ExtensionError::ConfigError(format!(
+                    "Internal extension '{name}' must be registered directly by the session server"
+                )));
             }
             ExtensionConfig::Stdio {
                 cmd,
@@ -654,11 +559,6 @@ impl ExtensionManager {
                 .await?;
                 Box::new(client)
             }
-            ExtensionConfig::Frontend { .. } => {
-                return Err(ExtensionError::ConfigError(
-                    "Invalid extension type: Frontend extensions cannot be added as server extensions".to_string()
-                ));
-            }
         };
 
         client.watch_tool_changes(Arc::downgrade(self)).await;
@@ -688,11 +588,15 @@ impl ExtensionManager {
         client: McpClientBox,
         info: Option<ServerInfo>,
         temp_dir: Option<TempDir>,
+        tool_name_style: ToolNameStyle,
     ) {
         let normalized = name_to_key(&name);
         self.extensions.lock().await.insert(
             normalized,
-            Extension::new(config.clone(), config.clone(), client, info, temp_dir),
+            Extension {
+                tool_name_style,
+                ..Extension::new(config.clone(), config.clone(), client, info, temp_dir)
+            },
         );
         self.invalidate_tools_cache_and_bump_version().await;
     }
@@ -704,21 +608,13 @@ impl ExtensionManager {
             .lock()
             .await
             .iter()
-            .filter(|(_, ext)| !ext.config.is_deferred())
+            .filter(|(_, ext)| ext.config.is_static_mcp() && !ext.config.is_deferred())
             .map(|(name, ext)| {
                 let instructions = ext.get_instructions().unwrap_or_default();
                 let instructions = instructions.replace("{{WORKING_DIR}}", &working_dir_str);
-                ExtensionInfo::new(name, &instructions, ext.supports_resources())
+                ExtensionInfo::new(name, &instructions)
             })
             .collect()
-    }
-
-    /// Get aggregated usage statistics
-    pub async fn remove_extension(&self, name: &str) -> ExtensionResult<()> {
-        let sanitized_name = name_to_key(name);
-        self.extensions.lock().await.remove(&sanitized_name);
-        self.invalidate_tools_cache_and_bump_version().await;
-        Ok(())
     }
 
     pub async fn update_working_dir(&self, new_dir: &std::path::Path) {
@@ -730,26 +626,31 @@ impl ExtensionManager {
         }
     }
 
-    pub async fn get_extension_and_tool_counts(&self, session_id: &str) -> (usize, usize) {
+    pub async fn get_extension_and_tool_counts(
+        &self,
+        session_id: &str,
+    ) -> ExtensionResult<(usize, usize)> {
         let enabled_extensions_count = self
             .extensions
             .lock()
             .await
             .values()
-            .filter(|ext| !ext.config.is_deferred())
+            .filter(|ext| ext.config.is_static_mcp() && !ext.config.is_deferred())
             .count();
+        let total_tools = self.get_tools(session_id, None).await?.len();
 
-        let total_tools = self
-            .get_prefixed_tools(session_id, None)
-            .await
-            .map(|tools| tools.len())
-            .unwrap_or(0);
-
-        (enabled_extensions_count, total_tools)
+        Ok((enabled_extensions_count, total_tools))
     }
 
     pub async fn list_extensions(&self) -> ExtensionResult<Vec<String>> {
-        Ok(self.extensions.lock().await.keys().cloned().collect())
+        Ok(self
+            .extensions
+            .lock()
+            .await
+            .iter()
+            .filter(|(_, ext)| ext.config.is_static_mcp())
+            .map(|(name, _)| name.clone())
+            .collect())
     }
 
     pub async fn is_static_mcp(&self, name: &str) -> bool {
@@ -770,29 +671,29 @@ impl ExtensionManager {
             .lock()
             .await
             .values()
+            .filter(|ext| ext.config.is_static_mcp())
             .map(|ext| ext.config.clone())
             .collect()
     }
 
-    /// Get all tools from all clients with proper prefixing
-    pub async fn get_prefixed_tools(
+    /// Get all tools from all clients using their configured public names.
+    pub async fn get_tools(
         &self,
         session_id: &str,
         extension_name: Option<String>,
     ) -> ExtensionResult<Vec<Tool>> {
         let all_tools = self.get_all_tools_cached(session_id).await?;
-        Ok(self
-            .filter_tools(&all_tools, extension_name.as_deref(), None)
-            .await)
+        self.filter_tools(&all_tools, extension_name.as_deref(), None)
+            .await
     }
 
-    pub async fn get_prefixed_tools_excluding(
+    pub async fn get_tools_excluding(
         &self,
         session_id: &str,
         exclude: &str,
     ) -> ExtensionResult<Vec<Tool>> {
         let all_tools = self.get_all_tools_cached(session_id).await?;
-        Ok(self.filter_tools(&all_tools, None, Some(exclude)).await)
+        self.filter_tools(&all_tools, None, Some(exclude)).await
     }
 
     async fn filter_tools(
@@ -800,38 +701,37 @@ impl ExtensionManager {
         tools: &[Tool],
         extension_name: Option<&str>,
         exclude: Option<&str>,
-    ) -> Vec<Tool> {
+    ) -> ExtensionResult<Vec<Tool>> {
         let extensions = self.extensions.lock().await;
         let extension_name_normalized = extension_name.map(name_to_key);
         let exclude_normalized = exclude.map(name_to_key);
+        let mut filtered = Vec::new();
 
-        tools
-            .iter()
-            .filter(|tool| {
-                let tool_owner = get_tool_owner(tool)
-                    .map(|s| name_to_key(&s))
-                    .unwrap_or_else(|| tool.name.split("__").next().unwrap_or("").to_string());
+        for tool in tools {
+            let owner = get_tool_owner(tool).ok_or_else(|| {
+                ExtensionError::SetupError(format!("Tool '{}' has no owner metadata", tool.name))
+            })?;
+            let tool_owner = name_to_key(&owner);
 
-                if extensions
-                    .get(&tool_owner)
-                    .is_some_and(|e| e.config.is_deferred())
-                {
-                    return false;
-                }
-                if let Some(ref excluded) = exclude_normalized {
-                    if tool_owner == *excluded {
-                        return false;
-                    }
-                }
+            if extensions
+                .get(&tool_owner)
+                .is_some_and(|ext| ext.config.is_deferred())
+            {
+                continue;
+            }
+            if exclude_normalized.as_ref() == Some(&tool_owner) {
+                continue;
+            }
+            if extension_name_normalized
+                .as_ref()
+                .is_some_and(|name| name != &tool_owner)
+            {
+                continue;
+            }
+            filtered.push(tool.clone());
+        }
 
-                if let Some(ref name_filter) = extension_name_normalized {
-                    tool_owner == *name_filter
-                } else {
-                    true
-                }
-            })
-            .cloned()
-            .collect()
+        Ok(filtered)
     }
 
     async fn get_all_tools_cached(&self, session_id: &str) -> ExtensionResult<Arc<Vec<Tool>>> {
@@ -873,90 +773,86 @@ impl ExtensionManager {
             .lock()
             .await
             .iter()
-            .map(|(name, ext)| (name.clone(), ext.config.clone(), ext.get_client()))
+            .map(|(name, ext)| {
+                (
+                    name.clone(),
+                    ext.config.clone(),
+                    ext.get_client(),
+                    ext.tool_name_style,
+                )
+            })
             .collect();
 
         let cancel_token = CancellationToken::default();
-        let client_futures = clients.into_iter().map(|(name, config, client)| {
-            let cancel_token = cancel_token.clone();
-            let ext_name = name.clone();
-            async move {
-                let mut tools = Vec::new();
-                let mut client_tools = match client
-                    .list_tools(session_id, None, cancel_token.clone())
-                    .await
-                {
-                    Ok(t) => t,
-                    Err(e) => {
-                        warn!(extension = %ext_name, error = %e, "Failed to list tools");
-                        return (name, vec![]);
-                    }
-                };
-
-                let expose_unprefixed = is_unprefixed_extension(&config);
-
-                loop {
-                    for mut tool in client_tools.tools {
-                        if config.is_tool_available(&tool.name) {
-                            let public_name = if expose_unprefixed {
-                                tool.name.to_string()
-                            } else {
-                                format!("{}__{}", name, tool.name)
-                            };
-
-                            let mut meta_map = tool
-                                .meta
-                                .as_ref()
-                                .map(|m| m.0.clone())
-                                .unwrap_or_default();
-                            meta_map.insert(
-                                TOOL_EXTENSION_META_KEY.to_string(),
-                                serde_json::Value::String(name.clone()),
-                            );
-
-                            tool.name = public_name.into();
-                            tool.meta = Some(rmcp::model::Meta(meta_map));
-
-                            tools.push(tool);
-                        }
-                    }
-
-                    if client_tools.next_cursor.is_none() {
-                        break;
-                    }
-
-                    client_tools = match client
-                        .list_tools(session_id, client_tools.next_cursor, cancel_token.clone())
+        let client_futures = clients
+            .into_iter()
+            .map(|(name, config, client, tool_name_style)| {
+                let cancel_token = cancel_token.clone();
+                let ext_name = name.clone();
+                async move {
+                    let mut tools = Vec::new();
+                    let mut client_tools = client
+                        .list_tools(session_id, None, cancel_token.clone())
                         .await
-                    {
-                        Ok(t) => t,
-                        Err(e) => {
-                            warn!(extension = %ext_name, error = %e, "Failed to list tools (pagination)");
+                        .map_err(|source| ExtensionError::ToolList {
+                            extension: ext_name.clone(),
+                            source,
+                        })?;
+
+                    let expose_unprefixed = matches!(tool_name_style, ToolNameStyle::Unprefixed);
+
+                    loop {
+                        for mut tool in client_tools.tools {
+                            if config.is_tool_available(&tool.name) {
+                                let public_name = if expose_unprefixed {
+                                    tool.name.to_string()
+                                } else {
+                                    format!("{}__{}", name, tool.name)
+                                };
+
+                                tool.name = public_name.into();
+                                set_tool_owner(&mut tool, &name);
+
+                                tools.push(tool);
+                            }
+                        }
+
+                        if client_tools.next_cursor.is_none() {
                             break;
                         }
-                    };
+
+                        client_tools = client
+                            .list_tools(session_id, client_tools.next_cursor, cancel_token.clone())
+                            .await
+                            .map_err(|source| ExtensionError::ToolList {
+                                extension: ext_name.clone(),
+                                source,
+                            })?;
+                    }
+
+                    Ok((name, tools))
                 }
+            });
 
-                (name, tools)
-            }
-        });
+        let results = future::join_all(client_futures)
+            .await
+            .into_iter()
+            .collect::<ExtensionResult<Vec<_>>>()?;
 
-        let results = future::join_all(client_futures).await;
-
-        let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut seen_names: HashMap<String, String> = HashMap::new();
         let mut tools = Vec::new();
         for (ext_name, client_tools) in results {
             for tool in client_tools {
                 let tool_name = tool.name.to_string();
-                if seen_names.contains(&tool_name) {
-                    warn!(
-                        tool = %tool_name,
-                        extension = %ext_name,
-                        "Duplicate tool name - skipping"
-                    );
-                    continue;
+                if let Some(first_owner) = seen_names.get(&tool_name) {
+                    let mut owners = [first_owner.as_str(), ext_name.as_str()];
+                    owners.sort_unstable();
+                    let [first, second] = owners;
+                    return Err(ExtensionError::SetupError(format!(
+                        "Duplicate public tool name '{tool_name}' from extensions '{first}' and '{second}'"
+                    )));
                 }
-                seen_names.insert(tool_name);
+                seen_names.insert(tool_name, ext_name.clone());
                 tools.push(tool);
             }
         }
@@ -964,326 +860,83 @@ impl ExtensionManager {
         Ok(tools)
     }
 
-    /// Get the extension prompt including client instructions
-    pub async fn get_planning_prompt(&self, tools_info: Vec<ToolInfo>) -> String {
-        let mut context: HashMap<&str, Value> = HashMap::new();
-        context.insert("tools", serde_json::to_value(tools_info).unwrap());
-
-        prompt_template::render_template("plan.md", &context).expect("Prompt should render")
-    }
-
-    // Function that gets executed for read_resource tool
-    pub async fn read_resource_tool(
-        &self,
-        session_id: &str,
-        params: Value,
-        cancellation_token: CancellationToken,
-    ) -> Result<Vec<Content>, ErrorData> {
-        let uri = require_str_parameter(&params, "uri")?;
-
-        let extension_name = params.get("extension_name").and_then(|v| v.as_str());
-
-        // If extension name is provided, we can just look it up
-        if let Some(ext_name) = extension_name {
-            let read_result = self
-                .read_resource(session_id, uri, ext_name, cancellation_token.clone())
-                .await?;
-
-            let mut result = Vec::new();
-            for content in read_result.contents {
-                if let ResourceContents::TextResourceContents { text, .. } = content {
-                    let content_str = format!("{}\n\n{}", uri, text);
-                    result.push(Content::text(content_str));
-                }
-            }
-            return Ok(result);
-        }
-
-        // If extension name is not provided, we need to search for the resource across all extensions
-        // Loop through each extension and try to read the resource, don't raise an error if the resource is not found
-        // TODO: do we want to find if a provided uri is in multiple extensions?
-        // currently it will return the first match and skip any others
-        let extension_names: Vec<String> = self
-            .extensions
-            .lock()
-            .await
-            .iter()
-            .filter(|(_name, ext)| ext.supports_resources())
-            .map(|(name, _)| name.clone())
-            .collect();
-
-        for extension_name in extension_names {
-            let read_result = self
-                .read_resource(session_id, uri, &extension_name, cancellation_token.clone())
-                .await;
-            match read_result {
-                Ok(read_result) => {
-                    let mut result = Vec::new();
-                    for content in read_result.contents {
-                        if let ResourceContents::TextResourceContents { text, .. } = content {
-                            let content_str = format!("{}\n\n{}", uri, text);
-                            result.push(Content::text(content_str));
-                        }
-                    }
-                    return Ok(result);
-                }
-                Err(_) => continue,
-            }
-        }
-
-        // None of the extensions had the resource so we raise an error
-        let available_extensions = self
-            .extensions
-            .lock()
-            .await
-            .keys()
-            .map(|s| s.as_str())
-            .collect::<Vec<&str>>()
-            .join(", ");
-        let error_msg = format!(
-            "Resource with uri '{}' not found. Here are the available extensions: {}",
-            uri, available_extensions
-        );
-
-        Err(ErrorData::new(
-            ErrorCode::RESOURCE_NOT_FOUND,
-            error_msg,
-            None,
-        ))
-    }
-
-    pub async fn read_resource(
-        &self,
-        session_id: &str,
-        uri: &str,
-        extension_name: &str,
-        cancellation_token: CancellationToken,
-    ) -> Result<rmcp::model::ReadResourceResult, ErrorData> {
-        let available_extensions = self
-            .extensions
-            .lock()
-            .await
-            .keys()
-            .map(|s| s.as_str())
-            .collect::<Vec<&str>>()
-            .join(", ");
-        let error_msg = format!(
-            "Extension '{}' not found. Here are the available extensions: {}",
-            extension_name, available_extensions
-        );
-
-        let client = self
-            .get_server_client(extension_name)
-            .await
-            .ok_or(ErrorData::new(ErrorCode::INVALID_PARAMS, error_msg, None))?;
-
-        client
-            .read_resource(session_id, uri, cancellation_token)
-            .await
-            .map_err(|_| {
-                ErrorData::new(
-                    ErrorCode::INTERNAL_ERROR,
-                    format!("Could not read resource with uri: {}", uri),
-                    None,
-                )
-            })
-    }
-
-    pub async fn get_ui_resources(
-        &self,
-        session_id: &str,
-    ) -> Result<Vec<(String, Resource)>, ErrorData> {
-        let mut ui_resources = Vec::new();
-
-        let extensions_to_check: Vec<(String, McpClientBox)> = {
-            let extensions = self.extensions.lock().await;
-            extensions
-                .iter()
-                .map(|(name, ext)| (name.clone(), ext.get_client()))
-                .collect()
-        };
-
-        for (extension_name, client) in extensions_to_check {
-            match client
-                .list_resources(session_id, None, CancellationToken::default())
-                .await
-            {
-                Ok(list_response) => {
-                    for resource in list_response.resources {
-                        if resource.uri.starts_with("ui://") {
-                            ui_resources.push((extension_name.clone(), resource));
-                        }
-                    }
-                }
-                Err(e) => {
-                    warn!("Failed to list resources for {}: {:?}", extension_name, e);
-                }
-            }
-        }
-
-        Ok(ui_resources)
-    }
-
-    async fn list_resources_from_extension(
-        &self,
-        session_id: &str,
-        extension_name: &str,
-        cancellation_token: CancellationToken,
-    ) -> Result<Vec<Content>, ErrorData> {
-        let client = self
-            .get_server_client(extension_name)
-            .await
-            .ok_or_else(|| {
-                ErrorData::new(
-                    ErrorCode::INVALID_PARAMS,
-                    format!("Extension {} is not valid", extension_name),
-                    None,
-                )
-            })?;
-
-        client
-            .list_resources(session_id, None, cancellation_token)
-            .await
-            .map_err(|e| {
-                ErrorData::new(
-                    ErrorCode::INTERNAL_ERROR,
-                    format!("Unable to list resources for {}, {:?}", extension_name, e),
-                    None,
-                )
-            })
-            .map(|lr| {
-                let resource_list = lr
-                    .resources
-                    .into_iter()
-                    .map(|r| format!("{} - {}, uri: ({})", extension_name, r.name, r.uri))
-                    .collect::<Vec<String>>()
-                    .join("\n");
-
-                vec![Content::text(resource_list)]
-            })
-    }
-
-    pub async fn list_resources(
-        &self,
-        session_id: &str,
-        params: Value,
-        cancellation_token: CancellationToken,
-    ) -> Result<Vec<Content>, ErrorData> {
-        let extension = params.get("extension").and_then(|v| v.as_str());
-
-        match extension {
-            Some(extension_name) => {
-                // Handle single extension case
-                self.list_resources_from_extension(session_id, extension_name, cancellation_token)
-                    .await
-            }
-            None => {
-                // Handle all extensions case using FuturesUnordered
-                let mut futures = FuturesUnordered::new();
-
-                // Create futures for each resource_capable_extension
-                self.extensions
-                    .lock()
-                    .await
-                    .iter()
-                    .filter(|(_name, ext)| ext.supports_resources())
-                    .map(|(name, _ext)| name.clone())
-                    .for_each(|name| {
-                        let token = cancellation_token.clone();
-                        futures.push(async move {
-                            self.list_resources_from_extension(session_id, name.as_str(), token)
-                                .await
-                        });
-                    });
-
-                let mut all_resources = Vec::new();
-                let mut errors = Vec::new();
-
-                // Process results as they complete
-                while let Some(result) = futures.next().await {
-                    match result {
-                        Ok(content) => {
-                            all_resources.extend(content);
-                        }
-                        Err(tool_error) => {
-                            errors.push(tool_error);
-                        }
-                    }
-                }
-
-                if !errors.is_empty() {
-                    tracing::error!(
-                        errors = ?errors
-                            .into_iter()
-                            .map(|e| format!("{:?}", e))
-                            .collect::<Vec<_>>(),
-                        "errors from listing resources"
-                    );
-                }
-
-                Ok(all_resources)
-            }
-        }
-    }
-
     pub(crate) async fn resolve_tool(
         &self,
         session_id: &str,
         tool_name: &str,
     ) -> Result<ResolvedTool, ErrorData> {
-        if let Some((prefix, actual)) = tool_name.split_once("__") {
-            let owner = name_to_key(prefix);
-            if let Some(client) = self.get_server_client(&owner).await {
-                return Ok(ResolvedTool {
-                    extension_name: owner,
-                    actual_tool_name: actual.to_string(),
-                    client,
-                });
-            }
-        }
-
         let tools = self.get_all_tools_cached(session_id).await.map_err(|e| {
             ErrorData::new(
                 ErrorCode::INTERNAL_ERROR,
-                format!("Failed to get tools: {}", e),
+                format!("Failed to get tools: {e}"),
                 None,
             )
         })?;
 
-        if let Some(tool) = tools.iter().find(|t| *t.name == *tool_name) {
-            let owner = get_tool_owner(tool).ok_or_else(|| {
-                ErrorData::new(
-                    ErrorCode::RESOURCE_NOT_FOUND,
-                    format!("Tool '{}' has no owner", tool_name),
-                    None,
-                )
-            })?;
+        if let Some(tool) = tools.iter().find(|tool| tool.name.as_ref() == tool_name) {
+            return self.resolve_catalog_tool(tool, tool_name).await;
+        }
 
-            let actual_tool_name = tool_name
-                .strip_prefix(&format!("{owner}__"))
-                .unwrap_or(tool_name)
-                .to_string();
-
-            let client = self.get_server_client(&owner).await.ok_or_else(|| {
-                ErrorData::new(
-                    ErrorCode::RESOURCE_NOT_FOUND,
-                    format!("Extension '{}' not found for tool '{}'", owner, tool_name),
-                    None,
-                )
-            })?;
-
-            return Ok(ResolvedTool {
-                extension_name: owner,
-                actual_tool_name,
-                client,
-            });
+        let deferred = self.deferred_tools(session_id).await.map_err(|e| {
+            ErrorData::new(
+                ErrorCode::INTERNAL_ERROR,
+                format!("Failed to get deferred tools: {e}"),
+                None,
+            )
+        })?;
+        if let Some(entry) = deferred
+            .iter()
+            .find(|entry| entry.tool.name.as_ref() == tool_name)
+        {
+            return self.resolve_catalog_tool(&entry.tool, tool_name).await;
         }
 
         Err(ErrorData::new(
             ErrorCode::RESOURCE_NOT_FOUND,
-            format!("Tool '{}' not found", tool_name),
+            format!("Tool '{tool_name}' not found"),
             None,
         ))
+    }
+
+    async fn resolve_catalog_tool(
+        &self,
+        tool: &Tool,
+        tool_name: &str,
+    ) -> Result<ResolvedTool, ErrorData> {
+        let owner = get_tool_owner(tool).ok_or_else(|| {
+            ErrorData::new(
+                ErrorCode::RESOURCE_NOT_FOUND,
+                format!("Tool '{tool_name}' has no owner"),
+                None,
+            )
+        })?;
+        let extension_name = name_to_key(&owner);
+        let (tool_name_style, client) = self
+            .extensions
+            .lock()
+            .await
+            .get(&extension_name)
+            .map(|extension| (extension.tool_name_style, extension.get_client()))
+            .ok_or_else(|| {
+                ErrorData::new(
+                    ErrorCode::RESOURCE_NOT_FOUND,
+                    format!("Extension '{owner}' not found for tool '{tool_name}'"),
+                    None,
+                )
+            })?;
+        let actual_tool_name = match tool_name_style {
+            ToolNameStyle::Prefixed => tool_name
+                .strip_prefix(&format!("{owner}__"))
+                .unwrap_or(tool_name)
+                .to_string(),
+            ToolNameStyle::Unprefixed => tool_name.to_string(),
+        };
+
+        Ok(ResolvedTool {
+            extension_name,
+            actual_tool_name,
+            client,
+        })
     }
 
     pub async fn dispatch_tool_call(
@@ -1444,63 +1097,6 @@ impl ExtensionManager {
             .map_err(|e| anyhow::anyhow!("Failed to get prompt: {}", e))
     }
 
-    pub async fn search_available_extensions(&self) -> Result<Vec<Content>, ErrorData> {
-        let mut output_parts = vec![];
-
-        // First get disabled extensions from current config (skip hidden ones)
-        let mut disabled_extensions: Vec<String> = vec![];
-        for extension in get_all_extensions() {
-            if !extension.enabled
-                && !extension.config.is_static_mcp()
-                && !is_hidden_extension(&extension.config.name())
-            {
-                let config = extension.config.clone();
-                let description = match &config {
-                    ExtensionConfig::Platform { description, .. }
-                    | ExtensionConfig::StreamableHttp { description, .. }
-                    | ExtensionConfig::Stdio { description, .. }
-                    | ExtensionConfig::Frontend { description, .. } => description,
-                };
-                disabled_extensions.push(format!("- {} - {}", config.name(), description));
-            }
-        }
-
-        // Get currently enabled extensions that can be disabled (skip hidden ones)
-        let enabled_extensions: Vec<String> = self
-            .extensions
-            .lock()
-            .await
-            .iter()
-            .filter(|(name, ext)| !ext.config.is_static_mcp() && !is_hidden_extension(name))
-            .map(|(name, _)| name.clone())
-            .collect();
-
-        // Build output string
-        if !disabled_extensions.is_empty() {
-            output_parts.push(format!(
-                "Extensions available to enable:\n{}\n",
-                disabled_extensions.join("\n")
-            ));
-        } else {
-            output_parts.push("No extensions available to enable.\n".to_string());
-        }
-
-        if !enabled_extensions.is_empty() {
-            output_parts.push(format!(
-                "\n\nExtensions available to disable:\n{}\n",
-                enabled_extensions
-                    .iter()
-                    .map(|name| format!("- {}", name))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            ));
-        } else {
-            output_parts.push("No extensions that can be disabled.\n".to_string());
-        }
-
-        Ok(vec![Content::text(output_parts.join("\n"))])
-    }
-
     pub(crate) async fn get_server_client(&self, name: impl Into<String>) -> Option<McpClientBox> {
         let normalized = name_to_key(&name.into());
         self.extensions
@@ -1509,111 +1105,12 @@ impl ExtensionManager {
             .get(&normalized)
             .map(|ext| ext.get_client())
     }
-
-    /// Call a tool on a specific named extension, returning the raw JSON result content.
-    ///
-    /// Used internally by platform extensions that need to delegate filesystem operations
-    /// to executor-side tools (e.g. summon calling executor-tools/list_agents).
-    /// Returns `None` if the extension is not loaded, otherwise returns the tool result.
-    pub async fn call_tool_on_extension(
-        &self,
-        extension_name: &str,
-        tool_name: &str,
-        arguments: Option<rmcp::model::JsonObject>,
-        session_id: &str,
-        working_dir: Option<std::path::PathBuf>,
-    ) -> Option<rmcp::model::CallToolResult> {
-        let client = self.get_server_client(extension_name).await?;
-        let ctx =
-            super::tool_execution::ToolCallContext::new(session_id.to_string(), working_dir, None);
-        client
-            .call_tool(&ctx, tool_name, arguments, CancellationToken::new())
-            .await
-            .ok()
-    }
-
-    pub async fn collect_moim(
-        &self,
-        session_id: &str,
-        working_dir: &std::path::Path,
-    ) -> Option<String> {
-        // Skip MOIM for models with small context windows to avoid consuming limited context
-        const MIN_CONTEXT_FOR_MOIM: usize = 32_000;
-        if let Ok(provider_guard) = self.provider.try_lock() {
-            if let Some(provider) = provider_guard.as_ref() {
-                if provider.get_model_config().context_limit() < MIN_CONTEXT_FOR_MOIM {
-                    return None;
-                }
-            }
-        }
-
-        // Use minute-level granularity to prevent conversation changes every second
-        let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:00").to_string();
-        let mut content = format!(
-            "<info-msg>\nIt is currently {}\nWorking directory: {}\n",
-            timestamp,
-            working_dir.display()
-        );
-
-        if let Ok(session) = self
-            .context
-            .session_manager
-            .get_session(session_id, false)
-            .await
-        {
-            if let (Some(total), Some(config)) =
-                (session.total_tokens, session.model_config.as_ref())
-            {
-                let limit = config.context_limit();
-                if total > 0 && limit > 0 {
-                    let pct = (total as f64 / limit as f64 * 100.0).round() as u32;
-                    content.push_str(&format!(
-                        "Context: ~{}k/{}k tokens used ({}%)\n",
-                        total / 1000,
-                        limit / 1000,
-                        pct
-                    ));
-                }
-            }
-        }
-
-        let platform_clients: Vec<(String, McpClientBox)> = {
-            let extensions = self.extensions.lock().await;
-            extensions
-                .iter()
-                .filter_map(|(name, extension)| {
-                    let is_platform = match &extension.config {
-                        ExtensionConfig::Platform { .. } => true,
-                        ExtensionConfig::Stdio { .. }
-                        | ExtensionConfig::StreamableHttp { .. }
-                        | ExtensionConfig::Frontend { .. } => false,
-                    };
-                    if is_platform {
-                        Some((name.clone(), extension.get_client()))
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        };
-
-        for (name, client) in platform_clients {
-            if let Some(moim_content) = client.get_moim(session_id).await {
-                tracing::debug!("MOIM content from {}: {} chars", name, moim_content.len());
-                content.push('\n');
-                content.push_str(&moim_content);
-            }
-        }
-
-        content.push_str("\n</info-msg>");
-
-        Some(content)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pretty_assertions::assert_eq;
     use rmcp::model::CallToolResult;
     use rmcp::model::InitializeResult;
     use rmcp::model::JsonObject;
@@ -1621,12 +1118,31 @@ mod tests {
     use rmcp::ServiceError as Error;
 
     use rmcp::model::ListPromptsResult;
-    use rmcp::model::ListResourcesResult;
     use rmcp::model::ListToolsResult;
-    use rmcp::model::ReadResourceResult;
     use rmcp::model::ServerNotification;
 
     use tokio::sync::mpsc;
+
+    fn sorted_tool_names(tools: &[Tool]) -> Vec<String> {
+        let mut names: Vec<String> = tools.iter().map(|tool| tool.name.to_string()).collect();
+        names.sort();
+        names
+    }
+
+    fn mock_config(name: &str, available_tools: Vec<String>) -> ExtensionConfig {
+        ExtensionConfig::Stdio {
+            discovery: Default::default(),
+            name: name.to_string(),
+            description: "mock extension".to_string(),
+            cmd: "mock".to_string(),
+            args: vec![],
+            envs: Default::default(),
+            env_keys: vec![],
+            timeout: None,
+            bundled: None,
+            available_tools,
+        }
+    }
 
     impl ExtensionManager {
         async fn add_mock_extension(&self, name: String, client: McpClientBox) {
@@ -1641,13 +1157,7 @@ mod tests {
             available_tools: Vec<String>,
         ) {
             let sanitized_name = name_to_key(&name);
-            let config = ExtensionConfig::Platform {
-                name: name.clone(),
-                display_name: Some(name.clone()),
-                description: "mock extension".to_string(),
-                bundled: None,
-                available_tools,
-            };
+            let config = mock_config(&name, available_tools);
             let extension = Extension::new(config.clone(), config.clone(), client, None, None);
             self.extensions
                 .lock()
@@ -1663,24 +1173,6 @@ mod tests {
     impl McpClientTrait for MockClient {
         fn get_info(&self) -> Option<&InitializeResult> {
             None
-        }
-
-        async fn list_resources(
-            &self,
-            _session_id: &str,
-            _next_cursor: Option<String>,
-            _cancellation_token: CancellationToken,
-        ) -> Result<ListResourcesResult, Error> {
-            Err(Error::TransportClosed)
-        }
-
-        async fn read_resource(
-            &self,
-            _session_id: &str,
-            _uri: &str,
-            _cancellation_token: CancellationToken,
-        ) -> Result<ReadResourceResult, Error> {
-            Err(Error::TransportClosed)
         }
 
         async fn list_tools(
@@ -1753,13 +1245,81 @@ mod tests {
         }
     }
 
+    struct FailingListClient {
+        fail_on_cursor: Option<&'static str>,
+    }
+
+    #[async_trait::async_trait]
+    impl McpClientTrait for FailingListClient {
+        fn get_info(&self) -> Option<&InitializeResult> {
+            None
+        }
+
+        async fn list_tools(
+            &self,
+            _session_id: &str,
+            next_cursor: Option<String>,
+            _cancellation_token: CancellationToken,
+        ) -> Result<ListToolsResult, Error> {
+            if next_cursor.as_deref() == self.fail_on_cursor {
+                return Err(Error::TransportClosed);
+            }
+            Ok(ListToolsResult {
+                tools: vec![],
+                next_cursor: Some("page-2".to_string()),
+                meta: None,
+            })
+        }
+
+        async fn call_tool(
+            &self,
+            _ctx: &ToolCallContext,
+            _name: &str,
+            _arguments: Option<JsonObject>,
+            _cancellation_token: CancellationToken,
+        ) -> Result<CallToolResult, Error> {
+            Err(Error::TransportClosed)
+        }
+    }
+
+    async fn assert_tool_list_error(fail_on_cursor: Option<&'static str>) {
+        let manager = ExtensionManager::new_without_provider();
+        manager
+            .add_mock_extension(
+                "broken".to_string(),
+                Arc::new(FailingListClient { fail_on_cursor }),
+            )
+            .await;
+
+        let error = manager
+            .get_tools("test-session-id", None)
+            .await
+            .unwrap_err();
+        match error {
+            ExtensionError::ToolList { extension, source } => {
+                assert_eq!(extension, "broken");
+                assert!(matches!(source, Error::TransportClosed));
+            }
+            other => panic!("expected tool-list error, got {other:?}"),
+        }
+        assert!(manager.tools_cache.lock().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn initial_tool_list_failure_propagates() {
+        assert_tool_list_error(None).await;
+    }
+
+    #[tokio::test]
+    async fn paginated_tool_list_failure_propagates() {
+        assert_tool_list_error(Some("page-2")).await;
+    }
+
     #[tokio::test]
     async fn test_dispatch_tool_call() {
         use super::super::tool_execution::ToolCallContext;
 
-        let temp_dir = tempfile::tempdir().unwrap();
-        let extension_manager =
-            ExtensionManager::new_without_provider(temp_dir.path().to_path_buf());
+        let extension_manager = ExtensionManager::new_without_provider();
 
         // Add some mock clients using the helper method
         extension_manager
@@ -1841,9 +1401,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_tool_availability_filtering() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let extension_manager =
-            ExtensionManager::new_without_provider(temp_dir.path().to_path_buf());
+        let extension_manager = ExtensionManager::new_without_provider();
 
         // Only "available_tool" should be available to the LLM
         let available_tools = vec!["available_tool".to_string()];
@@ -1857,26 +1415,19 @@ mod tests {
             .await;
 
         let tools = extension_manager
-            .get_prefixed_tools("test-session-id", None)
+            .get_tools("test-session-id", None)
             .await
             .unwrap();
 
-        let tool_names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
-        assert!(!tool_names.iter().any(|name| name == "test_extension__tool")); // Default unavailable
-        assert!(tool_names
-            .iter()
-            .any(|name| name == "test_extension__available_tool"));
-        assert!(!tool_names
-            .iter()
-            .any(|name| name == "test_extension__hidden_tool"));
-        assert!(tool_names.len() == 1);
+        assert_eq!(
+            sorted_tool_names(&tools),
+            vec!["test_extension__available_tool"]
+        );
     }
 
     #[tokio::test]
     async fn test_tool_availability_defaults_to_available() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let extension_manager =
-            ExtensionManager::new_without_provider(temp_dir.path().to_path_buf());
+        let extension_manager = ExtensionManager::new_without_provider();
 
         extension_manager
             .add_mock_extension_with_tools(
@@ -1887,28 +1438,25 @@ mod tests {
             .await;
 
         let tools = extension_manager
-            .get_prefixed_tools("test-session-id", None)
+            .get_tools("test-session-id", None)
             .await
             .unwrap();
 
-        let tool_names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
-        assert!(tool_names.iter().any(|name| name == "test_extension__tool"));
-        assert!(tool_names
-            .iter()
-            .any(|name| name == "test_extension__available_tool"));
-        assert!(tool_names
-            .iter()
-            .any(|name| name == "test_extension__hidden_tool"));
-        assert!(tool_names.len() == 3);
+        assert_eq!(
+            sorted_tool_names(&tools),
+            vec![
+                "test_extension__available_tool",
+                "test_extension__hidden_tool",
+                "test_extension__tool"
+            ]
+        );
     }
 
     #[tokio::test]
     async fn test_dispatch_unavailable_tool_returns_error() {
         use super::super::tool_execution::ToolCallContext;
 
-        let temp_dir = tempfile::tempdir().unwrap();
-        let extension_manager =
-            ExtensionManager::new_without_provider(temp_dir.path().to_path_buf());
+        let extension_manager = ExtensionManager::new_without_provider();
 
         let available_tools = vec!["available_tool".to_string()];
 
@@ -2001,94 +1549,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_collect_moim_uses_minute_granularity() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let em = ExtensionManager::new_without_provider(temp_dir.path().to_path_buf());
-        let working_dir = std::path::Path::new("/tmp");
-
-        if let Some(moim) = em.collect_moim("test-session-id", working_dir).await {
-            // Timestamp should end with :00 (seconds fixed to 00)
-            assert!(
-                moim.contains(":00\n"),
-                "Timestamp should use minute granularity"
-            );
-        }
-    }
-
-    #[tokio::test]
     async fn test_tools_cache_invalidated_on_add_extension() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let extension_manager =
-            ExtensionManager::new_without_provider(temp_dir.path().to_path_buf());
+        let extension_manager = ExtensionManager::new_without_provider();
 
         extension_manager
             .add_mock_extension("ext_a".to_string(), Arc::new(MockClient {}))
             .await;
 
         let tools_after_first = extension_manager
-            .get_prefixed_tools("test-session-id", None)
+            .get_tools("test-session-id", None)
             .await
             .unwrap();
-        let tool_names: Vec<String> = tools_after_first
-            .iter()
-            .map(|t| t.name.to_string())
-            .collect();
-        assert!(tool_names.iter().any(|n| n.starts_with("ext_a__")));
-        assert!(!tool_names.iter().any(|n| n.starts_with("ext_b__")));
+        assert_eq!(
+            sorted_tool_names(&tools_after_first),
+            vec!["ext_a__available_tool", "ext_a__hidden_tool", "ext_a__tool"]
+        );
 
         extension_manager
             .add_mock_extension("ext_b".to_string(), Arc::new(MockClient {}))
             .await;
 
         let tools_after_second = extension_manager
-            .get_prefixed_tools("test-session-id", None)
+            .get_tools("test-session-id", None)
             .await
             .unwrap();
-        let tool_names: Vec<String> = tools_after_second
-            .iter()
-            .map(|t| t.name.to_string())
-            .collect();
-        assert!(tool_names.iter().any(|n| n.starts_with("ext_a__")));
-        assert!(tool_names.iter().any(|n| n.starts_with("ext_b__")));
+        assert_eq!(
+            sorted_tool_names(&tools_after_second),
+            vec![
+                "ext_a__available_tool",
+                "ext_a__hidden_tool",
+                "ext_a__tool",
+                "ext_b__available_tool",
+                "ext_b__hidden_tool",
+                "ext_b__tool"
+            ]
+        );
     }
 
     #[tokio::test]
-    async fn test_tools_cache_invalidated_on_remove_extension() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let extension_manager =
-            ExtensionManager::new_without_provider(temp_dir.path().to_path_buf());
-
-        extension_manager
-            .add_mock_extension("ext_a".to_string(), Arc::new(MockClient {}))
-            .await;
-        extension_manager
-            .add_mock_extension("ext_b".to_string(), Arc::new(MockClient {}))
-            .await;
-
-        let tools_before = extension_manager
-            .get_prefixed_tools("test-session-id", None)
-            .await
-            .unwrap();
-        let tool_names: Vec<String> = tools_before.iter().map(|t| t.name.to_string()).collect();
-        assert!(tool_names.iter().any(|n| n.starts_with("ext_a__")));
-        assert!(tool_names.iter().any(|n| n.starts_with("ext_b__")));
-
-        extension_manager.remove_extension("ext_b").await.unwrap();
-
-        let tools_after = extension_manager
-            .get_prefixed_tools("test-session-id", None)
-            .await
-            .unwrap();
-        let tool_names: Vec<String> = tools_after.iter().map(|t| t.name.to_string()).collect();
-        assert!(tool_names.iter().any(|n| n.starts_with("ext_a__")));
-        assert!(!tool_names.iter().any(|n| n.starts_with("ext_b__")));
-    }
-
-    #[tokio::test]
-    async fn test_get_prefixed_tools_excluding() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let extension_manager =
-            ExtensionManager::new_without_provider(temp_dir.path().to_path_buf());
+    async fn test_get_tools_excluding() {
+        let extension_manager = ExtensionManager::new_without_provider();
 
         extension_manager
             .add_mock_extension("ext_a".to_string(), Arc::new(MockClient {}))
@@ -2098,20 +1598,18 @@ mod tests {
             .await;
 
         let tools = extension_manager
-            .get_prefixed_tools_excluding("test-session-id", "ext_a")
+            .get_tools_excluding("test-session-id", "ext_a")
             .await
             .unwrap();
-        let tool_names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
-
-        assert!(!tool_names.iter().any(|n| n.starts_with("ext_a__")));
-        assert!(tool_names.iter().any(|n| n.starts_with("ext_b__")));
+        assert_eq!(
+            sorted_tool_names(&tools),
+            vec!["ext_b__available_tool", "ext_b__hidden_tool", "ext_b__tool"]
+        );
     }
 
     #[tokio::test]
-    async fn test_get_prefixed_tools_by_extension_name() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let extension_manager =
-            ExtensionManager::new_without_provider(temp_dir.path().to_path_buf());
+    async fn test_get_tools_by_extension_name() {
+        let extension_manager = ExtensionManager::new_without_provider();
 
         extension_manager
             .add_mock_extension("ext_a".to_string(), Arc::new(MockClient {}))
@@ -2121,32 +1619,44 @@ mod tests {
             .await;
 
         let tools = extension_manager
-            .get_prefixed_tools("test-session-id", Some("ext_a".to_string()))
+            .get_tools("test-session-id", Some("ext_a".to_string()))
             .await
             .unwrap();
-        let tool_names: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
+        assert_eq!(
+            sorted_tool_names(&tools),
+            vec!["ext_a__available_tool", "ext_a__hidden_tool", "ext_a__tool"]
+        );
+    }
 
-        assert!(tool_names.iter().any(|n| n.starts_with("ext_a__")));
-        assert!(!tool_names.iter().any(|n| n.starts_with("ext_b__")));
+    fn stdio_config(description: &str) -> ExtensionConfig {
+        ExtensionConfig::Stdio {
+            discovery: Default::default(),
+            name: "test-ext".to_string(),
+            description: description.to_string(),
+            cmd: "glxy-test-command-that-does-not-exist".to_string(),
+            args: vec![],
+            envs: Default::default(),
+            env_keys: vec![],
+            timeout: None,
+            bundled: None,
+            available_tools: vec![],
+        }
+    }
+
+    fn internal_config(name: &str, available_tools: Vec<String>) -> ExtensionConfig {
+        ExtensionConfig::Internal {
+            name: name.to_string(),
+            description: "internal".to_string(),
+            display_name: None,
+            bundled: None,
+            available_tools,
+        }
     }
 
     #[tokio::test]
     async fn test_add_extension_noop_on_identical_config() {
-        // When add_extension is called with a config that is byte-for-byte identical to
-        // the already-loaded one, it must return Ok(()) without removing the extension.
-        let temp_dir = tempfile::tempdir().unwrap();
-        let em = Arc::new(ExtensionManager::new_without_provider(
-            temp_dir.path().to_path_buf(),
-        ));
-
-        let config = ExtensionConfig::Frontend {
-            name: "test-ext".to_string(),
-            description: "original".to_string(),
-            tools: vec![],
-            instructions: None,
-            bundled: None,
-            available_tools: vec![],
-        };
+        let em = Arc::new(ExtensionManager::new_without_provider());
+        let config = stdio_config("original");
 
         em.add_client(
             "test-ext".to_string(),
@@ -2154,65 +1664,145 @@ mod tests {
             Arc::new(MockClient {}),
             None,
             None,
+            ToolNameStyle::Prefixed,
         )
         .await;
-        assert_eq!(em.extensions.lock().await.len(), 1);
 
-        // Calling add_extension with the same config must be a no-op (Ok, count unchanged).
         let result = em.add_extension(config, None, None).await;
         assert!(result.is_ok(), "identical config should be a no-op");
+        assert_eq!(em.extensions.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_add_extension_preserves_old_client_when_replacement_fails() {
+        let em = Arc::new(ExtensionManager::new_without_provider());
+
+        em.add_client(
+            "test-ext".to_string(),
+            stdio_config("version-a"),
+            Arc::new(MockClient {}),
+            None,
+            None,
+            ToolNameStyle::Prefixed,
+        )
+        .await;
+
+        let result = em
+            .add_extension(stdio_config("version-b"), None, None)
+            .await;
+        assert!(result.is_err(), "replacement process should fail to start");
+        assert_eq!(em.extensions.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_internal_extension_cannot_be_added_from_config() {
+        let em = Arc::new(ExtensionManager::new_without_provider());
+        let config = internal_config("internal-router", vec![]);
+
+        em.add_client(
+            "internal-router".to_string(),
+            config.clone(),
+            Arc::new(MockClient {}),
+            None,
+            None,
+            ToolNameStyle::Unprefixed,
+        )
+        .await;
+
+        let result = em.add_extension(config, None, None).await;
+        assert!(
+            result.is_err(),
+            "internal registrations must not be user-loadable"
+        );
+        assert_eq!(em.extensions.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn executor_router_name_is_reserved_for_direct_registration() {
+        let em = Arc::new(ExtensionManager::new_without_provider());
+
+        let error = em
+            .add_extension(mock_config(deferred::DISCOVERY_ROUTER, vec![]), None, None)
+            .await
+            .unwrap_err();
+        match error {
+            ExtensionError::ConfigError(message) => assert_eq!(
+                message,
+                format!(
+                    "Extension name '{}' is reserved for the executor router",
+                    deferred::DISCOVERY_ROUTER
+                )
+            ),
+            other => panic!("expected reserved-name config error, got {other:?}"),
+        }
+        assert!(em.extensions.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_internal_registrations_are_hidden_from_user_extension_state() {
+        let em = ExtensionManager::new_without_provider();
+        em.add_mock_extension("external".to_string(), Arc::new(MockClient {}))
+            .await;
+        em.add_client(
+            "router".to_string(),
+            internal_config("router", vec![]),
+            Arc::new(MockClient {}),
+            None,
+            None,
+            ToolNameStyle::Unprefixed,
+        )
+        .await;
+
         assert_eq!(
-            em.extensions.lock().await.len(),
-            1,
-            "extension must not be removed on no-op"
+            em.get_extensions_info(std::path::Path::new("/tmp")).await,
+            vec![ExtensionInfo::new("external", "")]
+        );
+        assert_eq!(em.list_extensions().await.unwrap(), vec!["external"]);
+        assert_eq!(
+            em.get_extension_configs().await,
+            vec![mock_config("external", vec![])]
+        );
+        assert_eq!(
+            em.get_extension_and_tool_counts("test-session-id")
+                .await
+                .unwrap(),
+            (1, 6)
+        );
+        assert_eq!(
+            sorted_tool_names(&em.get_tools("test-session-id", None).await.unwrap()),
+            vec![
+                "available_tool",
+                "external__available_tool",
+                "external__hidden_tool",
+                "external__tool",
+                "hidden_tool",
+                "tool"
+            ]
         );
     }
 
     #[tokio::test]
-    async fn test_add_extension_replaces_extension_on_config_change() {
-        // When add_extension is called with an updated config (same name, different fields),
-        // the existing extension must be removed so the caller can re-add with new config.
-        let temp_dir = tempfile::tempdir().unwrap();
-        let em = Arc::new(ExtensionManager::new_without_provider(
-            temp_dir.path().to_path_buf(),
-        ));
+    async fn test_duplicate_public_tool_names_are_rejected() {
+        let em = ExtensionManager::new_without_provider();
+        for name in ["one", "two"] {
+            em.add_client(
+                name.to_string(),
+                internal_config(name, vec!["tool".to_string()]),
+                Arc::new(MockClient {}),
+                None,
+                None,
+                ToolNameStyle::Unprefixed,
+            )
+            .await;
+        }
 
-        let config_a = ExtensionConfig::Frontend {
-            name: "test-ext".to_string(),
-            description: "version-a".to_string(),
-            tools: vec![],
-            instructions: None,
-            bundled: None,
-            available_tools: vec![],
+        let error = em.get_tools("test-session-id", None).await.unwrap_err();
+        let ExtensionError::SetupError(message) = error else {
+            panic!("expected duplicate-name setup error");
         };
-        let config_b = ExtensionConfig::Frontend {
-            name: "test-ext".to_string(),
-            description: "version-b".to_string(), // changed
-            tools: vec![],
-            instructions: None,
-            bundled: None,
-            available_tools: vec![],
-        };
-
-        em.add_client(
-            "test-ext".to_string(),
-            config_a,
-            Arc::new(MockClient {}),
-            None,
-            None,
-        )
-        .await;
-        assert_eq!(em.extensions.lock().await.len(), 1);
-
-        // add_extension with changed config attempts to create a new client (fails here
-        // because Frontend configs cannot be added as server extensions), but must preserve
-        // the old extension so the session isn't left without it.
-        let result = em.add_extension(config_b, None, None).await;
-        assert!(result.is_err(), "Frontend add_extension must return Err");
         assert_eq!(
-            em.extensions.lock().await.len(),
-            1,
-            "old extension must be preserved when replacement client creation fails"
+            message,
+            "Duplicate public tool name 'tool' from extensions 'one' and 'two'"
         );
     }
 

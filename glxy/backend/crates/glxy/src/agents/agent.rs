@@ -15,23 +15,16 @@ use futures::TryStreamExt;
 use tracing_futures::Instrument;
 use uuid::Uuid;
 
-use super::platform_tools;
 use super::tool_confirmation_router::ToolConfirmationRouter;
 use super::tool_execution::ToolCallResult;
 use super::tool_execution::DECLINED_RESPONSE;
 use crate::action_required_manager::ActionRequiredManager;
 use crate::agents::extension::ExtensionConfig;
 use crate::agents::extension::ExtensionResult;
-use crate::agents::extension::ToolInfo;
-use crate::agents::extension_manager::get_parameter_names;
 use crate::agents::extension_manager::ExtensionManager;
-use crate::agents::platform_extensions::MANAGE_EXTENSIONS_TOOL_NAME_COMPLETE;
-use crate::agents::platform_tools::PLATFORM_MANAGE_SCHEDULE_TOOL_NAME;
 use crate::agents::prompt_manager::PromptManager;
-use crate::agents::types::FrontendTool;
 use crate::agents::types::SessionConfig;
 use crate::agents::types::SharedProvider;
-use crate::agents::types::ToolResultReceiver;
 use crate::config::permission::PermissionManager;
 use crate::config::Config;
 use crate::context_mgmt::check_if_compaction_needed;
@@ -44,7 +37,6 @@ use crate::conversation::message::Message;
 use crate::conversation::message::MessageContent;
 use crate::conversation::message::ProviderMetadata;
 use crate::conversation::message::SystemNotificationType;
-use crate::conversation::message::ToolRequest;
 use crate::conversation::Conversation;
 use crate::mcp_utils::ToolResult;
 use crate::permission::permission_inspector::PermissionInspector;
@@ -53,7 +45,6 @@ use crate::permission::PermissionConfirmation;
 use crate::providers::base::PermissionRouting;
 use crate::providers::base::Provider;
 use crate::providers::errors::ProviderError;
-use crate::scheduler_trait::SchedulerTrait;
 use crate::security::adversary_inspector::AdversaryInspector;
 use crate::security::egress_inspector::EgressInspector;
 use crate::security::security_inspector::SecurityInspector;
@@ -73,7 +64,6 @@ use rmcp::model::Prompt;
 use rmcp::model::ServerNotification;
 use rmcp::model::Tool;
 use serde_json::Value;
-use tokio::sync::mpsc;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
@@ -93,12 +83,6 @@ pub struct ReplyContext {
     pub tool_call_cut_off: usize,
 }
 
-pub struct ToolCategorizeResult {
-    pub frontend_requests: Vec<ToolRequest>,
-    pub remaining_requests: Vec<ToolRequest>,
-    pub filtered_response: Message,
-}
-
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
 pub struct ExtensionLoadResult {
     pub name: String,
@@ -111,7 +95,6 @@ pub struct ExtensionLoadResult {
 pub struct AgentConfig {
     pub session_manager: Arc<SessionManager>,
     pub permission_manager: Arc<PermissionManager>,
-    pub scheduler_service: Option<Arc<dyn SchedulerTrait>>,
     pub disable_session_naming: bool,
 }
 
@@ -119,37 +102,30 @@ impl AgentConfig {
     pub fn new(
         session_manager: Arc<SessionManager>,
         permission_manager: Arc<PermissionManager>,
-        scheduler_service: Option<Arc<dyn SchedulerTrait>>,
         disable_session_naming: bool,
     ) -> Self {
         Self {
             session_manager,
             permission_manager,
-            scheduler_service,
             disable_session_naming,
         }
     }
 }
 
-/// The main goose Agent
+/// The main glxy Agent
 pub struct Agent {
-    pub(super) subagent_turns: Option<Arc<std::sync::atomic::AtomicU32>>,
     pub(super) coroutines: super::code::Coroutines,
     pub(super) provider: SharedProvider,
     pub config: AgentConfig,
 
     pub extension_manager: Arc<ExtensionManager>,
-    pub(super) frontend_tools: Mutex<HashMap<String, FrontendTool>>,
-    pub(super) frontend_instructions: Mutex<Option<String>>,
     pub(super) prompt_manager: Mutex<PromptManager>,
     pub tool_confirmation_router: ToolConfirmationRouter,
-    pub(super) tool_result_tx: mpsc::Sender<(String, ToolResult<CallToolResult>)>,
-    pub(super) tool_result_rx: ToolResultReceiver,
 
     pub(super) tool_inspection_manager: ToolInspectionManager,
 
     /// Optional sender for streaming tool output lines during execution.
-    /// Set by the goose-acp server before calling `reply`. Each message
+    /// Set by the glxy-acp server before calling `reply`. Each message
     /// is `(tool_call_id, output_line)`.
     pub tool_output_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(String, String)>>>,
 }
@@ -213,35 +189,27 @@ impl Agent {
         Self::with_config(AgentConfig::new(
             Arc::new(SessionManager::instance()),
             PermissionManager::instance(),
-            None,
             config.get_disable_session_naming().unwrap_or(false),
         ))
     }
 
     pub fn with_config(config: AgentConfig) -> Self {
-        let (tool_tx, tool_rx) = mpsc::channel(32);
         let provider = Arc::new(Mutex::new(None));
 
-        let session_manager = Arc::clone(&config.session_manager);
         let permission_manager = Arc::clone(&config.permission_manager);
-        let extension_manager = Arc::new(ExtensionManager::new(provider.clone(), session_manager));
+        let extension_manager = Arc::new(ExtensionManager::new(provider.clone()));
         Self {
             coroutines: Default::default(),
             provider: provider.clone(),
             config,
             extension_manager: extension_manager.clone(),
-            frontend_tools: Mutex::new(HashMap::new()),
-            frontend_instructions: Mutex::new(None),
             prompt_manager: Mutex::new(PromptManager::new()),
             tool_confirmation_router: ToolConfirmationRouter::new(),
-            tool_result_tx: tool_tx,
-            tool_result_rx: Arc::new(Mutex::new(tool_rx)),
             tool_inspection_manager: Self::create_tool_inspection_manager(
                 permission_manager,
                 Arc::downgrade(&extension_manager),
                 provider.clone(),
             ),
-            subagent_turns: None,
             tool_output_tx: Mutex::new(None),
         }
     }
@@ -335,24 +303,6 @@ impl Agent {
         })
     }
 
-    async fn categorize_tools(
-        &self,
-        response: &Message,
-        tools: &[rmcp::model::Tool],
-        suppress_replayed_thinking: bool,
-    ) -> ToolCategorizeResult {
-        // Categorize tool requests
-        let (frontend_requests, remaining_requests, filtered_response) = self
-            .categorize_tool_requests(response, tools, suppress_replayed_thinking)
-            .await;
-
-        ToolCategorizeResult {
-            frontend_requests,
-            remaining_requests,
-            filtered_response,
-        }
-    }
-
     async fn handle_approved_and_denied_tools(
         &self,
         permission_check_result: &PermissionCheckResult,
@@ -420,16 +370,6 @@ impl Agent {
         }
     }
 
-    /// Check if a tool is a frontend tool
-    pub async fn is_frontend_tool(&self, name: &str) -> bool {
-        self.frontend_tools.lock().await.contains_key(name)
-    }
-
-    /// Get a reference to a frontend tool
-    pub async fn get_frontend_tool(&self, name: &str) -> Option<FrontendTool> {
-        self.frontend_tools.lock().await.get(name).cloned()
-    }
-
     /// Dispatch a single tool call to the appropriate client
     #[instrument(skip(self, tool_call, request_id, cancellation_token, session), fields(input, output, session.id = %session.id))]
     pub async fn dispatch_tool_call(
@@ -449,18 +389,6 @@ impl Agent {
             .lock()
             .await
             .record_tool_arguments(&tool_call.arguments, &session.working_dir);
-
-        if tool_call.name == PLATFORM_MANAGE_SCHEDULE_TOOL_NAME {
-            let arguments = tool_call
-                .arguments
-                .map(Value::Object)
-                .unwrap_or(Value::Object(serde_json::Map::new()));
-            let result = self
-                .handle_schedule_management(arguments, request_id.clone())
-                .await;
-            let wrapped_result = result.map(CallToolResult::success);
-            return (request_id, Ok(ToolCallResult::from(wrapped_result)));
-        }
 
         let mut ctx = super::tool_execution::ToolCallContext::new(
             session.id.clone(),
@@ -482,33 +410,25 @@ impl Agent {
         }
 
         debug!("WAITING_TOOL_START: {}", tool_call.name);
-        let result: ToolCallResult = if self.is_frontend_tool(&tool_call.name).await {
-            ToolCallResult::from(Err(ErrorData::new(
-                ErrorCode::INTERNAL_ERROR,
-                "Frontend tool execution required".to_string(),
-                None,
-            )))
-        } else {
-            let result = self
-                .extension_manager
-                .dispatch_tool_call(
-                    &ctx,
-                    tool_call.clone(),
-                    cancellation_token.unwrap_or_default(),
-                )
-                .await;
-            result.unwrap_or_else(|e| {
-                #[cfg(feature = "telemetry")]
-                crate::posthog::emit_error(
-                    "tool_execution_failed",
-                    &format!("{}: {}", tool_call.name, e),
-                );
-                let error_data = e.downcast::<ErrorData>().unwrap_or_else(|e| {
-                    ErrorData::new(ErrorCode::INTERNAL_ERROR, e.to_string(), None)
-                });
-                ToolCallResult::from(Err(error_data))
-            })
-        };
+        let result = self
+            .extension_manager
+            .dispatch_tool_call(
+                &ctx,
+                tool_call.clone(),
+                cancellation_token.unwrap_or_default(),
+            )
+            .await;
+        let result = result.unwrap_or_else(|e| {
+            #[cfg(feature = "telemetry")]
+            crate::posthog::emit_error(
+                "tool_execution_failed",
+                &format!("{}: {}", tool_call.name, e),
+            );
+            let error_data = e
+                .downcast::<ErrorData>()
+                .unwrap_or_else(|e| ErrorData::new(ErrorCode::INTERNAL_ERROR, e.to_string(), None));
+            ToolCallResult::from(Err(error_data))
+        });
 
         debug!("WAITING_TOOL_END: {}", tool_call.name);
 
@@ -523,30 +443,6 @@ impl Agent {
                 ),
             }),
         )
-    }
-
-    /// Save current extension state to session metadata
-    /// Should be called after any extension add/remove operation
-    pub async fn save_extension_state(&self, session: &SessionConfig) -> Result<()> {
-        let extension_configs = self.extension_manager.get_extension_configs().await;
-
-        let extensions_state = EnabledExtensionsState::new(extension_configs);
-
-        let session_manager = self.config.session_manager.clone();
-        let mut session_data = session_manager.get_session(&session.id, false).await?;
-
-        if let Err(e) = extensions_state.to_extension_data(&mut session_data.extension_data) {
-            warn!("Failed to serialize extension state: {}", e);
-            return Err(anyhow!("Extension state serialization failed: {}", e));
-        }
-
-        session_manager
-            .update(&session.id)
-            .extension_data(session_data.extension_data)
-            .apply()
-            .await?;
-
-        Ok(())
     }
 
     /// Save current extension state to session by session_id
@@ -577,19 +473,10 @@ impl Agent {
     pub async fn load_extensions_from_session(
         self: &Arc<Self>,
         session: &Session,
-    ) -> Vec<ExtensionLoadResult> {
-        let session_extensions =
-            EnabledExtensionsState::from_extension_data(&session.extension_data);
-        let enabled_configs = match session_extensions {
-            Some(state) => state.extensions,
-            None => {
-                tracing::warn!(
-                    "No extensions found in session {}. This is unexpected.",
-                    session.id
-                );
-                return vec![];
-            }
-        };
+    ) -> Result<Vec<ExtensionLoadResult>> {
+        let enabled_configs = EnabledExtensionsState::from_extension_data(&session.extension_data)?
+            .map(|state| state.extensions)
+            .ok_or_else(|| anyhow!("No enabled-extension state found in session {}", session.id))?;
 
         let session_id = session.id.clone();
 
@@ -643,12 +530,10 @@ impl Agent {
 
         // Persist once after all extensions are loaded
         if results.iter().any(|r| r.success) {
-            if let Err(e) = self.persist_extension_state(&session_id).await {
-                warn!("Failed to persist extension state after bulk load: {}", e);
-            }
+            self.persist_extension_state(&session_id).await?;
         }
 
-        results
+        Ok(results)
     }
 
     pub async fn add_extension(
@@ -696,13 +581,13 @@ impl Agent {
         let extension_futures = extensions
             .into_iter()
             .map(|config| {
-                let ext_manager = Arc::clone(&self.extension_manager);
+                let extension_manager = Arc::clone(&self.extension_manager);
                 let working_dir = working_dir.clone();
                 let sid = session_id.to_string();
 
                 async move {
                     let name = config.name().to_string();
-                    match ext_manager
+                    match extension_manager
                         .add_extension(config, working_dir, Some(&sid))
                         .await
                     {
@@ -752,70 +637,21 @@ impl Agent {
             })?;
         let working_dir = Some(session.working_dir);
 
-        match &extension {
-            ExtensionConfig::Frontend {
-                tools,
-                instructions,
-                ..
-            } => {
-                // For frontend tools, just store them in the frontend_tools map
-                let mut frontend_tools = self.frontend_tools.lock().await;
-                for tool in tools {
-                    let frontend_tool = FrontendTool {
-                        name: tool.name.to_string(),
-                        tool: tool.clone(),
-                    };
-                    frontend_tools.insert(tool.name.to_string(), frontend_tool);
-                }
-                // Store instructions if provided, using "frontend" as the key
-                let mut frontend_instructions = self.frontend_instructions.lock().await;
-                if let Some(instructions) = instructions {
-                    *frontend_instructions = Some(instructions.clone());
-                } else {
-                    // Default frontend instructions if none provided
-                    *frontend_instructions = Some(
-                        "The following tools are provided directly by the frontend and will be executed by the frontend when called.".to_string(),
-                    );
-                }
-            }
-            _ => {
-                self.extension_manager
-                    .add_extension(extension.clone(), working_dir, Some(session_id))
-                    .await?;
-            }
-        }
+        self.extension_manager
+            .add_extension(extension, working_dir, Some(session_id))
+            .await?;
 
         Ok(())
     }
 
-    pub async fn list_tools(&self, session_id: &str, extension_name: Option<String>) -> Vec<Tool> {
-        let mut prefixed_tools = self
-            .extension_manager
-            .get_prefixed_tools(session_id, extension_name.clone())
+    pub async fn list_tools(
+        &self,
+        session_id: &str,
+        extension_name: Option<String>,
+    ) -> ExtensionResult<Vec<Tool>> {
+        self.extension_manager
+            .get_tools(session_id, extension_name)
             .await
-            .unwrap_or_default();
-
-        if (extension_name.is_none() || extension_name.as_deref() == Some("platform"))
-            && self.config.scheduler_service.is_some()
-        {
-            prefixed_tools.push(platform_tools::manage_schedule_tool());
-        }
-
-        prefixed_tools
-    }
-
-    pub async fn remove_extension(&self, name: &str, session_id: &str) -> Result<()> {
-        self.extension_manager.remove_extension(name).await?;
-
-        // Persist extension state after successful removal
-        self.persist_extension_state(session_id)
-            .await
-            .map_err(|e| {
-                error!("Failed to persist extension state: {}", e);
-                anyhow!("Failed to persist extension state: {}", e)
-            })?;
-
-        Ok(())
     }
 
     pub async fn list_extensions(&self) -> Vec<String> {
@@ -823,10 +659,6 @@ impl Agent {
             .list_extensions()
             .await
             .expect("Failed to list extensions")
-    }
-
-    pub async fn get_extension_configs(&self) -> Vec<ExtensionConfig> {
-        self.extension_manager.get_extension_configs().await
     }
 
     /// Handle a confirmation response for a tool request
@@ -1137,10 +969,6 @@ impl Agent {
                     break;
                 }
 
-                if let Some(turns) = &self.subagent_turns {
-                    turns.store(turns_taken, std::sync::atomic::Ordering::Relaxed);
-                }
-
                 // Steering never splits a provider tool request/response pair.
                 if let Some(thread) = session.thread_id.as_deref().filter(|_| turns_taken > 1) {
                     let inbox = crate::session::ThreadManager::new(session_manager.storage().clone());
@@ -1153,18 +981,11 @@ impl Agent {
                         conversation.push(input);
                     }
                 }
-                let conversation_with_moim = super::moim::inject_moim(
-                    &session_config.id,
-                    conversation.clone(),
-                    &self.extension_manager,
-                    &working_dir,
-                ).await;
-
                 let mut stream = Self::stream_response_from_provider(
                     self.provider().await?,
                     &session_config.id,
                     &system_prompt,
-                    conversation_with_moim.messages(),
+                    conversation.messages(),
                     &tools,
                     &toolshim_tools,
                 ).await?;
@@ -1185,7 +1006,6 @@ impl Agent {
 
                 let mut no_tools_called = true;
                 let mut messages_to_add = Conversation::default();
-                let mut tools_updated = false;
                 let mut did_recovery_compact_this_iteration = false;
                 let mut exit_chat = false;
 
@@ -1208,12 +1028,8 @@ impl Agent {
                             }
 
                             if let Some(response) = response {
-                                let ToolCategorizeResult {
-                                    frontend_requests,
-                                    remaining_requests,
-                                    filtered_response,
-                                } = self
-                                    .categorize_tools(
+                                let (remaining_requests, filtered_response) = self
+                                    .categorize_tool_requests(
                                         &response,
                                         &tools,
                                         surfaced_thinking_in_turn,
@@ -1233,7 +1049,7 @@ impl Agent {
                                 yield AgentEvent::Message(filtered_response.clone());
                                 tokio::task::yield_now().await;
 
-                                let num_tool_requests = frontend_requests.len() + remaining_requests.len();
+                                let num_tool_requests = remaining_requests.len();
                                 if num_tool_requests == 0 {
                                     let text = filtered_response.as_concat_text();
                                     if !text.is_empty() {
@@ -1245,23 +1061,11 @@ impl Agent {
 
                                 let mut request_to_response_map = HashMap::new();
                                 let mut request_metadata: HashMap<String, Option<ProviderMetadata>> = HashMap::new();
-                                for request in frontend_requests.iter().chain(remaining_requests.iter()) {
+                                for request in remaining_requests.iter() {
                                     request_to_response_map.insert(request.id.clone(), Message::user().with_generated_id());
                                     request_metadata.insert(request.id.clone(), request.metadata.clone());
                                 }
 
-                                for request in frontend_requests.iter() {
-                                    let response_msg = request_to_response_map.get_mut(&request.id)
-                                        .ok_or_else(|| anyhow::anyhow!("missing response entry for request {}", request.id))?;
-                                    let mut frontend_tool_stream = self.handle_frontend_tool_request(
-                                        request,
-                                        response_msg,
-                                    );
-
-                                    while let Some(msg) = frontend_tool_stream.try_next().await? {
-                                        yield AgentEvent::Message(msg);
-                                    }
-                                }
                                 let mut pending = self.extension_manager.resolve_deferred_calls(
                                     &session_config.id, &remaining_requests, &mut request_to_response_map, &self.config.permission_manager
                                 ).await?;
@@ -1293,16 +1097,6 @@ impl Agent {
                                             result
                                         });
 
-                                    // Track extension requests
-                                    let mut enable_extension_request_ids = vec![];
-                                    for request in &remaining_requests {
-                                        if let Ok(tool_call) = &request.tool_call {
-                                            if tool_call.name == MANAGE_EXTENSIONS_TOOL_NAME_COMPLETE {
-                                                enable_extension_request_ids.push(request.id.clone());
-                                            }
-                                        }
-                                    }
-
                                     {
                                         let mut tool_approval_stream = self.handle_approval_tool_requests(
                                             &permission_check_result.needs_approval,
@@ -1332,7 +1126,6 @@ impl Agent {
                                         .collect::<Vec<_>>();
 
                                     let mut combined = stream::select_all(with_id);
-                                    let mut all_install_successful = true;
 
                                     loop {
                                         if is_token_cancelled(&cancel_token) {
@@ -1351,28 +1144,6 @@ impl Agent {
                                                     Some((request_id, item)) => {
                                                         match item {
                                                             ToolStreamItem::Result(output) => {
-                                                                if let Ok(ref call_result) = output {
-                                                                    if let Some(ref meta) = call_result.meta {
-                                                                        if let Some(notification_data) = meta.0.get("platform_notification") {
-                                                                            if let Some(method) = notification_data.get("method").and_then(|v| v.as_str()) {
-                                                                                let params = notification_data.get("params").cloned();
-                                                                                let custom_notification = rmcp::model::CustomNotification::new(
-                                                                                    method.to_string(),
-                                                                                    params,
-                                                                                );
-
-                                                                                let server_notification = rmcp::model::ServerNotification::CustomNotification(custom_notification);
-                                                                                yield AgentEvent::McpNotification((request_id.clone(), server_notification));
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-
-                                                                if enable_extension_request_ids.contains(&request_id)
-                                                                    && output.is_err()
-                                                                {
-                                                                    all_install_successful = false;
-                                                                }
                                                                 if let Some(response) = request_to_response_map.get_mut(&request_id) {
                                                                     let metadata = request_metadata.get(&request_id).and_then(|m| m.as_ref());
                                                                     response.add_tool_response_with_metadata(request_id, output, metadata);
@@ -1398,12 +1169,6 @@ impl Agent {
                                         yield AgentEvent::Message(msg);
                                     }
 
-                                    if all_install_successful && !enable_extension_request_ids.is_empty() {
-                                        if let Err(e) = self.save_extension_state(&session_config).await {
-                                            warn!("Failed to save extension state after runtime changes: {}", e);
-                                        }
-                                        tools_updated = true;
-                                    }
                                     pending = tokio::select! {
                                         biased;
                                         _ = stop.cancelled() => break,
@@ -1433,7 +1198,7 @@ impl Agent {
                                     .cloned()
                                     .collect();
 
-                                for request in frontend_requests.iter().chain(remaining_requests.iter()) {
+                                for request in remaining_requests.iter() {
                                     match &request.tool_call {
                                     Ok(_) => {
                                         let mut request_msg = Message::assistant()
@@ -1582,18 +1347,13 @@ impl Agent {
                         }
                     }
                 }
-                if tools_updated {
-                    (tools, toolshim_tools, system_prompt) =
-                        self.prepare_tools_and_prompt(&session_config.id, &session.working_dir).await?;
-                }
-
                 {
                     let has_new_hints = self
                         .prompt_manager
                         .lock()
                         .await
                         .load_subdirectory_hints(&working_dir);
-                    if has_new_hints && !tools_updated {
+                    if has_new_hints {
                         (tools, toolshim_tools, system_prompt) =
                             self.prepare_tools_and_prompt(&session_config.id, &session.working_dir).await?;
                     }
@@ -1718,7 +1478,7 @@ impl Agent {
         };
 
         let extensions =
-            EnabledExtensionsState::extensions_or_default(Some(&session.extension_data), config);
+            EnabledExtensionsState::extensions_or_default(Some(&session.extension_data), config)?;
 
         let (provider, provider_changed) = if crate::providers::get_from_registry(&provider_name)
             .await
@@ -1833,37 +1593,6 @@ impl Agent {
         }
 
         Err(anyhow!("Prompt '{}' not found", name))
-    }
-
-    pub async fn get_plan_prompt(&self, session_id: &str) -> Result<String> {
-        let tools = self
-            .extension_manager
-            .get_prefixed_tools(session_id, None)
-            .await?;
-        let tools_info = tools
-            .into_iter()
-            .map(|tool| {
-                ToolInfo::new(
-                    &tool.name,
-                    tool.description
-                        .as_ref()
-                        .map(|d| d.as_ref())
-                        .unwrap_or_default(),
-                    get_parameter_names(&tool),
-                    None,
-                )
-            })
-            .collect();
-
-        let plan_prompt = self.extension_manager.get_planning_prompt(tools_info).await;
-
-        Ok(plan_prompt)
-    }
-
-    pub async fn handle_tool_result(&self, id: String, result: ToolResult<CallToolResult>) {
-        if let Err(e) = self.tool_result_tx.send((id, result)).await {
-            error!("Failed to send tool result: {}", e);
-        }
     }
 }
 

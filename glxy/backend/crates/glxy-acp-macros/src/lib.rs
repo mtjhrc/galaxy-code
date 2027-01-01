@@ -34,8 +34,8 @@ use syn::Type;
 ///
 /// ```ignore
 /// // No params — called for requests with no/empty params
-/// #[custom_method(GetExtensionsRequest)]
-/// async fn on_get_extensions(&self) -> Result<GetExtensionsResponse, agent_client_protocol::Error> { .. }
+/// #[custom_method(ListModelsRequest)]
+/// async fn on_list_models(&self) -> Result<ListModelsResponse, agent_client_protocol::Error> { .. }
 ///
 /// // Typed params — JSON params auto-deserialized
 /// #[custom_method(GetSessionRequest)]

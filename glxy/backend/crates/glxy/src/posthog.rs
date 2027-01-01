@@ -406,7 +406,7 @@ async fn send_session_event(installation: &InstallationData) -> Result<(), Strin
         insert(&mut props, "setting_max_turns", max_turns);
     }
 
-    let extensions = get_enabled_extensions();
+    let extensions = get_enabled_extensions().map_err(|error| error.to_string())?;
     insert(&mut props, "extensions_count", extensions.len() as u64);
     let extension_names: Vec<String> = extensions.iter().map(|e| e.name()).collect();
     insert(

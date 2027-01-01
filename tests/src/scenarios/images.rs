@@ -24,7 +24,7 @@ pub async fn roundtrip(ctx: Ctx, provider: Provider) -> Result<()> {
     let executor = super::tools::local_executor(&glxy).await?;
     let path = glxy.workspace.join("sample.png");
     tokio::fs::write(&path, TINY_PNG_BYTES).await?;
-    let tool = "executor-tools__view_image";
+    let tool = "view_image";
     glxy.script(
         Script::new()
             .on_user("describe attachment", Reply::text("attachment received"))

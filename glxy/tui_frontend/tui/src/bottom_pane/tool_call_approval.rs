@@ -74,11 +74,11 @@ mod tests {
             "path": "notes.txt",
             "mode": 420,
         });
-        let lines = tool_call_lines(Some("executor-tools: write"), Some(&arguments));
+        let lines = tool_call_lines(Some("write"), Some(&arguments));
         assert_eq!(
             plain(&lines),
             vec![
-                "Tool: executor-tools: write",
+                "Tool: write",
                 "",
                 "content: first",
                 "  second",

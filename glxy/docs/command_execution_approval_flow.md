@@ -19,7 +19,7 @@ executor still require confirmation. Static MCP actions use separate
 
 ## Where the command runs
 
-For the `executor-tools` extension, the [tool router](../backend/crates/glxy-acp/src/tool_router/mod.rs)
+For executor tools, the [tool router](../backend/crates/glxy-acp/src/tool_router/mod.rs)
 selects the live executor by ID. The
 [RPC backend](../backend/crates/glxy-acp/src/tool_router/backend.rs) sends
 the shell request to the [executor](../backend/crates/executor/src/server/process_handler.rs).

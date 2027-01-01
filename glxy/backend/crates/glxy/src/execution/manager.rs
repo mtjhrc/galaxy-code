@@ -95,29 +95,27 @@ impl AgentManager {
         let config = AgentConfig::new(
             Arc::clone(&self.session_manager),
             permission_manager,
-            Some(Arc::clone(&self.scheduler)),
             Config::global()
                 .get_disable_session_naming()
                 .unwrap_or(false),
         );
         let agent = Arc::new(Agent::with_config(config));
 
-        if let Ok(session) = self.session_manager.get_session(&session_id, false).await {
-            if session.provider_name.is_some() {
-                info!(
-                    "Restoring evicted session {} (provider: {:?})",
-                    session_id, session.provider_name
+        let session = self.session_manager.get_session(&session_id, false).await?;
+        if session.provider_name.is_some() {
+            info!(
+                "Restoring evicted session {} (provider: {:?})",
+                session_id, session.provider_name
+            );
+            if let Err(e) = agent.restore_provider_from_session(&session).await {
+                tracing::warn!(
+                    "Failed to restore provider for session {}: {}",
+                    session_id,
+                    e
                 );
-                if let Err(e) = agent.restore_provider_from_session(&session).await {
-                    tracing::warn!(
-                        "Failed to restore provider for session {}: {}",
-                        session_id,
-                        e
-                    );
-                }
             }
-            agent.load_extensions_from_session(&session).await;
         }
+        agent.load_extensions_from_session(&session).await?;
 
         if agent.provider().await.is_err() {
             if let Some(provider) = &*self.default_provider.read().await {
@@ -208,7 +206,10 @@ mod tests {
     use tempfile::TempDir;
 
     use crate::execution::SessionExecutionMode;
+    use crate::session::EnabledExtensionsState;
+    use crate::session::ExtensionState;
     use crate::session::SessionManager;
+    use crate::session::SessionType;
 
     use super::AgentManager;
 
@@ -218,6 +219,30 @@ mod tests {
         AgentManager::new(session_manager, schedule_path, Some(100))
             .await
             .unwrap()
+    }
+
+    async fn create_test_session(manager: &AgentManager, temp_dir: &TempDir, name: &str) -> String {
+        let session = manager
+            .session_manager()
+            .create_session(
+                temp_dir.path().to_path_buf(),
+                name.to_string(),
+                SessionType::User,
+            )
+            .await
+            .unwrap();
+        let mut extension_data = session.extension_data.clone();
+        EnabledExtensionsState::new(Vec::new())
+            .to_extension_data(&mut extension_data)
+            .unwrap();
+        manager
+            .session_manager()
+            .update(&session.id)
+            .extension_data(extension_data)
+            .apply()
+            .await
+            .unwrap();
+        session.id
     }
 
     #[test]
@@ -245,8 +270,8 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let manager = create_test_manager(&temp_dir).await;
 
-        let session1 = uuid::Uuid::new_v4().to_string();
-        let session2 = uuid::Uuid::new_v4().to_string();
+        let session1 = create_test_session(&manager, &temp_dir, "one").await;
+        let session2 = create_test_session(&manager, &temp_dir, "two").await;
 
         let agent1 = manager.get_or_create_agent(session1.clone()).await.unwrap();
 
@@ -266,14 +291,13 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let manager = create_test_manager(&temp_dir).await;
 
-        let sessions: Vec<_> = (0..100).map(|i| format!("session-{}", i)).collect();
-
-        for session in &sessions {
-            manager.get_or_create_agent(session.clone()).await.unwrap();
+        for i in 0..100 {
+            let session = create_test_session(&manager, &temp_dir, &format!("session-{i}")).await;
+            manager.get_or_create_agent(session).await.unwrap();
         }
 
         // Create a new session after cleanup
-        let new_session = "new-session".to_string();
+        let new_session = create_test_session(&manager, &temp_dir, "new-session").await;
         let _new_agent = manager.get_or_create_agent(new_session).await.unwrap();
 
         assert_eq!(manager.session_count().await, 100);
@@ -283,7 +307,7 @@ mod tests {
     async fn test_remove_session() {
         let temp_dir = TempDir::new().unwrap();
         let manager = create_test_manager(&temp_dir).await;
-        let session = String::from("remove-test");
+        let session = create_test_session(&manager, &temp_dir, "remove-test").await;
 
         manager.get_or_create_agent(session.clone()).await.unwrap();
         assert!(manager.has_session(&session).await);
@@ -298,7 +322,7 @@ mod tests {
     async fn test_concurrent_access() {
         let temp_dir = TempDir::new().unwrap();
         let manager = Arc::new(create_test_manager(&temp_dir).await);
-        let session = String::from("concurrent-test");
+        let session = create_test_session(&manager, &temp_dir, "concurrent-test").await;
 
         let mut handles = vec![];
         for _ in 0..10 {
@@ -323,14 +347,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_concurrent_session_creation_race_condition() {
-        // Test that concurrent attempts to create the same new session ID
-        // result in only one agent being created (tests double-check pattern)
+    async fn test_concurrent_agent_creation_race_condition() {
+        // Concurrent attempts to create an agent for the same session ID
+        // result in only one agent being created (tests double-check pattern).
         let temp_dir = TempDir::new().unwrap();
         let manager = Arc::new(create_test_manager(&temp_dir).await);
-        let session_id = String::from("race-condition-test");
+        let session_id = create_test_session(&manager, &temp_dir, "race-condition-test").await;
 
-        // Spawn multiple tasks trying to create the same NEW session simultaneously
+        // Spawn multiple tasks trying to create the same new agent simultaneously
         let mut handles = vec![];
         for _ in 0..20 {
             let sess = session_id.clone();
@@ -372,7 +396,7 @@ mod tests {
 
         manager.set_default_provider(Arc::new(test_provider)).await;
 
-        let session = String::from("provider-test");
+        let session = create_test_session(&manager, &temp_dir, "provider-test").await;
         let _agent = manager.get_or_create_agent(session.clone()).await.unwrap();
 
         assert!(manager.has_session(&session).await);
@@ -385,10 +409,11 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let manager = create_test_manager(&temp_dir).await;
 
-        let sessions: Vec<_> = (0..100).map(|i| format!("session-{}", i)).collect();
-
-        for session in &sessions {
+        let mut sessions = Vec::new();
+        for i in 0..100 {
+            let session = create_test_session(&manager, &temp_dir, &format!("session-{i}")).await;
             manager.get_or_create_agent(session.clone()).await.unwrap();
+            sessions.push(session);
             // Small delay to ensure different timestamps
             tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
         }
@@ -401,7 +426,7 @@ mod tests {
             .unwrap();
 
         // Now create a 101st session - should evict session2 (least recently used)
-        let session101 = String::from("session-101");
+        let session101 = create_test_session(&manager, &temp_dir, "session-101").await;
         manager
             .get_or_create_agent(session101.clone())
             .await

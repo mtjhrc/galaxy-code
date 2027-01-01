@@ -674,7 +674,7 @@ impl Provider for GithubCopilotProvider {
 // Example:
 // - Choice 0: {"finish_reason":"stop","message":{"content":"I'll check the Desktop directory…"}}
 // - Choice 1: {"finish_reason":"tool_calls","message":{"tool_calls":[{"function":{"arguments":"{\"command\":
-//   \"ls -1 ~/Desktop | wc -l\"}","name":"developer__shell"},…}]}}
+//   \"ls -1 ~/Desktop | wc -l\"}","name":"shell"},…}]}}
 // This function ensures the first choice contains tool metadata so the shared formatter emits a
 // `ToolRequest` instead of returning only the plain-text choice.
 fn promote_tool_choice(response: Value) -> Value {

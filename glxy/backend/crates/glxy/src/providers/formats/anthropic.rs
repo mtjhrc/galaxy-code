@@ -221,16 +221,6 @@ pub fn format_messages(messages: &[Message]) -> Vec<Value> {
                 MessageContent::Image(image) => {
                     content.push(convert_image(image, &ImageFormat::Anthropic));
                 }
-                MessageContent::FrontendToolRequest(tool_request) => {
-                    if let Ok(tool_call) = &tool_request.tool_call {
-                        content.push(json!({
-                            TYPE_FIELD: TOOL_USE_TYPE,
-                            ID_FIELD: tool_request.id,
-                            NAME_FIELD: tool_call.name,
-                            INPUT_FIELD: tool_call.arguments
-                        }));
-                    }
-                }
             }
         }
 

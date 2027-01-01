@@ -40,10 +40,8 @@ impl Provider for PolicyProvider {
         let call = |name: &str, args: Value| {
             Message::assistant().with_tool_request(
                 format!("p{}", replies.len()),
-                Ok(
-                    CallToolRequestParams::new(format!("executor-tools__{name}"))
-                        .with_arguments(args.as_object().unwrap().clone()),
-                ),
+                Ok(CallToolRequestParams::new(name.to_string())
+                    .with_arguments(args.as_object().unwrap().clone())),
             )
         };
         let message = if tools.is_empty() {

@@ -1074,7 +1074,7 @@ mod tests {
                 thread_label: None,
                 id: "test".to_string(),
                 connection_options: None,
-                tool: Some("executor-tools: write".to_string()),
+                tool: Some("write".to_string()),
                 arguments: Some(serde_json::json!({
                     "path": "notes.txt",
                     "content": "first line\nsecond line\n",
@@ -1102,7 +1102,7 @@ mod tests {
             .collect();
         assert_eq!(
             rendered,
-            vec!["✔ You approved Galaxy Code to use executor-tools: write this time"]
+            vec!["✔ You approved Galaxy Code to use write this time"]
         );
     }
 

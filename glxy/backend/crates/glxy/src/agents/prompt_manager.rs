@@ -35,7 +35,6 @@ struct SystemPromptContext {
     current_date_time: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     extension_tool_limits: Option<(usize, usize)>,
-    enable_subagents: bool,
     max_extensions: usize,
     max_tools: usize,
 }
@@ -44,9 +43,7 @@ pub struct SystemPromptBuilder<'a, M> {
     manager: &'a M,
 
     extensions_info: Vec<ExtensionInfo>,
-    frontend_instructions: Option<String>,
     extension_tool_count: Option<(usize, usize)>,
-    subagents_enabled: bool,
     hints: Option<String>,
 }
 
@@ -60,11 +57,6 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
         for extension in extensions {
             self.extensions_info.push(extension);
         }
-        self
-    }
-
-    pub fn with_frontend_instructions(mut self, frontend_instructions: Option<String>) -> Self {
-        self.frontend_instructions = frontend_instructions;
         self
     }
 
@@ -89,22 +81,9 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
         self
     }
 
-    pub fn with_enable_subagents(mut self, subagents_enabled: bool) -> Self {
-        self.subagents_enabled = subagents_enabled;
-        self
-    }
-
     pub fn build(self) -> Result<String, minijinja::Error> {
         let mut extensions_info = self.extensions_info;
 
-        // Add frontend instructions to extensions_info to simplify json rendering
-        if let Some(frontend_instructions) = self.frontend_instructions {
-            extensions_info.push(ExtensionInfo::new(
-                "frontend",
-                &frontend_instructions,
-                false,
-            ));
-        }
         // Stable tool ordering is important for multi session prompt caching.
         extensions_info.sort_by(|a, b| a.name.cmp(&b.name));
 
@@ -124,7 +103,6 @@ impl<'a> SystemPromptBuilder<'a, PromptManager> {
             extensions: sanitized_extensions_info,
             current_date_time: self.manager.current_date_timestamp.clone(),
             extension_tool_limits,
-            enable_subagents: self.subagents_enabled,
             max_extensions: MAX_EXTENSIONS,
             max_tools: MAX_TOOLS,
         };
@@ -216,9 +194,7 @@ impl PromptManager {
             manager: self,
 
             extensions_info: vec![],
-            frontend_instructions: None,
             extension_tool_count: None,
-            subagents_enabled: false,
             hints: None,
         }
     }
@@ -309,7 +285,6 @@ mod tests {
         let malicious_extension_info = ExtensionInfo::new(
             "test_extension",
             "Extension help\u{E0041}\u{E0042}\u{E0043}hidden instructions",
-            false,
         );
 
         let result = manager
@@ -340,11 +315,7 @@ mod tests {
 
         let system_prompt = manager
             .builder()
-            .with_extension(ExtensionInfo::new(
-                "test",
-                "how to use this extension",
-                true,
-            ))
+            .with_extension(ExtensionInfo::new("test", "how to use this extension"))
             .build()
             .unwrap();
 
@@ -360,67 +331,15 @@ mod tests {
             .with_extension(ExtensionInfo::new(
                 "extension_A",
                 "<instructions on how to use extension A>",
-                true,
             ))
             .with_extension(ExtensionInfo::new(
                 "extension_B",
-                "<instructions on how to use extension B (no resources)>",
-                false,
+                "<instructions on how to use extension B>",
             ))
             .with_extension_and_tool_counts(MAX_EXTENSIONS + 1, MAX_TOOLS + 1)
             .build()
             .unwrap();
 
         assert_snapshot!(system_prompt)
-    }
-
-    #[tokio::test]
-    async fn test_all_platform_extensions() {
-        use crate::agents::platform_extensions::PlatformExtensionContext;
-        use crate::agents::platform_extensions::PLATFORM_EXTENSIONS;
-        use crate::session::SessionManager;
-        use std::sync::Arc;
-
-        let tmp_dir = tempfile::tempdir().unwrap();
-        let session_manager = Arc::new(SessionManager::new(tmp_dir.path().to_path_buf()));
-        let session = session_manager
-            .create_session(
-                tmp_dir.path().to_path_buf(),
-                "test session".to_owned(),
-                crate::session::SessionType::Hidden,
-            )
-            .await
-            .unwrap();
-        let context = PlatformExtensionContext {
-            extension_manager: None,
-            session_manager,
-            session: Some(Arc::new(session)),
-        };
-
-        let mut extensions: Vec<ExtensionInfo> = PLATFORM_EXTENSIONS
-            .values()
-            .map(|def| {
-                let client = (def.client_factory)(context.clone());
-                let info = client.get_info();
-                let instructions = info
-                    .and_then(|i| i.instructions.clone())
-                    .unwrap_or_default();
-                let has_resources = info
-                    .and_then(|i| i.capabilities.resources.as_ref())
-                    .is_some();
-                ExtensionInfo::new(def.name, &instructions, has_resources)
-            })
-            .collect();
-
-        extensions.sort_by(|a, b| a.name.cmp(&b.name));
-
-        let manager = PromptManager::with_timestamp(DateTime::<Utc>::from_timestamp(0, 0).unwrap());
-        let system_prompt = manager
-            .builder()
-            .with_extensions(extensions.into_iter())
-            .build()
-            .unwrap();
-
-        assert_snapshot!(system_prompt);
     }
 }

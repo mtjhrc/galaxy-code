@@ -159,14 +159,11 @@ impl GatewayHandler {
         }
 
         // Store default extensions so load_extensions_from_session works.
-        let extensions = get_enabled_extensions();
+        let extensions = get_enabled_extensions()?;
         let extensions_state = EnabledExtensionsState::new(extensions);
         let mut extension_data = session.extension_data.clone();
-        if let Err(e) = extensions_state.to_extension_data(&mut extension_data) {
-            tracing::warn!(error = %e, "failed to initialize gateway session extensions");
-        } else {
-            update = update.extension_data(extension_data);
-        }
+        extensions_state.to_extension_data(&mut extension_data)?;
+        update = update.extension_data(extension_data);
 
         update.apply().await?;
 
@@ -205,11 +202,11 @@ impl GatewayHandler {
         // --- current global config ---
         let current_provider = config.get_provider().ok();
         let current_model_name = config.get_model().ok();
-        let current_extensions = get_enabled_extensions();
+        let current_extensions = get_enabled_extensions()?;
 
         // --- what the session has ---
         let session_extensions: Vec<ExtensionConfig> =
-            EnabledExtensionsState::from_extension_data(&session.extension_data)
+            EnabledExtensionsState::from_extension_data(&session.extension_data)?
                 .map(|s| s.extensions)
                 .unwrap_or_default();
 
@@ -244,11 +241,8 @@ impl GatewayHandler {
         if extensions_changed {
             let extensions_state = EnabledExtensionsState::new(current_extensions);
             let mut extension_data = session.extension_data.clone();
-            if let Err(e) = extensions_state.to_extension_data(&mut extension_data) {
-                tracing::warn!(error = %e, "failed to update gateway session extensions");
-            } else {
-                update = update.extension_data(extension_data);
-            }
+            extensions_state.to_extension_data(&mut extension_data)?;
+            update = update.extension_data(extension_data);
         }
 
         update.apply().await?;
@@ -304,7 +298,7 @@ impl GatewayHandler {
         }
 
         // Load extensions (skips any already loaded on the agent).
-        agent.load_extensions_from_session(&session).await;
+        agent.load_extensions_from_session(&session).await?;
 
         let cancel = CancellationToken::new();
         let user_message = Message::user().with_text(&message.text);
@@ -448,7 +442,7 @@ impl GatewayHandler {
                     );
                 }
                 Ok(AgentEvent::ToolOutput { .. }) => {
-                    // Tool output streaming is handled by the goose-acp
+                    // Tool output streaming is handled by the glxy-acp
                     // layer, not the gateway.
                 }
                 Err(e) => {

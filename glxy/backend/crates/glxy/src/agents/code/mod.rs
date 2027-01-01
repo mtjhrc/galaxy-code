@@ -6,6 +6,7 @@ pub(super) use coroutines::Coroutines;
 pub mod worker;
 
 use super::extension_manager::deferred::DeferredTool;
+use super::extension_manager::deferred::CALL_TOOL;
 use super::reply_parts::is_tool_visible_to_model;
 use super::Agent;
 use crate::conversation::message::Message;
@@ -35,7 +36,7 @@ use tokio::process::Command;
 use tokio::time::timeout;
 use uuid::Uuid;
 
-const CODE: &str = "executor-tools__code";
+const CODE: &str = "code";
 const MAX_BYTES: usize = 64 * 1024;
 const MAX_INPUT: usize = 4 * 1024 * 1024;
 const MAX_CALLS: usize = 64;
@@ -174,14 +175,15 @@ impl Worker {
                     let catalog = catalog(agent, session).await?;
                     let mut actions = Vec::with_capacity(batch.len());
                     for Invocation { name, arguments } in batch {
-                        let short = format!("executor-tools__{name}");
-                        let entry = catalog
-                            .iter()
-                            .find(|e| e.tool.name == name)
-                            .or_else(|| catalog.iter().find(|e| e.tool.name == short))
-                            .with_context(|| {
-                                format!("Unavailable tool {name}. Check tools() for live names.")
-                            })?;
+                        let entry =
+                            catalog
+                                .iter()
+                                .find(|e| e.tool.name == name)
+                                .with_context(|| {
+                                    format!(
+                                        "Unavailable tool {name}. Check tools() for live names."
+                                    )
+                                })?;
                         let id = Uuid::new_v4().to_string();
                         let action = ToolRequest {
                             id,
@@ -202,7 +204,7 @@ impl Worker {
 async fn catalog(agent: &Agent, session: &str) -> Result<Vec<DeferredTool>> {
     let mut catalog: Vec<_> = agent
         .list_tools(session, None)
-        .await
+        .await?
         .into_iter()
         .filter(is_tool_visible_to_model)
         .map(|tool| DeferredTool {
@@ -211,7 +213,7 @@ async fn catalog(agent: &Agent, session: &str) -> Result<Vec<DeferredTool>> {
         })
         .collect();
     catalog.extend(agent.extension_manager.deferred_tools(session).await?);
-    catalog.retain(|entry| !matches!(entry.tool.name.as_ref(), CODE | "executor-tools__call_tool"));
+    catalog.retain(|entry| !matches!(entry.tool.name.as_ref(), CODE | CALL_TOOL));
     Ok(catalog)
 }
 
@@ -233,7 +235,7 @@ impl Script {
         ensure!(
             agent
                 .extension_manager
-                .get_prefixed_tools(session, None)
+                .get_tools(session, None)
                 .await?
                 .iter()
                 .any(|tool| tool.name == CODE),

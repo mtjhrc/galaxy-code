@@ -4443,21 +4443,6 @@ mod tests {
                     .handle_key_event(KeyEvent::from(KeyCode::Down));
             }
         }
-        let delegate = ThreadId::new();
-        for state in [
-            StateUpdate::Running(RunningStateUpdate::new()),
-            StateUpdate::Idle(IdleStateUpdate::new()),
-        ] {
-            let update = SubagentUpdate::new(delegate.to_string())
-                .title("Chapter 1".to_string())
-                .capabilities(SubagentSessionCapabilities::new())
-                .state(state);
-            app.team_update(
-                root,
-                SessionNotification::new(root.to_string(), SessionUpdate::SubagentUpdate(update)),
-            )
-            .await?;
-        }
         assert_eq!(app.chat_widget.picker_index("team"), Some(1));
         insta::assert_snapshot!(crate::chatwidget::tests::render_bottom_popup(
             &app.chat_widget,

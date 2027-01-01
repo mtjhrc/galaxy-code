@@ -96,7 +96,7 @@ impl Provider for FileToolProvider {
                     ("apply_patch", json!({"executor":executor,"patch":patch}))
                 }
             };
-            let tool_name = format!("executor-tools__{name}");
+            let tool_name = name.to_string();
             assert!(
                 tools.iter().any(|tool| tool.name == tool_name),
                 "missing {tool_name}"

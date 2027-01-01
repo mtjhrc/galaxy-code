@@ -25,25 +25,23 @@ pub async fn replies(ctx: Ctx, provider: Provider) -> Result<()> {
     assert_eq!(requests.len(), 1);
     let prompt = requests[0].last_user_text()?;
     assert!(prompt.ends_with("ping"), "unexpected prompt: {prompt}");
+    let expected = [
+        "call_tool",
+        "code",
+        "connect_executor",
+        "list_executors",
+        "list_mcp",
+        "list_peers",
+        "search_tools",
+        "send_message",
+        "spawn_agent",
+    ];
     let executor_tools: Vec<String> = requests[0]
         .tool_names()
         .into_iter()
-        .filter(|name| name.starts_with("executor-tools__"))
+        .filter(|name| expected.contains(&name.as_str()))
         .collect();
-    assert_eq!(
-        executor_tools,
-        [
-            "executor-tools__call_tool",
-            "executor-tools__code",
-            "executor-tools__connect_executor",
-            "executor-tools__list_executors",
-            "executor-tools__list_mcp",
-            "executor-tools__list_peers",
-            "executor-tools__search_tools",
-            "executor-tools__send_message",
-            "executor-tools__spawn_agent",
-        ]
-    );
+    assert_eq!(executor_tools, expected);
     glxy.shutdown().await
 }
 

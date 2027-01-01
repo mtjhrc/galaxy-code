@@ -4,7 +4,7 @@ edition = "2021"
 version = "1.30.0"
 authors = ["Galaxy Code <dev@galaxy.code>"]
 license = "Apache-2.0"
-repository = "https://github.com/galaxy-code/glxy"
+repository = "https://github.com/mtjhrc/galaxy-code"
 description = "Galaxy test support utilities"
 
 [dependencies]

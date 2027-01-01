@@ -1,7 +1,7 @@
 //! Minimal TUI configuration.
 //!
 //! The TUI is a dumb terminal — all agent/session/provider configuration
-//! lives on the session server (goose backend). This module only holds
+//! lives on the session server (glxy backend). This module only holds
 //! what the TUI process itself needs: paths, display preferences, and
 //! the model string to request from the backend.
 

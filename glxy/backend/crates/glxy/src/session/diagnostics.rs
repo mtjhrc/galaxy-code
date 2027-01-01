@@ -27,16 +27,16 @@ pub struct SystemInfo {
 }
 
 impl SystemInfo {
-    pub fn collect() -> Self {
+    pub fn collect() -> anyhow::Result<Self> {
         let config = Config::global();
         let provider = config.get_provider().ok();
         let model = config.get_model().ok();
-        let enabled_extensions = get_enabled_extensions()
+        let enabled_extensions = get_enabled_extensions()?
             .into_iter()
             .map(|ext| ext.name().to_string())
             .collect();
 
-        Self {
+        Ok(Self {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             os: std::env::consts::OS.to_string(),
             os_version: sys_info::os_release().unwrap_or_else(|_| "unknown".to_string()),
@@ -44,7 +44,7 @@ impl SystemInfo {
             provider,
             model,
             enabled_extensions,
-        }
+        })
     }
 
     pub fn to_text(&self) -> String {
@@ -67,10 +67,6 @@ impl SystemInfo {
             chrono::Utc::now().to_rfc3339()
         )
     }
-}
-
-pub fn get_system_info() -> SystemInfo {
-    SystemInfo::collect()
 }
 
 pub fn config_path() -> PathBuf {
@@ -144,7 +140,7 @@ pub async fn generate_diagnostics(
     let config_path = config_path();
     let data_dir = Paths::data_dir();
 
-    let system_info = SystemInfo::collect();
+    let system_info = SystemInfo::collect()?;
 
     let mut buffer = Vec::new();
     {

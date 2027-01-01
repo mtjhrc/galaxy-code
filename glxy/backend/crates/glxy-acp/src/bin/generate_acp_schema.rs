@@ -62,7 +62,7 @@ fn main() {
     }
 
     // Annotate $defs entries with x-method/x-side. Only set x-method for types
-    // used by exactly one method (shared types like EmptyResponse skip x-method).
+    // used by exactly one method; shared types skip x-method.
     for (name, methods_list) in &type_methods {
         if let Some(def) = defs.get_mut(name) {
             if let Some(obj) = def.as_object_mut() {
@@ -75,7 +75,7 @@ fn main() {
     }
 
     // Build ExtRequest.params and ExtResponse.result anyOf arrays,
-    // deduplicating response variants (e.g. EmptyResponse appears once).
+    // deduplicating shared response variants.
     let mut request_variants: Vec<Value> = Vec::new();
     let mut response_variants: Vec<Value> = Vec::new();
     let mut seen_response_types: BTreeSet<String> = BTreeSet::new();

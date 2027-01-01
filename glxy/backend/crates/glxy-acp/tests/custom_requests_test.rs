@@ -66,8 +66,17 @@ fn mock_provider_factory() -> AcpProviderFactory {
     })
 }
 
+fn tool_names(response: &serde_json::Value) -> Vec<&str> {
+    response["tools"]
+        .as_array()
+        .expect("missing tools array")
+        .iter()
+        .map(|tool| tool["name"].as_str().expect("missing tool name"))
+        .collect()
+}
+
 #[test]
-fn test_custom_get_tools() {
+fn test_list_tools() {
     run_test(async {
         let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
         let mut conn = AcpServerConnection::new(TestConnectionConfig::default(), openai).await;
@@ -77,37 +86,21 @@ fn test_custom_get_tools() {
 
         let result = send_custom(
             conn.cx(),
-            "_goose/tools",
+            "_glxy/tools",
             serde_json::json!({ "sessionId": session_id }),
         )
         .await;
         assert!(result.is_ok(), "expected ok, got: {:?}", result);
 
         let response = result.unwrap();
-        let tools = response.get("tools").expect("missing 'tools' field");
-        assert!(tools.is_array(), "tools should be array");
-    });
-}
-
-#[test]
-fn test_custom_get_extensions() {
-    run_test(async {
-        let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
-        let conn = AcpServerConnection::new(TestConnectionConfig::default(), openai).await;
-
-        let result =
-            send_custom(conn.cx(), "_goose/config/extensions", serde_json::json!({})).await;
-        assert!(result.is_ok(), "expected ok, got: {:?}", result);
-
-        let response = result.unwrap();
-        assert!(
-            response.get("extensions").is_some(),
-            "missing 'extensions' field"
-        );
-        assert!(
-            response.get("warnings").is_some(),
-            "missing 'warnings' field"
-        );
+        let tools = response["tools"].as_array().expect("missing tools array");
+        for tool in tools {
+            assert!(tool
+                .get("_meta")
+                .and_then(|meta| meta.get("glxy_extension"))
+                .is_none());
+        }
+        assert!(!response.to_string().contains("executor-tools"));
     });
 }
 
@@ -117,7 +110,7 @@ fn test_custom_list_providers() {
         let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
         let conn = AcpServerConnection::new(TestConnectionConfig::default(), openai).await;
 
-        let response = send_custom(conn.cx(), "_goose/providers/list", serde_json::json!({}))
+        let response = send_custom(conn.cx(), "_glxy/providers/list", serde_json::json!({}))
             .await
             .expect("provider list should succeed");
         let providers = response
@@ -128,9 +121,9 @@ fn test_custom_list_providers() {
         assert!(
             providers.iter().any(|provider| {
                 provider.get("id") == Some(&serde_json::json!("glxy"))
-                    && provider.get("label") == Some(&serde_json::json!("Goose (Default)"))
+                    && provider.get("label") == Some(&serde_json::json!("Galaxy Code (Default)"))
             }),
-            "expected Goose default provider sentinel"
+            "expected Galaxy Code default provider sentinel"
         );
         assert!(
             providers
@@ -143,13 +136,15 @@ fn test_custom_list_providers() {
 
 #[test]
 fn test_custom_config_crud() {
+    use pretty_assertions::assert_eq;
+
     run_test(async {
         let openai = OpenAiFixture::new(vec![], Arc::new(EnforceSessionId::default())).await;
         let conn = AcpServerConnection::new(TestConnectionConfig::default(), openai).await;
 
         send_custom(
             conn.cx(),
-            "_goose/config/upsert",
+            "_glxy/config/upsert",
             serde_json::json!({
                 "key": "provider",
                 "value": "anthropic",
@@ -160,7 +155,7 @@ fn test_custom_config_crud() {
 
         let response = send_custom(
             conn.cx(),
-            "_goose/config/read",
+            "_glxy/config/read",
             serde_json::json!({
                 "key": "provider",
             }),
@@ -171,7 +166,7 @@ fn test_custom_config_crud() {
 
         send_custom(
             conn.cx(),
-            "_goose/config/remove",
+            "_glxy/config/remove",
             serde_json::json!({
                 "key": "provider",
             }),
@@ -181,7 +176,7 @@ fn test_custom_config_crud() {
 
         let response = send_custom(
             conn.cx(),
-            "_goose/config/read",
+            "_glxy/config/read",
             serde_json::json!({
                 "key": "provider",
             }),
@@ -255,7 +250,7 @@ fn test_provider_switching_updates_session_state() {
 
         let response = send_custom(
             conn.cx(),
-            "_goose/session/provider/update",
+            "_glxy/session/provider/update",
             serde_json::json!({
                 "sessionId": session_id,
                 "provider": "openai",
@@ -275,7 +270,7 @@ fn test_provider_switching_updates_session_state() {
 
         let response = send_custom(
             conn.cx(),
-            "_goose/session/provider/update",
+            "_glxy/session/provider/update",
             serde_json::json!({
                 "sessionId": session_id,
                 "provider": "glxy",
@@ -334,15 +329,15 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
             "model":glxy_test_support::TEST_MODEL,
             "choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{
                 "index":0,"id":"call_connect","type":"function",
-                "function":{"name":"executor-tools__connect_executor","arguments":args.to_string()}
+                "function":{"name":"connect_executor","arguments":args.to_string()}
             }]},"finish_reason":"tool_calls"}]
         });
         let response = format!("data: {chunk}\n\ndata: [DONE]\n\n");
         let openai = OpenAiFixture::new(
             vec![
-                ("executor-tools__connect_executor".into(), response.leak()),
+                ("connect_executor".into(), response.leak()),
                 (
-                    "executor-tools__shell".into(),
+                    "shell".into(),
                     include_str!("test_data/openai_tool_result.txt"),
                 ),
             ],
@@ -361,35 +356,31 @@ fn connect_from_empty_session_refreshes_tools_in_the_same_reply() {
         let mut conn = AcpServerConnection::new(config, openai).await;
         let SessionData { mut session, .. } = conn.new_session().await.unwrap();
         let request = json!({"sessionId":session.session_id().0});
-        let before = send_custom(conn.cx(), "_goose/tools", request.clone())
+        let before = send_custom(conn.cx(), "_glxy/tools", request.clone())
             .await
             .unwrap();
-        assert!(!before.to_string().contains("executor-tools__shell"));
+        assert!(!tool_names(&before).contains(&"shell"), "{before}");
         let output = session
             .prompt("Connect the guest.", PermissionDecision::AllowOnce)
             .await
             .unwrap();
         assert_eq!(output.text, glxy_test_support::FAKE_CODE);
-        let after = send_custom(conn.cx(), "_goose/tools", request.clone())
+        let after = send_custom(conn.cx(), "_glxy/tools", request.clone())
             .await
             .unwrap();
-        assert!(after.to_string().contains("executor-tools__shell"));
-        assert!(
-            after.to_string().contains("executor-tools__apply_patch"),
-            "{after}"
-        );
-        assert!(!after.to_string().contains("executor-tools__edit"));
+        let after_names = tool_names(&after);
+        assert!(after_names.contains(&"shell"), "{after}");
+        assert!(after_names.contains(&"apply_patch"), "{after}");
+        assert!(!after_names.contains(&"edit"), "{after}");
         conn.set_config_option(&session.session_id().0, "model", "o4-mini")
             .await
             .unwrap();
-        let switched = send_custom(conn.cx(), "_goose/tools", request)
+        let switched = send_custom(conn.cx(), "_glxy/tools", request)
             .await
             .unwrap();
-        assert!(
-            switched.to_string().contains("executor-tools__edit"),
-            "{switched}"
-        );
-        assert!(!switched.to_string().contains("executor-tools__apply_patch"));
+        let switched_names = tool_names(&switched);
+        assert!(switched_names.contains(&"edit"), "{switched}");
+        assert!(!switched_names.contains(&"apply_patch"), "{switched}");
         server.abort();
     });
 }

@@ -115,9 +115,8 @@ with the session's model. A declarative provider's own `fast_model` setting
 takes precedence.
 
 For model limits use positive integer `context_limit` and `max_tokens`.
-Other settings include `temperature`, `max_turns`, `auto_compact_threshold`,
-`subagent_provider`, `subagent_model` and `subagent_max_turns`. If enabling
-`toolshim`, configure `toolshim_ollama_model` for the interpreter.
+Other settings include `temperature`, `max_turns` and `auto_compact_threshold`.
+If enabling `toolshim`, configure `toolshim_ollama_model` for the interpreter.
 
 ### Find local models
 
@@ -436,9 +435,10 @@ sets the tool wins, in this order.
 5. The global default, `[tools]`
 
 For a temporary override, use `-c 'models."gpt*".tools.apply_patch=true'`.
-Use names from the [tool list](../glxy/docs/model-tools.md#choose-the-tool-set) without the
-`executor-tools__` prefix. For a dynamic MCP tool, use its exact name
-such as `"mcp_lab__lookup"`. Static server MCPs have separate settings.
+Use the exact names from the [tool list](../glxy/docs/model-tools.md#choose-the-tool-set).
+Executor tools are unprefixed. Dynamic MCP tools keep their `mcp_<connection>__`
+prefix, such as `"mcp_lab__lookup"`; static MCP tools use their configured
+extension prefix.
 
 The `code` tool is enabled by default, including in sessions without an
 executor. To use Python as the only interface for deferred tools, set
@@ -462,9 +462,8 @@ resolve [editor drafts](../glxy/docs/editor-files.md).
 
 ### Session attachments
 
-The model can use the following tools from the `executor-tools` extension.
-The provider sees the extension prefix, for example
-`executor-tools__connect_executor`.
+The model can use the following session attachment tools. Their names are
+unprefixed, for example `connect_executor`.
 
 - `list_executors()` returns session-local executor IDs, names, routes,
   roots, current directories, permission settings, process inventory and whether the model may detach each target.

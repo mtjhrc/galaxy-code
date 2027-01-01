@@ -366,12 +366,12 @@ impl Provider for AcpProvider {
                             params = params.with_arguments(map);
                         }
                         // external_dispatch tells the agent loop not to redispatch this
-                        // call. goose.acp.kind preserves ACP's stable categorization for
+                        // call. glxy.acp.kind preserves ACP's stable categorization for
                         // downstream consumers (metrics, observability, icon selection)
                         // independent of the display title we put in `name`.
                         let tool_meta = Some(serde_json::json!({
                             TOOL_META_EXTERNAL_DISPATCH_KEY: true,
-                            "goose.acp.kind": kind,
+                            "glxy.acp.kind": kind,
                         }));
                         let message = Message::assistant().with_tool_request_with_metadata(
                             id,
@@ -933,7 +933,7 @@ fn messages_to_prompt(messages: &[Message]) -> Vec<ContentBlock> {
     content_blocks
 }
 
-/// Convert ACP `ToolCallContent` blocks into the rmcp `Content` shape goose's
+/// Convert ACP `ToolCallContent` blocks into the rmcp `Content` shape glxy's
 /// `Message::with_tool_response` consumes. Handles `Content` (text/image/other),
 /// `Diff`, and `Terminal` variants; falls back to a JSON serialization of
 /// `raw_output` when no blocks are present so the renderer always has something.
@@ -1291,7 +1291,7 @@ mod tests {
         for (kind, expected) in cases {
             let tool_meta = serde_json::json!({
                 TOOL_META_EXTERNAL_DISPATCH_KEY: true,
-                "goose.acp.kind": kind,
+                "glxy.acp.kind": kind,
             });
             assert_eq!(
                 tool_meta[TOOL_META_EXTERNAL_DISPATCH_KEY],
@@ -1299,9 +1299,9 @@ mod tests {
                 "external_dispatch marker missing for kind={kind:?}"
             );
             assert_eq!(
-                tool_meta["goose.acp.kind"],
+                tool_meta["glxy.acp.kind"],
                 serde_json::Value::String(expected.to_string()),
-                "goose.acp.kind serialized wrong for kind={kind:?}"
+                "glxy.acp.kind serialized wrong for kind={kind:?}"
             );
         }
     }

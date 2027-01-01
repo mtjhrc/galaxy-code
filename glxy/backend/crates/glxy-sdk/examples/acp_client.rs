@@ -22,7 +22,6 @@ use agent_client_protocol::v1::schema::RequestPermissionResponse;
 use agent_client_protocol::v1::schema::SessionNotification;
 use agent_client_protocol::v1::schema::SessionUpdate;
 use agent_client_protocol::Client;
-use glxy_sdk::custom_requests::GetExtensionsRequest;
 use tokio::net::UnixStream;
 use tokio_util::compat::TokioAsyncReadCompatExt;
 use tokio_util::compat::TokioAsyncWriteCompatExt;
@@ -69,12 +68,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
                 .await?;
-            let extensions = cx
-                .send_request(GetExtensionsRequest {})
-                .block_task()
-                .await?;
-            eprintln!("Configured extensions: {}", extensions.extensions.len());
-
             let session = cx
                 .send_request(NewSessionRequest::new(cwd))
                 .block_task()

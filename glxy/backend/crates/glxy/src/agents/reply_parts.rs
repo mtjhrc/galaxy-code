@@ -13,8 +13,6 @@ use crate::conversation::message::Message;
 use crate::conversation::message::MessageContent;
 use crate::conversation::message::ToolRequest;
 use crate::conversation::Conversation;
-#[cfg(test)]
-use crate::providers::base::stream_from_single_message;
 use crate::providers::base::MessageStream;
 use crate::providers::base::Provider;
 use crate::providers::base::ProviderUsage;
@@ -142,13 +140,7 @@ impl Agent {
         working_dir: &std::path::Path,
     ) -> Result<(Vec<Tool>, Vec<Tool>, String)> {
         // Get tools from extension manager
-        let mut tools = self.list_tools(session_id, None).await;
-
-        // Add frontend tools
-        let frontend_tools = self.frontend_tools.lock().await;
-        for frontend_tool in frontend_tools.values() {
-            tools.push(frontend_tool.tool.clone());
-        }
+        let mut tools = self.list_tools(session_id, None).await?;
 
         // Filter out tools not visible to the model per MCP Apps visibility spec.
         // Tools with `_meta.ui.visibility` that doesn't include "model" are app-only.
@@ -165,7 +157,7 @@ impl Agent {
         let (extension_count, tool_count) = self
             .extension_manager
             .get_extension_and_tool_counts(session_id)
-            .await;
+            .await?;
 
         // Get model name from provider
         let provider = self.provider().await?;
@@ -175,7 +167,6 @@ impl Agent {
         let mut system_prompt = prompt_manager
             .builder()
             .with_extensions(extensions_info.into_iter())
-            .with_frontend_instructions(self.frontend_instructions.lock().await.clone())
             .with_extension_and_tool_counts(extension_count, tool_count)
             .with_hints(working_dir)
             .build()?;
@@ -274,17 +265,13 @@ impl Agent {
         }))
     }
 
-    /// Categorize tool requests from the response into different types
-    /// Returns:
-    /// - frontend_requests: Tool requests that should be handled by the frontend
-    /// - other_requests: All other tool requests (including requests to enable extensions)
-    /// - filtered_message: The original message with frontend tool requests removed
+    /// Apply tool-schema coercion and separate provider-executed requests from local dispatch.
     pub(crate) async fn categorize_tool_requests(
         &self,
         response: &Message,
         tools: &[Tool],
         suppress_replayed_thinking: bool,
-    ) -> (Vec<ToolRequest>, Vec<ToolRequest>, Message) {
+    ) -> (Vec<ToolRequest>, Message) {
         // First collect all tool requests with coercion applied
         let tool_requests: Vec<ToolRequest> = response
             .content
@@ -302,7 +289,7 @@ impl Agent {
                             if let Some(ref meta) = tool.meta {
                                 // Merge registry meta into existing tool_meta;
                                 // existing keys win so provider markers (e.g.
-                                // goose.external_dispatch) survive coercion.
+                                // glxy.external_dispatch) survive coercion.
                                 let new_meta = serde_json::to_value(meta).ok();
                                 coerced_req.tool_meta =
                                     match (coerced_req.tool_meta.take(), new_meta) {
@@ -332,7 +319,7 @@ impl Agent {
         let has_tool_requests = !tool_requests.is_empty();
         let should_suppress_replayed_thinking = suppress_replayed_thinking && has_tool_requests;
 
-        // Create a filtered message with frontend tool requests removed.
+        // Create the user-visible message, suppressing only replayed thinking.
         // When a response contains tool calls, keep reasoning in the original
         // message for provider/state purposes but only suppress it from the
         // user-visible filtered message if the caller already surfaced
@@ -349,20 +336,7 @@ impl Agent {
                         let coerced_req = &tool_requests[tool_request_index];
                         tool_request_index += 1;
 
-                        // Always keep externally-dispatched requests visible, even if
-                        // their name happens to overlap a registered frontend tool —
-                        // they're observation-only and must not be removed from history.
-                        let should_include = if coerced_req.is_externally_dispatched() {
-                            true
-                        } else if let Ok(tool_call) = &coerced_req.tool_call {
-                            !self.is_frontend_tool(&tool_call.name).await
-                        } else {
-                            true
-                        };
-
-                        if should_include {
-                            filtered_content.push(MessageContent::ToolRequest(coerced_req.clone()));
-                        }
+                        filtered_content.push(MessageContent::ToolRequest(coerced_req.clone()));
                     }
                 }
                 MessageContent::Thinking(_) | MessageContent::RedactedThinking(_)
@@ -381,29 +355,15 @@ impl Agent {
             filtered_message = filtered_message.with_id(id);
         }
 
-        // Categorize tool requests
-        let mut frontend_requests = Vec::new();
         let mut other_requests = Vec::new();
-
         for request in tool_requests {
-            // Skip externally-dispatched requests (e.g. claude-acp); the
-            // provider already executed the tool. Stays in filtered_message.
-            if request.is_externally_dispatched() {
-                continue;
-            }
-            if let Ok(tool_call) = &request.tool_call {
-                if self.is_frontend_tool(&tool_call.name).await {
-                    frontend_requests.push(request);
-                } else {
-                    other_requests.push(request);
-                }
-            } else {
-                // If there's an error in the tool call, add it to other_requests
+            // Externally dispatched requests were already executed by the provider.
+            if !request.is_externally_dispatched() {
                 other_requests.push(request);
             }
         }
 
-        (frontend_requests, other_requests, filtered_message)
+        (other_requests, filtered_message)
     }
 
     pub(crate) async fn update_session_metrics(
@@ -504,106 +464,9 @@ pub fn is_tool_visible_to_model(tool: &Tool) -> bool {
 mod tests {
     use super::*;
     use crate::conversation::message::Message;
-    use crate::model::ModelConfig;
-    use crate::providers::base::Provider;
     use crate::providers::base::ProviderUsage;
-    use crate::providers::base::Usage;
     use crate::providers::errors::ProviderError;
-    use crate::session::session_manager::SessionType;
-    use async_trait::async_trait;
     use rmcp::object;
-
-    #[derive(Clone)]
-    struct MockProvider {
-        model_config: ModelConfig,
-    }
-
-    #[async_trait]
-    impl Provider for MockProvider {
-        fn get_name(&self) -> &str {
-            "mock"
-        }
-
-        fn get_model_config(&self) -> ModelConfig {
-            self.model_config.clone()
-        }
-
-        async fn stream(
-            &self,
-            _model_config: &ModelConfig,
-            _session_id: &str,
-            _system: &str,
-            _messages: &[Message],
-            _tools: &[Tool],
-        ) -> Result<MessageStream, ProviderError> {
-            let message = Message::assistant().with_text("ok");
-            let usage = ProviderUsage::new("mock".to_string(), Usage::default());
-            Ok(stream_from_single_message(message, usage))
-        }
-    }
-
-    #[tokio::test]
-    async fn prepare_tools_returns_sorted_tools_including_frontend() -> anyhow::Result<()> {
-        let agent = crate::agents::Agent::new();
-
-        let session = agent
-            .config
-            .session_manager
-            .create_session(
-                std::env::current_dir().unwrap(),
-                "test-prepare-tools".to_string(),
-                SessionType::Hidden,
-            )
-            .await?;
-
-        let model_config = ModelConfig::new("test-model").unwrap();
-        let provider = std::sync::Arc::new(MockProvider { model_config });
-        agent.update_provider(provider, &session.id).await?;
-
-        // Add unsorted frontend tools
-        let frontend_tools = vec![
-            Tool::new(
-                "frontend__z_tool".to_string(),
-                "Z tool".to_string(),
-                object!({ "type": "object", "properties": { } }),
-            ),
-            Tool::new(
-                "frontend__a_tool".to_string(),
-                "A tool".to_string(),
-                object!({ "type": "object", "properties": { } }),
-            ),
-        ];
-
-        agent
-            .add_extension(
-                crate::agents::extension::ExtensionConfig::Frontend {
-                    name: "frontend".to_string(),
-                    description: "desc".to_string(),
-                    tools: frontend_tools,
-                    instructions: None,
-                    bundled: None,
-                    available_tools: vec![],
-                },
-                &session.id,
-            )
-            .await
-            .unwrap();
-
-        let (tools, _toolshim_tools, _system_prompt) = agent
-            .prepare_tools_and_prompt(&session.id, session.working_dir.as_path())
-            .await?;
-
-        let names: Vec<String> = tools.iter().map(|t| t.name.clone().into_owned()).collect();
-        assert!(names.iter().any(|n| n == "frontend__a_tool"));
-        assert!(names.iter().any(|n| n == "frontend__z_tool"));
-
-        // Verify the names are sorted ascending
-        let mut sorted = names.clone();
-        sorted.sort();
-        assert_eq!(names, sorted);
-
-        Ok(())
-    }
 
     #[tokio::test]
     async fn test_stream_error_propagation() {
@@ -655,7 +518,7 @@ mod tests {
                 Ok(rmcp::model::CallToolRequestParams::new("test_tool")),
             );
 
-        let (_frontend_requests, other_requests, filtered_message) =
+        let (other_requests, filtered_message) =
             agent.categorize_tool_requests(&response, &[], false).await;
 
         assert_eq!(other_requests.len(), 1);
@@ -680,7 +543,7 @@ mod tests {
                 Ok(rmcp::model::CallToolRequestParams::new("test_tool")),
             );
 
-        let (_frontend_requests, other_requests, filtered_message) =
+        let (other_requests, filtered_message) =
             agent.categorize_tool_requests(&response, &[], true).await;
 
         assert_eq!(other_requests.len(), 1);
@@ -693,9 +556,7 @@ mod tests {
 
     #[tokio::test]
     async fn categorize_tool_requests_skips_externally_dispatched_and_preserves_marker() {
-        // External requests must (1) survive coercion with goose.external_dispatch
-        // intact, (2) be excluded from both dispatch buckets, (3) stay in
-        // filtered_message.
+        // External requests must survive coercion, stay visible, and avoid local dispatch.
         use crate::conversation::message::TOOL_META_EXTERNAL_DISPATCH_KEY;
 
         let agent = crate::agents::Agent::new();
@@ -715,14 +576,10 @@ mod tests {
             Some(serde_json::json!({ TOOL_META_EXTERNAL_DISPATCH_KEY: true })),
         );
 
-        let (frontend_requests, other_requests, filtered_message) = agent
+        let (other_requests, filtered_message) = agent
             .categorize_tool_requests(&response, &[registry_tool], false)
             .await;
 
-        assert!(
-            frontend_requests.is_empty(),
-            "external request leaked into frontend_requests: {frontend_requests:?}"
-        );
         assert!(
             other_requests.is_empty(),
             "external request leaked into other_requests: {other_requests:?}"

@@ -47,7 +47,7 @@ fn team_roundtrip() {
             ..Default::default()
         };
         let spawn = include_str!("test_data/openai_tool_call.txt")
-            .replace("mcp-fixture__get_code", "executor-tools__spawn_agent")
+            .replace("mcp-fixture__get_code", "spawn_agent")
             .replace(
                 r#""arguments":"{}""#,
                 r#""arguments":"{\"title\":\"Scout\",\"instructions\":\"check files\"}""#,
@@ -161,21 +161,6 @@ fn nested_replay_and_steering_at_tool_boundary() {
         let a = db.create_child(&root, &root, "A").await.unwrap();
         let b = db.create_child(&root, &root, "B").await.unwrap();
         let c = db.create_child(&root, &b.child, "C").await.unwrap();
-        let task = sessions
-            .create_session(dir.path().into(), "Chapter".into(), SessionType::SubAgent)
-            .await
-            .unwrap();
-        let delegate = db
-            .record_delegate(&b.child, &task.id, "Chapter")
-            .await
-            .unwrap();
-        sessions
-            .add_message(
-                &task.id,
-                &glxy::conversation::message::Message::assistant().with_text("Saved chapter"),
-            )
-            .await
-            .unwrap();
         for id in [&root, &a.child, &b.child, &c.child] {
             let kind = if id == &root {
                 SessionType::Acp
@@ -231,11 +216,11 @@ fn nested_replay_and_steering_at_tool_boundary() {
         .await
         .unwrap();
         let tool = include_str!("test_data/openai_tool_call.txt")
-            .replace("mcp-fixture__get_code", "executor-tools__list_peers");
+            .replace("mcp-fixture__get_code", "list_peers");
         let arguments =
             json!({"recipient":a.child,"message":"peer reply","mode":"steer"}).to_string();
         let peer = include_str!("test_data/openai_tool_call.txt")
-            .replace("mcp-fixture__get_code", "executor-tools__send_message")
+            .replace("mcp-fixture__get_code", "send_message")
             .replace(
                 r#""arguments":"{}""#,
                 &format!(r#""arguments":{}"#, json!(arguments)),
@@ -263,14 +248,6 @@ fn nested_replay_and_steering_at_tool_boundary() {
         .await;
         conn.load_session(&root, vec![]).await.unwrap();
         wait_idle(&conn, &b.child, 3).await;
-        wait_idle(&conn, &delegate.child, 1).await;
-        assert!(conn.events().iter().any(|n| n.session_id.0.as_ref() == b.child
-            && matches!(&n.update, SessionUpdate::SubagentUpdate(u)
-                if u.session_id.0.as_ref() == delegate.child
-                && u.capabilities.value() == Some(&agent_client_protocol::v1::schema::SubagentSessionCapabilities::new()))));
-        assert!(conn.events().iter().any(|n| n.session_id.0.as_ref() == delegate.child
-            && matches!(&n.update, SessionUpdate::AgentMessageChunk(chunk)
-                if matches!(&chunk.content, agent_client_protocol::v1::schema::ContentBlock::Text(t) if t.text == "Saved chapter"))));
         let updates = conn.events();
         for id in [&root, &a.child, &b.child, &c.child] {
             assert!(updates.iter().any(|n|n.session_id.0.as_ref()==id && matches!(&n.update,SessionUpdate::AgentMessageChunk(chunk) if matches!(&chunk.content,agent_client_protocol::v1::schema::ContentBlock::Text(t) if t.text==format!("saved {id}")))));

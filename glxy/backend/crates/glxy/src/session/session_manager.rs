@@ -24,7 +24,7 @@ use tracing::info;
 use tracing::warn;
 use utoipa::ToSchema;
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 13;
+pub const CURRENT_SCHEMA_VERSION: i32 = 12;
 pub const SESSIONS_FOLDER: &str = "sessions";
 pub const DB_NAME: &str = "sessions.db";
 
@@ -365,27 +365,6 @@ impl SessionManager {
         } else {
             Ok(())
         }
-    }
-
-    pub async fn search_chat_history(
-        &self,
-        query: &str,
-        limit: Option<usize>,
-        after_date: Option<chrono::DateTime<chrono::Utc>>,
-        before_date: Option<chrono::DateTime<chrono::Utc>>,
-        exclude_session_id: Option<String>,
-        session_types: Vec<SessionType>,
-    ) -> Result<crate::session::chat_history_search::ChatRecallResults> {
-        self.storage
-            .search_chat_history(
-                query,
-                limit,
-                after_date,
-                before_date,
-                exclude_session_id,
-                session_types,
-            )
-            .await
     }
 
     pub async fn update_message_metadata<F>(id: &str, message_id: &str, f: F) -> Result<()>
@@ -1004,7 +983,7 @@ impl SessionStorage {
                     .execute(&mut **tx)
                     .await?;
             }
-            12 | 13 => {
+            12 => {
                 for statement in super::team::SCHEMA {
                     sqlx::query(statement).execute(&mut **tx).await?;
                 }
@@ -1531,31 +1510,6 @@ impl SessionStorage {
             .await?;
 
         Ok(())
-    }
-
-    async fn search_chat_history(
-        &self,
-        query: &str,
-        limit: Option<usize>,
-        after_date: Option<chrono::DateTime<chrono::Utc>>,
-        before_date: Option<chrono::DateTime<chrono::Utc>>,
-        exclude_session_id: Option<String>,
-        session_types: Vec<SessionType>,
-    ) -> Result<crate::session::chat_history_search::ChatRecallResults> {
-        use crate::session::chat_history_search::ChatHistorySearch;
-
-        let pool = self.pool().await?;
-        ChatHistorySearch::new(
-            pool,
-            query,
-            limit,
-            after_date,
-            before_date,
-            exclude_session_id,
-            session_types,
-        )
-        .execute()
-        .await
     }
 
     async fn update_message_metadata<F>(

@@ -80,7 +80,9 @@ impl ToolRouter {
         session_id: SessionId,
     ) -> Self {
         let info = InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(EXTENSION_NAME, "1.0.0").with_title("Developer"));
+            .with_server_info(
+                Implementation::new(EXTENSION_NAME, "1.0.0").with_title("Executor Tools"),
+            );
         let connections = Arc::new(Connections {
             observers: Arc::new(std::sync::Mutex::new(vec![manager.clone()])),
             routes: Arc::new(RwLock::new(Routes::default())),
@@ -173,10 +175,8 @@ impl McpClientTrait for ToolRouter {
                 .and_then(|i| i.instructions.as_deref())
                 .map(Arc::from);
             for source in mcp.tools.values().filter(|t| enabled(&t.name)) {
-                let mut tool = source.clone();
-                tool.name = format!("{EXTENSION_NAME}__{}", source.name).into();
                 tools.push(DeferredTool {
-                    tool,
+                    tool: source.clone(),
                     instructions: instructions.clone(),
                 });
             }
@@ -272,10 +272,6 @@ impl McpClientTrait for ToolRouter {
                 .and_then(|v| v.as_str())
             {
                 Some(id) => routes.get(id),
-                // The built-in summon extension discovers agents internally.
-                None if name == "list_agents" && ctx.tool_call_request_id.is_none() => {
-                    routes.targets.first().cloned()
-                }
                 None => {
                     return Ok(error_result(
                         "An explicit executor ID is required. Call list_executors.",
@@ -465,25 +461,16 @@ impl McpClientTrait for ToolRouter {
                         Content::text("No agents found.").with_priority(0.0),
                     ]),
                     Ok(resp) => {
-                        // The response is JSON-serialized for machine consumption by
-                        // platform extensions (e.g. summon) that need structured data,
-                        // and human-readable for the LLM.
-                        let json_data = match serde_json::to_string(&resp.agents) {
-                            Ok(data) => data,
-                            Err(err) => return Ok(error_result(err)),
-                        };
-                        let mut human_output = String::from("Available agents:\n");
+                        let mut output = String::from("Available agents:\n");
                         for agent in &resp.agents {
-                            human_output.push_str(&format!(
+                            output.push_str(&format!(
                                 "\n## {} ({})\n{}\n",
                                 agent.name, agent.kind, agent.description
                             ));
                             if !agent.content.is_empty() {
-                                human_output.push_str(&format!("\n{}\n", agent.content));
+                                output.push_str(&format!("\n{}\n", agent.content));
                             }
                         }
-                        // Embed JSON in a trailing comment block for machine parsing.
-                        let output = format!("{human_output}\n<!--AGENTS_JSON:{json_data}-->");
                         CallToolResult::success(vec![Content::text(output).with_priority(0.0)])
                     }
                     Err(e) => error_result(format!("Executor list_agents error: {e}")),
@@ -501,10 +488,5 @@ impl McpClientTrait for ToolRouter {
 
     fn get_info(&self) -> Option<&InitializeResult> {
         Some(&self.info)
-    }
-
-    async fn get_moim(&self, _session_id: &str) -> Option<String> {
-        let inventory = self.connections.routes.read().await.inventory();
-        Some(format!("Executors: {inventory}"))
     }
 }

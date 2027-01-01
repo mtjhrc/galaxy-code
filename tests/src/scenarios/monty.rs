@@ -10,7 +10,7 @@ use crate::llm::Provider;
 use crate::llm::Reply;
 use crate::llm::Script;
 
-const CODE: &str = "executor-tools__code";
+const CODE: &str = "code";
 
 /// One provider call can discover, execute and postprocess several tool results.
 pub async fn compose(ctx: Ctx, provider: Provider) -> Result<()> {
@@ -20,7 +20,7 @@ import asyncio
 inventory, mcps = await asyncio.gather(call("list_executors"), call("list_mcp"))
 executor = inventory[0]["executor"]
 assert executor == mcps["executors"][0]["executor"]
-shell = [t for t in tools("shell") if t["name"] == "executor-tools__shell"][0]
+shell = [t for t in tools("shell") if t["name"] == "shell"][0]
 result = await call(shell["name"], executor=executor, command="echo 49")
 print("sqrt", int(math.sqrt(int(result["output"]))))
 sum(range(10))"#;
@@ -164,7 +164,7 @@ tools("mcp_demo__repeat")[0]["name"]"#;
     assert_eq!(requests.len(), 2);
     assert_eq!(
         requests[1].tool_results(),
-        ["echo: dynamic\nexecutor-tools__mcp_demo__repeat"]
+        ["echo: dynamic\nmcp_demo__repeat"]
     );
     glxy.shutdown().await
 }

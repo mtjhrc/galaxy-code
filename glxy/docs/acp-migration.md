@@ -26,6 +26,14 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Message a child | `_glxy/agent/message` | Address a child through the attached root with [queue or steer delivery](../../docs/agent-switcher.md) |
 | Select provider or model | `session/set_config_option` | Read choices from session config options and apply overrides |
 | Refresh model choices | `_glxy/session/models` | Send `sessionId` to read `provider`, `current` and the merged list of raw `models` without changing the selection |
+| List model tools | `_glxy/tools` | Return the session tool catalog without internal owner metadata |
+| Update a live provider | `_glxy/session/provider/update` | Apply a provider/model override and return refreshed config options |
+| List providers | `_glxy/providers/list` | Return registered providers and the config-default sentinel |
+| Read or edit non-secret config | `_glxy/config/read`, `_glxy/config/upsert`, `_glxy/config/remove` | Explicit trusted-client access to backend config; frontends do not read the file directly |
+| Check or edit secrets | `_glxy/secret/check`, `_glxy/secret/upsert`, `_glxy/secret/remove` | Check existence without returning the value, or write/remove a named secret; storage errors are returned |
+| Export or import a session | `_glxy/session/export`, `_glxy/session/import` | Transfer persisted session JSON through the trusted client |
+| Archive or unarchive a session | `_glxy/session/archive`, `_glxy/session/unarchive` | Soft-delete or restore a thread and detach live team resources when archiving |
+| Change the session working directory | `_glxy/working_dir/update` | Validate and persist the directory, then update MCP roots |
 | Prompt | `session/prompt` | Send text and inline [image blocks](model-tools.md#image-inputs) when the server advertises image prompts |
 | Stream | `session/update` | Render message chunks, tool calls, output and plans |
 | Ask for permission | `session/request_permission` | Forward the decision from the TUI to the pending request |
@@ -36,6 +44,13 @@ types used in UI events and executor RPC. The SDK defines the session wire types
 | Change an executor directory | `_glxy/executor/cd` | Validate `path` for `name` within `sessionId` and return the new `cwd` |
 | Start an executor | `_glxy/executor/start` | User request with `sessionId`, `name` and `target` of `{"here":"/absolute/path"}` or `{"ssh":"user@host"}` |
 | Authenticate SSH | `_glxy/ssh/prompt` | Reverse request scoped to an active SSH deployment |
+
+Custom `_glxy/*` methods are trusted-client administration APIs, not tools
+exposed to the model. Only a trusted client can invoke config, secret, provider
+or session-administration methods by explicitly sending those RPCs; model tool
+calls cannot reach them. ACP does not execute shell commands itself: the tool
+router sends executor operations to the separate executor over its own RPC
+connection.
 
 The server checks the client’s read and write capabilities independently
 before delegating mounted filesystem operations.
@@ -53,17 +68,6 @@ as `glxy/live`. Use `session/load` after disconnect to rebind the live team,
 replay history and receive child state. Explicit `session/close` releases
 live resources and keeps history. The server also supports `session/delete`
 and `session/fork`.
-
-One-shot `delegate` calls appear in `/agent` alongside teammates. The server
-records the parent thread before running the task. It publishes a read-only
-`SubagentUpdate` while the task runs and replays its saved transcript when it
-stops and on session load. Stopped delegates cannot receive messages.
-Collecting a result with `load` leaves the history intact.
-
-Async `delegate` returns `{"task_id":"…"}`. Pass that ID as the `source` to
-`load` to wait for the result. Built-in `load` and ordinary `delegate` calls
-require no confirmation by default. Explicit model or provider overrides
-still prompt. User permission rules and security checks still apply.
 
 The server opens managed executor stdio streams directly. SSH authentication
 uses an ephemeral askpass helper. Respond to `_glxy/ssh/prompt` with
@@ -93,8 +97,7 @@ the [project overview](../../README.md#implementation-status) for executor limit
 Use the [ACP v1 initialization rules](https://agentclientprotocol.com/protocol/v1/initialization)
 and SDK types directly. Follow the [extension rules](https://agentclientprotocol.com/protocol/v1/extensibility)
 for project methods under `_glxy/` and additional data in `_meta`.
-Several inherited methods still use `_goose/`. Update the client, server
-and SDK together without adding compatibility aliases.
+All project methods use `_glxy/`. Update the client, server and SDK together.
 
 Run `just write-acp-extensions` in `glxy/` after changing a custom request.
 Review the generated method list (`acp-meta.json`) and extension schema

@@ -15,11 +15,7 @@ use std::collections::HashMap;
 
 use super::MULTISELECT_VISIBILITY_HINT;
 pub fn toggle_extensions_dialog() -> anyhow::Result<()> {
-    for warning in glxy::config::get_warnings() {
-        eprintln!("{}", style(format!("Warning: {warning}")).yellow());
-    }
-
-    let extensions = get_all_extensions();
+    let extensions = get_all_extensions()?;
 
     if extensions.is_empty() {
         cliclack::outro(
@@ -64,7 +60,7 @@ pub fn toggle_extensions_dialog() -> anyhow::Result<()> {
         set_extension_enabled(
             &name_to_key(name),
             selected.iter().any(|s| s.as_str() == name),
-        );
+        )?;
     }
 
     let config = Config::global();
@@ -101,7 +97,7 @@ fn prompt_extension_description() -> anyhow::Result<String> {
 }
 
 fn prompt_extension_name(placeholder: &str) -> anyhow::Result<String> {
-    let extensions = get_all_extension_names();
+    let extensions = get_all_extension_names()?;
     Ok(
         cliclack::input("What would you like to call this extension?")
             .placeholder(placeholder)
@@ -230,7 +226,7 @@ fn configure_stdio_extension() -> anyhow::Result<()> {
             bundled: None,
             available_tools: Vec::new(),
         },
-    });
+    })?;
 
     cliclack::outro(format!("Added {} extension", style(name).green()))?;
     Ok(())
@@ -274,7 +270,7 @@ fn configure_streamable_http_extension() -> anyhow::Result<()> {
             bundled: None,
             available_tools: Vec::new(),
         },
-    });
+    })?;
 
     cliclack::outro(format!("Added {} extension", style(name).green()))?;
     Ok(())
@@ -305,11 +301,7 @@ pub fn configure_extensions_dialog() -> anyhow::Result<()> {
 }
 
 pub fn remove_extension_dialog() -> anyhow::Result<()> {
-    for warning in glxy::config::get_warnings() {
-        eprintln!("{}", style(format!("Warning: {warning}")).yellow());
-    }
-
-    let extensions = get_all_extensions();
+    let extensions = get_all_extensions()?;
 
     // Create a list of extension names and their enabled status
     let mut extension_status: Vec<(String, bool)> = extensions
@@ -355,7 +347,7 @@ pub fn remove_extension_dialog() -> anyhow::Result<()> {
         .interact()?;
 
     for name in selected {
-        remove_extension(&name_to_key(name));
+        remove_extension(&name_to_key(name))?;
         PermissionManager::instance().remove_extension(&name_to_key(name));
         cliclack::outro(format!("Removed {} extension", style(name).green()))?;
     }

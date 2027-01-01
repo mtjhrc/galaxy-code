@@ -4,8 +4,6 @@ use anyhow::Result;
 use futures::StreamExt;
 use glxy::agents::Agent;
 use glxy::agents::AgentEvent;
-use glxy::config::extensions::set_extension;
-use glxy::config::extensions::ExtensionEntry;
 
 #[cfg(test)]
 mod tests {
@@ -405,98 +403,6 @@ mod tests {
     }
 
     #[cfg(test)]
-    mod extension_manager_tests {
-        use super::*;
-        use glxy::agents::extension::ExtensionConfig;
-        use glxy::agents::platform_extensions::MANAGE_EXTENSIONS_TOOL_NAME;
-        use glxy::agents::platform_extensions::SEARCH_AVAILABLE_EXTENSIONS_TOOL_NAME;
-        use glxy::agents::AgentConfig;
-        use glxy::config::permission::PermissionManager;
-        use glxy::session::SessionManager;
-
-        async fn setup_agent_with_extension_manager() -> (Agent, String) {
-            use glxy::session::session_manager::SessionType;
-
-            // Add the TODO extension to the config so it can be discovered by search_available_extensions
-            // Set it as disabled initially so tests can enable it
-            let todo_extension_entry = ExtensionEntry {
-                enabled: false,
-                config: ExtensionConfig::Platform {
-                    name: "todo".to_string(),
-                    description:
-                        "Enable a todo list for glxy so it can keep track of what it is doing"
-                            .to_string(),
-                    display_name: Some("Todo".to_string()),
-                    bundled: Some(true),
-                    available_tools: vec![],
-                },
-            };
-            set_extension(todo_extension_entry);
-
-            // Create agent with session_id from the start
-            let temp_dir = tempfile::tempdir().unwrap();
-            let session_manager = Arc::new(SessionManager::new(temp_dir.path().to_path_buf()));
-            let config = AgentConfig::new(
-                session_manager.clone(),
-                PermissionManager::instance(),
-                None,
-                false,
-            );
-
-            let agent = Agent::with_config(config);
-
-            let session = session_manager
-                .create_session(
-                    std::path::PathBuf::from("."),
-                    "Test Session".to_string(),
-                    SessionType::Hidden,
-                )
-                .await
-                .expect("Failed to create session");
-            let session_id = session.id;
-
-            // Now add the extension manager platform extension
-            let ext_config = ExtensionConfig::Platform {
-                name: "extensionmanager".to_string(),
-                description: "Extension Manager".to_string(),
-                display_name: Some("Extension Manager".to_string()),
-                bundled: Some(true),
-                available_tools: vec![],
-            };
-
-            agent
-                .add_extension(ext_config, &session_id)
-                .await
-                .expect("Failed to add extension manager");
-            (agent, session_id)
-        }
-
-        #[tokio::test]
-        async fn test_extension_manager_tools_available() {
-            let (agent, session_id) = setup_agent_with_extension_manager().await;
-            let tools = agent.list_tools(&session_id, None).await;
-
-            // Note: Tool names are prefixed with the normalized extension name "extensionmanager"
-            // not the display name "Extension Manager"
-            let search_tool = tools.iter().find(|tool| {
-                tool.name == format!("extensionmanager__{SEARCH_AVAILABLE_EXTENSIONS_TOOL_NAME}")
-            });
-            assert!(
-                search_tool.is_some(),
-                "search_available_extensions tool should be available"
-            );
-
-            let manage_tool = tools.iter().find(|tool| {
-                tool.name == format!("extensionmanager__{MANAGE_EXTENSIONS_TOOL_NAME}")
-            });
-            assert!(
-                manage_tool.is_some(),
-                "manage_extensions tool should be available"
-            );
-        }
-    }
-
-    #[cfg(test)]
     mod streaming_persistence_tests {
         use super::*;
         use async_trait::async_trait;
@@ -646,7 +552,6 @@ mod tests {
                     );
                     pm
                 },
-                None,
                 true, // disable session naming so it doesn't consume a provider call
             );
             let agent = Agent::with_config(config);

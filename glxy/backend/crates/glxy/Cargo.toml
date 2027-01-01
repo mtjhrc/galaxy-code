@@ -4,7 +4,7 @@ version = "1.30.0"
 edition = "2021"
 authors = ["AAIF <ai-oss-tools@block.xyz>"]
 license = "Apache-2.0"
-repository = "https://github.com/aaif-goose/goose"
+repository = "https://github.com/mtjhrc/galaxy-code"
 description = "An AI agent"
 autotests = false
 

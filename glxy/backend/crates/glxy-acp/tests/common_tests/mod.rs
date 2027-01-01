@@ -41,7 +41,7 @@ async fn new_basic_session<C: Connection>(config: TestConnectionConfig) -> Basic
     let expected_session_id = C::expected_session_id();
     let openai = OpenAiFixture::new(
         vec![(
-            r#"</info-msg>\nwhat is 1+1""#.into(),
+            "what is 1+1".into(),
             include_str!("../test_data/openai_basic.txt"),
         )],
         expected_session_id.clone(),
@@ -659,7 +659,7 @@ pub async fn run_prompt_basic<C: Connection>() {
     let expected_session_id = C::expected_session_id();
     let openai = OpenAiFixture::new(
         vec![(
-            r#"</info-msg>\nwhat is 1+1""#.into(),
+            "what is 1+1".into(),
             include_str!("../test_data/openai_basic.txt"),
         )],
         expected_session_id.clone(),
@@ -685,8 +685,7 @@ pub async fn run_prompt_image<C: Connection>() {
     let openai = OpenAiFixture::new(
         vec![
             (
-                r#"</info-msg>\nUse the get_image tool and describe what you see in its result.""#
-                    .into(),
+                "Use the get_image tool and describe what you see in its result.".into(),
                 include_str!("../test_data/openai_image_tool_call.txt"),
             ),
             (
@@ -713,7 +712,7 @@ pub async fn run_prompt_image<C: Connection>() {
         )
         .await
         .unwrap();
-    assert_eq!(output.text, "Hello Goose!\nThis is a test image.");
+    assert_eq!(output.text, "Hello Galaxy!\nThis is a test image.");
     assert_notifications(
         &session.notifications(),
         &[
@@ -750,7 +749,7 @@ pub async fn run_prompt_image_attachment<C: Connection>() {
         )
         .await
         .unwrap();
-    assert!(output.text.contains("Hello Goose!"));
+    assert!(output.text.contains("Hello Galaxy!"));
     assert_notifications(&session.notifications(), &[Notification::AgentMessage]);
     expected_session_id.assert_matches(&session.session_id().0);
 }
@@ -761,7 +760,7 @@ pub async fn run_prompt_mcp<C: Connection>() {
     let openai = OpenAiFixture::new(
         vec![
             (
-                r#"</info-msg>\nUse the get_code tool and output only its result.""#.into(),
+                "Use the get_code tool and output only its result.".into(),
                 include_str!("../test_data/openai_tool_call.txt"),
             ),
             (

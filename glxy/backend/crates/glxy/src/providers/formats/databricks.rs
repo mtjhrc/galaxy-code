@@ -206,17 +206,6 @@ fn format_messages(messages: &[Message], image_format: &ImageFormat) -> Vec<Data
                 MessageContent::Image(image) => {
                     content_array.push(convert_image(image, image_format));
                 }
-                MessageContent::FrontendToolRequest(req) => {
-                    let text = match &req.tool_call {
-                        Ok(tool_call) => format!(
-                            "Frontend tool request: {} ({})",
-                            tool_call.name,
-                            serde_json::to_string_pretty(&tool_call.arguments).unwrap()
-                        ),
-                        Err(e) => format!("Frontend tool request error: {}", e),
-                    };
-                    content_array.push(json!({"type": "text", "text": text}));
-                }
                 MessageContent::SystemNotification(_)
                 | MessageContent::ToolConfirmationRequest(_)
                 | MessageContent::ActionRequired(_) => {}

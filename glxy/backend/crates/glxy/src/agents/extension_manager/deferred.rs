@@ -1,9 +1,9 @@
 //! Keep deferred MCP definitions out of provider requests. Resolve calls against
 //! the live catalog before inspection, preserving the original call in history.
 use super::get_tool_owner;
+use super::set_tool_owner;
 use super::ExtensionManager;
 use crate::agents::reply_parts::is_tool_visible_to_model;
-use crate::config::extensions::name_to_key;
 use crate::config::permission::PermissionLevel;
 use crate::config::permission::PermissionManager;
 use crate::conversation::message::Message;
@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const DISCOVERY_ROUTER: &str = "executor-tools";
+pub const CALL_TOOL: &str = "call_tool";
 
 pub struct DeferredTool {
     pub tool: Tool,
@@ -71,23 +72,20 @@ impl ExtensionManager {
             let Some(instructions) = instructions.get(&owner) else {
                 continue;
             };
-            if tool
-                .name
-                .split_once("__")
-                .is_some_and(|(prefix, _)| prefix == owner)
-            {
-                results.push(DeferredTool {
-                    tool: tool.clone(),
-                    instructions: instructions.clone(),
-                });
-            }
+            results.push(DeferredTool {
+                tool: tool.clone(),
+                instructions: instructions.clone(),
+            });
         }
         let router = extensions
             .get(DISCOVERY_ROUTER)
             .map(super::Extension::get_client);
         drop(extensions);
         if let Some(router) = router {
-            results.extend(router.deferred_tools().await?);
+            results.extend(router.deferred_tools().await?.into_iter().map(|mut entry| {
+                set_tool_owner(&mut entry.tool, DISCOVERY_ROUTER);
+                entry
+            }));
         }
         results.sort_by(|a, b| a.tool.name.cmp(&b.tool.name));
         Ok(results)
@@ -102,36 +100,30 @@ impl ExtensionManager {
         responses: &mut HashMap<String, Message>,
         permissions: &PermissionManager,
     ) -> Result<Vec<ToolRequest>> {
-        const CALL: &str = "executor-tools__call_tool";
+        let cached = self.get_all_tools_cached(session_id).await?;
+        let deferred = self.deferred_tools(session_id).await?;
         let mut resolved = Vec::with_capacity(requests.len());
         for request in requests {
             let Ok(call) = &request.tool_call else {
                 resolved.push(request.clone());
                 continue;
             };
-            if call.name != CALL {
-                if let Some((owner, name)) = call.name.split_once("__") {
-                    let owner = name_to_key(owner);
-                    if (owner == DISCOVERY_ROUTER && name.starts_with("mcp_"))
-                        || self
-                            .extensions
-                            .lock()
-                            .await
-                            .get(&owner)
-                            .is_some_and(|ext| ext.config.is_deferred())
-                    {
-                        responses
-                            .get_mut(&request.id)
-                            .ok_or_else(|| anyhow::anyhow!("Missing response for {}", request.id))?
-                            .add_tool_response_with_metadata(
-                                request.id.clone(),
-                                Ok(CallToolResult::error(vec![Content::text(
-                                    "Use search_tools and call_tool for deferred MCP tools.",
-                                )])),
-                                request.metadata.as_ref(),
-                            );
-                        continue;
-                    }
+            if call.name != CALL_TOOL {
+                if deferred
+                    .iter()
+                    .any(|entry| entry.tool.name.as_ref() == call.name.as_ref())
+                {
+                    responses
+                        .get_mut(&request.id)
+                        .ok_or_else(|| anyhow::anyhow!("Missing response for {}", request.id))?
+                        .add_tool_response_with_metadata(
+                            request.id.clone(),
+                            Ok(CallToolResult::error(vec![Content::text(
+                                "Use search_tools and call_tool for deferred MCP tools.",
+                            )])),
+                            request.metadata.as_ref(),
+                        );
+                    continue;
                 }
                 resolved.push(request.clone());
                 continue;
@@ -139,26 +131,24 @@ impl ExtensionManager {
 
             // Invalid calls stay wrapped and reach the router's error path.
             let mut execution = request.clone();
-            let cached = self.get_all_tools_cached(session_id).await?;
-            if permissions.get_user_permission(CALL) != Some(PermissionLevel::NeverAllow)
-                && cached.iter().any(|t| t.name == CALL)
+            if permissions.get_user_permission(CALL_TOOL) != Some(PermissionLevel::NeverAllow)
+                && cached.iter().any(|tool| tool.name == CALL_TOOL)
             {
                 let invocation = call.arguments.as_ref().and_then(|args| {
                     serde_json::from_value::<Invocation>(serde_json::Value::Object(args.clone()))
                         .ok()
                 });
                 if let Some(invocation) = invocation {
-                    let entry = self
-                        .deferred_tools(session_id)
-                        .await?
-                        .into_iter()
-                        .find(|entry| entry.tool.name == invocation.name);
-                    if let Some(entry) = entry {
+                    if let Some(entry) = deferred
+                        .iter()
+                        .find(|entry| entry.tool.name.as_ref() == invocation.name.as_str())
+                    {
                         execution.tool_call = Ok(CallToolRequestParams::new(invocation.name)
                             .with_arguments(invocation.arguments));
                         execution.tool_meta = entry
                             .tool
                             .meta
+                            .clone()
                             .map(|meta| serde_json::Value::Object(meta.0));
                     }
                 }
@@ -166,5 +156,114 @@ impl ExtensionManager {
             resolved.push(execution);
         }
         Ok(resolved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::extension::Discovery;
+    use crate::agents::extension::ExtensionConfig;
+    use crate::agents::mcp_client::McpClientTrait;
+    use crate::agents::ToolCallContext;
+    use crate::agents::ToolNameStyle;
+    use crate::conversation::message::MessageContent;
+    use pretty_assertions::assert_eq;
+    use rmcp::model::InitializeResult;
+    use rmcp::model::ListToolsResult;
+    use rmcp::ServiceError;
+    use tokio_util::sync::CancellationToken;
+
+    struct DeferredClient;
+
+    #[async_trait::async_trait]
+    impl McpClientTrait for DeferredClient {
+        async fn list_tools(
+            &self,
+            _session_id: &str,
+            _next_cursor: Option<String>,
+            _cancellation_token: CancellationToken,
+        ) -> Result<ListToolsResult, ServiceError> {
+            Ok(ListToolsResult {
+                tools: vec![Tool::new("echo", "Echo text", rmcp::object!({}))],
+                next_cursor: None,
+                meta: None,
+            })
+        }
+
+        async fn call_tool(
+            &self,
+            _ctx: &ToolCallContext,
+            _name: &str,
+            _arguments: Option<JsonObject>,
+            _cancellation_token: CancellationToken,
+        ) -> Result<CallToolResult, ServiceError> {
+            Err(ServiceError::TransportClosed)
+        }
+
+        fn get_info(&self) -> Option<&InitializeResult> {
+            None
+        }
+    }
+
+    #[tokio::test]
+    async fn direct_deferred_call_is_rejected_before_dispatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = ExtensionManager::new_without_provider();
+        let config = ExtensionConfig::Stdio {
+            discovery: Discovery::Deferred,
+            name: "lazy".to_string(),
+            description: "deferred test tools".to_string(),
+            cmd: "unused".to_string(),
+            args: vec![],
+            envs: Default::default(),
+            env_keys: vec![],
+            timeout: None,
+            bundled: None,
+            available_tools: vec![],
+        };
+        manager
+            .add_client(
+                "lazy".to_string(),
+                config,
+                Arc::new(DeferredClient),
+                None,
+                None,
+                ToolNameStyle::Prefixed,
+            )
+            .await;
+
+        let deferred = manager.deferred_tools("session").await.unwrap();
+        let names: Vec<_> = deferred
+            .iter()
+            .map(|entry| entry.tool.name.to_string())
+            .collect();
+        assert_eq!(names, vec!["lazy__echo"]);
+
+        let request = ToolRequest {
+            id: "req".to_string(),
+            tool_call: Ok(CallToolRequestParams::new("lazy__echo")),
+            metadata: None,
+            tool_meta: None,
+        };
+        let mut responses = HashMap::from([("req".to_string(), Message::user())]);
+        let permissions = PermissionManager::new(dir.path().to_path_buf());
+        let resolved = manager
+            .resolve_deferred_calls("session", &[request], &mut responses, &permissions)
+            .await
+            .unwrap();
+
+        assert!(resolved.is_empty());
+        let response = responses["req"]
+            .content
+            .iter()
+            .find_map(MessageContent::as_tool_response)
+            .unwrap();
+        assert_eq!(
+            response.tool_result,
+            Ok(CallToolResult::error(vec![Content::text(
+                "Use search_tools and call_tool for deferred MCP tools."
+            )]))
+        );
     }
 }

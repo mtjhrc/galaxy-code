@@ -134,6 +134,9 @@ impl ToolRequest {
 /// executed externally; the agent loop must skip redispatch.
 pub const TOOL_META_EXTERNAL_DISPATCH_KEY: &str = "glxy.external_dispatch";
 
+/// Metadata key identifying the registered client that owns a tool.
+pub const TOOL_META_EXTENSION_OWNER_KEY: &str = "glxy_extension";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[derive(ToSchema)]
@@ -202,15 +205,6 @@ pub struct RedactedThinkingContent {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct FrontendToolRequest {
-    pub id: String,
-    #[serde(with = "tool_result_serde")]
-    #[schema(value_type = Object)]
-    pub tool_call: ToolResult<CallToolRequestParams>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub enum SystemNotificationType {
     ThinkingMessage,
     InlineMessage,
@@ -236,7 +230,6 @@ pub enum MessageContent {
     ToolResponse(ToolResponse),
     ToolConfirmationRequest(ToolConfirmationRequest),
     ActionRequired(ActionRequired),
-    FrontendToolRequest(FrontendToolRequest),
     Thinking(ThinkingContent),
     RedactedThinking(RedactedThinkingContent),
     SystemNotification(SystemNotificationContent),
@@ -271,10 +264,6 @@ impl fmt::Display for MessageContent {
                 ActionRequiredData::ElicitationResponse { id, .. } => {
                     write!(f, "[ActionRequired: ElicitationResponse for {}]", id)
                 }
-            },
-            MessageContent::FrontendToolRequest(r) => match &r.tool_call {
-                Ok(tool_call) => write!(f, "[FrontendToolRequest: {}]", tool_call.name),
-                Err(e) => write!(f, "[FrontendToolRequest: Error: {}]", e),
             },
             MessageContent::Thinking(t) => write!(f, "[Thinking: {}]", t.thinking),
             MessageContent::RedactedThinking(_r) => write!(f, "[RedactedThinking]"),
@@ -461,16 +450,6 @@ impl MessageContent {
 
     pub fn redacted_thinking<S: Into<String>>(data: S) -> Self {
         MessageContent::RedactedThinking(RedactedThinkingContent { data: data.into() })
-    }
-
-    pub fn frontend_tool_request<S: Into<String>>(
-        id: S,
-        tool_call: ToolResult<CallToolRequestParams>,
-    ) -> Self {
-        MessageContent::FrontendToolRequest(FrontendToolRequest {
-            id: id.into(),
-            tool_call,
-        })
     }
 
     pub fn system_notification<S: Into<String>>(
@@ -840,14 +819,6 @@ impl Message {
         self.with_content(MessageContent::action_required(
             id, tool_name, arguments, prompt,
         ))
-    }
-
-    pub fn with_frontend_tool_request<S: Into<String>>(
-        self,
-        id: S,
-        tool_call: ToolResult<CallToolRequestParams>,
-    ) -> Self {
-        self.with_content(MessageContent::frontend_tool_request(id, tool_call))
     }
 
     /// Add thinking content to the message

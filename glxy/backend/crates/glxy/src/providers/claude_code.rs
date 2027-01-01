@@ -347,7 +347,7 @@ impl ClaudeCodeProvider {
     fn build_stream_json_command(&self) -> Command {
         let mut cmd = Command::new(&self.command);
         configure_subprocess(&mut cmd);
-        // Allow goose to run inside a Claude Code session.
+        // Allow glxy to run inside a Claude Code session.
         cmd.env_remove("CLAUDECODE");
         cmd.arg("--input-format")
             .arg("stream-json")
@@ -1018,9 +1018,9 @@ mod tests {
     )]
     #[test_case(
         vec![Message::new(Role::Assistant, 0, vec![
-            MessageContent::tool_request("call_123", Ok(rmcp::model::CallToolRequestParams::new("developer__shell").with_arguments(serde_json::from_value(json!({"cmd": "ls"})).unwrap())))
+            MessageContent::tool_request("call_123", Ok(rmcp::model::CallToolRequestParams::new("shell").with_arguments(serde_json::from_value(json!({"cmd": "ls"})).unwrap())))
         ])],
-        &[json!({"type":"text","text":"Assistant: [tool_use: developer__shell id=call_123]"})]
+        &[json!({"type":"text","text":"Assistant: [tool_use: shell id=call_123]"})]
         ; "tool_request_no_user_fallback"
     )]
     #[test_case(

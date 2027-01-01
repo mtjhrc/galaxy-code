@@ -406,13 +406,6 @@ fn fix_tool_calling(mut messages: Vec<Message>) -> (Vec<Message>, Vec<String>) {
                                 resp.id
                             ));
                         }
-                        MessageContent::FrontendToolRequest(req) => {
-                            content_to_remove.push(idx);
-                            issues.push(format!(
-                                "Removed frontend tool request '{}' from assistant message",
-                                req.id
-                            ));
-                        }
                         MessageContent::ToolRequest(req) => {
                             pending_tool_requests.insert(req.id.clone());
                         }
@@ -745,11 +738,11 @@ mod tests {
 
             Message::assistant()
                 .with_text("I'll help you run `ls` in the current directory and then perform a word count on the smallest file. Let me start by listing the directory contents.")
-                .with_tool_request("toolu_bdrk_018adWbP4X26CfoJU5hkhu3i", Ok(CallToolRequestParams::new("developer__shell").with_arguments(object!({"command": "ls -la"})))),
+                .with_tool_request("toolu_bdrk_018adWbP4X26CfoJU5hkhu3i", Ok(CallToolRequestParams::new("shell").with_arguments(object!({"command": "ls -la"})))),
 
             Message::assistant()
                 .with_text("Now I'll identify the smallest file by size. Looking at the output, I can see that both `slack.yaml` and `subagents.yaml` have a size of 0 bytes, making them the smallest files. I'll run a word count on one of them:")
-                .with_tool_request("toolu_bdrk_01KgDYHs4fAodi22NqxRzmwx", Ok(CallToolRequestParams::new("developer__shell").with_arguments(object!({"command": "wc slack.yaml"})))),
+                .with_tool_request("toolu_bdrk_01KgDYHs4fAodi22NqxRzmwx", Ok(CallToolRequestParams::new("shell").with_arguments(object!({"command": "wc slack.yaml"})))),
 
             Message::user()
                 .with_tool_response("toolu_bdrk_01KgDYHs4fAodi22NqxRzmwx", Ok(rmcp::model::CallToolResult::success(vec![Content::text("0 0 0 slack.yaml")]))),

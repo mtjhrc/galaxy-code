@@ -40,7 +40,7 @@ static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "doctor",
-        description: "Check that your Goose setup is working",
+        description: "Check that your Galaxy Code setup is working",
     },
 ];
 

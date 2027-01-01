@@ -16,7 +16,6 @@ enum Activity {
     #[default]
     Idle,
     Running,
-    Stopped,
     NeedsInput,
     Unknown,
 }
@@ -82,20 +81,11 @@ impl App {
             let previous = member.busy();
             member.activity = match update.state.value() {
                 Some(StateUpdate::Running(_)) => Activity::Running,
-                Some(StateUpdate::Idle(_))
-                    if !member.writable
-                        && !member.cancel
-                        && update.capabilities.value().is_some() =>
-                {
-                    Activity::Stopped
-                }
                 Some(StateUpdate::Idle(_)) => Activity::Idle,
                 Some(StateUpdate::RequiresAction(_)) => Activity::NeedsInput,
                 _ => Activity::Unknown,
             };
-            if previous
-                && matches!(member.activity, Activity::Idle | Activity::Stopped)
-                && self.active_thread_id != Some(child)
+            if previous && member.activity == Activity::Idle && self.active_thread_id != Some(child)
             {
                 member.unread += 1;
             }
@@ -165,7 +155,6 @@ impl App {
         let mut active = None;
         let mut running = 0;
         let mut idle = 0;
-        let mut stopped = 0;
         let items = self
             .agent_navigation
             .ordered_threads()
@@ -185,10 +174,6 @@ impl App {
                     Some(Activity::Idle) => {
                         idle += 1;
                         ("○ ".dim(), "Idle")
-                    }
-                    Some(Activity::Stopped) => {
-                        stopped += 1;
-                        ("■ ".dim(), "Stopped")
                     }
                     Some(Activity::NeedsInput) => ("! ".cyan(), "Needs input"),
                     Some(Activity::Unknown) | None => ("? ".dim(), "Unknown"),
@@ -216,13 +201,9 @@ impl App {
                 }
             })
             .collect();
-        let mut title = format!("Agents · {running} running · {idle} idle");
-        if stopped > 0 {
-            title.push_str(&format!(" · {stopped} stopped"));
-        }
         SelectionViewParams {
             view_id: Some(PICKER),
-            title: Some(title),
+            title: Some(format!("Agents · {running} running · {idle} idle")),
             subtitle: Some(AgentNavigationState::picker_subtitle()),
             footer_hint: Some(standard_popup_hint_line()),
             items,

@@ -7,7 +7,7 @@ use crate::llm::{Provider, Reply, Script};
 
 pub async fn switch(ctx: Ctx, provider: Provider) -> Result<()> {
     let mut glxy = Galaxy::start(ctx, provider, Executor::None).await?;
-    let spawn = "executor-tools__spawn_agent";
+    let spawn = "spawn_agent";
     glxy.script(
         Script::new()
             .on_user(

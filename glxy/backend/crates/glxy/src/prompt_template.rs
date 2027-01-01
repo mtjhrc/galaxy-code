@@ -19,14 +19,6 @@ static TEMPLATE_REGISTRY: &[(&str, &str)] = &[
         "Prompt for summarizing conversation history when context limits are reached",
     ),
     (
-        "subagent_system.md",
-        "System prompt for subagents spawned to handle specific tasks",
-    ),
-    (
-        "plan.md",
-        "Prompt used when glxy creates step-by-step plans. CLI only",
-    ),
-    (
         "tiny_model_system.md",
         "System prompt for tiny local models using shell command emulation",
     ),

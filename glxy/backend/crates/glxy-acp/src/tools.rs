@@ -2,7 +2,7 @@ use rmcp::model::CallToolResult;
 use rmcp::model::Meta;
 use rmcp::object;
 
-const ACP_AWARE_META_KEY: &str = "_goose/acp-aware";
+const ACP_AWARE_META_KEY: &str = "_glxy/acp-aware";
 
 pub trait AcpAwareToolMeta {
     fn with_acp_aware_meta(self) -> Self;

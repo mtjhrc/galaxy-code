@@ -1,5 +1,5 @@
 //! CLI wrapper for the code analysis tool.
-//! Usage: cargo run -p goose --bin analyze_cli -- <path> [--focus <symbol>] [--depth <n>] [--follow <n>] [--force]
+//! Usage: cargo run -p glxy --bin analyze_cli -- <path> [--focus <symbol>] [--depth <n>] [--follow <n>] [--force]
 
 use clap::Parser;
 use galaxy_code_executor::tools::analyze::format;

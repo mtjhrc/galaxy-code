@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use utoipa::ToSchema;
 
 /// Extension data containing all extension states
-/// Keys are in format "extension_name.version" (e.g., "todo.v0")
+/// Keys are in format "extension_name.version" (e.g., "alpha.v0")
 #[derive(Debug, Clone, Serialize, Deserialize, Default, ToSchema)]
 pub struct ExtensionData {
     #[serde(flatten)]
@@ -68,10 +68,11 @@ pub trait ExtensionState: Sized + Serialize + for<'de> Deserialize<'de> {
     }
 
     /// Get state from extension data
-    fn from_extension_data(extension_data: &ExtensionData) -> Option<Self> {
+    fn from_extension_data(extension_data: &ExtensionData) -> Result<Option<Self>> {
         extension_data
             .get_extension_state(Self::EXTENSION_NAME, Self::VERSION)
-            .and_then(|v| Self::from_value(v).ok())
+            .map(Self::from_value)
+            .transpose()
     }
 
     /// Save state to extension data
@@ -79,24 +80,6 @@ pub trait ExtensionState: Sized + Serialize + for<'de> Deserialize<'de> {
         let value = self.to_value()?;
         extension_data.set_extension_state(Self::EXTENSION_NAME, Self::VERSION, value);
         Ok(())
-    }
-}
-
-/// TODO extension state implementation
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TodoState {
-    pub content: String,
-}
-
-impl ExtensionState for TodoState {
-    const EXTENSION_NAME: &'static str = "todo";
-    const VERSION: &'static str = "v0";
-}
-
-impl TodoState {
-    /// Create a new TODO state
-    pub fn new(content: String) -> Self {
-        Self { content }
     }
 }
 
@@ -116,31 +99,42 @@ impl EnabledExtensionsState {
         Self { extensions }
     }
 
-    pub fn from_extension_data(extension_data: &ExtensionData) -> Option<Self> {
-        let mut state = <Self as ExtensionState>::from_extension_data(extension_data)?;
-        state.extensions.retain(is_extension_available);
-        Some(state)
+    pub fn from_extension_data(extension_data: &ExtensionData) -> Result<Option<Self>> {
+        let Some(state) = <Self as ExtensionState>::from_extension_data(extension_data)? else {
+            return Ok(None);
+        };
+        if let Some(extension) = state
+            .extensions
+            .iter()
+            .find(|extension| !is_extension_available(extension))
+        {
+            anyhow::bail!(
+                "Stored extension '{}' has a type that cannot be loaded from user configuration",
+                extension.name()
+            );
+        }
+        Ok(Some(state))
     }
 
     pub fn extensions_or_default(
         extension_data: Option<&ExtensionData>,
         config: &Config,
-    ) -> Vec<ExtensionConfig> {
-        extension_data
-            .and_then(Self::from_extension_data)
-            .map(|state| state.extensions)
-            .unwrap_or_else(|| {
-                crate::config::extensions::get_enabled_extensions_with_config(config)
-            })
+    ) -> Result<Vec<ExtensionConfig>> {
+        if let Some(extension_data) = extension_data {
+            if let Some(state) = Self::from_extension_data(extension_data)? {
+                return Ok(state.extensions);
+            }
+        }
+        crate::config::extensions::get_enabled_extensions_with_config(config)
     }
 
     pub async fn for_session(
         session_manager: &SessionManager,
         session_id: &str,
         config: &Config,
-    ) -> Vec<ExtensionConfig> {
-        let session = session_manager.get_session(session_id, false).await.ok();
-        Self::extensions_or_default(session.as_ref().map(|s| &s.extension_data), config)
+    ) -> Result<Vec<ExtensionConfig>> {
+        let session = session_manager.get_session(session_id, false).await?;
+        Self::extensions_or_default(Some(&session.extension_data), config)
     }
 }
 
@@ -148,6 +142,7 @@ impl EnabledExtensionsState {
 mod tests {
     use super::*;
     use crate::config::DEFAULT_EXTENSION_TIMEOUT;
+    use pretty_assertions::assert_eq;
     use serde_json::json;
     use tempfile::NamedTempFile;
     use test_case::test_case;
@@ -183,11 +178,32 @@ mod tests {
     ) {
         let config = test_config();
         let expected = expected.unwrap_or_else(|| {
-            crate::config::extensions::get_enabled_extensions_with_config(&config)
+            crate::config::extensions::get_enabled_extensions_with_config(&config).unwrap()
         });
         assert_eq!(
-            EnabledExtensionsState::extensions_or_default(extension_data.as_ref(), &config),
+            EnabledExtensionsState::extensions_or_default(extension_data.as_ref(), &config)
+                .unwrap(),
             expected,
+        );
+    }
+
+    #[test]
+    fn malformed_extension_state_is_an_error() {
+        let config = test_config();
+        let mut data = ExtensionData::new();
+        data.set_extension_state(
+            "enabled_extensions",
+            "v0",
+            json!({"extensions": "not-an-array"}),
+        );
+
+        let error =
+            EnabledExtensionsState::extensions_or_default(Some(&data), &config).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Failed to deserialize enabled_extensions state"),
+            "{error}"
         );
     }
 
@@ -196,14 +212,14 @@ mod tests {
         let mut extension_data = ExtensionData::new();
 
         // Test setting and getting extension state
-        let todo_state = json!({"content": "- Task 1\n- Task 2"});
-        extension_data.set_extension_state("todo", "v0", todo_state.clone());
+        let state = json!({"content": "- Task 1\n- Task 2"});
+        extension_data.set_extension_state("alpha", "v0", state.clone());
 
         assert_eq!(
-            extension_data.get_extension_state("todo", "v0"),
-            Some(&todo_state)
+            extension_data.get_extension_state("alpha", "v0"),
+            Some(&state)
         );
-        assert_eq!(extension_data.get_extension_state("todo", "v1"), None);
+        assert_eq!(extension_data.get_extension_state("alpha", "v1"), None);
     }
 
     #[test]
@@ -211,80 +227,40 @@ mod tests {
         let mut extension_data = ExtensionData::new();
 
         // Add multiple extension states
-        extension_data.set_extension_state("todo", "v0", json!("TODO content"));
-        extension_data.set_extension_state("memory", "v1", json!({"items": ["item1", "item2"]}));
-        extension_data.set_extension_state("config", "v2", json!({"setting": true}));
+        extension_data.set_extension_state("alpha", "v0", json!("alpha content"));
+        extension_data.set_extension_state("beta", "v1", json!({"items": ["item1", "item2"]}));
+        extension_data.set_extension_state("gamma", "v2", json!({"setting": true}));
 
         // Check all states exist
         assert_eq!(extension_data.extension_states.len(), 3);
-        assert!(extension_data.get_extension_state("todo", "v0").is_some());
-        assert!(extension_data.get_extension_state("memory", "v1").is_some());
-        assert!(extension_data.get_extension_state("config", "v2").is_some());
-    }
-
-    #[test]
-    fn test_todo_state_trait() {
-        let mut extension_data = ExtensionData::new();
-
-        // Create and save TODO state
-        let todo = TodoState::new("- Task 1\n- Task 2".to_string());
-        todo.to_extension_data(&mut extension_data).unwrap();
-
-        // Retrieve TODO state
-        let retrieved = TodoState::from_extension_data(&extension_data);
-        assert!(retrieved.is_some());
-        assert_eq!(retrieved.unwrap().content, "- Task 1\n- Task 2");
+        assert!(extension_data.get_extension_state("alpha", "v0").is_some());
+        assert!(extension_data.get_extension_state("beta", "v1").is_some());
+        assert!(extension_data.get_extension_state("gamma", "v2").is_some());
     }
 
     #[test]
     fn test_extension_data_serialization() {
         let mut extension_data = ExtensionData::new();
-        extension_data.set_extension_state("todo", "v0", json!("TODO content"));
-        extension_data.set_extension_state("memory", "v1", json!({"key": "value"}));
+        extension_data.set_extension_state("alpha", "v0", json!("alpha content"));
+        extension_data.set_extension_state("beta", "v1", json!({"key": "value"}));
 
         // Serialize to JSON
         let json = serde_json::to_value(&extension_data).unwrap();
 
         // Check the structure
         assert!(json.is_object());
-        assert_eq!(json.get("todo.v0"), Some(&json!("TODO content")));
-        assert_eq!(json.get("memory.v1"), Some(&json!({"key": "value"})));
+        assert_eq!(json.get("alpha.v0"), Some(&json!("alpha content")));
+        assert_eq!(json.get("beta.v1"), Some(&json!({"key": "value"})));
 
         // Deserialize back
         let deserialized: ExtensionData = serde_json::from_value(json).unwrap();
         assert_eq!(
-            deserialized.get_extension_state("todo", "v0"),
-            Some(&json!("TODO content"))
+            deserialized.get_extension_state("alpha", "v0"),
+            Some(&json!("alpha content"))
         );
         assert_eq!(
-            deserialized.get_extension_state("memory", "v1"),
+            deserialized.get_extension_state("beta", "v1"),
             Some(&json!({"key": "value"}))
         );
-    }
-
-    #[test]
-    fn test_enabled_extensions_state_filters_unavailable_platform() {
-        let mut extension_data = ExtensionData::new();
-        let state = EnabledExtensionsState::new(vec![
-            ExtensionConfig::Platform {
-                name: "definitely_not_real_platform_extension".to_string(),
-                description: "unknown".to_string(),
-                display_name: None,
-                bundled: None,
-                available_tools: Vec::new(),
-            },
-            ExtensionConfig::stdio("external", "external-cmd", "", DEFAULT_EXTENSION_TIMEOUT),
-        ]);
-
-        state.to_extension_data(&mut extension_data).unwrap();
-
-        let loaded =
-            EnabledExtensionsState::from_extension_data(&extension_data).expect("state present");
-        let names: Vec<String> = loaded.extensions.iter().map(|ext| ext.name()).collect();
-
-        assert!(names.iter().any(|name| name == "external"));
-        assert!(!names
-            .iter()
-            .any(|name| name == "definitely_not_real_platform_extension"));
     }
 }

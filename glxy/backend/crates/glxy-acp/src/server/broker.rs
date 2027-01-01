@@ -215,7 +215,7 @@ impl Broker {
             tx,
             AgentSetupRequest {
                 session_id: SessionId::new(member.child.clone()),
-                goose_session: session,
+                glxy_session: session,
                 mcp_servers: vec![],
                 resolved_provider: None,
             },

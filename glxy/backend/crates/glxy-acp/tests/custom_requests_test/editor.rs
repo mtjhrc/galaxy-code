@@ -43,19 +43,13 @@ impl Provider for EditorProvider {
             .filter_map(|c| c.as_tool_response_text())
             .collect();
         let reply = |i: usize| serde_json::from_str::<Value>(&replies[i]).expect("tool JSON");
-        let available = |name: &str| {
-            tools
-                .iter()
-                .any(|t| t.name == format!("executor-tools__{name}"))
-        };
+        let available = |name: &str| tools.iter().any(|t| t.name == name.to_string());
         let call = |name: &str, args: Value| {
             assert!(available(name), "missing {name} after {replies:?}");
             Message::assistant().with_tool_request(
                 format!("step{}", replies.len()),
-                Ok(
-                    CallToolRequestParams::new(format!("executor-tools__{name}"))
-                        .with_arguments(args.as_object().unwrap().clone()),
-                ),
+                Ok(CallToolRequestParams::new(name.to_string())
+                    .with_arguments(args.as_object().unwrap().clone())),
             )
         };
         let message = match replies.len() {

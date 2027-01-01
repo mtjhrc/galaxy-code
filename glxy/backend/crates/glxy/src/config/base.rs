@@ -286,14 +286,13 @@ impl Config {
 
     fn load_raw(&self) -> Result<Table, ConfigError> {
         // A previous backup can carry revoked MCP grants. Never restore it automatically.
-        let (mut values, missing) = match std::fs::read_to_string(&self.config_path) {
+        let (values, missing) = match std::fs::read_to_string(&self.config_path) {
             Ok(content) => (parse_toml_content(&content)?, false),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Table::new(), true),
             Err(error) => return Err(error.into()),
         };
 
-        // Run migrations on the loaded config
-        if crate::config::migrations::run_migrations(&mut values) || missing {
+        if missing {
             self.save_values(&values)?;
         }
 
@@ -1001,7 +1000,7 @@ mod tests {
         // Print the final values for debugging
         println!("Final values: {:?}", final_values);
 
-        // Check that our 3 keys are present (migrations may add additional keys like "extensions")
+        // Check that our 3 keys are present
         for i in 0..3 {
             let key = format!("key{}", i);
             let value = format!("value{}", i);
@@ -1140,8 +1139,7 @@ mod tests {
         // Try to load values - should create a fresh default config file
         let values = config.all_values()?;
 
-        // Note: migrations may add keys like "extensions", so we just verify
-        // that no user-defined keys exist (the config was freshly created)
+        // Verify that no user-defined keys exist in the freshly created config.
         assert!(
             !values.contains_key("key1"),
             "Should not have user keys in fresh config"

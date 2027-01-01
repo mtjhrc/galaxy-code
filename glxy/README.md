@@ -22,9 +22,9 @@ See [getting started](../docs/getting-started.md) to start the processes and
 | [backend/crates/executor-client](backend/crates/executor-client/src) | Session server connection to an executor |
 | [backend/crates/executor](backend/crates/executor/src) | Local process, filesystem and discovery tools |
 
-The backend is a fork of Goose. Some upstream names remain in the code and
-wire format. Follow [the ACP migration tracker](docs/acp-migration.md) for the
-current interface between the TUI and the session server.
+The TUI and session server use ACP with project methods under `_glxy/`.
+See [the ACP interface guide](docs/acp-migration.md) for the current requests,
+notifications and connection lifecycle.
 
 ## Dependency ownership
 

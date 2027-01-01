@@ -205,7 +205,7 @@ pub fn toggle_experiments_dialog() -> anyhow::Result<()> {
 }
 
 pub async fn configure_tool_permissions_dialog() -> anyhow::Result<()> {
-    let mut extensions: Vec<String> = get_enabled_extensions()
+    let mut extensions: Vec<String> = get_enabled_extensions()?
         .into_iter()
         .map(|ext| ext.name())
         .collect();
@@ -246,7 +246,7 @@ pub async fn configure_tool_permissions_dialog() -> anyhow::Result<()> {
         )
         .await?;
 
-    let extension = get_extension_by_name(&selected_extension_name)
+    let extension = get_extension_by_name(&selected_extension_name)?
         .context("Selected server is missing from the backend config")?;
     agent.add_extension(extension.clone(), &session.id).await?;
     let extensions = vec![extension];
@@ -256,7 +256,7 @@ pub async fn configure_tool_permissions_dialog() -> anyhow::Result<()> {
     let permission_manager = PermissionManager::instance();
     let selected_tools = agent
         .list_tools(&session.id, Some(selected_extension_name.clone()))
-        .await
+        .await?
         .into_iter()
         .map(|tool| {
             ToolInfo::new(

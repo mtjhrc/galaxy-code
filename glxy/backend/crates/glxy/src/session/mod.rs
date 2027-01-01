@@ -1,4 +1,3 @@
-mod chat_history_search;
 mod diagnostics;
 pub mod extension_data;
 mod legacy;
@@ -8,7 +7,6 @@ pub mod thread_manager;
 
 pub use diagnostics::config_path;
 pub use diagnostics::generate_diagnostics;
-pub use diagnostics::get_system_info;
 pub use diagnostics::latest_llm_log_path;
 pub use diagnostics::latest_server_log_path;
 pub use diagnostics::read_capped;
@@ -17,7 +15,6 @@ pub use diagnostics::SystemInfo;
 pub use extension_data::EnabledExtensionsState;
 pub use extension_data::ExtensionData;
 pub use extension_data::ExtensionState;
-pub use extension_data::TodoState;
 pub use session_manager::Session;
 pub use session_manager::SessionInsights;
 pub use session_manager::SessionManager;

@@ -14,7 +14,7 @@ expression: "glxy.transcript().await?.replace(&executor, \"[EXECUTOR]\")"
 
 ✔ You approved Galaxy Code to use write on "local" ([EXECUTOR]) this time
 
-• Ran executor-tools: write '·' [WORKSPACE]/notes.txt
+• Ran write '·' [WORKSPACE]/notes.txt
   └ (no output)
 
 • notes written
