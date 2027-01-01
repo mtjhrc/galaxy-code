@@ -1,0 +1,12 @@
+---
+source: tui_frontend/tui/src/chatwidget/tests/exec_flow.rs
+expression: transcript
+---
+$ code
+  async def main():
+      listing = await tools.shell(command="ls -a")
+      print(listing)
+
+.git
+src
+✓ • 1.20s

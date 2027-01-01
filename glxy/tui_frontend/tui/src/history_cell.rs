@@ -3092,6 +3092,7 @@ mod tests {
             ExecCall {
                 call_id: call_id.clone(),
                 command: vec!["bash".into(), "-lc".into(), "echo".into()],
+                code: None,
                 parsed: vec![
                     ParsedCommand::Search {
                         query: Some("shimmer_spans".into()),
@@ -3131,6 +3132,7 @@ mod tests {
             ExecCall {
                 call_id: "c1".to_string(),
                 command: vec!["bash".into(), "-lc".into(), "echo".into()],
+                code: None,
                 parsed: vec![ParsedCommand::Search {
                     query: Some("shimmer_spans".into()),
                     path: None,
@@ -3148,32 +3150,40 @@ mod tests {
         cell.complete_call("c1", CommandOutput::default(), Duration::from_millis(1));
         // Call 2: Read A
         cell = cell
-            .with_added_call(
-                "c2".into(),
-                vec!["bash".into(), "-lc".into(), "echo".into()],
-                vec![ParsedCommand::Read {
+            .with_added_call(ExecCall {
+                call_id: "c2".into(),
+                command: vec!["bash".into(), "-lc".into(), "echo".into()],
+                code: None,
+                parsed: vec![ParsedCommand::Read {
                     name: "shimmer.rs".into(),
                     cmd: "cat shimmer.rs".into(),
                     path: "shimmer.rs".into(),
                 }],
-                ExecCommandSource::Agent,
-                /*interaction_input*/ None,
-            )
+                output: None,
+                source: ExecCommandSource::Agent,
+                start_time: Some(Instant::now()),
+                duration: None,
+                interaction_input: None,
+            })
             .unwrap();
         cell.complete_call("c2", CommandOutput::default(), Duration::from_millis(1));
         // Call 3: Read B
         cell = cell
-            .with_added_call(
-                "c3".into(),
-                vec!["bash".into(), "-lc".into(), "echo".into()],
-                vec![ParsedCommand::Read {
+            .with_added_call(ExecCall {
+                call_id: "c3".into(),
+                command: vec!["bash".into(), "-lc".into(), "echo".into()],
+                code: None,
+                parsed: vec![ParsedCommand::Read {
                     name: "status_indicator_widget.rs".into(),
                     cmd: "cat status_indicator_widget.rs".into(),
                     path: "status_indicator_widget.rs".into(),
                 }],
-                ExecCommandSource::Agent,
-                /*interaction_input*/ None,
-            )
+                output: None,
+                source: ExecCommandSource::Agent,
+                start_time: Some(Instant::now()),
+                duration: None,
+                interaction_input: None,
+            })
             .unwrap();
         cell.complete_call("c3", CommandOutput::default(), Duration::from_millis(1));
 
@@ -3188,6 +3198,7 @@ mod tests {
             ExecCall {
                 call_id: "c1".to_string(),
                 command: vec!["bash".into(), "-lc".into(), "echo".into()],
+                code: None,
                 parsed: vec![
                     ParsedCommand::Read {
                         name: "auth.rs".into(),
@@ -3228,6 +3239,7 @@ mod tests {
             ExecCall {
                 call_id: call_id.clone(),
                 command: vec!["bash".into(), "-lc".into(), cmd],
+                code: None,
                 parsed: Vec::new(),
                 output: None,
                 source: ExecCommandSource::Agent,
@@ -3254,6 +3266,7 @@ mod tests {
             ExecCall {
                 call_id: call_id.clone(),
                 command: vec!["echo".into(), "ok".into()],
+                code: None,
                 parsed: Vec::new(),
                 output: None,
                 source: ExecCommandSource::Agent,
@@ -3278,6 +3291,7 @@ mod tests {
             ExecCall {
                 call_id: call_id.clone(),
                 command: vec!["bash".into(), "-lc".into(), long],
+                code: None,
                 parsed: Vec::new(),
                 output: None,
                 source: ExecCommandSource::Agent,
@@ -3301,6 +3315,7 @@ mod tests {
             ExecCall {
                 call_id: call_id.clone(),
                 command: vec!["bash".into(), "-lc".into(), cmd],
+                code: None,
                 parsed: Vec::new(),
                 output: None,
                 source: ExecCommandSource::Agent,
@@ -3325,6 +3340,7 @@ mod tests {
             ExecCall {
                 call_id: call_id.clone(),
                 command: vec!["bash".into(), "-lc".into(), cmd],
+                code: None,
                 parsed: Vec::new(),
                 output: None,
                 source: ExecCommandSource::Agent,
@@ -3349,6 +3365,7 @@ mod tests {
             ExecCall {
                 call_id: call_id.clone(),
                 command: vec!["bash".into(), "-lc".into(), "seq 1 10 1>&2 && false".into()],
+                code: None,
                 parsed: Vec::new(),
                 output: None,
                 source: ExecCommandSource::Agent,
@@ -3399,6 +3416,7 @@ mod tests {
             ExecCall {
                 call_id: call_id.clone(),
                 command: vec!["bash".into(), "-lc".into(), long_cmd.to_string()],
+                code: None,
                 parsed: Vec::new(),
                 output: None,
                 source: ExecCommandSource::Agent,

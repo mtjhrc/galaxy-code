@@ -1,4 +1,16 @@
 use super::*;
+use agent_client_protocol::v1::schema::Content;
+use agent_client_protocol::v1::schema::ContentBlock;
+use agent_client_protocol::v1::schema::SessionId;
+use agent_client_protocol::v1::schema::SessionNotification;
+use agent_client_protocol::v1::schema::SessionUpdate;
+use agent_client_protocol::v1::schema::TextContent;
+use agent_client_protocol::v1::schema::ToolCall;
+use agent_client_protocol::v1::schema::ToolCallContent;
+use agent_client_protocol::v1::schema::ToolCallId;
+use agent_client_protocol::v1::schema::ToolCallStatus;
+use agent_client_protocol::v1::schema::ToolCallUpdate;
+use agent_client_protocol::v1::schema::ToolCallUpdateFields;
 use pretty_assertions::assert_eq;
 
 #[tokio::test]
@@ -1238,4 +1250,64 @@ async fn apply_patch_request_shows_diff_summary() -> anyhow::Result<()> {
     );
 
     Ok(())
+}
+
+#[tokio::test]
+async fn transcript_shows_code_tool_source_and_output() {
+    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+    let thread_id = ThreadId::new();
+    chat.thread_id = Some(thread_id);
+    let session_id = SessionId::new(thread_id.to_string());
+    let code =
+        "async def main():\n    listing = await tools.shell(command=\"ls -a\")\n    print(listing)";
+
+    chat.handle_session_notification(
+        SessionNotification::new(
+            session_id.clone(),
+            SessionUpdate::ToolCall(
+                ToolCall::new(ToolCallId::new("call-code"), "code")
+                    .name("code")
+                    .raw_input(serde_json::json!({"code": code})),
+            ),
+        ),
+        /*replay_kind*/ None,
+    );
+
+    let mut meta = serde_json::Map::new();
+    meta.insert("durationMs".to_string(), serde_json::json!(1200));
+    chat.handle_session_notification(
+        SessionNotification::new(
+            session_id,
+            SessionUpdate::ToolCallUpdate(
+                ToolCallUpdate::new(
+                    ToolCallId::new("call-code"),
+                    ToolCallUpdateFields::new()
+                        .status(ToolCallStatus::Completed)
+                        .content(vec![ToolCallContent::Content(Content::new(
+                            ContentBlock::Text(TextContent::new(".git\nsrc\n")),
+                        ))]),
+                )
+                .meta(meta),
+            ),
+        ),
+        /*replay_kind*/ None,
+    );
+
+    // ACP completions leave the finished cell active; flush it the way a
+    // following answer or tool call does so the transcript owns it.
+    chat.flush_active_cell();
+    let cell = match rx.try_recv() {
+        Ok(AppEvent::InsertHistoryCell(cell)) => cell,
+        other => panic!("expected an inserted exec cell, got {other:?}"),
+    };
+    let transcript = lines_to_single_string(&cell.transcript_lines(/*width*/ 80));
+    assert!(
+        transcript.contains("await tools.shell"),
+        "expected the executed script in the transcript, got: {transcript:?}"
+    );
+    assert!(
+        transcript.contains(".git\nsrc"),
+        "expected the tool output in the transcript, got: {transcript:?}"
+    );
+    assert_chatwidget_snapshot!("code_tool_transcript", transcript);
 }

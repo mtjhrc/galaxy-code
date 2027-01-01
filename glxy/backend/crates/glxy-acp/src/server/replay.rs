@@ -70,6 +70,12 @@ impl GlxyAcpAgent {
                             Ok(tool_call) => tool_call.name.to_string(),
                             Err(_) => "error".to_string(),
                         };
+                        let raw_input = tool_request
+                            .tool_call
+                            .as_ref()
+                            .ok()
+                            .and_then(|tool_call| tool_call.arguments.as_ref())
+                            .map(|arguments| serde_json::Value::Object(arguments.clone()));
 
                         cx.send_notification(SessionNotification::new(
                             session_id.clone(),
@@ -78,7 +84,9 @@ impl GlxyAcpAgent {
                                     ToolCallId::new(tool_request.id.clone()),
                                     format_tool_name(&tool_name),
                                 )
-                                .status(ToolCallStatus::Pending),
+                                .name(tool_name)
+                                .status(ToolCallStatus::Pending)
+                                .raw_input(raw_input),
                             ),
                         ))?;
                     }

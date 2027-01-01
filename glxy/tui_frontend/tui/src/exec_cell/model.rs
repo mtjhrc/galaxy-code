@@ -9,6 +9,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use galaxy_code_protocol::parse_command::ParsedCommand;
+use galaxy_code_protocol::protocol::ExecCommandBeginEvent;
 use galaxy_code_protocol::protocol::ExecCommandSource;
 
 #[derive(Clone, Debug, Default)]
@@ -24,6 +25,8 @@ pub(crate) struct CommandOutput {
 pub(crate) struct ExecCall {
     pub(crate) call_id: String,
     pub(crate) command: Vec<String>,
+    /// Python source of a code-mode tool call, shown in the transcript overlay.
+    pub(crate) code: Option<String>,
     pub(crate) parsed: Vec<ParsedCommand>,
     pub(crate) output: Option<CommandOutput>,
     pub(crate) source: ExecCommandSource,
@@ -46,24 +49,7 @@ impl ExecCell {
         }
     }
 
-    pub(crate) fn with_added_call(
-        &self,
-        call_id: String,
-        command: Vec<String>,
-        parsed: Vec<ParsedCommand>,
-        source: ExecCommandSource,
-        interaction_input: Option<String>,
-    ) -> Option<Self> {
-        let call = ExecCall {
-            call_id,
-            command,
-            parsed,
-            output: None,
-            source,
-            start_time: Some(Instant::now()),
-            duration: None,
-            interaction_input,
-        };
+    pub(crate) fn with_added_call(&self, call: ExecCall) -> Option<Self> {
         if self.is_exploring_cell() && Self::is_exploring_call(&call) {
             Some(Self {
                 calls: [self.calls.clone(), vec![call]].concat(),
@@ -189,6 +175,21 @@ impl ExecCell {
 }
 
 impl ExecCall {
+    /// Builds the still-running call described by a begin event.
+    pub(crate) fn from_begin_event(ev: &ExecCommandBeginEvent) -> Self {
+        Self {
+            call_id: ev.call_id.clone(),
+            command: ev.command.clone(),
+            code: ev.code.clone(),
+            parsed: ev.parsed_cmd.clone(),
+            output: None,
+            source: ev.source,
+            start_time: Some(Instant::now()),
+            duration: None,
+            interaction_input: ev.interaction_input.clone(),
+        }
+    }
+
     pub(crate) fn is_user_shell_command(&self) -> bool {
         matches!(self.source, ExecCommandSource::UserShell)
     }

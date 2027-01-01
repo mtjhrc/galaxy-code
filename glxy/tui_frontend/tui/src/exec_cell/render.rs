@@ -1,11 +1,11 @@
 use std::time::Instant;
 
 use super::model::CommandOutput;
-use super::model::ExecCall;
 use super::model::ExecCell;
 use crate::exec_command::strip_bash_lc_and_escape;
 use crate::history_cell::HistoryCell;
 use crate::render::highlight::highlight_bash_to_lines;
+use crate::render::highlight::highlight_code_to_lines;
 use crate::render::line_utils::prefix_lines;
 use crate::render::line_utils::push_owned_lines;
 use crate::shimmer::shimmer_spans;
@@ -14,7 +14,6 @@ use crate::wrapping::adaptive_wrap_line;
 use crate::wrapping::adaptive_wrap_lines;
 use galaxy_code_ansi_escape::ansi_escape_line;
 use galaxy_code_protocol::parse_command::ParsedCommand;
-use galaxy_code_protocol::protocol::ExecCommandSource;
 use galaxy_code_shell_command::bash::extract_bash_command;
 use galaxy_code_utils_elapsed::format_duration;
 use itertools::Itertools;
@@ -37,28 +36,8 @@ pub(crate) struct OutputLinesParams {
     pub(crate) include_prefix: bool,
 }
 
-pub(crate) fn new_active_exec_command(
-    call_id: String,
-    command: Vec<String>,
-    parsed: Vec<ParsedCommand>,
-    source: ExecCommandSource,
-    interaction_input: Option<String>,
-    animations_enabled: bool,
-) -> ExecCell {
-    ExecCell::new(
-        ExecCall {
-            call_id,
-            command,
-            parsed,
-            output: None,
-            source,
-            start_time: Some(Instant::now()),
-            duration: None,
-            interaction_input,
-        },
-        animations_enabled,
-    )
-}
+/// Language of the source executed by a code-mode tool call.
+const CODE_LANGUAGE: &str = "python";
 
 fn format_unified_exec_interaction(command: &[String], input: Option<&str>) -> String {
     let command_display = if let Some((_, script)) = extract_bash_command(command) {
@@ -219,6 +198,22 @@ impl HistoryCell for ExecCell {
                     .subsequent_indent("    ".into()),
             );
             lines.extend(cmd_display);
+
+            if let Some(code) = call.code.as_deref() {
+                let highlighted_code = highlight_code_to_lines(code, CODE_LANGUAGE);
+                // A constant gutter keeps the script's own indentation
+                // visible under the tool header.
+                let code_display = adaptive_wrap_lines(
+                    &highlighted_code,
+                    RtOptions::new(width as usize)
+                        .initial_indent("  ".into())
+                        .subsequent_indent("  ".into()),
+                );
+                lines.extend(code_display);
+                if call.output.is_some() {
+                    lines.push("".into());
+                }
+            }
 
             if let Some(output) = call.output.as_ref() {
                 if !call.is_unified_exec_interaction() {
@@ -689,6 +684,7 @@ const EXEC_DISPLAY_LAYOUT: ExecDisplayLayout = ExecDisplayLayout::new(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exec_cell::model::ExecCall;
     use galaxy_code_protocol::protocol::ExecCommandSource;
     use pretty_assertions::assert_eq;
 
@@ -750,6 +746,7 @@ mod tests {
         let call = ExecCall {
             call_id: "call-id".to_string(),
             command: vec!["bash".into(), "-lc".into(), "echo long".into()],
+            code: None,
             parsed: Vec::new(),
             output: Some(output),
             source: ExecCommandSource::UserShell,
@@ -840,6 +837,7 @@ mod tests {
         let call = ExecCall {
             call_id: "call-id".to_string(),
             command: vec!["bash".into(), "-lc".into(), format!("echo {url}")],
+            code: None,
             parsed: Vec::new(),
             output: None,
             source: ExecCommandSource::UserShell,
@@ -873,6 +871,7 @@ mod tests {
         let call = ExecCall {
             call_id: "call-id".to_string(),
             command: vec!["bash".into(), "-lc".into(), "rg foo".into()],
+            code: None,
             parsed: vec![ParsedCommand::Search {
                 cmd: format!("rg {url_like}"),
                 query: Some(url_like.to_string()),
@@ -914,6 +913,7 @@ mod tests {
         let call = ExecCall {
             call_id: "call-id".to_string(),
             command: vec!["bash".into(), "-lc".into(), "echo done".into()],
+            code: None,
             parsed: Vec::new(),
             output: Some(CommandOutput {
                 exit_code: 0,
@@ -951,6 +951,7 @@ mod tests {
         let call = ExecCall {
             call_id: "call-id".to_string(),
             command: vec!["bash".into(), "-lc".into(), "echo done".into()],
+            code: None,
             parsed: Vec::new(),
             output: Some(CommandOutput {
                 exit_code: 0,

@@ -253,8 +253,8 @@ use crate::clipboard_text;
 use crate::collaboration_modes;
 use crate::diff_render::display_path_for;
 use crate::exec_cell::CommandOutput;
+use crate::exec_cell::ExecCall;
 use crate::exec_cell::ExecCell;
-use crate::exec_cell::new_active_exec_command;
 use crate::exec_command::split_command_string;
 use crate::exec_command::strip_bash_lc_and_escape;
 use crate::get_git_diff::get_git_diff;
@@ -316,6 +316,7 @@ const DEFAULT_STATUS_LINE_ITEMS: [&str; 3] =
 // Track information about an in-flight exec command.
 struct RunningCommand {
     command: Vec<String>,
+    code: Option<String>,
     parsed_cmd: Vec<ParsedCommand>,
     source: ExecCommandSource,
 }
@@ -353,6 +354,23 @@ fn is_standard_tool_call(parsed_cmd: &[ParsedCommand]) -> bool {
         && parsed_cmd
             .iter()
             .all(|parsed| !matches!(parsed, ParsedCommand::Unknown { .. }))
+}
+
+/// Name of the tool that runs async Python scripts in code mode.
+const CODE_TOOL: &str = "code";
+
+/// Source code submitted to the code-mode tool, which the transcript overlay
+/// renders above the tool output. Other tool calls return `None`.
+fn code_from_tool_call(tool_call: &acp::ToolCall) -> Option<String> {
+    if tool_call.name.as_deref() != Some(CODE_TOOL) {
+        return None;
+    }
+    tool_call
+        .raw_input
+        .as_ref()?
+        .get("code")?
+        .as_str()
+        .map(ToOwned::to_owned)
 }
 
 const RATE_LIMIT_WARNING_THRESHOLDS: [f64; 3] = [75.0, 90.0, 95.0];
@@ -3120,9 +3138,9 @@ impl ChatWidget {
         if self.suppressed_exec_calls.remove(&ev.call_id) {
             return;
         }
-        let (command, parsed, source) = match running {
-            Some(rc) => (rc.command, rc.parsed_cmd, rc.source),
-            None => (ev.command.clone(), ev.parsed_cmd.clone(), ev.source),
+        let (command, code, parsed, source) = match running {
+            Some(rc) => (rc.command, rc.code, rc.parsed_cmd, rc.source),
+            None => (ev.command.clone(), None, ev.parsed_cmd.clone(), ev.source),
         };
         let is_unified_exec_interaction =
             matches!(source, ExecCommandSource::UnifiedExecInteraction);
@@ -3159,6 +3177,18 @@ impl ChatWidget {
             }
         };
 
+        let unfinished_call = ExecCall {
+            call_id: ev.call_id.clone(),
+            command,
+            code,
+            parsed,
+            output: None,
+            source,
+            start_time: None,
+            duration: None,
+            interaction_input: ev.interaction_input.clone(),
+        };
+
         match end_target {
             ExecEndTarget::ActiveTracked => {
                 if let Some(cell) = self
@@ -3177,14 +3207,7 @@ impl ChatWidget {
                 }
             }
             ExecEndTarget::OrphanHistoryWhileActiveExec => {
-                let mut orphan = new_active_exec_command(
-                    ev.call_id.clone(),
-                    command,
-                    parsed,
-                    source,
-                    ev.interaction_input.clone(),
-                    self.config.animations,
-                );
+                let mut orphan = ExecCell::new(unfinished_call, self.config.animations);
                 let completed = orphan.complete_call(&ev.call_id, output, ev.duration);
                 debug_assert!(
                     completed,
@@ -3198,14 +3221,7 @@ impl ChatWidget {
             }
             ExecEndTarget::NewCell => {
                 self.flush_active_cell();
-                let mut cell = new_active_exec_command(
-                    ev.call_id.clone(),
-                    command,
-                    parsed,
-                    source,
-                    ev.interaction_input.clone(),
-                    self.config.animations,
-                );
+                let mut cell = ExecCell::new(unfinished_call, self.config.animations);
                 let completed = cell.complete_call(&ev.call_id, output, ev.duration);
                 debug_assert!(completed, "new exec cell should contain {}", ev.call_id);
                 if cell.should_flush() {
@@ -3347,6 +3363,7 @@ impl ChatWidget {
             ev.call_id.clone(),
             RunningCommand {
                 command: ev.command.clone(),
+                code: ev.code.clone(),
                 parsed_cmd: ev.parsed_cmd.clone(),
                 source: ev.source,
             },
@@ -3372,32 +3389,19 @@ impl ChatWidget {
             self.suppressed_exec_calls.insert(ev.call_id);
             return;
         }
-        let interaction_input = ev.interaction_input.clone();
+        let call = ExecCall::from_begin_event(&ev);
         if let Some(cell) = self
             .active_cell
             .as_mut()
             .and_then(|c| c.as_any_mut().downcast_mut::<ExecCell>())
-            && let Some(new_exec) = cell.with_added_call(
-                ev.call_id.clone(),
-                ev.command.clone(),
-                ev.parsed_cmd.clone(),
-                ev.source,
-                interaction_input.clone(),
-            )
+            && let Some(new_exec) = cell.with_added_call(call.clone())
         {
             *cell = new_exec;
             self.bump_active_cell_revision();
         } else {
             self.flush_active_cell();
 
-            self.active_cell = Some(Box::new(new_active_exec_command(
-                ev.call_id.clone(),
-                ev.command.clone(),
-                ev.parsed_cmd,
-                ev.source,
-                interaction_input,
-                self.config.animations,
-            )));
+            self.active_cell = Some(Box::new(ExecCell::new(call, self.config.animations)));
             self.bump_active_cell_revision();
         }
 
@@ -4800,6 +4804,7 @@ impl ChatWidget {
                         process_id,
                         turn_id: turn_id.clone(),
                         command: split_command_string(&command),
+                        code: None,
                         cwd,
                         parsed_cmd: command_actions
                             .into_iter()
@@ -5087,6 +5092,7 @@ impl ChatWidget {
                     process_id: None,
                     turn_id: notification.session_id.0.to_string(),
                     command: split_command_string(&tool_call.title),
+                    code: code_from_tool_call(&tool_call),
                     cwd: std::path::PathBuf::from("."),
                     parsed_cmd: Vec::new(),
                     source: galaxy_code_protocol::protocol::ExecCommandSource::Agent,

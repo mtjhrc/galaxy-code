@@ -1162,6 +1162,7 @@ async fn chatwidget_exec_and_status_layout_vt100_snapshot() {
             process_id: None,
             turn_id: "turn-1".into(),
             command: command.clone(),
+            code: None,
             cwd: cwd.clone(),
             parsed_cmd: parsed_cmd.clone(),
             source: ExecCommandSource::Agent,

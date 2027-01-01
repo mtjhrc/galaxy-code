@@ -546,6 +546,7 @@ fn command_execution_started_event(turn_id: &str, item: &ThreadItem) -> Option<V
             process_id: process_id.clone(),
             turn_id: turn_id.to_string(),
             command: split_command_string(command),
+            code: None,
             cwd: cwd.clone(),
             parsed_cmd: command_actions
                 .iter()

@@ -883,7 +883,9 @@ impl GlxyAcpAgent {
                     ToolCallId::new(tool_request.id.clone()),
                     fallback_title.clone(),
                 )
-                .status(ToolCallStatus::Pending),
+                .name(tool_name.clone())
+                .status(ToolCallStatus::Pending)
+                .raw_input(args_value),
             ),
         ))?;
 

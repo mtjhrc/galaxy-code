@@ -2799,6 +2799,12 @@ pub struct ExecCommandBeginEvent {
     pub turn_id: String,
     /// The command to be executed.
     pub command: Vec<String>,
+    /// Source of the Python script when this call runs a code-mode tool
+    /// script instead of a shell command. The transcript overlay renders it
+    /// above the call output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<String>,
     /// The command's working directory if not the default cwd for the agent.
     pub cwd: PathBuf,
     pub parsed_cmd: Vec<ParsedCommand>,
